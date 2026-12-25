@@ -92,6 +92,23 @@ class Cloud(unittest.TestCase):
         kw = {"city_hint": "上海", **kw}
         return post(text=TEXT.replace("Nemuless IDOL World~暮れ明けDay&Night~", title).replace(" / ", f"x{n} / z{n}"), id=f"wb:{n}", uid="9020801408", **kw)
 
+    def test_old_posts_are_not_news(self):
+        self.run_once(ANON)
+        old, late = self.other("旧公演", 21), self.other("昨日公演", 22)
+        old["at"] -= dt.timedelta(days=12)
+        late["at"] -= dt.timedelta(hours=30)
+        self.posts += [old, late]
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 2)  # 只说昨天那场
+        self.assertIn("昨日公演", self.pushed[1])
+        d = json.loads((self.dir / "site/state.json").read_text("utf-8"))
+        self.assertIn("旧公演", [e["title"] for e in d["events"]])
+        self.posts.append({**old, "id": "wb:21:1", "at": now(), "text": old["text"] + "\n本场演出取消"})
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 3)  # 有了变动照样说
+        self.assertIn("旧公演", self.pushed[2])
+        self.assertNotIn("新场次", self.pushed[2])
+
     def test_pushes_as_soon_as_found(self):
         self.run_once(ANON)
         self.posts += [self.other("冬日公演", 11), self.other("春日公演", 12)]

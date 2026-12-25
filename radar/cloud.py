@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import logging
@@ -142,7 +143,16 @@ class CloudEngine(Engine):
             self.last["no_search"] = time.time() + 3600
             raise
 
+    @staticmethod
+    def _stale(ev: dict) -> bool:
+        """帖子发出来两天多了才认出来的，不算新场次：放上网页就好，不响。"""
+        at = [s["at"] for s in ev["sources"] if s["kind"] != "揭示板" and s.get("at")]
+        return bool(at) and max(at) < (now() - dt.timedelta(days=2)).isoformat()
+
     def notify_event(self, state, changes, ev, src):
+        if state == "new" and self._stale(ev):
+            self.store.patch(ev["id"], told=True)
+            return
         if state == "updated" and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
             state = "new"  # 之前只入了库、还没说过，按新场次说
         self.store.patch(ev["id"], told=True)

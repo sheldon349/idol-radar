@@ -330,17 +330,18 @@ class Flow(unittest.TestCase):
         self.assertEqual(len(e.to_reread()), 1)
 
     def test_skipped_posts_get_a_second_look(self):
-        """规则改进后，以前跳过的帖子再看一遍；这样找回来的广州场次照样会推一次。"""
+        """规则改进后，以前跳过的帖子再看一遍：昨天的推一次，更早的只放上网页。"""
         e = eng(); wb = mock.Mock(); old = "2020-01-01T00:00:00"
-        a = post(text=show("春日公演", D(9)), author="眠梦莉丝IDOLworks", secs=3 * 86400, id="wb:1:1", url="https://weibo.com/9/A")
+        a = post(text=show("春日公演", D(9)), author="眠梦莉丝IDOLworks", secs=86400, id="wb:1:1", url="https://weibo.com/9/A")
+        c = post(text=show("旧日公演", D(11)), author="眠梦莉丝IDOLworks", secs=12 * 86400, id="wb:3:1", url="https://weibo.com/9/C")
         b = post(text="今天也辛苦啦,晚安", author="眠梦莉丝IDOLworks", secs=3 * 86400, id="wb:2:1", url="https://weibo.com/9/B")
         e.store.meta("seeded:uid:9", "1")
-        for p in (a, b):
+        for p in (a, b, c):
             e.store.is_new(p["id"])
-        e.store.db.execute("UPDATE seen SET at=?", (old,)); e._take_posts(wb, [a, b], "uid:9", e.role_of); self.assertEqual(e.store.events(), [])
-        e.prune(); e.store.meta("rules_at", (now() + dt.timedelta(seconds=1)).isoformat()); e._take_posts(wb, [a, b], "uid:9", e.role_of)
-        self.assertEqual([x["title"] for x in e.store.events()], ["春日公演"]); e.flush(); self.assertEqual(len(e.out), 1)
-        e.store.meta("rules_at", now().isoformat()); e._take_posts(wb, [a, b], "uid:9", e.role_of); e.flush(); self.assertEqual(len(e.out), 1)
+        e.store.db.execute("UPDATE seen SET at=?", (old,)); e._take_posts(wb, [a, b, c], "uid:9", e.role_of); self.assertEqual(e.store.events(), [])
+        e.prune(); e.store.meta("rules_at", (now() + dt.timedelta(seconds=1)).isoformat()); e._take_posts(wb, [a, b, c], "uid:9", e.role_of)
+        self.assertEqual([x["title"] for x in e.store.events()], ["春日公演", "旧日公演"]); e.flush(); self.assertEqual(len(e.out), 1); self.assertIn("春日公演", e.out[0][0])
+        e.store.meta("rules_at", now().isoformat()); e._take_posts(wb, [a, b, c], "uid:9", e.role_of); e.flush(); self.assertEqual(len(e.out), 1)
 
     def test_listing_matches_by_name_and_time(self):
         """主催和秀动写的演出名不同：同一分钟开演，再加上名字或场地对得上，就是同一场。"""

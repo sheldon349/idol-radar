@@ -530,5 +530,11 @@ class Details(unittest.TestCase):
         self.assertEqual(self.one(head.replace("13:30 START 14:00", "21:30 START 22:00") + "END 00:30")["end"], "24:30")
 
 
+    def test_when_the_group_itself_goes_on_is_not_another_show(self):
+        found = parse_post("KRACK ✖演出情报✖\n➤12月25日 成都 勝义場 2026.12.25 网页链接\n演出地址:天府红7F胜记冰室\nLive时间:21:15-21:35\n\n➤12月26-27日 成都 糖分补充企划VOL.36&37成都特别场网页链接\n"
+                           "演出地址:麓湖水上剧场\nLive时间:\n12.26 15:45-16:00\n12.27 16:15-16:30\n特典时间:平特17:00 + 终特\n服装:\n12.26 黑哥特\n12.27 公式服3.0", dt.datetime(2026, 12, 26, 4, 31))
+        self.assertEqual([(e["date"], e["title"]) for e in found if e["date"] > "2026-12-25"], [("2026-12-26", "糖分补充企划VOL.36&37成都特别场"), ("2026-12-27", "糖分补充企划VOL.36&37成都特别场")])
+
+
 if __name__ == "__main__":
     unittest.main()

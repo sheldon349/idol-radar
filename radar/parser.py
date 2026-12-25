@@ -592,6 +592,8 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
                 and (_SHOW_WORD.search(b[1]) or b[0][0] == "【" and not _SHOW_WORD.search(tail[b.end():b.end() + 12]))), None)
     if own:
         return clean_title(own)  # 「1.9(六) 广州·喜邻里【MINERAL Vol.30】OPEN 18:50」一行一场
+    if len(cut := re.sub(r"^(?:%s)\s+|\s*网页链接\s*$" % "|".join(CITIES), "", tail)) >= 4 and _SHOW_WORD.search(cut):
+        tail = cut
     if len(tail) >= 4 and _SHOW_WORD.search(tail) and not _HALL.fullmatch(tail) and not _FIELD_LINE.search(tail) and not re.search(r"阵容|发布|公布|支持|感谢|期待", tail):
         return clean_title(tail[:60])
     above = before[::-1]
@@ -759,6 +761,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     pages, spots = [u for u in links or [] if "showstart" in u], [m.start() for m in re.finditer("网页链接", text)]
     spots = list(zip(spots, links or [])) if len(spots) == len(links or []) else []  # 正文里第几个「网页链接」就是第几个外链
     out: dict[tuple, dict] = {}
+    clear: dict[str, set] = {}  # 哪天的哪一段，自己写了演出名和场地
     mini = keep_schedule and len(distinct) == 1 and not _SCHEDULE.search(title)
     whole_first = len(blocks) > 1 and blocks[0][2] and find_venue(blocks[0][1]) and re.search(_TIME, blocks[0][1])
     for day, block, on in blocks:
@@ -810,6 +813,10 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             shared = len(pages) == 1 and not any(text.find(blocks[0][1]) <= p < text.rfind(last) for p, _ in spots)
             e["ticket_url"] = mine[0] if mine else pages[0] if shared else None
         key = (e["date"], e["day"], e["start"])
+        if len(blocks) > 1 and not day and name and find_venue(block):
+            clear.setdefault(e["date"], set()).add(key)
+        elif len(blocks) > 1 and not day and not name and not find_venue(block) and not o and clear.get(e["date"]):
+            continue  # 「Live时间: 12.26 15:45-16:00」是上面那场里自己几点上台，不是又一场
         e["end"] = find_end(block if len(blocks) > 1 else text, s or o)
         out.setdefault(key, e)
     timed = {(e["date"], e["day"], e["title"]) for e in out.values() if e["start"] or e["open"]}

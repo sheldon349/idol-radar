@@ -11,6 +11,8 @@
 :root{color-scheme:light dark;--bg:#fff6fa;--card:#fff;--ink:#54284c;--soft:#8b6484;--line:#f6d9e8;--fill:#ffeaf3;--pink:#ff5c98;--pinkt:#d02468;--plum:#54284c;
 --sky1:#ffc3da;--sky2:#dccbff;--cute:Kuaile,"Yuanti SC",ui-rounded,"PingFang SC",sans-serif}
 @media(prefers-color-scheme:dark){:root{--bg:#221530;--card:#33224a;--ink:#fdeef8;--soft:#cbaed6;--line:#4d3767;--fill:#432f5c;--pinkt:#ff9dc4;--sky1:#4a2a63;--sky2:#2c1c45}}
+/* 场次页是关了灯的现场，不跟着手机的深浅色变 */
+:root.night{color-scheme:dark;--bg:#261238;--card:#3a2151;--ink:#fff;--soft:#d3b7e4;--line:#4c2f68;--fill:#5b3a78;--pinkt:#ff9dc4}
 *{box-sizing:border-box;min-width:0}
 [hidden],html[data-cloud] .lo,html:not([data-cloud]) .cl{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 ui-rounded,"SF Pro Rounded","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
@@ -34,18 +36,20 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 0 4px}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--c,var(--line));white-space:nowrap}.cities .more{color:var(--pinkt);font-weight:700}
 .chips [aria-pressed=true],.cities [aria-pressed=true]{background:var(--c,var(--pink));border-color:var(--c,var(--pink));color:#3a0f2a;font-weight:700}
 .date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg)}.date small{font-size:17px;color:var(--soft)}
-.tk{display:grid;grid-template-columns:104px 1fr;gap:0 13px;background:var(--card);border-radius:22px;padding:10px;margin-bottom:12px;box-shadow:0 3px 0 var(--line);position:relative}
+.tk{display:flex;align-items:center;position:relative;margin-bottom:14px}
+.tk .ph{flex:none;align-self:stretch;width:82px;min-height:102px;aspect-ratio:auto;border:5px solid #fff;border-radius:28px 13px 13px 28px;z-index:1}
+.tu{width:calc((100% - 79px)*var(--w));margin:7px 0 7px -3px;min-height:84px;padding:9px 20px 9px 17px;border-radius:0 44px 44px 0;background:linear-gradient(rgb(255 255 255/.55),rgb(255 255 255/0) 42%),var(--c);color:#3a0f2a;display:flex;flex-direction:column;justify-content:center;gap:3px;position:relative}
+.live .tu{box-shadow:0 0 20px 3px var(--g),0 0 56px 8px var(--g)}
 .ph{display:grid;place-items:center;aspect-ratio:3/4;border-radius:14px;background:var(--c);overflow:hidden;position:relative}.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ph svg{width:36%;fill:#fff;opacity:.75}
-.in{display:flex;flex-direction:column;gap:4px;padding:2px 0}
-.hm{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center;margin:0;padding-right:38px;min-height:26px;color:var(--pinkt);font-weight:700;font-size:17px;line-height:1.3}
+.hm{display:flex;gap:8px;align-items:center;margin:0;font-size:13px;line-height:1.3;font-weight:700}.hm time{flex:none;font:400 24px/1 var(--cute)}
 .tag{font-size:12px;font-weight:700;line-height:20px;border-radius:10px;padding:0 8px;background:#ffe27a;color:var(--plum);white-space:nowrap}
 .tag.t{background:#c9f1e2}.tag.tt{background:#e4d9ff}.tag.bad{background:var(--ink);color:var(--card)}
-.in h2,.hd h3{font-size:17px;line-height:1.35;margin:0;font-weight:700;overflow-wrap:anywhere}
-.in h2 button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:0;padding:0;border-radius:0;background:none;text-align:left;-webkit-tap-highlight-color:transparent}.in h2 button:after{content:"";position:absolute;inset:0;border-radius:22px}.in h2 button:focus-visible{outline:0}.in h2 button:focus-visible:after{outline:3px solid var(--pinkt)}
-.star{flex:none;width:44px;padding:0;background:none;display:grid;place-items:center}.tk .star{position:absolute;top:3px;right:3px;z-index:1}
-.star svg{width:24px;fill:none;stroke:var(--soft);stroke-width:2}.star[aria-pressed=true] svg{fill:var(--pink);stroke:var(--pink)}
-.meta{margin:0;font-size:14px;line-height:1.45;color:var(--soft);overflow-wrap:anywhere}.meta b{color:var(--pinkt)}
-.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who{display:flex;gap:5px;margin:2px 0 0;font-size:12px;line-height:22px}.who span{min-width:0;background:var(--fill);border-radius:11px;padding:0 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who .more{flex:none}.fav{background:var(--pink)!important;color:#3a0f2a;font-weight:700}
+.tu h2,.hd h3{font-size:16px;line-height:1.35;margin:0;font-weight:700;overflow-wrap:anywhere}
+.tu h2 button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:0;padding:0;border-radius:0;background:none;text-align:left;-webkit-tap-highlight-color:transparent}.tu h2 button:after{content:"";position:absolute;inset:0 0 0 -79px;border-radius:28px 44px 44px 28px}.tu h2 button:focus-visible{outline:0}.tu h2 button:focus-visible:after{outline:3px solid var(--pinkt);outline-offset:3px}
+.star{flex:none;width:44px;padding:0;background:none;display:grid;place-items:center}.tu .star{position:absolute;top:calc(50% - 30px);right:5px;z-index:1}.tu .hm,.tu h2{padding-right:27px}
+.star svg{width:24px;fill:none;stroke:var(--soft);stroke-width:2}.star[aria-pressed=true] svg{fill:var(--pink);stroke:var(--pink)}.tu .star svg{stroke:#3a0f2a;stroke-opacity:.5}.tu .star[aria-pressed=true] svg{fill:#e0246f;stroke:#fff;stroke-opacity:1}
+.meta{display:flex;gap:9px;margin:0;font-size:13px;line-height:1.4}.meta span{flex:none}.meta .one{flex:0 1 auto}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fav{background:var(--pink)!important;color:#3a0f2a;font-weight:700}
 .off h2,.off h3{text-decoration:line-through}
 .hero2{display:block;width:100%;padding:0;border-radius:18px;background:var(--fill);min-height:0;overflow:hidden}.hero2 img{display:block;margin:auto;max-width:100%;max-height:min(46vh,420px)}
 .hd{display:flex;gap:6px;align-items:start;justify-content:space-between;margin:14px 4px 6px}.hd h3{font-size:20px}.hd .tag{margin-right:6px;display:inline-block;vertical-align:3px}.hd .star{margin:-8px -6px 0 0}
@@ -94,7 +98,10 @@ textarea{min-height:130px;resize:vertical}
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(440px,calc(100% - 28px));background:var(--card);border-radius:34px;display:flex;padding:6px;box-shadow:0 4px 0 var(--line),0 10px 30px rgb(84 40 76/.22);z-index:5}
 nav button{flex:1;height:56px;background:none;border-radius:28px;color:var(--soft);font-size:13px;padding:0;display:grid;place-content:center;justify-items:center;line-height:1.3}
 nav svg{width:24px;height:24px;fill:currentColor}
-nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:700}
+nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:700;position:relative;isolation:isolate}
+nav [aria-current=page]:before,nav [aria-current=page]:after{content:"";position:absolute;top:-4px;left:20px;width:15px;height:15px;background:inherit;border-radius:5px 7px 3px 7px;transform:rotate(45deg) skew(8deg,8deg);z-index:-1}nav [aria-current=page]:after{left:auto;right:20px}
+.night header{background:radial-gradient(95% 100% at 50% 0,#6d3d8e,var(--bg))}.night .crowd,.night #again{display:none}.night .hero{grid-template-columns:1fr 98px}.night h1{font-size:34px}.night .cat{width:98px;margin-bottom:4px}.night #sheet{--bg:#321b4a}.night #list .date{background:linear-gradient(var(--bg) 72%,rgb(38 18 56/0));margin-bottom:0;padding-bottom:14px}
+.night .say{background:none;padding:0;margin-bottom:6px;color:#e4d0f0}.night .say:after{content:none}.night nav{box-shadow:0 10px 30px rgb(0 0 0/.45)}
 #toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:6}
 .empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
 @media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}h1{font-size:54px}.say{font-size:16px}}
@@ -192,21 +199,28 @@ const wbo=u=>/iPhone|iPad|iPod|Android/.test(navigator.userAgent)?String(u||'').
 // 这场演出的那条微博：先看主催发的，再看团体的；同一方发了几条，用最新的
 function postOf(e){for(const k of ['主催','团体','微博','场地','揭示板']){const s=e.sources.filter(s=>s.kind===k&&/weibo\.com\/\d{5,}\/\w/.test(s.url)).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')))[0];if(s)return s}}
 const BAD={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'},heart='<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#heart"/></svg>';
-const ph=(e,more='')=>`<div class="ph" style="--c:${hue(e.city||hostOf(e))}">${heart}${e.pic?`<img src="p/${e.pic}.jpg" alt="" loading="lazy" decoding="async">`:''}${more}</div>`;
+const ph=(e,more='',c=hue(e.city||hostOf(e)))=>`<div class="ph" style="--c:${c}">${heart}${e.pic?`<img src="p/${e.pic}.jpg" alt="" loading="lazy" decoding="async">`:''}${more}</div>`;
 const star=e=>`<button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button>`;
 const when=e=>{const s=span(e);return s?hm(s[0])+(s[2]?' – '+hm(s[1]):''):''},onDay=t=>`${esc(t.slice(5,10).replace('-','.'))} ${esc(t.slice(11,16))}`;
 const spot=e=>e.city?String(e.venue||'').replace(new RegExp(`^${e.city}(市|[·・\\s-]+)+`),''):e.venue;
+// 列表里只写场馆叫什么，门牌号点开再看
+const hall=e=>{const F=/^(?:负|地下|[A-Za-z]?\d)?\S{0,2}[层楼F]$/;let v=String(spot(e)||'').trim(),m;if(e.city)v=v.replace(new RegExp(`^.{0,4}?${e.city}市\\s*|^${e.city}\\s*(?=\\S{3})`),'')||v;
+  if(m=v.match(/【(.+?)】/)||v.match(/^(.{2,}?[)）]|.{2,}?(?=[\s（(\/·]))[\s（(\/·]*(?:[^\s（(\/·]{2,3}市)?[^\s（(\/·]{1,6}[区县]\S*?(?:路|街|道|巷|广场|\d)/))return m[1];
+  v=v.replace(/^[^\s\d]{1,6}?[区县]\s*(?=.{2})/,'');const w=v.replace(/^\S*?[路街道巷]\s?[\d一二三四五六七八九十-]+\s?号(?!馆)\s*/,'');if(w&&!F.test(w))v=w;
+  m=v.match(/(?:[层楼F]|^[bB]\d)(?:\d+\s+|\s*)(\S.*?(?:剧场|[Ll][Ii][Vv][Ee]|馆|空间|俱乐部|公园|小镇|厂|现场).*)$/);return m?m[1]:v};
 const isFree=e=>(e.tags||[]).includes('免费')&&!e.prices.length&&!e.sale_at,full=e=>e.title+(e.day?' '+e.day:'');
 const isNew=e=>nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
 const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:isNew(e)?'<span class="tag">新</span>':'';const tags=e=>mark1(e)+(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('');
-// 列表里的一张：海报、几点、叫什么、在哪、多少钱、有谁。点开看全部
-const long=s=>[...s].reduce((n,c)=>n+(c>'\u2e7f'?12:7),18);  // 团名大概占多宽，两个放得下才放两个
+// 列表里的一场是一根荧光棒：海报是握把，演得越久灯管越长，正在演的会发光
+const clock=e=>(nowMs()+288e5-utc(e.date))/6e4;
+const stage1=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))].join('、');
 function card(e){
-  const fav=new Set(S.config.groups.map(norm)),p=e.prices[0],who=[...e.lineup].sort((a,b)=>fav.has(norm(b))-fav.has(norm(a))),w=when(e),k=who[1]&&long(who[0])+long(who[1])>165?1:2;
-  const cost=[p?`${p.name} ${p.price}`:isFree(e)&&'免费',e.sale_at&&!onSale(e)?`<b>${onDay(e.sale_at)} 开票</b>`:p&&onSale(e)&&!BAD[e.status]&&'已开票'].filter(Boolean).map(x=>x[0]==='<'?x:esc(x)).join(' · '),place=[city?'':e.city,spot(e)].filter(Boolean).join(' · ');
-  return `<article class="tk ${e.status==='cancelled'?'off':''}">${ph(e)}<div class="in"><p class="hm">${w?`<span>${w}</span>`:''}${e.tt?'<span class="tag tt">TT</span>':''}${mark1(e)}</p>
-  <h2><button data-pick="${e.id}">${esc(full(e))}</button></h2>${place?`<p class="meta one">${esc(place)}</p>`:''}${cost?`<p class="meta">${cost}</p>`:''}
-  ${who.length?`<p class="who">${who.slice(0,k).map(n=>`<span class="${fav.has(norm(n))?'fav':''}">${esc(n)}</span>`).join('')}${who.length>k?`<span class="more">+${who.length-k}</span>`:''}</p>`:''}</div>${star(e)}</article>`}
+  const fav=new Set(S.config.groups.map(norm)),p=[...e.prices].sort((a,b)=>a.price-b.price)[0],s=span(e),m=clock(e),bad=BAD[e.status],on=s&&m>=s[0]&&m<s[1]&&!/^(cancelled|postponed)$/.test(e.status),love=e.lineup.filter(n=>fav.has(norm(n))),c=hue(hostOf(e));
+  const cost=[p?/VIP|优先/i.test(p.name)?`${p.name} ${p.price}`:`${p.price} 元${e.prices[1]||/起/.test(p.name)?'起':''}`:isFree(e)&&'免费',e.sale_at&&!onSale(e)?`${onDay(e.sale_at)} 开票`:p&&onSale(e)&&!bad&&'已开票'].filter(Boolean),place=[city?'':e.city,hall(e)].filter(Boolean).join(' '),long=s?Math.min(1,Math.max(0,s[1]-s[0]-90)/420):0;
+  const now=on?`<span class="one">正在演出 ${esc(stage1(e))}</span>`:s&&s[2]&&m>=s[1]?'<span>已结束</span>':(e.tt?'<span class="tag tt">TT</span>':'')+(love.length?`<span class="tag fav one">${esc(love.join('、'))}</span>`:'');
+  const top=(s?`<time>${hm(s[0])}</time>`:'')+(bad?'':now)+mark1(e);
+  return `<article class="tk ${on?'live':''} ${e.status==='cancelled'?'off':''}" style="--c:${c};--g:${c}88;--w:${(.88+.12*long).toFixed(3)}">${ph(e,'',c)}<div class="tu">${top?`<p class="hm">${top}</p>`:''}
+  <h2><button data-pick="${e.id}">${esc(full(e))}</button></h2>${place||cost.length?`<p class="meta">${place?`<span class="one">${esc(place)}</span>`:''}${cost.map(x=>`<span>${esc(x)}</span>`).join('')}</p>`:''}${star(e)}</div></article>`}
 const ICON={clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',pin:'<path d="M12 21c-5-5-7-8-7-11a7 7 0 0 1 14 0c0 3-2 6-7 11z"/><circle cx="12" cy="10" r="2.500"/>',cash:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 7v2m0 2v2m0 2v2"/>'};
 const fact=(i,h)=>h?`<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[i]}</svg><div>${h}</div></li>`:'';
 let tab='tt';
@@ -297,8 +311,8 @@ const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort(
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
   if(mad)return;
-  const h=Object.values(S.health),ok=lastOk(),bad=h.filter(x=>!x.ok).length,zz=slept();
-  $('status').textContent=nowMs()-got>6e5?'上次叼回来的都在这里，本喵去看看有没有新的喵～':[`本喵盯着 ${S.config.accounts.length} 个账号`,zz||(ok?`${ago(nowMs()-T(ok))}前刚巡逻完`:'正要出门巡逻'),!zz&&S.delay!=null&&`新场次一般 ${ago(S.delay*1e3)}就叼回来`,bad&&`有 ${bad} 个地方信号弱弱的，等下再去看看`].filter(Boolean).join('，')+'喵～';
+  const h=Object.values(S.health),ok=lastOk(),bad=h.filter(x=>!x.ok).length,zz=slept(),brief=view==='events';
+  $('status').textContent=nowMs()-got>6e5?'上次叼回来的都在这里，本喵去看看有没有新的喵～':[!brief&&`本喵盯着 ${S.config.accounts.length} 个账号`,zz||(ok?`${ago(nowMs()-T(ok))}前刚巡逻完`:'正要出门巡逻'),!brief&&!zz&&S.delay!=null&&`新场次一般 ${ago(S.delay*1e3)}就叼回来`,bad&&`有 ${bad} 个地方信号弱弱的，等下再去看看`].filter(Boolean).join('，')+'喵～';
   drawNext()}
 function drawNext(){
   const till=e=>T(e.sale_at)-nowMs(),q=S.events.filter(e=>e.sale_at&&till(e)>-6e5&&e.status!=='cancelled'&&(!city||(e.city||e.home)===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1);
@@ -328,7 +342,7 @@ function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>
   if(k){const b=document.querySelector(`[data-day="${k.dataset.day}"]`);if(b&&view==='week')scrollBy(0,b.getBoundingClientRect().top-y)}
   if(on)for(const [i,r] of c){const b=document.querySelector(`#list [data-star="${i}"]`);if(b){const d=b.closest('article').getBoundingClientRect().top-r.top;if(d)scrollBy(0,d);break}}}
 function draw(){drawHead();if(view==='events'||view==='week')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
-const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;if(pick)shut();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
+const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;document.documentElement.classList.toggle('night',v==='events');document.querySelector('[name=theme-color]').content=v==='events'?'#5f357d':'#ffc3da';if(pick)shut();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
 let later;
 async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(first&&back.pick){pick=back.pick;shade(true);drawSheet()}if(!old&&due()){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说

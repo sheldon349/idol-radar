@@ -11,11 +11,14 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
+from .parser import CITIES, norm_name
 from .tt import fit, match, read_tables
 
 log = logging.getLogger("radar")
@@ -42,31 +45,94 @@ def notes(store, pid: str) -> dict | None:
     return n if n and n.get("v") == READER else None
 
 
-def dates(n: dict) -> set[tuple[int, int]]:
-    return {tuple(d) for d in n.get("dates") or []}
+def words(n: dict | None) -> list[str] | None:
+    """图上写的字，一行一条；读过、但那时候没把字留下来的是 None。"""
+    return None if not n else n["text"] if "text" in n else [r[1] for r in n["rows"]] if n.get("rows") else None
+
+
+_MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+_DAY = re.compile(r"(?<![\d:.¥¥])(?:(?:20)?\d\d ?[./年-] ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?=\d{1,2}:\d\d|(?![\d:]|\.\d| ?元))[日号]?"
+                  r"(?:\s*([-~–—至到&、/+])\s*(?:(\d{1,2}) ?[./月] ?)?(\d{1,2})(?![\d:]|\.\d))?")
+_SOLID = re.compile(r"(?<!\d)20\d\d(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?!\d)|(?<!\d)(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?=\W{0,2}(?:mon|tue|wed|thu|fri|sat|sun|周|星期))", re.I)
+_WORD = re.compile(r"\b(%s)[a-z]{0,6}[. ]{0,2}(3[01]|[12]\d|0?[1-9])(?![\d:])|(?<!\d)(3[01]|[12]\d|0?[1-9])(?:st|nd|rd|th)?[. ]{0,2}(%s)" % (("|".join(_MON),) * 2), re.I)
+
+
+def find_days(lines: list[str]) -> set[tuple[int, int]]:
+    """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
+    out = set()
+    for s in (unicodedata.normalize("NFKC", x) for x in lines):
+        for m in _DAY.finditer(s):
+            a, b = int(m[1]), int(m[2])
+            if m[3]:
+                c, d = int(m[4] or a), int(m[5])
+                if d > 31 or c > 12 or not 0 < (c - a) % 12 * 30 + d - b <= 12:
+                    if m[3] in "-~–—" and m[4]:
+                        continue  # 「11.30-11.50」是几点到几点
+                else:
+                    out |= {(a, x) for x in range(b, d + 1)} if c == a and m[3] not in "&、/+" else {(c, d)}
+            out.add((a, b))
+        out |= {(int(m[1] or m[3]), int(m[2] or m[4])) for m in _SOLID.finditer(s)}
+        out |= {(_MON[(m[1] or m[4]).lower()], int(m[2] or m[3])) for m in _WORD.finditer(s)}
+    return out
 
 
 def digest(rows: list, size: list) -> dict:
-    """只留用得上的：有时间表的留下整张图的字，别的只记日期。"""
-    tables = read_tables(rows, size)
-    found = sorted({(int(m[1]), int(m[2])) for r in rows for m in re.finditer(r"(?<![\d:.])(?:20\d\d ?[./年-] ?)?(1[0-2]|0?[1-9]) ?[./月] ?(3[01]|[12]\d|0?[1-9])(?![\d:])", r[1])})
-    return {"v": READER, "dates": found, "size": size, **({"rows": rows} if tables else {})}
+    """有时间表的留下整张图的字和位置，别的只留字。"""
+    tables, text = read_tables(rows, size), [r[1] for r in rows]
+    return {"v": READER, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150]})}
 
 
 def tables(n: dict | None) -> list[dict]:
     return read_tables(n["rows"], n["size"]) if n and n.get("rows") else []
 
 
-def cover(ev: dict, store) -> str | None:
-    """封面用哪张：写着别的日子的、横着的、时间表都排后面，其余按发的顺序。"""
-    _, m, d = map(int, ev["date"].split("-"))
+_PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七八九十]+[回场届弹周]年?|周年|生日|生诞祭?|诞生|圣诞|跨年|新年|特别|专场|演出|公演|活动|纪念|偶像|地下|拼盘|主催|待公布|名字|"
+                    r"anniversary|birthday|festival|special|oneman|one man|idol|live|mini|party|stage|vol|fes|in" % "|".join(CITIES), re.I)
+_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选")
 
-    def key(p: str) -> tuple:
-        n = notes(store, p) or {}
-        day = dates(n)
-        w, h = n.get("size") or (0, 1)
-        return store.meta(f"pic-try:{p}") == GONE, bool(day) and (m, d) not in day, w > h, any(not t.get("grid") for t in tables(n))
-    return min(of(ev), key=key, default=None)
+
+def _named(title: str, hosts: list[str], text: str) -> bool:
+    """图上写没写这一场的名字。「Live」「生诞祭」「上海」这些谁都写的不算，发帖人自己的名字也不算。"""
+    for h in hosts:
+        title = title.replace(h, " ")
+    bits = re.findall(r"[a-z0-9]{4,}|[^\W\da-z_]{2,}", " ".join(norm_name(x) for x in re.split(r"[\W_]+", _PLAIN.sub(" ", title)) if x))
+    got = total = 0.0
+    seen = re.findall(r"[a-z0-9]{4,}", text)
+    for x in bits:
+        if x.isascii():
+            total += len(x) / 3
+            got += len(x) / 3 * (x in text or any(SequenceMatcher(None, x, y).ratio() >= 0.8 for y in seen if abs(len(x) - len(y)) < 3))
+        else:
+            total += len(x) - 1
+            got += sum(x[i:i + 2] in text for i in range(len(x) - 1))
+    return total > 0 and got >= 0.4 * total
+
+
+def proof(ev: dict, n: dict) -> tuple | None:
+    """图上找得到这一场的日子、名字或者阵容，才算是这一场的图：越小越合适；找不到是 None。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    lines = [re.sub(r"[@@].*", "", unicodedata.normalize("NFKC", x)) for x in words(n) or []]  # 右下角的水印写的是谁发的
+    text, days = norm_name(" ".join(lines)), find_days(lines)
+    acts = [k for a in ev["lineup"] if len(k := norm_name(a)) > 1]
+    here = sum(k in text for k in acts)
+    named = _named(ev["title"], [s["author"] for s in ev["sources"] if s.get("author")], text)
+    many = here >= max(2, min(3, len(acts)))
+    wrong, aside = bool(days) and (m, d) not in days, bool(_ASIDE.search("".join(lines)))
+    there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
+    if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
+        return None
+    return wrong, aside, any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], not (named or many)
+
+
+def cover(ev: dict, store) -> str | None:
+    """封面用哪张：图上写着这一场的才用，时间表和横着的排后面，其余按发的顺序。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    seen = [(p, n) for p in of(ev) if (n := notes(store, p))]
+    good = [(r, i, p) for i, (p, n) in enumerate(seen) if words(n) is not None and (r := proof(ev, n))]
+    if good:
+        return min(good)[2]
+    old = [(any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], i, p) for i, (p, n) in enumerate(seen) if words(n) is None and [m, d] in n["dates"]]
+    return min(old)[3] if old else None  # 字还没留下来的，先看日子对不对
 
 
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
@@ -144,12 +210,13 @@ class Pics:
 
     def unread(self) -> list[str]:
         """还没读过的图，和要放大看却还没有大图的。"""
-        out = []
+        out, old = [], []
         for e in self.order():
             mine = of(e)
             out += [p for p in mine if not notes(self.store, p)]
             out += [p for p in self.shown(e) if not self.large(p).exists()]
-        return [p for p in dict.fromkeys(out) if self.store.meta(f"pic-try:{p}") != GONE]
+            old += [p for p in mine if words(notes(self.store, p)) is None]
+        return [p for p in dict.fromkeys(out + old) if self.store.meta(f"pic-try:{p}") != GONE]
 
     def shown(self, e: dict) -> list[str]:
         c = cover(e, self.store)

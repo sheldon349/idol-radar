@@ -112,22 +112,68 @@ class Shelf(unittest.TestCase):
     def table(self, date="2026.12.26"):
         return [cell(400, 40, date)] + [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-17:{20 * i + 15:02d}") for i in range(3)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, B, C))]
 
+    def says(self, pid, *lines, size=(1000, 1500)):
+        self.learn(pid, [cell(10, 10 + 60 * i, x) for i, x in enumerate(lines)], size)
+
     def test_the_organizers_poster_comes_first(self):
         self.assertEqual(pics.of(self.events[0]), [self.a, self.b, self.c])
+        self.assertIsNone(pics.cover(self.events[0], self.store))  # 图上写了什么还不知道
+        for p in (self.a, self.b, self.c):
+            self.says(p, "2026.12.26")
         self.assertEqual(pics.cover(self.events[0], self.store), self.a)
-        self.learn(self.a, self.table())  # 时间表不当封面
+        self.learn(self.a, self.table())  # 时间表排在海报后面
         self.assertEqual(pics.cover(self.events[0], self.store), self.b)
-        self.learn(self.b, [cell(10, 10, "2026.12.27")])  # 别的日子
+        self.says(self.b, "2026.12.27")  # 别的日子
         self.assertEqual(pics.cover(self.events[0], self.store), self.c)
+
+    def test_a_cover_has_to_be_about_this_show(self):
+        def show(title, date="2026-12-26", lineup=(), author="夏至Official", **kw):
+            return event(title=title, date=date, lineup=list(lineup), sources=[{"kind": "主催", "author": author, "url": "u", "pics": [self.a]}], **kw)
+        table = [
+            (show("夏至 主催演出(名字待公布)"), ["音乐唐人馆", "第29", "@夏至Official"], False),  # 上一场的合影
+            (show("惑星VORTEX~定制歌单专场 Special~Oneman Live", "2027-01-07", author="惑星VORTEX"), ["12.23", "2026", "Winter", "2MANLIVE", "@惑星VORTEX"], False),  # 别场的海报
+            (show("梦梦2027生诞祭", "2027-02-20"), ["梦梦", "生日应援拍立得", "贩/卖/开/始"], False),
+            (show("綺麗之花v9", "2026-12-27", ["Dream-Reset", "ECHO", "ReCream", "NoraNeko"]), ["4F平特分布图", "Dream-Reset/ReCream", "ECHO", "NoraNeko"], False),
+            (show("KRACK 演出", lineup=["KRACK"]), ["余弦", "爆爆", "发箍+罩衣", "菠萝"], False),
+            (show("再登楼·第十层"), ["闪光meki", "第十层", "Lace Dream"], True),
+            (show("SPARKLE·未来~SPARKLE 1st Anniversary~", "2026-12-30", author="SPARKLE"), ["mniiversary", "26.12.30@聚一场8号馆"], True),
+            (show("真夜中Wisp 四季巡り", "2026-12-29", author="真夜中ELF_Official", start="19:30", venue="Mask 朝阳区东信商业广场"), ["真夜中ELF二周年念演出", "29", "MASK", "东信商业广场", "OPEN19:15START19:30"], True),
+            (show("THE INFINITE PARADE OF YUMEHANABI"), ["2026.12.26", "VIP", "全员五寸拍立得"], True),
+        ]
+        for ev, lines, good in table:
+            with self.subTest(ev["title"]):
+                self.says(self.a, *lines)
+                self.assertEqual(pics.cover(ev, self.store), self.a if good else None)
+
+    def test_the_seating_plan_comes_after_the_poster(self):
+        self.says(self.a, "2026.12.26", "场地分区", "安静观演区")
+        self.says(self.b, "2026.12.26")
+        self.assertEqual(pics.cover(self.events[0], self.store), self.b)
+
+    def test_days_on_a_picture(self):
+        for text, days in {"2026.12.26": [(12, 26)], "26.12.27": [(12, 27)], "27.01.02": [(1, 2)], "2026 / 12 / 26": [(12, 26)], "20261226": [(12, 26)], "1226(Sat.)": [(12, 26)], "12.2615:00": [(12, 26)],
+                           "2026.12.26.": [(12, 26)], "12月26-27日": [(12, 26), (12, 27)], "12.31-1.2": [(12, 31), (1, 2)], "DEC 26": [(12, 26)], "26 DEC": [(12, 26)], "1/2(六)": [(1, 2)],
+                           "11:30-11:50": [], "11.30-11.50": [], "¥9.9": [], "19.9": [], "特典 12.5元": [], "OPEN 18:30": []}.items():
+            with self.subTest(text):
+                self.assertEqual(pics.find_days([text]), set(days))
+
+    def test_pictures_read_before_the_words_were_kept(self):
+        for p, day in ((self.a, 27), (self.b, 26)):
+            self.store.meta(f"pic:{p}", json.dumps({"v": pics.READER, "dates": [[12, day]], "size": [1000, 1500]}))
+        self.assertEqual(pics.cover(self.events[0], self.store), self.b)  # 先看日子
+        self.assertEqual(self.shelf.unread()[0], self.c)  # 没读过的先读，这些随后重读
+        self.assertEqual(set(self.shelf.unread()), {self.a, self.b, self.c})
 
     def test_odd_picture_names_are_ignored(self):
         self.assertEqual(pics.of(event(sources=[{"kind": "主催", "pics": ["../../etc/passwd", "a b", self.a]}])), [self.a])
 
     def test_covers_are_fetched_once(self):
+        self.says(self.a, "2026.12.26")
         self.assertEqual((self.shelf.covers(), self.shelf.covers()), (1, 0))
         self.assertEqual(self.got, [f"https://wx1.sinaimg.cn/orj360/{self.a}.jpg"])
 
     def test_dress_and_tidy(self):
+        self.says(self.a, "2026.12.26")
         self.shelf.covers()
         self.learn(self.b, self.table())
         self.events[0]["start"] = None
@@ -138,7 +184,7 @@ class Shelf(unittest.TestCase):
         self.store.meta("pic:old123", "{}")
         self.shelf.tidy()
         self.assertEqual([f.name for f in self.shelf.dir.iterdir()], [f"{self.a}.jpg"])
-        self.assertEqual(self.store.meta_keys("pic"), [f"pic:{self.b}"])
+        self.assertEqual(self.store.meta_keys("pic"), [f"pic:{self.a}", f"pic:{self.b}"])
 
     def test_the_same_table_twice_is_one_table(self):
         self.learn(self.a, self.table())

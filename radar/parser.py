@@ -113,10 +113,10 @@ def _more_days(line: str, end: int, d: dt.date) -> list[dt.date]:
 
 
 def _near(month: int, day: int, ref: dt.date) -> dt.date | None:
-    """没写年份：12 月说的「1/2」是明年，1 月初说的「12/31」是刚过去的那天。"""
+    """没写年份：12 月说的「1/2」是明年，1 月初说的「12/31」是刚过去的那天，12 月说的「9/5」也是已经过去的。"""
     for y in (ref.year - 1, ref.year, ref.year + 1):
         try:
-            if (d := dt.date(y, month, day)) >= ref - dt.timedelta(days=60):
+            if (d := dt.date(y, month, day)) >= ref - dt.timedelta(days=150):
                 return d
         except ValueError:
             pass
@@ -552,7 +552,7 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
 # ---------------------------------------------------------------- 整帖解析
 
 STATUS_WORDS = [
-    ("cancelled", re.compile(r"(?:演出|公演|活动|本场|场次)\W{0,4}(?:因故)?(?:取消|中止)|取消(?:公告|通知|本次|本场)|公演中止")),
+    ("cancelled", re.compile(r"(?:演出|公演|活动|本场|场次)\W{0,4}(?:均|都|全部)?(?:因故)?(?:取消|中止)|因故(?:取消|中止)(?!\W*(?:出演|参演|登场|参加))|取消(?:公告|通知|本次|本场)|公演中止")),
     ("postponed", re.compile(r"延期|改期|时间(?:变更|调整)|场地(?:变更|调整)|变更(?:公告|通知)")),
     ("soldout", re.compile(r"售罄|SOLD\s*OUT|完售", re.I)),
 ]
@@ -632,11 +632,11 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     labelled = any(re.search(r"(?:日期|时间|date|[⏰🗓📅📆🕐-🕧])\ufe0f?\s*[:|]?\s*$", text[:p][-8:], re.I) for p, _ in dates)
     if _signals(text) + (after_date and not any(find_times(text))) + max(_first_word(text), labelled and bool(_SHOW_WORD.search(find_title(text)))) < 2:
         return []
-    if _REPORT.search(text) and _signals(text) < 3 or not keep_schedule and re.search(r"个人应援|无料领取", text):
+    if _REPORT.search(text) and _signals(text) < 3 or not keep_schedule and re.search(r"个人应援|无料领取|行程记录", text):
         return []  # 返图、粉丝发的应援帖，里面的时间不是演出时间
 
     title = find_title(text)
-    if _GOODS.search(title):
+    if _GOODS.search(title) or re.search(r"摄影(?:活动|大赛|比赛|征集)|作品征集|征稿", title):
         return []
     if not keep_schedule and (_SCHEDULE.search(title) or _SCHEDULE.search(next((l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)), ""))):
         return []  # 团体的行程汇总：每一场都有主催自己的帖子，按「本周行程」入库只会造出假场次
@@ -684,6 +684,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         """这一天自己写了就用自己的；没写就看开头和结尾共用的部分，不拿前一天的来充数。"""
         return fn(block) or fn(head) or (fn(last) if last else None)
 
+    pages, spots = [u for u in links or [] if "showstart" in u], [m.start() for m in re.finditer("网页链接", text)]
+    spots = list(zip(spots, links or [])) if len(spots) == len(links or []) else []  # 正文里第几个「网页链接」就是第几个外链
     out: dict[tuple, dict] = {}
     mini = keep_schedule and len(distinct) == 1 and not _SCHEDULE.search(title)
     for day, block, on in blocks:
@@ -692,6 +694,9 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             continue
         o, s = find_times(block, mini)
         whole = text if len(blocks) == 1 or day else text[max(0, text.find(block)):]  # 前一天的时间不能套到后一天
+        if tbd := re.search(r"(?m)^\W*(?:演出|公演|活动|开演)?时间\s*[:|]?\s*(?:待定|待公布|待通知|未定|tb[ac])", block, re.I):
+            whole = block[:tbd.start()]  # 这一场写了「待定」，就不去别处找时间
+            o, s = find_times(whole, mini)
         go, gs = find_times(whole, mini)
         if not (o or s or go or gs):  # 「2027年1月2日(周六) 14:00」
             pos = next((p for p, d in find_event_dates(block, ref) if d == ds[0]), 0)
@@ -716,10 +721,24 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
                  city=city or city_hint or None, tags=["免费"] if _FREE.search(block) and all("VIP" in x["name"] for x in find_prices(block)) else [])
         if (e["sale_at"] or "")[:10] > e["date"]:
             e["sale_at"] = None
+        if len(blocks) > 1:  # 只有这一天取消、售罄的，不算到别的天头上；写在开头、结尾单独一行的，和「两天均…」，才是说每一天
+            both = [head, "\n".join(l for l in text.split("\n") if re.search(r"均|全部|所有|以上|[两各][天日场]", l)),
+                    "\n".join(l for l in last.split("\n")[1:] if not re.search(r"本场|本日|当日|此场", l) and not find_prices(l))]
+            both = ["\n".join(l for l in x.split("\n") if not city or city in l or not any(c in l for c in CITIES)) for x in both]  # 「上海站取消」不算到广州头上
+            e["status"] = find_status(block) or next(filter(None, map(find_status, both)), None)
+        if len(blocks) > 1 and pages:  # 购票页写在哪一场下面就是哪一场的；只有一个、又写在开头或结尾的，是几天共用
+            lo = text.find(block)
+            mine = [u for p, u in spots if lo <= p < lo + len(block) and u in pages]
+            shared = len(pages) == 1 and not any(text.find(blocks[0][1]) <= p < text.rfind(last) for p, _ in spots)
+            e["ticket_url"] = mine[0] if mine else pages[0] if shared else None
         key = (e["date"], e["day"], e["start"])
         out.setdefault(key, e)
     timed = {(e["date"], e["day"], e["title"]) for e in out.values() if e["start"] or e["open"]}
-    return [e for e in out.values() if e["start"] or e["open"] or (e["date"], e["day"], e["title"]) not in timed]
+    done = [e for e in out.values() if e["start"] or e["open"] or (e["date"], e["day"], e["title"]) not in timed]
+    if len(done) == len(pages) > 1:  # 一场一个购票页，按顺序配
+        for e, u in zip(done, pages):
+            e["ticket_url"] = u
+    return done
 
 
 _PLAN_LINE = re.compile(r"^\W*(\d{1,2})[./](\d{1,2})\s+(" + "|".join(CITIES) + r")\s*[·・]\s*([^\n]*)$", re.M)
@@ -926,11 +945,14 @@ def _part(t: str) -> int | None:
     return m and m.lastindex
 
 
+_COMMON = re.compile(r"(?:idols?|live|fes|stars?|project|studio|media|music|entertainment|production|party|more)+|偶像|偶像团体|动漫展")  # 账号名里的这些词谁都用
+
+
 def _names_in(e: dict, title: str) -> bool:
     """专场：一边只写了团体名或主办名，另一边的演出名里正好有它。"""
     by = [s["author"] for s in e.get("sources") or [] if s["kind"] in ("主催", "团体")]
     who = [n for x in by for n in re.split(r"[_\s]|official", x, flags=re.I)] + (e["lineup"] if len(e["lineup"]) <= 2 else [])
-    return any(len(n) >= 4 and n in title for n in map(norm_name, who))
+    return any(len(n) >= 4 and n in title and not _COMMON.fullmatch(n) for n in map(norm_name, who))
 
 
 def same_event(a: dict, b: dict) -> bool:

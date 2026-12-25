@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "开场时间", "venue": "场地", "status": "状态"}
 
 
+def hall(v: str) -> str:
+    """场地名里去掉城市和「Livehouse、号馆、店」，好对上不同写法。"""
+    return re.sub(r"livehouse|live|广州市?|号?馆|店", "", norm_name(v))
+
+
 def rank(src: dict) -> int:
     """谁说的更准：主办方自己和秀动，高过转述。"""
     return 2 if src["kind"] in ("主催", "秀动") else 1
@@ -134,6 +139,12 @@ class Store:
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
                 continue
+            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and not re.search("店|馆", b)):
+                old[k] = max(a, b, key=len)  # 一个地方的两种写法，不算变更，留写得细的；新写明是哪家店、哪个馆的照报
+                continue
+            if k == "sale_at" and b <= now().isoformat():
+                old[k] = b  # 已经开票了，不用再说开票时间
+                continue
             if k == "status" and src["kind"] not in ("主催", "团体", "秀动") and not same_author:
                 continue
             old[k] = b
@@ -175,6 +186,7 @@ class Store:
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
         if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来
             a.update(redated=True, detail_url=b.get("detail_url"))
+        a["said"] = a.get("said") or b.get("said")
         a["starred"], a["told"] = bool(a.get("starred") or b.get("starred")), bool(a.get("told") or b.get("told"))
         a["was"] = [*(a.get("was") or []), *(b.get("was") or []), f"{b['id']}|{b['first_seen']}"]  # 网页上的收藏按这个认
         self.patch(a["id"], **{k: v for k, v in a.items() if k not in ("id", "first_seen", "updated")})

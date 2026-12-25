@@ -355,6 +355,59 @@ class Flow(unittest.TestCase):
         e.ingest_post(plan, "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events() if x["city"] == GZ], ["岁末 LIVE", "VERGE · 永昼Eternal Oneman", "永昼Eternal 新年 LIVE"])
 
+    def _two(self, first, second, kind="主催", kind2=None, **kw):
+        """先看到一条、推过，再看到第二条。返回第二条推了什么，和最后的场次。"""
+        e = eng(); a = dict(author="眠梦莉丝IDOLworks", id="wb:1:0", url="https://weibo.com/9/A")
+        e.ingest_post(post(text=first, **a), kind); e.flush(); e.out.clear()
+        late = kw.pop("silent", False); e.ingest_post(post(text=second, **{**a, "id": "wb:1:1", **kw}), kind2 or kind, silent=late); e.catch_up(); e.flush()
+        return [t for t, *_ in e.out], e.store.events()
+
+    def test_edits_of_the_same_post(self):
+        """原帖改日期、后来才定名字、补了详情帖、换了场地写法，都还是那一场。"""
+        a = show("霜降之夜 Vol.3", D(9)); early = f"【一月主催公演 预告】\n{D(9):%Y年%m月%d日}\n地点:广州SD Livehouse\n预售票:58元"; full = show("霜降之夜 Vol.3", D(9), city="广州SD Livehouse 南馆"); b = dict(id="wb:2:0", url="https://weibo.com/9/B")
+        for first, second, kw, head, name in ((a, show("霜降之夜 Vol.3", D(16)).replace("12:30", "17:30").replace("13:00", "18:00"), {}, "日期｜", "霜降之夜 Vol.3"), (early, full, {}, "演出名｜", "霜降之夜 Vol.3"), (early, full, b, "演出名｜", "霜降之夜 Vol.3"),
+                                              (show("霜降之夜", D(9), city="Mao Livehouse(中大二店)"), show("霜降之夜", D(9), city="广州Mao Livehouse(中大二号馆)"), b, None, "霜降之夜")):
+            out, ev = self._two(first, second, **kw)
+            self.assertEqual([x["title"] for x in ev], [name], second); self.assertEqual([t[:len(head or "")] for t in out], [head] if head else [], second)
+        out, ev = self._two(a, show("霜降之夜 Vol.4", D(16))); self.assertEqual([x["title"] for x in ev], ["霜降之夜 Vol.3", "霜降之夜 Vol.4"]); self.assertTrue(out[0].startswith("新场次"))
+        out, ev = self._two(a, f"【霜降之夜 Vol.3】\n日期:{D(9):%Y年%m月%d日}\n地点:广州MAO\n演出时间:15:30\n预售票:58元", kind2="团体", author="Rever_Official", id="wb:3:0", url="https://weibo.com/8/C")
+        self.assertEqual((out, len(ev), ev[0]["start"]), ([], 1, "13:00"))
+
+    def test_cancellations(self):
+        """说过的场次取消了，多晚看到都要说；只是其中一位不来、别的场取消，不算这场取消。"""
+        a = show("霜降之夜 Vol.3", D(9)); d = f"{D(9).month}月{D(9).day}日"; b = dict(id="wb:2:0", url="https://weibo.com/9/B")
+        for text, kw in ((a.replace("【霜降", "【演出取消】【霜降"), {}), (f"【取消公告】非常抱歉,原定{d}举办的「霜降之夜 Vol.3」因故取消,将全额退款", b)):
+            for silent in (False, True):
+                out, (x,) = self._two(a, text, silent=silent, **kw); self.assertEqual((x["status"], [t[:3] for t in out]), ("cancelled", ["状态｜"]), text)
+        for text in (f"【取消公告】{d}「霜降之夜 Vol.3」甲星因身体原因取消出演,由乙星代替,演出照常进行", f"原定{D(3).month}月{D(3).day}日举办的「秋分之夜」因故取消,可凭票参加{d}「霜降之夜 Vol.3」"):
+            out, (x,) = self._two(a, text, **b); self.assertIsNone(x["status"]); self.assertEqual(len(out), 1)
+        e = eng(); e.ingest_post(post(text=a + "\n因故演出取消", author="眠梦莉丝IDOLworks"), "主催"); e.flush(); self.assertTrue(e.out[0][0].startswith("状态｜")); self.assertIn("取消", e.out[0][1])
+
+    def test_failed_full_text_is_read_again(self):
+        """长文没取到全文：下轮再取，不能就此漏掉；同一句原话也只转一次。"""
+        e = eng(); wb = mock.Mock(); full = show("霜降之夜 Vol.3", D(9)); p = {**post(text="【霜降之夜 Vol.3】情报公开! ...全文", author="眠梦莉丝IDOLworks", id="wb:5:0", url="https://weibo.com/9/L"), "long": True}
+        q = {**p, "id": "wb:6:0", "url": "https://weibo.com/9/M", "text": "非常抱歉,公演取消 ...全文"}
+        e.store.meta("seeded:uid:9", "1"); wb.full_text.side_effect = sources.Blocked("HTTP 432")
+        for _ in range(3):
+            e._take_posts(wb, [dict(p), dict(q)], "uid:9", e.role_of); e.flush()
+        self.assertEqual((len(e.out), wb.full_text.call_count), (1, 3))  # 一条被拦，同一页的先不取了
+        wb.full_text.side_effect = lambda x: {**x, "text": full} if x["id"] == "wb:5:0" else x
+        e._take_posts(wb, [dict(p), dict(q)], "uid:9", e.role_of); e.flush(); e._take_posts(wb, [dict(p), dict(q)], "uid:9", e.role_of)
+        self.assertEqual(([x["title"] for x in e.store.events()], len(e.out), wb.full_text.call_count), (["霜降之夜 Vol.3"], 2, 5))
+
+    def test_listing_number_is_told_once(self):
+        """主催帖里已经带着秀动编号、推过了，秀动列表里再看到就不重复；编号是后来才有的照推。"""
+        i = {"id": "ss:7", "title": "霜降之夜 Vol.3", "date": D(9).isoformat(), "start": "13:00", "venue": "MAO", "city": GZ, "price": 58, "lineup": [], "url": "https://www.showstart.com/event/7", "soldout": False}
+        for links, n in ((["https://www.showstart.com/event/7"], 0), ([], 1)):
+            e = eng(); e.ingest_post(post(text=show("霜降之夜 Vol.3", D(9)), author="眠梦莉丝IDOLworks", links=links), "主催"); e.flush(); e.out.clear()
+            e.take_listings([i], True); e.flush(); self.assertEqual(len(e.out), n, links)
+
+    def test_board_table_edits(self):
+        e = eng(); p = post(author="地下偶像相关揭示板", id="wb:7:0", url="https://weibo.com/7/T"); line = lambda title, n, link: {**BLANK, "title": title, "date": D(n).isoformat(), "detail_url": f"https://weibo.com/9/{link}"}
+        e.ingest_post(post(text=show("午前主催活动解禁", D(5)), author="午前4時_official", id="wb:8:0", url="https://weibo.com/9/X"), "团体"); e.ingest_roundup([line("霜降之夜", 9, "Y")], p, False); e.flush(); e.out.clear()
+        e.ingest_roundup([line("霜降之夜", 16, "Y"), line("ユートピア終電", 5, "X"), line("少女乐队之夜", 6, "Z")], p, False); e.flush()
+        self.assertEqual([(x["date"], len(x["sources"])) for x in e.store.events()], [(D(5).isoformat(), 2), (D(16).isoformat(), 1)]); self.assertEqual([t[:3] for t, *_ in e.out], ["日期｜"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -351,8 +351,18 @@ class Cloud(unittest.TestCase):
                 used.append(uid[name[3:]])
         self.assertEqual(len(used), 8); self.assertLessEqual(set(mine), set(used))
 
+    def test_blocked_search_does_not_stop_the_rest(self):
+        """只有搜索被拦：停一小时搜索，主页照看；某一个主页总要验证，也不耽误别的。"""
+        wb = mock.Mock(logged_in=False); wb.search.side_effect = sources.Blocked("需要登录或登录已失效"); seen = []
+        bad = lambda uid: seen.append(uid) or ((_ for _ in ()).throw(sources.Blocked("返回的不是数据，可能是验证页")) if len(seen) == 3 else [])
+        wb.timeline.side_effect = bad; e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {})
+        with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), \
+                mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)):
+            e.scan_weibo(time.time() + 60); e.scan_weibo(time.time() + 60)
+        self.assertGreater(len(seen), 30); self.assertEqual(wb.search.call_count, 1); self.assertNotIn("weibo_pause", e.last)
+
     def test_slows_down_when_blocked(self):
-        wb = mock.Mock(logged_in=False); wb.search.side_effect = sources.Blocked("HTTP 432"); e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {})
+        wb = mock.Mock(logged_in=False); wb.search.side_effect = wb.timeline.side_effect = sources.Blocked("HTTP 432"); e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {})
         with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"):
             e.scan_weibo(time.time() + 60); slow = e.last["gap"]; self.assertGreater(slow, cloud.GAP); self.assertIn("weibo_pause", e.last)
             e.last.pop("weibo_pause"); wb.search.side_effect = None; wb.search.return_value = []

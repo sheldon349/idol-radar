@@ -86,7 +86,7 @@ class RealPost(unittest.TestCase):
             self.assertEqual([e["date"] for e in parse_post(base.format(d), NOW)], ["2027-01-09", "2027-01-10"], d)
 
     def test_ticket_notes_are_not_status(self):
-        for text, want in (("如遇不可抗力演出取消,将全额退款", None), ("VIP票:188(已售罄)", None), ("本次公演因故取消", "cancelled")):
+        for text, want in (("如遇不可抗力演出取消,将全额退款", None), ("VIP票:188(已售罄)", None), ("本次公演因故取消", "cancelled"), ("两天演出均取消", "cancelled"), ("「秋分之夜」因故取消", "cancelled"), ("甲星因故取消出演", None)):
             self.assertEqual(find_status(text), want, text)
 
     def test_draw_dates_are_not_shows(self):
@@ -270,6 +270,29 @@ class Variants(unittest.TestCase):
         self.assertEqual(one("『LUMEN FES 偶像日』\n2026.12.26\n地点:成都不歪艺术空间\n预售票:98\n随机舞蹈及表演参与团队:\nStarCandy/StarXross/KyuMent\n🎂小弥、四白生日")["lineup"], ["StarCandy", "StarXross", "KyuMent"])
         week = "🧚StarFairy本周活动情报\n\n12月19日(SAT) 广州\n💫恋栀Zhizhi · 2026生诞专场\n🕰 OPEN 10:30/START 11:00\n📍 MAOLivehouse(中大二号馆)\n\n12月20日(SUN) 广州 \n💫小南2026生诞祭\n🕰 OPEN 11:30/START 12:00\n📍 MAOLivehouse (太古仓)"
         self.assertEqual([(e["date"][8:], e["title"]) for e in parse_post(week, at, keep_schedule=True)], [("19", "恋栀Zhizhi · 2026生诞专场"), ("20", "小南2026生诞祭")])
+
+    def test_each_show_has_its_own_status_and_link(self):
+        """一条帖子写好几场：取消、售罄和购票页只算到自己那一场。"""
+        base = "【霜降巡演 LIVE】{}\n1月14日\n地点:上海育音堂\nOPEN 12:30 START 13:00\n{}\n1月21日\n地点:广州MAO\nOPEN 12:30 START 13:00\n{}"; ss = [f"https://www.showstart.com/event/{i}" for i in (1, 2)]
+        run = lambda *x, links=(): [(e["status"], e["ticket_url"]) for e in parse_post(base.format(*x), NOW, links=list(links))]
+        for x, want in ((("", "本场演出取消", "预售票:58元"), ["cancelled", None]), (("\n‼️上海站演出取消‼️", "预售票:58元", "预售票:58元"), ["cancelled", None]),
+                        (("", "预售票:58元", "预售票:58元\n非常抱歉,由于场地原因,演出取消"), ["cancelled"] * 2), (("", "预售票:58元(已售罄)", "预售票:58元"), ["soldout", None]), (("\n演出取消", "", ""), ["cancelled"] * 2)):
+            self.assertEqual([s for s, _ in run(*x)], want, x)
+        for x, links, want in ((("", "购票:网页链接", "购票:网页链接"), ss, ss), (("\n购票:网页链接", "", ""), ss[:1], ss[:1] * 2), (("", "购票:网页链接", "无料入场"), ss[:1], [ss[0], None])):
+            self.assertEqual([u for _, u in run(*x, links=links)], want, x)
+
+    def test_posts_that_only_mention_dates(self):
+        """行程回顾、摄影征集里的日期不是新场次；写了「待定」的那场不借别场的时间。"""
+        at = dt.datetime(2026, 12, 25, 14, 0)
+        self.assertEqual(parse_post("偶活行程记录\n2026年\n9.05 杭州 Echo Space 椰椰生日SP\n9.26上海 黄浦剧场 皇冠心初披露\n10.01杭州 无料\n地点:上海MAO LIVE", at), [])
+        self.assertEqual(parse_post("甲团 × 乙社|周年庆摄影活动正式开启!\n拍摄时间:2026年12月24日~12月27日\n- 12.26|致未来的约定\n- 12.27|联合OFF会\n地点:广州MAO\n预售票:58元", at, keep_schedule=True), [])
+        two = parse_post("出演情报\n2026.12.26\n【甲祭 Live Vol.2】\n演出地点:福州 宝龙广场\n演出时间:START 19:30\n2026.12.27\n【乙祭 Live Vol.75】\n演出地点:福州 上升气流\n演出时间:待定\n【甲祭 Live Vol.2】\n演出时间:START 19:30", at, keep_schedule=True)
+        self.assertEqual([(e["date"][-2:], e["start"]) for e in two], [("26", "19:30"), ("27", None)])
+        self.assertEqual([e["date"] for e in parse_post("【甲祭 Live】\n日期:2月14日\n地点:广州MAO\n预售票:58元", at)], ["2027-02-14"])
+
+    def test_common_words_do_not_match_names(self):
+        a = {"title": "叮咚 圣诞邀约", "date": "2026-12-26", "city": None, "start": "15:00", "open": None, "venue": "哦哦 LIVE", "lineup": [], "sources": [{"kind": "主催", "author": "STAR_TOWN星计划", "url": "a"}]}
+        self.assertFalse(same_event(a, {**a, "title": "StarHoney 圣诞特别公演", "city": "广州", "venue": "广州SD Livehouse", "sources": [{"kind": "团体", "author": "StarHoneyOfficial", "url": "b"}]}))
 
     def test_short_live_by_the_organizer(self):
         t = "【某某 Mini Live】\n日期:12月30日\n演出时间:19:00-19:40\n地点:MAO Livehouse广州"

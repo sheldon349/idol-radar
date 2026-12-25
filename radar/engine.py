@@ -13,13 +13,13 @@ import time
 import traceback
 import urllib.error
 import urllib.request
-from collections import deque
+from collections import Counter, deque
 
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_status, idol_score, is_band, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
-from .store import CST, Store, fits, now
+from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, idol_score, is_band, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
+from .store import CST, Store, fits, hall, now
 
 log = logging.getLogger("radar")
 
@@ -104,7 +104,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 6  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 7  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -279,14 +279,35 @@ class Engine:
             else:
                 self.store.redate(into, found[0]["date"])
                 target["date"] = found[0]["date"]
+        if len(found) == 1 and kind in ("主催", "团体") and not into:  # 原帖改了日期，还是那一场，不是又多一场
+            new = found[0]["date"]
+            was = [x for x in self.store.events() if x["sources"][0]["url"] == post["url"] or kind == "主催" and any(s["url"] == post["url"] for s in x["sources"])]
+            if len(was) == 1 and was[0]["date"] != new and same_event({**was[0], "date": new, "start": None, "detail_url": None}, found[0]) \
+                    and not any(x["date"] == new and same_event(x, found[0]) for x in self.store.events(new)):
+                self.store.redate(was[0]["id"], new)
+                if not silent or was[0].get("told"):
+                    self.notify_event("updated", [f"日期：{was[0]['date']} → {new}"], {**was[0], "date": new}, src)
         day = [e for e in found if target and e["date"] == target["date"]]
         mine = next((e for e in day if same_event({**target, "start": None, "detail_url": None}, e)), day[0] if day else None)  # 一条帖子里同一天有两场，只并对得上的那场
         for e in found:
             e["pv"] = PARSER
-            state, changes, ev = self.store.upsert(e, src, into if e is mine else None)
+            day = [x for x in self.store.events(e["date"]) if x["date"] == e["date"] and x.get("city") in (None, e["city"])]
+            alone = not target and sum(x["date"] == e["date"] for x in found) == 1
+            if kind == "团体" and e["start"] and not e["open"] and not any(same_event(x, e) for x in day):  # 团体写的是自己几点上台，不是另一场
+                host = [x for x in day if x.get("start") and x["start"] < e["start"] and same_event({**x, "start": None}, {**e, "start": None})]
+                e["start"] = None if len(host) == 1 else e["start"]
+            edited = re.fullmatch(r"wb:\w+:[1-9]\d*", post.get("id") or "")
+            was = [x for x in day if x["title"] != e["title"] and not x.get("plan") and (edited and [s["url"] for s in x["sources"]] == [post["url"]] or {s["author"] for s in x["sources"]} == {post["author"]}
+                   and not (x.get("start") or x.get("open")) and e["start"] and x.get("venue") and e["venue"] and (hall(x["venue"]) in hall(e["venue"]) or hall(e["venue"]) in hall(x["venue"])))]
+            if alone and len(was) == 1 and not same_event(was[0], e):  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
+                self.store.patch(was[0]["id"], title=e["title"])
+                _, changes, ev = self.store.upsert(e, src, was[0]["id"])
+                state, changes = "updated", [f"演出名：{e['title']}", *changes]
+            else:
+                state, changes, ev = self.store.upsert(e, src, into if e is mine else self._listed(e, post) if alone and kind in ("主催", "团体") else None)
             self.store.learn_groups(e["lineup"])
             out.append(ev)
-            if not silent and state != "same":
+            if state != "same" and (not silent or ev.get("told") and any(c.startswith("状态") for c in changes)):  # 说过的场次取消了，多晚看到都要说
                 self.notify_event(state, changes, ev, src)
         if target and all(ev["id"] != into for ev in out):  # 原帖没解析出这一天，至少把主催原帖挂上去
             blank = {k: ([] if isinstance(v, list) else None) for k, v in target.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
@@ -297,9 +318,33 @@ class Engine:
             self._discover(post, kind, trusted=bool(into) or self._is_board(post.get("via")), titles=[e["title"] for e in found])
         elif len(post.get("mentions", [])) >= 30:  # 「官博指路」这类名录，用来认团体名
             self.store.learn_groups([clean_group(n) for n in post["mentions"]])
-        elif not silent and kind == "主催" and (st := find_status(post["text"])):
-            self._notify_loose_status(post, st)
+        elif kind in ("主催", "团体") and (st := find_status(post["text"])):
+            self._loose_status(post, src, kind, st, silent)
         return out
+
+    def _listed(self, e: dict, post: dict) -> int | None:
+        """总表或秀动先收了这一场，帖子第一行写的却是「某某主催活动解禁」：正文里有那个演出名，就是它。"""
+        text, day = norm_name(post["text"]), [x for x in self.store.events(e["date"]) if x["date"] == e["date"]]
+        hits = [x for x in day if {s["kind"] for s in x["sources"]} <= {"揭示板", "秀动"} and (x.get("city") == e["city"] or None in (x.get("city"), e["city"]))
+                and len(n := norm_name(x["title"])) >= 5 and n in text and (not x.get("start") or x["start"] in (e["start"], e["open"]))]
+        return hits[0]["id"] if len(hits) == 1 and not any(same_event(x, e) for x in day) else None
+
+    def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
+        """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""
+        out = re.search(r"出演\W*取消|取消\W*(?:出演|参演|登场)|(?:无法|不能|不再)(?:参加|出演|参演|登场)|缺席", post["text"])
+        part = out or re.search(r"照常|正常(?:进行|举|演)|凭票|代替|特典|抽奖|预约", post["text"])  # 只是一部分取消，或者说的是别的场：不下结论，原话照推
+        mine = [e for e in self.store.events() if any(s["author"] == post["author"] for s in e["sources"])
+                and (kind == "主催" or all(s["kind"] != "主催" for s in e["sources"]) and not out)]
+        text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())}
+        named = [e for e in mine if len(n := norm_name(e["title"])) >= 4 and n in text]
+        hit = [e for e in named or mine if e["date"] in days] or named
+        if st == "cancelled" and len(hit) == 1 and not part and days <= {hit[0]["date"], post["at"].date().isoformat()}:
+            blank = {k: ([] if isinstance(v, list) else None) for k, v in hit[0].items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
+            state, changes, ev = self.store.upsert({**blank, "title": hit[0]["title"], "date": hit[0]["date"], "status": st}, src, hit[0]["id"])
+            if state != "same":
+                self.notify_event(state, changes, ev, src)
+        elif not silent and (kind == "主催" or mine and st == "cancelled"):
+            self._notify_loose_status(post, st)
 
     def _is_board(self, name: str | None) -> bool:
         return bool(name) and any(a["role"] == "揭示板" and a["name"] == name for a in self.cfg["weibo"]["accounts"])
@@ -324,11 +369,21 @@ class Engine:
         """揭示板总表。首次整张入库；之后每次编辑只推新增的行，并先取原帖把阵容票价补齐再推。"""
         src = {"kind": "揭示板", "author": post["author"], "url": post["url"], "at": post["at"].isoformat(),
                "delay": max(0, int((now() - post["at"]).total_seconds()))}
-        n = 0
+        n, bid = 0, lambda u: (u or "").split("?")[0].rstrip("/").split("/")[-1]
+        links, named = Counter((e["date"], bid(e["detail_url"])) for e in lines), {(e["date"], norm_name(e["title"])) for e in lines}
         for e in lines:
-            if e["date"] < now().date().isoformat() or is_overground(e["title"]) or is_goods(e["title"]):
+            if e["date"] < now().date().isoformat() or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"]):
                 continue
-            state, _, ev = self.store.upsert(e, src)
+            key = bid(e["detail_url"])  # 这一行链接的原帖早就收过，就是那一场，名字写得不一样也不算新的
+            twin = [x["id"] for x in self.store.events(e["date"]) if key and links[e["date"], key] == 1 and x["date"] == e["date"] and any(bid(s["url"]) == key for s in x["sources"])]
+            moved = [x for x in self.store.events() if key and x["date"] != e["date"] and bid(x.get("detail_url")) == key and norm_name(x["title"]) == norm_name(e["title"])
+                     and all(s["url"] == post["url"] for s in x["sources"]) and (x["date"], norm_name(x["title"])) not in named]
+            if len(moved) == 1 and not twin:  # 总表把日期改对了，还是那一场
+                self.store.redate(moved[0]["id"], e["date"])
+                if not silent or moved[0].get("told"):
+                    self.notify_event("updated", [f"日期：{moved[0]['date']} → {e['date']}"], {**moved[0], "date": e["date"]}, src)
+                continue
+            state, _, ev = self.store.upsert(e, src, twin[0] if len(twin) == 1 else None)
             if state != "new":
                 continue
             n += 1
@@ -490,13 +545,16 @@ class Engine:
 
     def remind_sales(self, lead: int = 600) -> None:
         """开票前 lead 秒内提醒，每场一次。"""
-        t = now()
+        t, said = now(), set()
         for ev in self.store.events():
             if not ev.get("sale_at") or ev.get("status") == "cancelled":
                 continue
             left = (dt.datetime.fromisoformat(ev["sale_at"]) - t).total_seconds()
             if 0 < left <= lead and self.wants(ev)[0] and self.store.is_new(f"remind:{ev['id']}:{ev['sale_at']}"):
                 sid = sources.showstart_id(ev)
+                if (key := (norm_name(ev["title"]), ev["sale_at"], sid)) in said:  # 两天的演出一起开票，提醒一次
+                    continue
+                said.add(key)
                 if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
                              "\n".join(x for x in (ev.get("ticket_hint") or "点开直达", sid and f"秀动编号 {sid}，长按可复制") if x),
                              self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True):
@@ -531,8 +589,9 @@ class Engine:
         """首次看到某个频道时只建档不推送，否则一启动就会被旧帖刷屏。"""
         seeded, since = self.store.meta(f"seeded:{channel}"), self.store.meta("rules_at") or ""
         n = again = 0
+        limited = False
         for p in reversed(posts):
-            old = not self.store.is_new(p["id"])
+            cut, old = False, not self.store.is_new(p["id"])
             if old:
                 if again >= 3 or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看三条，免得耽误新帖
                     continue
@@ -541,9 +600,12 @@ class Engine:
             quiet = old or not seeded or now() - p["at"] > dt.timedelta(hours=12)
             if p["long"]:
                 try:
+                    if limited:
+                        raise sources.Blocked("限流了，下次再取")
                     time.sleep(random.uniform(1, 2.5))
                     p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "links", "mentions", "raw")}}
                 except Exception as ex:
+                    cut, limited = now() - p["at"] < dt.timedelta(days=3), limited or "HTTP " in str(ex)
                     log.warning("取长文失败，先用摘要：%s", ex)
             try:
                 kind = kind_of(p)
@@ -554,6 +616,8 @@ class Engine:
             except Exception as ex:  # 一条出错不连累其他的；撤销「看过」，下轮重试
                 log.warning("处理失败，下轮重试 %s：%s", p["url"], ex)
                 log.debug(traceback.format_exc())
+                cut = True
+            if cut:  # 只看到摘要的，下轮再取一次全文
                 self.store.forget(p["id"])
         self.store.meta(f"seeded:{channel}", "1")
         return n
@@ -737,7 +801,12 @@ class Engine:
             if not self.store.is_new(l["id"]):
                 continue
             time.sleep(random.uniform(1.5, 3))
-            doc = parse_approval(sources.fetch_approval_doc(l["url"]))
+            try:
+                doc = parse_approval(sources.fetch_approval_doc(l["url"]))
+            except Exception as ex:  # 没取到的下次再读
+                self.store.forget(l["id"])
+                log.warning("没取到批文：%s", ex)
+                continue
             if doc and doc["dates"]:
                 self.ingest_approval(doc, l["url"], src["name"], src["city"], silent=not seeded)
                 n += 1

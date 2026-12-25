@@ -46,10 +46,13 @@ def ics(events: list[dict]) -> str:
             lines += [f"DTSTART:{utc:%Y%m%dT%H%M%SZ}", f"DTEND:{utc + dt.timedelta(hours=4):%Y%m%dT%H%M%SZ}"]
         else:
             lines.append(f"DTSTART;VALUE=DATE:{e['date'].replace('-', '')}")
-        name = e["title"] + (f" {e['day']}" if e.get("day") else "")
+        mark = {"cancelled": "已取消", "postponed": "延期或变更", "soldout": "售罄"}.get(e.get("status"))
+        name = (f"【{mark}】" if mark else "") + e["title"] + (f" {e['day']}" if e.get("day") else "")
         if e.get("status") == "cancelled":
             lines.append("STATUS:CANCELLED")
         desc = "\n".join(x for x in (
+            f"{e['open']} 开场，{e['start']} 开演" if e.get("open") and e.get("start") and e["open"] != e["start"] else "",
+            e["sale_at"][5:].replace("-", ".").replace("T", " ") + " 开票" if e.get("sale_at") else "",
             " ".join(f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
             e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"]) if x)
         lines += [f"SUMMARY:{esc(name)}", f"LOCATION:{esc(' '.join(x for x in (e.get('city'), e.get('venue')) if x))}",

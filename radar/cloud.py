@@ -91,6 +91,7 @@ class CloudEngine(Engine):
         self.queue: list[dict] = []  # 等着推送的。存档是公开的，所以存全部、发的时候才按城市筛
         self.queue_lock, self.app_lock = threading.Lock(), threading.Lock()
         self.page, self.bad, self.no_app = "", 0, False
+        self.flying: dict[int, list[dict]] = {}  # 正在发的，每个线程一份；这时候存档也要带上，免得丢
         store.moved = self._moved
         book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
         self.home = {norm_name(a["name"]): a["city"] for a in book}  # 主催常驻的城市
@@ -117,7 +118,8 @@ class CloudEngine(Engine):
         self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
 
     def _notify_loose_status(self, post, status):
-        self._add({"author": post["author"], "text": f"{post['author']}：{' '.join(post['text'].split())[:60]}", "url": post["url"]})
+        if self.store.is_new(f"say:{post.get('id') or post['url']}"):  # 没取到全文、下轮又看一遍的，原话只说一次
+            self._add({"author": post["author"], "text": f"{post['author']}：{' '.join(post['text'].split())[:60]}", "url": post["url"]})
 
     def _add(self, q: dict) -> None:
         with self.queue_lock:
@@ -169,6 +171,8 @@ class CloudEngine(Engine):
         # 能买票的一场一条，点开就是购票页，长按复制编号；其余的合成一条
         alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
         groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in ready if q.get("id") not in alone]]
+        groups.sort(key=lambda g: bool(g) and min(q.get("fails", 0) for q in g) > 0)  # 总发不出去的排最后，合成的那条也不等它
+        self.flying[threading.get_ident()] = [q for g in groups for q in g]
         for g in groups:
             if g and (self.bad > 1 or self._send(g, events)):
                 if self.bad < 2:  # 一条发不出去接着试下一条，两条都不行就是推送服务有问题；没发出去的留到下次运行
@@ -178,6 +182,7 @@ class CloudEngine(Engine):
                 waiting += g
         with self.queue_lock:
             self.queue = waiting + self.queue
+            self.flying.pop(threading.get_ident(), None)
 
     def wants(self, ev: dict) -> tuple[bool, bool]:
         """只推指定城市时，没写城市的场次看主催常驻在哪。"""
@@ -198,6 +203,12 @@ class CloudEngine(Engine):
                 if not cities or self.home.get(norm_name(q.get("author", ""))) in cities:
                     loose.append(q)
             elif (ev := events.get(q["id"])) and self.wants(ev)[0]:
+                if q["state"] == "new" and ev.get("status") == "cancelled":  # 头一回说就已经取消的，要写明
+                    q = {**q, "state": "updated", "changes": ["状态：取消"]}
+                elif "秀动上架" in q["changes"] and ev.get("said") == sources.showstart_id(ev):  # 上一条里已经带着这个编号了
+                    q = {**q, "changes": [c for c in q["changes"] if c != "秀动上架"]}
+                    if not q["changes"]:
+                        continue
                 old = items.setdefault(q["id"], {**q, "changes": []})  # 同一场又有变动，并成一行
                 old["changes"] += [c for c in q["changes"] if c not in old["changes"]]
         if not items and not loose:
@@ -205,7 +216,10 @@ class CloudEngine(Engine):
         if len(items) == 1 and not loose:
             q, = items.values()
             ev = events[q["id"]]
-            return self.push(*self.message(q["state"], q["changes"], ev, q), urgent=self.wants(ev)[1] or "秀动上架" in q["changes"])
+            err = self.push(*self.message(q["state"], q["changes"], ev, q), urgent=self.wants(ev)[1] or "秀动上架" in q["changes"])
+            if not err and (sid := sources.showstart_id(ev)):
+                self.store.patch(ev["id"], said=sid)
+            return err
         rows = sorted(items.values(), key=lambda q: (not self.wants(events[q["id"]])[1], q["state"] != "new", events[q["id"]]["date"], q["id"]))
         new = [events[q["id"]] for q in rows if q["state"] == "new"]
         lines = [self._line(q, events[q["id"]]) for q in rows] + [q["text"] for q in loose]
@@ -223,7 +237,7 @@ class CloudEngine(Engine):
 
     def dump(self) -> dict:
         acc = self.cfg["weibo"]["accounts"]
-        return {**{k: getattr(self, k) for k in KEEP}, "warned": sorted(self._warned), "delays": list(self.delays), "last": self.last,
+        return {**{k: getattr(self, k) for k in KEEP}, "queue": [*(q for x in list(self.flying.values()) for q in x), *self.queue], "warned": sorted(self._warned), "delays": list(self.delays), "last": self.last,
                 "cookie_set": bool(self.cfg["weibo"]["cookie"]), "auto": [a for a in acc if a.get("auto")],
                 "uids": {a["name"]: a["uid"] for a in acc if a.get("uid") and not a.get("auto")}}
 
@@ -254,17 +268,25 @@ class CloudEngine(Engine):
                 self.flush()
                 self._sleep(self.cfg["weibo"]["gap"])
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
-        jobs = self.weibo_jobs(wb)
+        jobs, streak = self.weibo_jobs(wb), 0
         while time.time() < deadline:  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
             job = next(jobs, None)
             if not job:
                 return
             name, fn = job
-            if not name:
+            find = (name or "").startswith(("微博搜索·", "微博反查"))
+            if not name or find and time.time() < self.last.get("no_search", 0):
                 continue
             extra = self._guard(name, fn)
             self.flush()
-            if extra and re.search(r"HTTP \d|登录|访客|验证", self.health[name]["msg"]):
+            if not extra or not re.search(r"HTTP \d|登录|访客|验证", self.health[name]["msg"]):
+                streak = 0
+            elif find:  # 搜索常常单独被拦：停一小时搜索，主页照看
+                self.last["no_search"] = time.time() + 3600
+                streak += 1
+            else:
+                streak += 1
+            if streak > 1:  # 换一个地方也被拦，才是真的限流；只有一处被拦的先看别的
                 self.last.update(weibo_pause=time.time() + extra, gap=min(8.0, round(gap * 1.7, 1)))
                 return log.warning("微博限流，这次先停")
             self._sleep(self.cfg["weibo"]["gap"])
@@ -303,7 +325,7 @@ class CloudEngine(Engine):
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> None:
     """生成可以直接放上 GitHub Pages 的网页。"""
     out.mkdir(parents=True, exist_ok=True)
-    for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
+    for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest", "sw.js"):
         shutil.copy(WEB / f, out / f)
     page = (WEB / "index.html").read_text("utf-8")
     ver = hashlib.sha256(page.encode()).hexdigest()[:10]  # 桌面图标打开的旧网页靠它知道有新版
@@ -313,7 +335,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
     cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
     engine.link_apps()
-    events = [{**{k: v for k, v in e.items() if k != "told"}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
     (out / "state.json").write_text(json.dumps({
         "now": now().isoformat(), "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",

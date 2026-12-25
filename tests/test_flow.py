@@ -266,6 +266,21 @@ class Flow(unittest.TestCase):
         e.notify_event("new", [], b, {"kind": "团体", "url": "u"}); e.dedupe(); e.flush()
         self.assertEqual(len(e.out), 1); self.assertEqual(e.queue, [])
 
+    def test_reread_only_fills_gaps(self):
+        """几家都写过的场次重读时只补缺的，不改已有的。"""
+        e = eng(); wb = mock.Mock()
+        ev = e.store.upsert({**BLANK, "title": "冬日公演", "date": D(9).isoformat(), "start": "14:00"}, src("主催", 1))[2]
+        e.store.patch(ev["id"], sources=[src("主催", 1), src("团体", 2)]); x, = e.to_reread()
+        wb.original.return_value = {"text": show("冬日公演", D(9), "阵容:甲团/乙团/丙团"), "at": now(), "links": []}
+        e.reread(wb, x); x, = e.store.events()
+        self.assertEqual((x["start"], x["title"], len(x["lineup"]), x["prices"][0]["price"]), ("14:00", "冬日公演", 3, 58)); self.assertEqual(e.to_reread(), [])
+
+    def test_board_rows_get_a_second_look(self):
+        """只有总表写过、详情帖当时没读懂的，规则改进后再读一次，只读一次。"""
+        e = eng(); ev = e.store.upsert({**BLANK, "title": "冬日公演", "detail_url": "https://weibo.com/1/a"}, src("揭示板"))[2]
+        e.store.patch(ev["id"], detailed=True); e.prune(); self.assertFalse(e.store.events()[0]["detailed"])
+        e.store.patch(ev["id"], detailed=True); e.prune(); self.assertTrue(e.store.events()[0]["detailed"])
+
 
 if __name__ == "__main__":
     unittest.main()

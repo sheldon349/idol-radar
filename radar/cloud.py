@@ -296,7 +296,7 @@ class CloudEngine(Engine):
                 self._sleep(3)
 
 
-def publish(engine: CloudEngine, out: Path, repo: str) -> None:
+def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> None:
     """生成可以直接放上 GitHub Pages 的网页。"""
     out.mkdir(parents=True, exist_ok=True)
     for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
@@ -312,8 +312,11 @@ def publish(engine: CloudEngine, out: Path, repo: str) -> None:
     events = [{**{k: v for k, v in e.items() if k != "told"}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
     (out / "state.json").write_text(json.dumps({
         "now": now().isoformat(), "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
-        "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics"}, ensure_ascii=False), "utf-8")
+        "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",
+        "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
+    if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
+        (out / "city.ics").write_bytes(ics([e for e in events if e.get("city") in cities]).encode())
 
 
 def fingerprint(engine: CloudEngine) -> str:
@@ -377,7 +380,7 @@ def main() -> None:
         print_ = fingerprint(engine)
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push")
-        publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""))
+        publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt))
         if go:
             saved.update(print=print_, published=time.time())
         if env.get("GITHUB_OUTPUT"):

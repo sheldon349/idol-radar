@@ -284,8 +284,8 @@ def find_prices(text: str) -> list[dict]:
 
 
 _VENUE = re.compile(
-    r"(?:^|\n)\W{0,6}(?:(?:演出|活动)?(?:地点|场地|会场|场馆)|地址|venue|place|live\s*house)(?:\s*[:|】\]]|[ \t]*\n)\s*(?P<v>[^\n|]{2,50})"
-    r"|[📍📌]\ufe0f?\s*:?\s*(?P<v2>[^\n|]{2,50})",
+    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆)|地址|venue|place|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,50})"
+    r"|[📍📌🚏🏟]\ufe0f?\s*:?\s*(?P<v2>[^\n|]{2,50})",
     re.I,
 )
 
@@ -293,19 +293,20 @@ _VENUE = re.compile(
 def find_venue(text: str) -> str | None:
     m = _VENUE.search(text)
     if not m:
-        m = _ADDRESS.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」
-        return m[1].strip() if m else None
+        m = _ADDRESS.search(text) or _HOUSE.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」或「某某 Livehouse」
+        return clean_venue(m[1]) if m else None
     return clean_venue(m["v"] or m["v2"])
 
 
 def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"^(?:演出|活动)?(?:地点|场地|会场|场馆|地址|venue|address)\s*:\s*", "", (v or "").strip(" :·・-"), flags=re.I)
-    v = re.sub(r"^@\s*|[\s❗‼❕!\ufe0f]+$", "", v)
+    v = re.sub(r"^[@\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
     return None if re.match(r"(?:待|未)(?:通知|定|公开|公布)|TB[AD]\b", v, re.I) else v or None
 
 
 _FREE = re.compile(r"(?:无料|無料|免费)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动", re.I)
-_ADDRESS = re.compile(r"(?:^|\n)\W{0,4}([^\n(]{2,30}\([^)\n]*(?:市|区)[^)\n]*\))")
+_HOUSE = re.compile(r"(?:^|\n)\W{0,6}(?!票|购票|周边)([^\n:,。!?@]{0,20}\blive\s*house\b[^\n:,。!?@]{0,16})(?=\n|$)", re.I)
+_ADDRESS = re.compile(r"(?:^|\n)\W{0,4}(?!票|购票)([^\n(]{2,30}\([^)\n]*(?:市|区)[^)\n]*\))")
 
 
 _NOT_ROAD = r"(?![东南西北中]?[一二三四]?(?:路|街|大道))"  # 「南京西路」在上海
@@ -332,15 +333,16 @@ def find_city(*parts: str | None) -> str | None:
 
 
 _LINEUP_HEAD = re.compile(
-    r"^\W*(?:day\s*\d+\s*)?(?:[当本两双]日)?(?:参演|出演|演出|登场|出席|参与|参加|活动|地偶|乐队|偶像|嘉宾|特邀)*(?:团体|团队|阵容|偶像|嘉宾|艺人|人员|名单|者)"
+    r"^\W*(?:day\s*\d+\s*)?(?:[当本两双]日)?(?:参演|出演|演出|登场|出席|参与|参加|活动|派对|地偶|乐队|偶像|嘉宾|特邀)*(?:团体|团队|阵容|偶像|嘉宾|艺人|人员|名单|者)"
     r"\s*(?:一览|名单)?(?:\([^)\n]*\))?(?:\W+(?P<rest>.*))?$"
-    r"|^\W*(?:day\s*\d+\s*)?(?:参演|出演|line\s*-?\s*up|cast|act|idol)\s*[:|】\]]?\s*(?P<rest2>.*)$",
+    r"|^\W*(?:day\s*\d+\s*)?(?:(?:参演|出演|line\s*-?\s*up|cast|act|idol)\s*[:|】\]]?|groups?\s*:)\s*(?P<rest2>.*)$",
     re.I,
 )
 _FIELD_LINE = re.compile(r"(?<![a-z])(?:open|start)(?![a-z])|票|日期|时间|地点|场地|会场|venue|¥|\d{1,2}:\d{2}|https?://|另外|注意|特典", re.I)
 
 
-def find_lineup(text: str) -> list[str]:
+def find_lineup(text: str, loose: bool = False) -> list[str]:
+    """loose：确定是演出帖了，没有小标题的「甲/乙/丙/丁」「甲 × 乙 × 丙」也算。"""
     lines, found = text.split("\n"), []
     for i, line in enumerate(lines):
         m = _LINEUP_HEAD.match(line)
@@ -363,6 +365,8 @@ def find_lineup(text: str) -> list[str]:
             if not re.match(r"\W*@", nxt) and (_FIELD_LINE.search(nxt) or _DATE.search(nxt) or (len(nxt) > 60 and not re.search(r"[/／、|，,]", nxt))):
                 break
             chunk.append(nxt)
+        if not re.search(r"[/／、|，,@]", "".join(chunk)) and sum(len(c.split()) >= 3 for c in chunk) >= 2:  # 一行写好几组，只用空格隔开
+            chunk = [n for c in chunk for n in c.split()]
         names = split_names("\n".join(c for c in chunk if c))
         if len(names) >= 2:
             found.append(names)
@@ -370,7 +374,13 @@ def find_lineup(text: str) -> list[str]:
         return max(found, key=len)
     # 没有「阵容」小标题，直接一行一个 @
     tags = re.findall(r"(?:^|\n)\s*((?:[^\n@]{1,20}[ \t])?[^\w\n@]{0,4}@[^\s@【]{2,40})[ \t]*(?:【[^】\n]{1,8}】)?\s*(?=\n|$)", text)
-    return split_names("\n".join(tags)) if len(tags) >= 3 else []
+    names = split_names("\n".join(tags)) if len(tags) >= 3 else []
+    for line in lines if loose and not names else []:
+        for sep, least in ((r"\s*[/／]\s*", 4), (r"\s+[×xX✕✖]\s+", 3)):
+            parts = re.split(sep, line.strip())
+            if len(parts) >= least and all(re.search(r"\w", x) and len(x) <= 28 for x in parts) and not re.search(r"\d\s*[:元]|[×xX]\s*\d|[¥。!?]|票|时间|特典|入场|合影", line):
+                names = max(names, split_names("\n".join(parts)), key=len)
+    return names
 
 
 def clean_group(name: str) -> str:
@@ -466,7 +476,11 @@ def _raw_title(text: str) -> str:
     if _DECIDED.search(good[first]) and first + 1 < len(good) and len(good[first + 1]) >= 6:
         return good[first + 1]  # 「某某 ONEMAN LIVE 开催决定!」下一行才是演出名
     if not re.search(r"vol|第\s*\d|\d+(?:st|nd|rd|th)", good[first], re.I):
-        return next((t for t in good[first + 1:first + 3] if re.search(r"\bvol\W*\d", t, re.I)), good[first])
+        near = good[first + 1:first + 3]
+        if vol := next((t for t in near if re.search(r"\bvol\W*\d", t, re.I)), None):
+            return vol
+        if not _SHOW_WORD.search(good[first]):  # 第一行只是账号名、口号
+            return next((t for t in near if re.search(r"\blive\b|fes\b|one\s*man|公演", t, re.I) and re.search(r"\d", t) and not re.search(r"[,，。]", t)), good[first])
     return good[first]
 
 
@@ -628,11 +642,11 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         before = [l for l in text[: text.find(block)].split("\n") if re.search(r"\w", l)][-3:]
         name = names.get(text.find(block)) or (_block_title(block, before) if len(blocks) > 1 and not day else None)
         venue = None if _VENUE.search(block) and not find_venue(block) else own(find_venue, block)  # 「地点:待通知」就是还没定
-        city = find_city(venue, title, re.sub(r"@\S+|(?<=\S)[ \t]*[(【](?:%s)[)】]" % "|".join(CITIES), "", text))  # 「团名(上海)」说的是团从哪来
+        city = find_city(venue, title, re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=\S)[ \t]*[(【](?:%s)[)】]" % "|".join(CITIES), "", text))  # 「团名(上海)」说的是团从哪来
         e = _blank(**common)
         e.update(day=day, date=ds[0].isoformat(), open=o, start=s, title=name or title,
                  venue=venue, prices=own(find_prices, block) or [],
-                 lineup=find_lineup(block) or find_lineup(head),
+                 lineup=find_lineup(block, True) or find_lineup(head, True),
                  city=city or city_hint or None, tags=["免费"] if _FREE.search(block) and all("VIP" in x["name"] for x in find_prices(block)) else [])
         if (e["sale_at"] or "")[:10] > e["date"]:
             e["sale_at"] = None

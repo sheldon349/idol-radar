@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_status, idol_score, is_goods, is_organizer_bio, is_overground, norm_name, parse_approval, parse_post, parse_roundup, same_event, split_names, venue_city
-from .store import CST, Store, now
+from .store import CST, Store, fits, now
 
 log = logging.getLogger("radar")
 
@@ -92,7 +92,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 3  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 4  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -138,6 +138,8 @@ class Engine:
             if not e.get("retried") and (odd or e.get("detailed") and not (e.get("start") or e.get("open") or e["prices"])):
                 own = next((s["url"] for s in e["sources"] if s["kind"] == "主催" and "weibo.com/" in (s["url"] or "")), None)
                 self.store.patch(e["id"], detailed=False, retried=True, detail_url=e.get("detail_url") or own, **odd)  # 当时没认对原帖的写法，再读一次
+            if e.get("pv") != PARSER and e.get("detailed") and e.get("detail_url") and kinds == {"揭示板"}:
+                self.store.patch(e["id"], detailed=False, pv=PARSER)  # 以前没读懂详情帖的，用新规则再读一次
             text = " ".join([e["title"], *(e.get("hosts") or [])])
             loose = kinds <= {"秀动"} and idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2
             if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"])):
@@ -172,14 +174,21 @@ class Engine:
         out = []
         for e in self.store.events():
             own = [s for s in e["sources"] if s["kind"] != "揭示板"]
-            if e.get("pv") != PARSER and (len(own) == 1 or own and bad_title(e["title"])) and own[0]["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (own[0]["url"] or ""):
+            lack = not (e.get("lineup") and e.get("prices") and e.get("venue") and (e.get("start") or e.get("open")))
+            if e.get("pv") != PARSER and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)):
                 out.append(e)
         return sorted(out, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))
+
+    @staticmethod
+    def _own_post(e: dict) -> dict | None:
+        """最该读的那条原帖：主催的优先，其次团体。"""
+        posts = [s for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "")]
+        return min(posts, key=lambda s: ("主催", "团体").index(s["kind"]) if s["kind"] in ("主催", "团体") else 2, default=None)
 
     def reread(self, wb: sources.Weibo, ev: dict) -> int:
         self.store.patch(ev["id"], pv=PARSER)  # 先标记，原帖被删也不会反复去取
         time.sleep(random.uniform(0.6, 1.4))
-        src = next(s for s in ev["sources"] if s["kind"] != "揭示板")
+        src = self._own_post(ev)
         p = wb.original(src["url"])
         with self.store.lock:  # 取原帖要好几秒，秀动那边可能刚给这一场配上编号，所以重新读一遍
             ev = next((e for e in self.store.events() if e["id"] == ev["id"]), None)
@@ -192,8 +201,10 @@ class Engine:
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
-            self.store.patch(ev["id"], **({k: e[k] for k in ("start", "open", "venue", "prices", "lineup", "sale_at", "status")} if len(own) == 1 else {}),
-                             **({} if board else {"title": e["title"]}), city=ev.get("city") or e["city"])
+            took = {k: e[k] for k in ("start", "open", "venue", "prices", "lineup", "sale_at", "status")}
+            if len(own) > 1:  # 几家都写过的，只补缺的
+                took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            self.store.patch(ev["id"], **took, **({} if board or len(own) > 1 and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
         elif len(own) == 1 and not ev.get("starred"):  # 这条帖子里没有这一天的演出，是以前认错的
             if board:
                 self.store.patch(ev["id"], start=None, open=None, prices=[], lineup=[], sources=[s for s in ev["sources"] if s["kind"] == "揭示板"])

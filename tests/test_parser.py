@@ -93,6 +93,15 @@ class RealPost(unittest.TestCase):
         text = "【冬日公演 LIVE】\n2027年1月9日\n地点:广州MAO\nOPEN 18:00 START 18:30\n预售票:58元\n转发抽2位送门票,12月29日公布"
         self.assertEqual([e["date"] for e in parse_post(text, NOW)], ["2027-01-09"])
 
+    def test_lineup_and_venue_without_labels(self):
+        base = "【冬日公演 LIVE】\n2027年1月9日\n{}\nOPEN 18:00 START 18:30\n普通票 50元"
+        for text, venue, names in (("🚏SD LiveHouse 南馆\n午前4时/Meltic/SeaFoam/恋音契约/G-FO4CE", "SD LiveHouse 南馆", 5),
+                                   ("🎊派对地点🎊\n🍎We Show Live 🍎\n派对嘉宾\n暗夜MainSO 美月星华 Mistake\n风铃祈愿 GLACIER 终焉蓝星", "We Show Live", 6),
+                                   ("📍 Address: 广州MAO\n👥 Group: FILMi!,天枢Polaris,Mirast", "广州MAO", 3),
+                                   ("📌:广州MAO\n@Kuria_Official × 梅花五 × @透明教室与平行女孩", "广州MAO", 3)):
+            e, = parse_post(base.format(text), NOW)
+            self.assertEqual((e["venue"], len(e["lineup"])), (venue, names), e["lineup"])
+
     def test_price_tiers_and_doors(self):
         text = ("AuNova Festival Vol 03上海\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse\n"
                 "▸ 票务|全通通票:预售88 / 全价 108\n VIP权益预售 128 / 全价 208\n SVIP1权益 288/ SVIP2权益666")

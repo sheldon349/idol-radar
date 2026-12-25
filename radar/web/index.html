@@ -40,7 +40,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .tx{flex:1;padding:7px 0}.hh{display:flex;gap:8px;align-items:center;margin-bottom:3px}.rod time{flex:none;font:400 25px/1 var(--cute)}.rod .q{font:600 13px/22px ui-rounded,"PingFang SC","Noto Sans SC",sans-serif;opacity:.75}
 .hh .on{font-size:13px;font-weight:700;line-height:22px;background:var(--on);border-radius:11px;padding:0 10px}.tx p{display:flex;gap:8px;margin:0;font-size:13px;line-height:1.5}.tx p span{opacity:.78}.tx p i{flex:none;font-style:normal}.tx p .w{font-weight:700;color:var(--pinkt)}
 .fin{display:flex;gap:10px;align-items:baseline;width:100%;min-height:40px;padding:4px 16px 8px;background:none;font-size:14px;text-align:left;color:var(--soft)}.fin time{flex:none;min-width:46px;font:400 17px/1 var(--cute)}.fin small{flex:none;margin-left:auto;font-size:12px}
-@media(prefers-color-scheme:dark){.rod{--ink:#fdeef8;--on:rgb(255 255 255/.16);background:var(--d)}}
+@media(prefers-color-scheme:dark){.rod{--ink:#fdeef8;--on:rgb(255 255 255/.16);background:var(--d)}#sheet{--bg:#2f1d45}}
 .ph{display:grid;place-items:center;aspect-ratio:3/4;border-radius:14px;background:var(--c);overflow:hidden;position:relative}.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ph svg{width:36%;fill:#fff;opacity:.75}
 .tag{font-size:12px;font-weight:700;line-height:20px;border-radius:10px;padding:0 8px;background:#ffe27a;color:var(--plum);white-space:nowrap}
 .tag.t{background:#c9f1e2}.hh .tag{flex:none;line-height:22px;border-radius:11px}.hh .d{background:var(--on);color:var(--ink)}.tag.bad{background:var(--ink);color:var(--card)}
@@ -56,7 +56,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;box-shadow:0 4px 0 #d93b78}
 .ss{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 .tabs{display:flex;gap:4px;margin:18px 0 8px;border-bottom:2px solid var(--line)}.tabs button{background:none;border-radius:0;padding:0 10px;margin-bottom:-2px;border-bottom:3px solid transparent;color:var(--soft);font-weight:700}.tabs [aria-pressed=true]{color:var(--pinkt);border-color:var(--pink)}.tabs [data-zoom]{margin-left:auto;font-weight:400;color:var(--pinkt)}
-.tb{list-style:none;margin:0;padding:0}.tb li{display:grid;grid-template-columns:92px 1fr;gap:0 10px;padding:8px 6px;font-size:15px;line-height:1.4}.tb li+li{border-top:1px solid var(--line)}.tb time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}.tb b{overflow-wrap:anywhere}.tb small{display:block;font-size:13px;font-weight:400;color:var(--soft)}.tb .rest b{font-weight:400;color:var(--soft)}.tb .live{background:var(--fill);border-radius:12px}.tb .live time{color:var(--pinkt);font-weight:700}
+.tb{list-style:none;margin:0;padding:0}.tb li{display:grid;grid-template-columns:92px 1fr;gap:0 10px;padding:8px 6px;font-size:15px;line-height:1.4}.tb li+li{border-top:1px solid var(--line)}.tb time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}.tb b{overflow-wrap:anywhere}.tb small{display:block;font-size:13px;font-weight:400;color:var(--soft)}.tb .rest b{font-weight:400;color:var(--soft)}.tb em{display:none;font-size:12px;font-style:normal;line-height:20px;border-radius:10px;padding:0 9px;margin-left:8px;background:var(--pink);color:#3a0f2a;white-space:nowrap}.tb .live{background:rgb(255 92 152/.18);border-radius:16px}.tb .live,.tb .live+li{border-color:transparent}.tb .live time{color:var(--pinkt);font-weight:700}.tb .live em{display:inline-block}
 .stg{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700;margin:10px 0 0 10px}.stg button{background:none;color:var(--pinkt);font-weight:400}
 .names{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.names span{background:var(--fill);border-radius:14px;padding:3px 12px;font-size:14px;overflow-wrap:anywhere}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:14px 0 0;padding:0;font-size:13px;color:var(--soft);text-align:center}
@@ -229,10 +229,10 @@ let tab='tt';
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 function detail(e){
   const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,ss,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
-  const min=(nowMs()+288e5-utc(e.date))/6e4,perk=e.tt&&Math.max(0,...e.tt.flatMap(t=>t.rows.map(r=>r.pb||0))),place=[e.city,spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
+  const perk=e.tt&&Math.max(0,...e.tt.flatMap(t=>t.rows.map(r=>r.pb||0))),place=[e.city,spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
   const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]],on=e.tt&&(tab==='tt'||!e.lineup.length);
   const map=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)?'https://maps.apple.com/?q=':'https://uri.amap.com/search?keyword=';
-  const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li class="${r.rest?'rest':''} ${min>=r.a&&min<(r.b||r.a+20)?'live':''}"><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}</time><b><span class="${is(r.n)}">${esc(r.n)}</span>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
+  const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}</time><b><span class="${is(r.n)}">${esc(r.n)}</span><em>正在演出</em>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
   return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
   <div class="hd"><h3>${tags(e)}${esc(full(e))}</h3>${star(e)}</div>
   <ul class="fact">${fact('clock',s?`${e.open&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>开演 <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'大约 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典到${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
@@ -285,7 +285,9 @@ function turn(d){const f=()=>document.querySelector(`[data-day="${d}"]`),y=f().g
 // 点开一场，从下面升上来
 let pick=0;
 function drawSheet(){const e=S.events.find(e=>e.id===pick||(e.was||[]).some(k=>parseInt(k)===pick));if(!e)return shut();
-  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${detail(e)}`)}
+  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${detail(e)}`);glow(e)}
+// 时间表里现在轮到谁，就亮谁
+function glow(e=S.events.find(e=>e.id===pick)){if(e)for(const x of document.querySelectorAll('#ticket [data-a]'))x.classList.toggle('live',e.status!=='cancelled'&&clock(e)>=+x.dataset.a&&clock(e)<+x.dataset.b)}
 function shade(on){$('sheet').hidden=!on;for(const x of document.querySelectorAll('header,main,nav'))x.inert=on;document.documentElement.style.overflow=on?'hidden':''}
 // 放大看图：再点一下放得更大，点哪看哪
 let zoomed;function zoom(src){const z=$('zoom');if(!src){z.hidden=true;$('sheet').inert=false;zoomed?.isConnected&&zoomed.focus({preventScroll:true});return}
@@ -334,7 +336,7 @@ function drawNext(){
   const n=q.find(e=>till(e)>-6e4&&till(e)<3e5)||q.filter(e=>till(e)<=0).pop()||q[0];  // 刚开票的留十分钟，除非下一场五分钟内就开
   $('next').hidden=!n;
   if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=till(n),h=`喵！${wait>0?`还有 <b>${left(wait)}</b>就开票啦`:'<b>已经开票啦</b>'}：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`;put('next',h)}}
-let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(onSale).length;drawNext();if(k!==sold&&sold!=null&&(view==='events'||view==='week'))hold(drawEvents);sold=k},5e3);
+let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(onSale).length;drawNext();if(pick)glow();if(k!==sold&&sold!=null&&(view==='events'||view==='week'))hold(drawEvents);sold=k},5e3);
 let orgAll=false;
 function drawOrgs(){
   const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));

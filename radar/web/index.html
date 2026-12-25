@@ -56,7 +56,7 @@ details{margin-top:4px}summary{min-height:40px;display:flex;align-items:center;c
 summary::-webkit-details-marker{display:none}
 details p,details ul{margin:0 0 10px;font-size:15px}details ul{padding-left:1.1em}
 .buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;margin-right:8px;box-shadow:0 4px 0 #d93b78}
-.ss{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.ss .buy{margin:0}
+.ss{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.ss .buy{margin:0}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 a{color:var(--pinkt);overflow-wrap:anywhere}
 .names{display:flex;flex-wrap:wrap;gap:6px}.names span{background:var(--fill);border-radius:14px;padding:2px 11px;font-size:14px}.names .fav{background:var(--pink);color:#3a0f2a;font-weight:700}
 section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
@@ -156,20 +156,21 @@ async function cloud(p,b){
   b.on?s.add(keyOf(e)):[keyOf(e),...(e.was||[])].forEach(k=>s.delete(k));mem('star',[...s].slice(-500));return {ok:true}}
 async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'出错了');return d}
 let tt;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,3200)}
-async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error('长按这里复制：'+t)}toast('已复制 '+(t.length<20?t:'购票链接'))}
+async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error('长按这里复制：'+t)}toast('已复制购票链接')}
 const run=f=>async ev=>{try{await f(ev)}catch(e){toast(e.message)}};
 
 const HUES=['#ffa9c8','#9be3cd','#c6b2ff','#ffdf7d','#a3d5ff','#ffbf9c','#f3aef0','#bfe59a'],hue=c=>{if(!c)return '#e6d6e4';const l=['上海','广州','北京','成都','武汉','杭州','深圳','重庆'].indexOf(c);if(l>=0)return HUES[l];let h=0;for(const x of c)h=h*31+x.codePointAt(0)>>>0;return HUES[h%8]};
 $('crowd').innerHTML=Array.from({length:42},(_,i)=>{const x=i*20+4,h=20+(i*37%17),r=(i*53%31)-15;return `<g transform="rotate(${r} ${x} 60)"><rect x="${x}" y="${46-h}" width="8" height="${h}" rx="4" fill="${HUES[i*5%8]}" stroke="#fff" stroke-opacity=".7" stroke-width="1.500"/></g>`}).join('');
 function buyOf(e){const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
   const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod/.test(navigator.userAgent)&&safe(e.app)||/iPhone|iPad|iPod|Android/.test(navigator.userAgent)&&'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss)||ss;return {sid,ss,app}}
+function homeOf(e){for(const [k,name] of [['主催','主催主页'],['团体','团体主页'],['微博','微博主页'],['场地','场地主页']]){const s=e.sources.find(s=>s.kind===k&&/weibo\.com\/\d{5,}\//.test(s.url));if(s)return {name,author:s.author,uid:s.url.match(/weibo\.com\/(\d+)/)[1]}}}
 function card(e){
   const fav=new Set(S.config.groups.map(norm)),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
   const fresh=nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
   const free=(e.tags||[]).includes('免费')&&!e.prices.length&&!e.sale_at;
   const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]];
   const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${safe(s.url)}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
-  const {sid,ss,app}=buyOf(e),buy=!sid&&safe(e.ticket_url);
+  const {sid,ss,app}=buyOf(e),home=homeOf(e),buy=!sid&&safe(e.ticket_url);
   return `<article class="tk ${e.status==='cancelled'?'off':''}" style="--c:${hue(e.city)}"><div class="stub"><b>${esc(e.city||'城市待定')}</b><span>${esc(e.start||e.open||'')}</span></div><div class="in">
   <div class="top"><h2>${bad?`<span class="tag bad">${bad}</span>`:fresh?'<span class="tag">新</span>':''}${(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('')}${esc(e.title)}${e.day?' '+esc(e.day):''}</h2>
   <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
@@ -178,7 +179,7 @@ function card(e){
   ${e.prices.length?`<p class="meta">${e.prices.map(p=>`${esc(p.name)} ${esc(p.price)} 元`).join('，')}</p>`:''}
   ${e.sale_at&&!onSale(e)?`<p class="meta"><b>${esc(e.sale_at.slice(5).replace('-','.').replace('T',' '))} 开票（北京时间）</b></p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}"><svg aria-hidden="true"><use href="#heart"/></svg>${n}</li>`).join('')}</ol>
-  ${sid?`<p class="ss"><a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a><button data-copy="${sid}" aria-label="复制秀动编号 ${sid}">编号 ${sid}</button><button data-copy="${ss}">复制链接</button></p>`:''}
+  ${sid?`<p class="ss"><a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>${home?`<a class="home" href="https://m.weibo.cn/u/${home.uid}" target="_blank" rel="noreferrer" aria-label="${home.name}，${esc(home.author)}">${home.name}</a>`:''}<button data-copy="${ss}">复制链接</button></p>`:''}
   <details data-id="${e.id}" ${open.has(e.id)?'open':''}><summary>${e.lineup.length?`${e.lineup.length} 组参演，看详情`:'看详情'}</summary>
   ${e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${fav.has(norm(n))?'fav':''}">${esc(n)}</span>`).join('')}</p>`:''}
   ${buy||e.ticket_hint&&!sid?`<p>${buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${esc(e.ticket_hint||'')}</p>`:''}

@@ -104,7 +104,11 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 10  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 11  # 解析规则的版本，改进后加一，旧场次会重读原帖
+
+
+def pics_of(p: dict) -> dict:
+    return {"pics": p["pics"][:9]} if p.get("pics") else {}
 
 
 def read_post(p: dict, kind: str) -> list[dict]:
@@ -239,6 +243,9 @@ class Engine:
             return self._reread(p, ev, src) if p and ev else 0
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
+        if new := pics_of(p):
+            self.store.patch(ev["id"], sources=[{**s, **new} if s["url"] == src["url"] else s for s in ev["sources"]])
+            ev["sources"] = [{**s, **new} if s["url"] == src["url"] else s for s in ev["sources"]]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
@@ -281,7 +288,7 @@ class Engine:
     def ingest_post(self, post: dict, kind: str, silent: bool = False, into: int | None = None) -> list[dict]:
         """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
         delay = max(0, int((now() - post["at"]).total_seconds()))
-        src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay}
+        src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay, **pics_of(post)}
         if kind != "手动" and (self._band(post["author"], post["text"]) or self._other(post)):
             if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，原帖打开才知道不收
                 self.store.delete(into)

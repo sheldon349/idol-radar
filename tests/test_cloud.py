@@ -51,7 +51,8 @@ class Cloud(unittest.TestCase):
         out.write_text("")
         with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), \
                 mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
-                                        "--cities", f"{self.dir}/cities.txt"]), \
+                                        "--cities", f"{self.dir}/cities.txt", "--pics", f"{self.dir}/pics"]), \
+                mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), \
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \

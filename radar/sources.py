@@ -191,6 +191,7 @@ class Weibo:
                 "at": at, "made": made, "text": html_to_text(raw), "links": extract_links(raw), "raw": raw,
                 "bio": f"{user.get('verified_reason') or ''} {user.get('description') or ''}".strip(),
                 "mentions": re.findall(r">@([^<\s]{2,30})</a>", raw), "long": bool(b.get("isLongText")),
+                "pics": [str(p.get("pid") or "") for p in b.get("pics") or [] if isinstance(p, dict)] or [str(p) for p in b.get("pic_ids") or []],
                 "public": not (b.get("visible") or {}).get("type"),
                 "url": f"https://weibo.com/{uid}/{bid}" if uid else f"https://m.weibo.cn/status/{bid}"}
 

@@ -34,46 +34,50 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 0 4px}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--c,var(--line));white-space:nowrap}.cities .more{color:var(--pinkt);font-weight:700}
 .chips [aria-pressed=true],.cities [aria-pressed=true]{background:var(--c,var(--pink));border-color:var(--c,var(--pink));color:#3a0f2a;font-weight:700}
 .date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg)}.date small{font-size:17px;color:var(--soft)}
-.tk{display:grid;grid-template-columns:70px 1fr;background:var(--card);border-radius:22px;margin-bottom:14px;box-shadow:0 3px 0 var(--line);position:relative}
-.stub{background:var(--c);color:var(--plum);border-radius:22px 0 0 22px;padding:16px 4px;text-align:center;border-right:3px dashed var(--bg);position:relative}
-.stub:before,.stub:after{content:"";position:absolute;right:-11px;width:19px;height:19px;border-radius:50%;background:var(--bg);z-index:1}
-.stub:before{top:-10px}.stub:after{bottom:-10px}
-.stub b{display:block;font:400 21px/1.25 var(--cute);overflow-wrap:anywhere}.stub span{font-size:14px;font-weight:600}
-.in{padding:14px 14px 8px 18px;overflow-wrap:anywhere}
-.in h2{font-size:17px;line-height:1.35;margin:0;font-weight:700;overflow-wrap:anywhere}
-.top{display:flex;gap:6px;align-items:start;justify-content:space-between}
-.star{flex:none;width:44px;padding:0;margin:-9px -8px 0 0;background:none;display:grid;place-items:center}
-.star svg{width:25px;fill:none;stroke:var(--soft);stroke-width:2}.star[aria-pressed=true] svg{fill:var(--pink);stroke:var(--pink)}
-.meta{margin:3px 0 0;font-size:15px}.meta b{color:var(--pinkt)}
-.tag{display:inline-block;font-size:13px;font-weight:700;border-radius:11px;padding:0 9px;margin:0 6px 2px 0;background:#ffe27a;color:var(--plum)}
-.tag.t{background:#c9f1e2}.tag.bad{background:var(--ink);color:var(--card)}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:12px 0 0;padding:0;font-size:13px;color:var(--soft);text-align:center}
+.tk{display:grid;grid-template-columns:104px 1fr;gap:0 13px;background:var(--card);border-radius:22px;padding:10px;margin-bottom:12px;box-shadow:0 3px 0 var(--line);position:relative}
+.ph{display:grid;place-items:center;aspect-ratio:3/4;border-radius:14px;background:var(--c);overflow:hidden;position:relative}.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ph svg{width:36%;fill:#fff;opacity:.75}
+.in{display:flex;flex-direction:column;gap:4px;padding:2px 0}
+.hm{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center;margin:0;padding-right:38px;min-height:26px;color:var(--pinkt);font-weight:700;font-size:17px;line-height:1.3}
+.tag{font-size:12px;font-weight:700;line-height:20px;border-radius:10px;padding:0 8px;background:#ffe27a;color:var(--plum);white-space:nowrap}
+.tag.t{background:#c9f1e2}.tag.tt{background:#e4d9ff}.tag.bad{background:var(--ink);color:var(--card)}
+.in h2,.hd h3{font-size:17px;line-height:1.35;margin:0;font-weight:700;overflow-wrap:anywhere}
+.in h2 button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:0;padding:0;border-radius:0;background:none;text-align:left;-webkit-tap-highlight-color:transparent}.in h2 button:after{content:"";position:absolute;inset:0;border-radius:22px}.in h2 button:focus-visible{outline:0}.in h2 button:focus-visible:after{outline:3px solid var(--pinkt)}
+.star{flex:none;width:44px;padding:0;background:none;display:grid;place-items:center}.tk .star{position:absolute;top:3px;right:3px;z-index:1}
+.star svg{width:24px;fill:none;stroke:var(--soft);stroke-width:2}.star[aria-pressed=true] svg{fill:var(--pink);stroke:var(--pink)}
+.meta{margin:0;font-size:14px;line-height:1.45;color:var(--soft);overflow-wrap:anywhere}.meta b{color:var(--pinkt)}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who{display:flex;gap:5px;margin:2px 0 0;font-size:12px;line-height:22px}.who span{min-width:0;background:var(--fill);border-radius:11px;padding:0 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who .more{flex:none}.fav{background:var(--pink)!important;color:#3a0f2a;font-weight:700}
+.off h2,.off h3{text-decoration:line-through}
+.hero2{display:block;width:100%;padding:0;border-radius:18px;background:var(--fill);min-height:0;overflow:hidden}.hero2 img{display:block;margin:auto;max-width:100%;max-height:min(46vh,420px)}
+.hd{display:flex;gap:6px;align-items:start;justify-content:space-between;margin:14px 4px 6px}.hd h3{font-size:20px}.hd .tag{margin-right:6px;display:inline-block;vertical-align:3px}.hd .star{margin:-8px -6px 0 0}
+.fact{list-style:none;margin:0 4px;padding:0;font-size:15px}.fact li{display:flex;gap:9px;padding:5px 0;align-items:start}.fact svg{flex:none;width:20px;height:24px;fill:none;stroke:var(--pinkt);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fact div{flex:1;overflow-wrap:anywhere}.fact span{display:inline-block;margin-right:14px}.fact a{display:inline-block;padding:10px 0;margin:-10px 0}
+.buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;box-shadow:0 4px 0 #d93b78}
+.ss{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
+.tabs{display:flex;gap:4px;margin:18px 0 8px;border-bottom:2px solid var(--line)}.tabs button{background:none;border-radius:0;padding:0 10px;margin-bottom:-2px;border-bottom:3px solid transparent;color:var(--soft);font-weight:700}.tabs [aria-pressed=true]{color:var(--pinkt);border-color:var(--pink)}.tabs [data-zoom]{margin-left:auto;font-weight:400;color:var(--pinkt)}
+.tb{list-style:none;margin:0;padding:0}.tb li{display:grid;grid-template-columns:92px 1fr;gap:0 10px;padding:8px 6px;font-size:15px;line-height:1.4}.tb li+li{border-top:1px solid var(--line)}.tb time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}.tb b{overflow-wrap:anywhere}.tb small{display:block;font-size:13px;font-weight:400;color:var(--soft)}.tb .rest b{font-weight:400;color:var(--soft)}.tb .live{background:var(--fill);border-radius:12px}.tb .live time{color:var(--pinkt);font-weight:700}
+.stg{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700;margin:10px 0 0 10px}.stg button{background:none;color:var(--pinkt);font-weight:400}
+.names{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.names span{background:var(--fill);border-radius:14px;padding:3px 12px;font-size:14px;overflow-wrap:anywhere}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:14px 0 0;padding:0;font-size:13px;color:var(--soft);text-align:center}
 .steps li{position:relative}.steps svg{width:20px;height:20px;display:block;margin:auto;position:relative;fill:var(--line)}
 .steps li+li:before{content:"";position:absolute;top:8px;right:calc(50% + 11px);width:calc(100% - 22px);height:4px;border-radius:2px;background:var(--line)}
 .steps .on{color:var(--ink);font-weight:600}.steps .on svg{fill:var(--pink)}
-.off h2{text-decoration:line-through}
-details{margin-top:4px}summary{min-height:40px;display:flex;align-items:center;color:var(--pinkt);font-size:15px;cursor:pointer;list-style:none}
-summary::-webkit-details-marker{display:none}
-details p,details ul{margin:0 0 10px;font-size:15px}details ul{padding-left:1.1em}
-.buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;margin-right:8px;box-shadow:0 4px 0 #d93b78}
-.ss{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.ss .buy{margin:0}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
+.from{font-size:13px;color:var(--soft);margin:18px 4px 14px}.from a{display:inline-block;padding:9px 0;margin:-6px 0}
+#zoom{position:fixed;inset:0;z-index:7;background:#1c0f26;overflow:auto;overscroll-behavior:contain}#zoom img{display:block;width:100%;min-height:0;margin:auto;cursor:zoom-in}#zoom.wide img{width:230%;max-width:none;cursor:zoom-out}#zoom .x{position:fixed;top:calc(12px + env(safe-area-inset-top));right:14px;z-index:1;background:var(--pink);color:#3a0f2a;font-weight:700}
+@media(min-width:700px){#zoom img{width:auto;max-width:100%;max-height:100vh}#zoom.wide img{width:auto;max-height:none}}
 a{color:var(--pinkt);overflow-wrap:anywhere}
-.names{display:flex;flex-wrap:wrap;gap:6px}.names span{background:var(--fill);border-radius:14px;padding:2px 11px;font-size:14px}.names .fav{background:var(--pink);color:#3a0f2a;font-weight:700}
-.wk{margin:0 0 30px}.wk>.date{position:static;margin-inline:0;padding:10px 0 4px}
-.days,.tt{display:grid;grid-template-columns:var(--cols);gap:0 8px}
-.days{position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg);padding:6px 6px 6px 0;overflow:hidden}
-.days span{background:var(--fill);border-radius:14px;padding:5px 0;text-align:left}.days em{position:sticky;left:42px;display:inline-block;padding:0 9px;font-style:normal;font-size:13px;white-space:nowrap}.days b{font:400 18px/1.3 var(--cute);margin-right:5px}
-.days .now{background:var(--pink);color:#3a0f2a}.all{padding-left:8px}.all span{text-align:center}.all em{position:static;padding:0}.all b{display:block;margin:0;font-size:16px}
-.slide{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;background:var(--card);border-radius:20px;box-shadow:0 3px 0 var(--line);padding:0 6px 0 0}
-.tt i{font:700 14px/1 ui-rounded,"PingFang SC",sans-serif;font-style:normal;position:sticky;left:0;z-index:2;background:var(--card);text-align:center;white-space:nowrap;letter-spacing:-.03em;border-radius:20px}
-.axis span{position:absolute;inset-inline:0;transform:translateY(-50%)}
-.col{position:relative;margin:14px 0 10px;background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 36px)}.col+.col:before{content:"";position:absolute;inset:-14px auto -10px -5px;border-left:2px dotted var(--line)}.axis{margin:14px 0 10px}
-.ev{display:block;width:100%;min-height:42px;padding:5px 4px;border-radius:10px;background:var(--c);color:var(--plum);text-align:left;font-size:12px;line-height:15px;letter-spacing:-.02em;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.col .ev{position:absolute;min-height:0;padding:5px 3px;font-size:11px;line-height:14px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
-.ev b{display:block;font-size:13px;line-height:16px}.ev span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--n,3);overflow:hidden;overflow-wrap:anywhere}
-.ev svg{position:absolute;bottom:4px;right:4px;width:13px;height:13px;fill:#d02468}.ev.off{opacity:.55}.ev.off span{text-decoration:line-through}
-.many{padding:8px 0 8px 8px}.many .cell{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px;align-content:start}
-.ev.sum{text-align:center;padding:5px 1px}
+.cal{background:var(--card);border-radius:22px;box-shadow:0 3px 0 var(--line);padding:0 5px 8px;margin:6px 0 20px}
+.wd,.wr{display:grid;grid-template-columns:repeat(7,1fr)}.wd{position:sticky;top:env(safe-area-inset-top);z-index:4;height:32px;align-items:center;text-align:center;font-size:13px;color:var(--soft);background:var(--card);border-radius:22px 22px 0 0}
+.wr{border-top:1px solid var(--line)}.dd{display:flex;font-size:12px;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;min-height:40px;padding:4px 3px 10px;border-radius:14px;background:none;text-align:center;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.dd b{font:400 18px/26px var(--cute);min-width:26px;padding:0 5px;margin:0 auto 1px;border-radius:13px}.dd i{font-style:normal;font-size:12px}.dd.now b{background:var(--pink);color:#3a0f2a}.dd.no{color:var(--soft)}.dd.gone{opacity:.4}
+.dd .ph{width:min(100%,52px);margin:0 auto;border-radius:8px;overflow:visible}.dd .ph img{border-radius:8px}.dd em{position:absolute;right:-5px;bottom:-5px;min-width:20px;padding:0 5px;border-radius:10px;background:var(--pink);color:#3a0f2a;font:700 12px/20px ui-rounded,"PingFang SC",sans-serif;box-shadow:0 0 0 2px var(--card)}
+.dd[aria-expanded=true]{background:var(--fill);border-radius:14px 14px 0 0}
+.pg{grid-column:1/-1;background:var(--fill);border-radius:18px;padding:0 4px 10px;margin-bottom:8px}.pg.l{border-top-left-radius:0}.pg.r{border-top-right-radius:0}
+.pt{position:sticky;top:calc(32px + env(safe-area-inset-top));z-index:3;background:var(--fill);border-radius:inherit;padding-top:2px}.pt .date{position:static;margin:0;padding:8px 10px 4px;background:none;font-size:23px}
+.hr{position:relative;height:22px;margin:0 16px 0 64px}.hr i{position:absolute;transform:translateX(-50%);color:var(--soft);font:600 12px/20px ui-rounded,"PingFang SC",sans-serif;white-space:nowrap}
+.pg h3{font:400 18px/1.3 var(--cute);margin:0 8px;padding:12px 0 2px}
+.ln{display:grid;grid-template-columns:42px 1fr;gap:0 14px;align-items:center;width:100%;min-height:0;padding:6px 16px 6px 8px;border-radius:14px;background:none;text-align:left;-webkit-tap-highlight-color:transparent;touch-action:manipulation}.ln .ph{border-radius:8px}
+.ln p{margin:0 0 5px;font-size:15px;line-height:1.35;font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.ln small{display:block;font-size:13px;line-height:1.35;font-weight:700;color:var(--pinkt)}.ln p svg{width:13px;height:13px;margin-left:5px;vertical-align:-1px;fill:var(--pink)}
+.tr{position:relative;height:14px;border-radius:7px;background:var(--card)}.tr i{position:absolute;inset-block:0;border-radius:7px;background:var(--c)}
+.ln.off{opacity:.55}.ln.off p{text-decoration:line-through}
 #sheet{position:fixed;inset:0;z-index:5;display:grid;align-items:end;justify-items:center;background:rgb(40 16 48/.45);padding:40px 10px calc(10px + env(safe-area-inset-bottom))}
 .sh{background:var(--bg);border-radius:28px;width:min(560px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:0 12px}
 .sh .date{top:0;margin:0;padding:12px 6px 10px;align-items:center}.sh .date button{margin-left:auto;font:700 15px/1 ui-rounded,"PingFang SC",sans-serif}
@@ -93,7 +97,7 @@ nav svg{width:24px;height:24px;fill:currentColor}
 nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:6}
 .empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
-@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}h1{font-size:54px}.say{font-size:16px}.tk{grid-template-columns:92px 1fr}}
+@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}h1{font-size:54px}.say{font-size:16px}}
 @media(prefers-reduced-motion:no-preference){.sh{animation:up .22s ease-out}@keyframes up{from{transform:translateY(40px);opacity:0}}.sig{animation:b 1.8s ease-in-out infinite}@keyframes b{50%{opacity:.25}}.eye{transform-box:fill-box;transform-origin:50% 60%;animation:k 4.6s infinite}@keyframes k{0%,94%,to{transform:none}97%{transform:scaleY(.08)}}.haa .cat{animation:h .13s linear 7}@keyframes h{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}.happy .cat{animation:p .36s ease-in-out infinite}@keyframes p{50%{transform:scale(1.07,.92)}}}
 </style>
 </head>
@@ -139,6 +143,7 @@ nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:70
 </main>
 <nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="week"><svg viewBox="0 0 24 24"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 0 1 2 0v1h1a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1zM4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9zm2 2h4v3H6zm6 0h2v6h-2zm4 0h2v3h-2zM6 16.500h4V18H6z" fill-rule="evenodd"/></svg>课表</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>粘贴</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shDay" hidden><div class="sh" id="ticket"></div></div>
+<div id="zoom" role="dialog" aria-modal="true" aria-label="看大图" hidden></div>
 <div id="toast" role="alert" hidden></div>
 <script>
 {
@@ -147,7 +152,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const safe=u=>/^https?:\/\//.test(u||'')?esc(u):'';
 const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const CLOUD=document.documentElement.dataset.cloud||'';
-let S=null,view='events',stage='all',city='',open=new Set(),skew=0;
+let S=null,view='events',stage='all',city='',skew=0;
 let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
 const STAGES=[['all','全部'],['fresh','24 小时内发现'],['early','只有批文'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
 const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
@@ -167,7 +172,7 @@ const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!e.city||told(
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
-  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,open:[...open],y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
+  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,pick,tab,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
 const mark=d=>{const star=new Set(mem('star'));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
   if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('还没有数据');const d=await r.json();renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
@@ -186,28 +191,42 @@ function buyOf(e){const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(St
 const wbo=u=>/iPhone|iPad|iPod|Android/.test(navigator.userAgent)?String(u||'').replace(/^https?:\/\/(?:www\.)?weibo\.com\/\d+\/(\w+).*$/,'https://m.weibo.cn/status/$1'):u;
 // 这场演出的那条微博：先看主催发的，再看团体的；同一方发了几条，用最新的
 function postOf(e){for(const k of ['主催','团体','微博','场地','揭示板']){const s=e.sources.filter(s=>s.kind===k&&/weibo\.com\/\d{5,}\/\w/.test(s.url)).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')))[0];if(s)return s}}
+const BAD={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'},heart='<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#heart"/></svg>';
+const ph=(e,more='')=>`<div class="ph" style="--c:${hue(e.city||hostOf(e))}">${heart}${e.pic?`<img src="p/${e.pic}.jpg" alt="" loading="lazy" decoding="async">`:''}${more}</div>`;
+const star=e=>`<button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button>`;
+const when=e=>{const s=span(e);return s?hm(s[0])+(s[2]?' – '+hm(s[1]):''):''},onDay=t=>`${esc(t.slice(5,10).replace('-','.'))} ${esc(t.slice(11,16))}`;
+const spot=e=>e.city?String(e.venue||'').replace(new RegExp(`^${e.city}(市|[·・\\s-]+)+`),''):e.venue;
+const isFree=e=>(e.tags||[]).includes('免费')&&!e.prices.length&&!e.sale_at,full=e=>e.title+(e.day?' '+e.day:'');
+const isNew=e=>nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
+const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:isNew(e)?'<span class="tag">新</span>':'';const tags=e=>mark1(e)+(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('');
+// 列表里的一张：海报、几点、叫什么、在哪、多少钱、有谁。点开看全部
+const long=s=>[...s].reduce((n,c)=>n+(c>'\u2e7f'?12:7),18);  // 团名大概占多宽，两个放得下才放两个
 function card(e){
-  const fav=new Set(S.config.groups.map(norm)),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
-  const fresh=nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
-  const free=(e.tags||[]).includes('免费')&&!e.prices.length&&!e.sale_at;
-  const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]];
-  const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
-  const {sid,ss,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url);
-  return `<article class="tk ${e.status==='cancelled'?'off':''}" style="--c:${hue(e.city)}"><div class="stub"><b>${esc(e.city||'城市待定')}</b><span>${esc(e.start||e.open||'')}</span></div><div class="in">
-  <div class="top"><h2>${bad?`<span class="tag bad">${bad}</span>`:fresh?'<span class="tag">新</span>':''}${(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('')}${esc(e.title)}${e.day?' '+esc(e.day):''}</h2>
-  <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
-  ${e.venue?`<p class="meta">${esc(e.venue)}</p>`:''}
-  ${e.open&&e.open!==e.start?`<p class="meta">${esc(e.open)} 开场${e.start?`，${esc(e.start)} 开演`:''}</p>`:''}
-  ${span(e)&&e.status!=='cancelled'?`<p class="meta">${span(e)[2]?'':'大约 '}${hm(span(e)[1])} 散场</p>`:''}
-  ${e.prices.length?`<p class="meta">${e.prices.map(p=>`${esc(p.name)} ${esc(p.price)} 元`).join('，')}</p>`:''}
-  ${e.sale_at&&!onSale(e)?`<p class="meta"><b>${esc(e.sale_at.slice(5).replace('-','.').replace('T',' '))} 开票（北京时间）</b></p>`:''}
-  <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}"><svg aria-hidden="true"><use href="#heart"/></svg>${n}</li>`).join('')}</ol>
-  ${sid||post?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="看微博，${esc(post.author)}发的">看微博</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
-  <details data-id="${e.id}" ${open.has(e.id)?'open':''}><summary>${e.lineup.length?`${e.lineup.length} 组参演，看详情`:'看详情'}</summary>
-  ${e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${fav.has(norm(n))?'fav':''}">${esc(n)}</span>`).join('')}</p>`:''}
-  ${buy||e.ticket_hint&&!sid?`<p>${buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${esc(e.ticket_hint||'')}</p>`:''}
-  ${e.approval?`<p>批文 ${esc(e.approval.doc_no||'')}，举办单位 ${esc(e.approval.organizer||'未写明')}</p>`:''}
-  <ul>${src}</ul></details></div></article>`}
+  const fav=new Set(S.config.groups.map(norm)),p=e.prices[0],who=[...e.lineup].sort((a,b)=>fav.has(norm(b))-fav.has(norm(a))),w=when(e),k=who[1]&&long(who[0])+long(who[1])>165?1:2;
+  const cost=[p?`${p.name} ${p.price}`:isFree(e)&&'免费',e.sale_at&&!onSale(e)?`<b>${onDay(e.sale_at)} 开票</b>`:p&&onSale(e)&&!BAD[e.status]&&'已开票'].filter(Boolean).map(x=>x[0]==='<'?x:esc(x)).join(' · '),place=[city?'':e.city,spot(e)].filter(Boolean).join(' · ');
+  return `<article class="tk ${e.status==='cancelled'?'off':''}">${ph(e)}<div class="in"><p class="hm">${w?`<span>${w}</span>`:''}${e.tt?'<span class="tag tt">TT</span>':''}${mark1(e)}</p>
+  <h2><button data-pick="${e.id}">${esc(full(e))}</button></h2>${place?`<p class="meta one">${esc(place)}</p>`:''}${cost?`<p class="meta">${cost}</p>`:''}
+  ${who.length?`<p class="who">${who.slice(0,k).map(n=>`<span class="${fav.has(norm(n))?'fav':''}">${esc(n)}</span>`).join('')}${who.length>k?`<span class="more">+${who.length-k}</span>`:''}</p>`:''}</div>${star(e)}</article>`}
+const ICON={clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',pin:'<path d="M12 21c-5-5-7-8-7-11a7 7 0 0 1 14 0c0 3-2 6-7 11z"/><circle cx="12" cy="10" r="2.500"/>',cash:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 7v2m0 2v2m0 2v2"/>'};
+const fact=(i,h)=>h?`<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[i]}</svg><div>${h}</div></li>`:'';
+let tab='tt';
+// 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
+function detail(e){
+  const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,ss,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
+  const min=(nowMs()+288e5-utc(e.date))/6e4,perk=e.tt&&Math.max(0,...e.tt.flatMap(t=>t.rows.map(r=>r.pb||0))),place=[e.city,spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
+  const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]],on=e.tt&&(tab==='tt'||!e.lineup.length);
+  const map=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)?'https://maps.apple.com/?q=':'https://uri.amap.com/search?keyword=';
+  const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li class="${r.rest?'rest':''} ${min>=r.a&&min<(r.b||r.a+20)?'live':''}"><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}</time><b><span class="${is(r.n)}">${esc(r.n)}</span>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
+  return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
+  <div class="hd"><h3>${tags(e)}${esc(full(e))}</h3>${star(e)}</div>
+  <ul class="fact">${fact('clock',s?`${e.open&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>开演 <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'大约 '}${hm(s[1])} 散场</span>`}${perk>s[1]?`<span>特典到 ${hm(perk)}</span>`:''}`:'')}
+  ${fact('pin',place?`<span>${esc(place)}</span>${e.venue?`<a href="${map}${encodeURIComponent(place)}" target="_blank" rel="noreferrer">地图</a>`:''}`:'')}
+  ${fact('cash',e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span><b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
+  ${sid||post||buy?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>`:buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="看微博，${esc(post.author)}发的">看微博</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
+  <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}">${heart}${n}</li>`).join('')}</ol>
+  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="看什么">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}</button>`:''}${e.tt&&!e.tt[1]?`<button data-zoom="p/${e.tt[0].pic}.webp">TT 原图</button>`:''}</div>`:''}
+  ${on?e.tt.map((t,i)=>(e.tt[1]?`<h4 class="stg">舞台 ${i+1}<button data-zoom="p/${t.pic}.webp">TT 原图</button></h4>`:'')+rows(t)).join(''):e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${is(n)}">${esc(n)}</span>`).join('')}</p>`:''}
+  <p class="from">${e.approval?`批文 ${esc(e.approval.doc_no||'')} ${esc(e.approval.organizer||'')}<br>`:''}来自 ${[...new Map(e.sources.map(s=>[s.author,s])).values()].map(s=>safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)).join('，')}</p></div>`}
 
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样
 const DAY=864e5,utc=d=>Date.parse(d+'T00:00Z'),iso=t=>new Date(t).toISOString().slice(0,10),today=()=>utc(iso(nowMs()+288e5)),md=t=>{const d=new Date(t);return [d.getUTCMonth()+1,d.getUTCDate()]};
@@ -215,41 +234,47 @@ const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${
 // 演到几点：帖子写了就用写的；不然一组算 20 分钟，人少或阵容还不全的，白天算 3 小时、晚上算 2 小时。同一个场地后面还有一场，那场开门前就散场了
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3),townOf=e=>e.city||e.home;
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
-function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.end?mins(e.end):0;if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
+function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.end?mins(e.end):0;if(e.last>a)return [a,e.last,1];if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
   let z=Math.min(Math.round((a+(n>4?Math.max(120,n*20):a<1080?180:120))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}
-const hm=x=>`${x/60|0}:${String(x%60).padStart(2,'0')}`;
+const hm=x=>`${(x/60|0)%24}:${String(x%60).padStart(2,'0')}`;
 const hostOf=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
-// 时间有重叠的并排放：一场占一道，前面空出来的道接着用。返回这天最多几道
-function lanes(l){
-  let g=[],end=0,most=1;const done=()=>{const k=Math.max(0,...g.map(x=>x.n+1));g.forEach(x=>x.k=k);most=Math.max(most,k);g=[]};
-  for(const x of l){if(x.a>=end)done();const busy=new Set(g.filter(y=>y.z>x.a).map(y=>y.n));x.n=0;while(busy.has(x.n))x.n++;end=g.length?Math.max(end,x.z):x.z;g.push(x)}
-  done();return most}
-// 课表：一周一张。竖着是钟点，一天一列，一场从开演占到散场；一屏放不下就横着滑。看所有城市时，一格一座城
-const HOUR=36,slid={};
+// 课表：一张日历，点哪天，那一周下面就展开当天的节目单。节目单横着是钟点，一场一行，从开演画到散场
+let day='';
+function program(d,l,col){
+  const all=l.map(e=>[e,...span(e)]).sort((x,y)=>x[1]-y[1]||y[2]-x[2]),end=Math.max(...all.map(x=>x[2]));
+  let lo=Math.floor(all[0][1]/120)*120,hi=Math.max(lo+720,Math.ceil(end/120)*120);if(hi>1440&&end<=1440){hi=1440;lo=Math.min(lo,720)}
+  const px=m=>(m/(hi-lo)*100).toFixed(2)+'%',hs=[];for(let h=lo;h<=hi;h+=120)hs.push(h);
+  const line=([e,a,z,said])=>{const bad=BAD[e.status];
+    return `<button class="ln ${e.status==='cancelled'?'off':''}" data-pick="${e.id}">${ph(e)}<div><p><small>${hm(a)}${said?' – '+hm(z):''}${bad?' '+bad:''}</small>${esc(full(e))}${e.starred?'<svg role="img" aria-label="已收藏"><use href="#heart"/></svg>':''}</p><div class="tr"><i style="left:${px(a-lo)};width:${px(z-a)};--c:${hue(hostOf(e))}"></i></div></div></button>`};
+  const c={};all.forEach(x=>(c[city?'':townOf(x[0])||'']??=[]).push(x));
+  return `<div class="pg ${col?col>5?'r':'':'l'}"><div class="pt"><h2 class="date">${dayName(d)}</h2><div class="hr" aria-hidden="true">${hs.map(h=>`<i style="left:${px(h-lo)}">${h/60%24}点</i>`).join('')}</div></div>
+  <div>${Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>(city?'':`<h3>${esc(k||'其他')}</h3>`)+c[k].map(line).join('')).join('')}</div></div>`}
 function weeks(by){
-  const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by).sort(),now=today();
-  const one=(e,x)=>{const bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status],h=x&&(x.z-x.a)/60*HOUR-3;
-    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(hostOf(e))}${x?`;top:${(x.a-x.lo)/60*HOUR}px;height:${h}px;left:${(x.n/x.k*100).toFixed(2)}%;width:calc(${(100/x.k).toFixed(2)}% - 2px);--n:${Math.max(1,(h-(bad?42:26))/14|0)}`:''}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),x?`${at(e)} 到${span(e)[2]?' ':'大约 '}${hm(span(e)[1])}`:'时间待定',bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${x?`<b>${esc(at(e))}</b>`:''}${bad?`<b>${bad}</b>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
-  const sum=l=>{const c={};l.forEach(e=>(c[townOf(e)||'']??=[]).push(e));return Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>k?`<button class="ev sum" data-city="${esc(k)}" style="--c:${hue(k)}" aria-label="${esc(k)} ${c[k].length} 场"><b>${esc(k)}</b>${c[k].length}</button>`:c[k].map(e=>one(e)).join('')).join('')};
-  return [...new Set(ds.map(d=>mon(utc(d))))].map(w=>{
-    const [m,a]=md(w),[m2,b]=md(w+6*DAY),k=(w-mon(now))/DAY/7,l=ds.filter(d=>mon(utc(d))===w).map(d=>{
-      const on=city?by[d].map(e=>{const [a,z]=span(e);return {e,a,z:Math.max(z,a+90)}}).sort((x,y)=>x.a-y.a||y.z-x.z):[];return {d,on,k:lanes(on)}});
-    const all=l.flatMap(x=>x.on),lo=Math.floor(Math.min(...all.map(x=>x.a))/60)*60,hi=Math.ceil(Math.max(...all.map(x=>x.z))/60)*60,hs=[];all.forEach(x=>x.lo=lo);for(let h=lo;h<=hi;h+=60)hs.push(h);
-    const cols=(city?'34px ':'')+l.map(x=>`minmax(${city?Math.max(64,x.k*50):50}px,${Math.max(city?1.5:1,x.k)}fr)`).join(' ');
-    const head=l.map(({d})=>{const t=utc(d),[x,y]=md(t);return `<span class="${t===now?'now':''}"><em><b>${x}.${y}</b>周${'日一二三四五六'[new Date(t).getUTCDay()]}</em></span>`}).join('');
-    return `<section class="wk" data-wk="${w}" style="--cols:${cols}"><h2 class="date">${m}月${a}日到${m2===m?'':m2+'月'}${b}日<small>${[city,['这周','下周'][k]].filter(Boolean).map(esc).join('，')}</small></h2><div class="days ${city?'':'all'}">${city?'<div></div>':''}${head}</div>
-    <div class="slide" data-slide="${w}">${city?`<div class="tt"><i class="axis">${hs.map(h=>`<span style="top:${(h-lo)/60*HOUR}px">${h/60}点</span>`).join('')}</i>${l.map(x=>`<div class="col" style="height:${(hi-lo)/60*HOUR+1}px">${x.on.map(y=>one(y.e,y)).join('')}</div>`).join('')}</div>`
-    :`<div class="tt many">${l.map(x=>`<div class="cell">${sum(by[x.d])}</div>`).join('')}</div>`}</div></section>`}).join('')}
-// 横着滑的时候，上面的日期跟着走；重画以后还停在原处
-document.addEventListener('scroll',ev=>{const w=ev.target.dataset?.slide;if(w)slid[w]=ev.target.previousElementSibling.scrollLeft=ev.target.scrollLeft},true);
-const reslide=()=>{for(const x of document.querySelectorAll('[data-slide]'))if(slid[x.dataset.slide])x.scrollLeft=slid[x.dataset.slide]};
-// 点课表里的一格，那张票从下面升上来
+  const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by).sort(),now=today();if(!ds.length)return '';
+  const from=mon(Math.min(now,utc(ds[0]))),to=mon(utc(ds[ds.length-1]))+6*DAY,rows=[];
+  const cell=t=>{const d=iso(t),l=by[d],[m,n]=md(t),no=`<b>${n===1||t===from?`<i>${m}.</i>`:''}${n}</b>`,k=`dd ${t===now?'now':''} ${t<now?'gone':''}`;if(!l)return `<div class="${k} no">${no}</div>`;
+    const top=l.find(e=>e.starred&&e.pic)||l.find(e=>e.pic)||l[0];
+    return `<button class="${k}" data-day="${d}" aria-expanded="${d===day}" aria-label="${esc(dayName(d).replace(/<.*?>/g,' '))} ${l.length} 场">${no}${ph(top,l.length>1?`<em>${l.length}</em>`:'')}</button>`};
+  for(let w=from;w<=to;w+=7*DAY){const col=day&&by[day]?(utc(day)-w)/DAY:-1;rows.push(`<div class="wr">${[0,1,2,3,4,5,6].map(i=>cell(w+i*DAY)).join('')}${col>=0&&col<7?program(day,by[day],col):''}</div>`)}
+  const [m,a]=md(from),[m2,b]=md(to);
+  return `<h2 class="date" style="position:static">${m}月${a}日到${m2===m?'':m2+'月'}${b}日</h2><div class="cal"><div class="wd" aria-hidden="true">${[...'一二三四五六日'].map(x=>`<span>${x}</span>`).join('')}</div>${rows.join('')}</div>`}
+// 点开一天：点的那格留在原处，节目单露不全就往上带一点
+function turn(d){const f=()=>document.querySelector(`[data-day="${d}"]`),y=f().getBoundingClientRect().top;day=day===d?'':d;drawEvents();const b=f();scrollBy(0,b.getBoundingClientRect().top-y);b.focus({preventScroll:true});
+  const p=document.querySelector('.pg');if(!p)return;const over=p.getBoundingClientRect().bottom+12-document.querySelector('nav').getBoundingClientRect().top;
+  if(over>0)scrollBy({top:Math.max(0,Math.min(over,b.getBoundingClientRect().top-40)),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+
+// 点开一场，从下面升上来
 let pick=0;
 function drawSheet(){const e=S.events.find(e=>e.id===pick||(e.was||[]).some(k=>parseInt(k)===pick));if(!e)return shut();
-  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${card(e)}`)}
+  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${detail(e)}`)}
 function shade(on){$('sheet').hidden=!on;for(const x of document.querySelectorAll('header,main,nav'))x.inert=on;document.documentElement.style.overflow=on?'hidden':''}
+// 放大看图：再点一下放得更大，点哪看哪
+let zoomed;function zoom(src){const z=$('zoom');if(!src){z.hidden=true;$('sheet').inert=false;zoomed?.isConnected&&zoomed.focus({preventScroll:true});return}
+  zoomed=document.activeElement;z.className='';z.innerHTML=`<button class="x" data-unzoom>收起</button><img src="${esc(src)}" alt="">`;z.hidden=false;z.scrollTo(0,0);$('sheet').inert=true;z.firstChild.focus({preventScroll:true})}
+$('zoom').onclick=ev=>{const i=ev.target;if(i.tagName!=='IMG')return i===$('zoom')&&zoom();const r=i.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width,y=(ev.clientY-r.top)/r.height,z=$('zoom');z.classList.toggle('wide');const n=i.getBoundingClientRect();z.scrollTo(x*n.width-innerWidth/2,y*n.height-innerHeight/2)};
+document.addEventListener('error',ev=>{const i=ev.target;if(i.tagName==='IMG'){if(i.closest('.ph'))i.remove();else if(/\.webp$/.test(i.src))i.src=i.src.replace('.webp','.jpg')}},true);  // 图没取到就露出底下的爱心
 function shut(){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;shade(false);b?.focus({preventScroll:true})}
 
 // 常看的两个城市位置不动；新选的城市，换掉不是刚才在看的那个
@@ -267,7 +292,7 @@ function drawEvents(){
   const by={},here=e=>inStage(e,stage)&&inCity(e,stage);pool.filter(here).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${dayName(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
-   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间一公布就排进来</h2><p class="hint">在「场次」里可以先看看。</p></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`));reslide()}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间一公布就排进来</h2><p class="hint">在「场次」里可以先看看。</p></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`))}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
@@ -299,12 +324,13 @@ function drawSet(){
   $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'出错：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">还没开始扫描。</p>'}
 function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
 // 自动刷新时上面多了或少了场次，正在看的那张卡片也留在原处
-function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>[a.querySelector('.star').dataset.star,a.getBoundingClientRect()]).filter(([,r])=>r.bottom>70),on=$('list').getBoundingClientRect().top<0;f();
+function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>[a.querySelector('.star').dataset.star,a.getBoundingClientRect()]).filter(([,r])=>r.bottom>70),on=$('list').getBoundingClientRect().top<0,k=on&&document.querySelector('[aria-expanded=true][data-day]'),y=k&&k.getBoundingClientRect().top;f();
+  if(k){const b=document.querySelector(`[data-day="${k.dataset.day}"]`);if(b&&view==='week')scrollBy(0,b.getBoundingClientRect().top-y)}
   if(on)for(const [i,r] of c){const b=document.querySelector(`#list [data-star="${i}"]`);if(b){const d=b.closest('article').getBoundingClientRect().top-r.top;if(d)scrollBy(0,d);break}}}
 function draw(){drawHead();if(view==='events'||view==='week')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;if(pick)shut();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
 let later;
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(first&&back.pick){pick=back.pick;shade(true);drawSheet()}if(!old&&due()){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 // 一下接一下地拍：第 6 下起闭着嘴不高兴（只换表情，字不动），第 10 下哈气，只有这时张嘴露牙。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
@@ -330,16 +356,19 @@ document.addEventListener('click',run(async ev=>{const b=ev.target.closest('butt
   if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
   if(d.pick){pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
   if('shut' in d)shut();
+  if(d.day)turn(d.day);
+  if(d.tab){tab=d.tab;drawSheet();document.querySelector(`#sheet [data-tab=${tab}]`)?.focus({preventScroll:true})}
+  if(d.zoom)zoom(d.zoom);
+  if('unzoom' in d)zoom();
   if(d.all){orgAll=true;drawOrgs()}
   if(d.copy)await copy(d.copy);
   if(d.stage){stage=d.stage;drawEvents()}
-  if('city' in d){const w=b.closest('.wk')?.dataset.wk;city=d.city;mem('city',city);if(city)pin(city);wide=false;drawNext();drawEvents();if(w)document.querySelector(`[data-wk="${w}"]`)?.scrollIntoView()}
+  if('city' in d){city=d.city;mem('city',city);if(city)pin(city);wide=false;drawNext();drawEvents()}
   if('more' in d){wide=!wide;drawEvents();document.querySelector('.more').focus()}
   if(d.star){const e=S.events.find(x=>x.id==d.star);await api('/api/star',{id:e.id,on:!e.starred});e.starred=!e.starred;drawEvents()}
   if(d.rm){const x=S.config.accounts[d.rm],l=await fresh();await save({accounts:l.filter(a=>!(a.name===x.name&&a.uid===x.uid))},'已移除')}
   if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已加入');
   const k=['stage','city','star'].find(k=>k in d);if(k&&!b.isConnected)document.querySelector(`#v-events [data-${k}="${CSS.escape(d[k])}"],#sheet [data-${k}="${CSS.escape(d[k])}"]`)?.focus({preventScroll:true})}));
-document.addEventListener('toggle',ev=>{const i=+ev.target.dataset?.id;if(i)ev.target.open?open.add(i):open.delete(i)},true);
 $('orgFind').oninput=()=>S&&drawOrgs();
 $('orgAdd').onclick=run(async()=>{const v=$('orgName').value.trim();if(!v)return;const m=v.match(/(?:weibo\.(?:com|cn)\/(?:u\/|profile\/)?)(\d{6,})/)||v.match(/^(\d{8,})$/);
   await save({accounts:[...await fresh(),{name:m?m[1]:v.replace(/^@/,''),uid:m?m[1]:'',role:$('orgRole').value}]},'已添加');$('orgName').value=''});
@@ -354,9 +383,9 @@ if(typeof mem('city')==='string')city=mem('city');  // 记住上次选的城市�
 if(mem('view')==='week')view='week';
 // 点推送进来的那一次先看刚推的；之后再打开，还是自己上次看的城市
 const pushed=/^#new/.test(location.hash)&&!back.view&&!navigator.standalone;if(pushed){stage='fresh';view='events'}
-if(back.view){({view,stage,city}=back);back.open.forEach(i=>open.add(i))}
+if(back.view){({view,stage,city,day='',tab='tt'}=back)}
 $('sheet').onclick=ev=>{if(ev.target===$('sheet'))shut()};
-addEventListener('keydown',ev=>{if(ev.key==='Escape'&&pick)shut()});
+addEventListener('keydown',ev=>{if(ev.key==='Escape')$('zoom').hidden?pick&&shut():zoom()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(S&&!petting)hold(draw);load()});
 addEventListener('online',()=>load());
 addEventListener('hashchange',()=>/^#new/.test(location.hash)&&location.reload());  // 网页开着时又点了一条推送

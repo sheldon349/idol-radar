@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import threading
 import time
 import traceback
@@ -22,6 +23,7 @@ from pathlib import Path
 from . import sources
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .parser import is_band_account, is_other, norm_name
+from .pics import Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 
@@ -474,7 +476,22 @@ def online(page: str) -> str:
         return ""
 
 
-def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> tuple[str, str]:
+def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
+    """这一轮新来的海报和时间表。刚推送过就只取海报，让网页早点更新，时间表下一轮再读。"""
+    try:
+        shelf.finish()
+        shelf.covers()
+        if not engine.used and shelf.unread() and (py := ready(eye)):
+            shelf.read(py, 25)
+            shelf.covers(10)
+        shelf.tidy()
+        if left := len(shelf.unread()):
+            log.info("还有 %d 张图没读", left)
+    except Exception as ex:
+        log.warning("图片这次没弄好：%s", engine.scrub(f"{type(ex).__name__} {ex}"))
+
+
+def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None) -> tuple[str, str]:
     """生成可以直接放上 GitHub Pages 的网页。"""
     out.mkdir(parents=True, exist_ok=True)
     for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest", "sw.js"):
@@ -493,7 +510,13 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
         at = [c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))]
         return None if e.get("city") or not at else next((c for c in at if c in cities), at[0])
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in engine.store.events()]
+    rows, groups = engine.store.events(), sorted(engine.store.names()) if shelf else []
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, **(shelf.dress(e, rows, groups) if shelf else {}),
+               "sources": [{k: v for k, v in s.items() if k != "pics"} for s in e["sources"]], "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+    for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", [])))} if shelf else ():
+        if (f := shelf.dir / name).exists():
+            (out / "p").mkdir(exist_ok=True)
+            shutil.copy(f, out / "p" / name)
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",
@@ -504,8 +527,10 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
     return ver, at
 
 
-def fingerprint(engine: CloudEngine) -> str:
+def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
+    if shelf:
+        rows += [sorted(f.name for f in shelf.dir.iterdir()), sorted(engine.store.meta_keys("pic:"))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -515,6 +540,7 @@ def main() -> None:
     ap.add_argument("--out", default="site")
     ap.add_argument("--accounts", default="accounts.txt")
     ap.add_argument("--cities", default="cities.txt")
+    ap.add_argument("--pics", default="pics")
     ap.add_argument("--minutes", type=float, default=3.2)  # 连同准备和发布，要在下一次触发（5 分钟）之前跑完
     a = ap.parse_args()
     env, state = os.environ, Path(a.state)
@@ -549,6 +575,9 @@ def main() -> None:
         engine.remind_sales(1800)  # 定时不准，提前量放宽到半小时
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
+        shelf, eye = Pics(store, Path(a.pics), near), Path(env.get("RUNNER_TEMP") or tempfile.gettempdir()) / "eye"
+        had = {f.name for f in shelf.dir.iterdir()}
+        shelf.begin(eye, a.minutes * 60 - 10)
         engine.scan_weibo(time.time() + a.minutes * 60)
         side.join(300)
         engine.check_blank()
@@ -566,8 +595,9 @@ def main() -> None:
             saved["hello"] = not engine.push("地偶雷达已接通", f"现在有 {n} 场，以后一有新场次就会发到这里。", page)
         log.info("看完了：%d 场（之前 %d 场），%d 个来源正常，%d 个出错", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
-        print_ = fingerprint(engine)
-        ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt))
+        look(engine, shelf, eye)
+        print_ = fingerprint(engine, shelf)
+        ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt), shelf)
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push"
                                              or saved.get("live") and online(page) not in ("", saved["live"]))  # 上次发布那一步没成
@@ -575,7 +605,7 @@ def main() -> None:
             saved.update(print=print_, ver=ver, live=at, published=time.time())
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
-                f.write(f"publish={'true' if go else 'false'}\n")
+                f.write(f"publish={'true' if go else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
     except Exception:
         log.error("扫描中断\n%s", traceback.format_exc())
         raise SystemExit(1) from None

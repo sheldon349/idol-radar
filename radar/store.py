@@ -96,6 +96,14 @@ class Store:
             r = self.db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
             return r["v"] if r else None
 
+    def meta_keys(self, start: str) -> list[str]:
+        with self.lock:
+            return [r["k"] for r in self.db.execute("SELECT k FROM meta") if r["k"].startswith(start)]
+
+    def drop_meta(self, keys: list[str]) -> None:
+        with self.lock, self.db:
+            self.db.executemany("DELETE FROM meta WHERE k=?", [(k,) for k in keys])
+
     # ---- 场次
     def upsert(self, e: dict, src: dict, into: int | None = None) -> tuple[str, list[str], dict]:
         """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
@@ -185,6 +193,9 @@ class Store:
             changes.insert(0, "主催已官宣")
         if all(s["url"] != src["url"] for s in old["sources"]):
             old["sources"].append(src)
+        for s in old["sources"]:
+            if s["url"] == src["url"] and src.get("pics"):
+                s["pics"] = src["pics"]  # 后来补发了时间表
         return changes
 
     def absorb(self, a: dict, b: dict) -> dict:
@@ -255,6 +266,11 @@ class Store:
     def groups(self) -> set[str]:
         with self.lock:
             return {r["key"] for r in self.db.execute("SELECT key FROM groups") if len(r["key"]) >= 2}
+
+    def names(self) -> list[str]:
+        """认得的团体，写法照常见的。"""
+        with self.lock:
+            return [r["name"] for r in self.db.execute("SELECT name FROM groups WHERE n>1") if len(r["name"]) >= 3]
 
     def suggest(self, name: str, uid: str | None) -> None:
         with self.lock, self.db:

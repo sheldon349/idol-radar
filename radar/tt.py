@@ -1,0 +1,336 @@
+"""时间表：把图上读到的字排成「几点、哪一组、特典几点在哪」。"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from difflib import SequenceMatcher
+from functools import lru_cache
+
+from .parser import norm_name
+
+_T = r"(?<![\d:])([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
+_RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
+_ONE = re.compile(_T)
+_PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后")
+_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|特点会|物贩|物販|签到|检票|休息|换场|转场|抽奖|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排", re.I)
+_HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
+_SOLO = re.compile(r"生日|生诞|生誕|birthday|毕业|\bsp\b|SP\b|生.{0,4}sp", re.I)
+_DASH = str.maketrans("—–−〜～", "---~~")
+_DATE = re.compile(r"(?<![\d:])(?:20\d\d ?[./年-] ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?:日|(?![\d:]))")
+
+
+def _clean(s: str) -> str:
+    s = unicodedata.normalize("NFKC", s).translate(_DASH)
+    s = re.sub(r"(?<=[:.]\d\d)(?=[012]\d[:.]\d\d)", " ", s)  # 「14:1012:20」是两个时间粘住了
+    s = re.sub(r"(?<![A-Za-z0-9])B3?(?=[:.]\d\d)", "13", s)
+    return re.sub(r"(?<=[\d:])[Oo](?=[\d:]|\b)|(?<=:)[Oo]", "0", s)
+
+
+def _hm(h: str, m: str) -> int:
+    return int(h) * 60 + int(m)
+
+
+def _pieces(rows: list) -> list[dict]:
+    """一个框里可能连着几段（「17:40平特A17:40-19:20」），按字数比例拆开，各有各的位置。"""
+    out = []
+    for (x0, y0, x1, y1), raw, conf in rows:
+        s, last = _clean(raw), 0
+        wide = [2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s] or [1]
+        px = lambda i: x0 + (x1 - x0) * sum(wide[:i]) / sum(wide)
+        base = {"y": (y0 + y1) / 2, "h": y1 - y0, "c": conf}
+
+        def text(a: int, b: int) -> None:
+            t = s[a:b].strip(" -~|/·:,、")
+            if t:
+                out.append({**base, "x": px(a), "r": px(b), "text": t})
+        hits = list(_RANGE.finditer(s))
+        for m in hits or _ONE.finditer(s):
+            text(last, m.start())
+            a, b = _hm(m[1], m[2]), _hm(m[3], m[4]) if hits else None
+            if b and a < 600 and 5 <= b - a - 600 <= 60:
+                a += 600  # 「15:30-15:50」漏了最前面的 1
+            out.append({**base, "x": px(m.start()), "r": px(m.end()), "a": a, "b": b})
+            last = m.end()
+        text(last, len(s))
+    return out
+
+
+def _lines(ps: list[dict]) -> list[list[dict]]:
+    """同一行的凑在一起。"""
+    out: list[list[dict]] = []
+    for p in sorted(ps, key=lambda p: p["y"]):
+        if out and abs(p["y"] - sum(q["y"] for q in out[-1]) / len(out[-1])) < 0.55 * min(p["h"], max(q["h"] for q in out[-1])):
+            out[-1].append(p)
+        else:
+            out.append([p])
+    return [sorted(l, key=lambda p: p["x"]) for l in out]
+
+
+def _name(p: dict) -> bool:
+    """像个名字：有字母或汉字，不是表头，也不是「平特 A」。"""
+    t = p["text"]
+    return bool(re.search(r"[^\W\d_]", t)) and not re.fullmatch(r"\W*\w\W*", t) and not _HEAD.search(t.strip()) and not (_PERK.search(t) and not _REST.search(t) or re.fullmatch(r"(?:平特|终特|前特|特典)\s*\W*\w{0,3}", t))
+
+
+def _columns(spans: list[dict], width: int) -> list[list[dict]]:
+    cols: list[list[dict]] = []
+    for p in sorted(spans, key=lambda p: p["x"]):
+        c = next((c for c in cols if abs(p["x"] - sorted(q["x"] for q in c)[len(c) // 2]) < width * 0.035), None)
+        c.append(p) if c else cols.append([p])
+    return cols
+
+
+def _late(v: int, start: int) -> int:
+    """过了零点接着算。"""
+    return v + 1440 if v < start - 360 else v
+
+
+def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
+    """图上的字 → 几张时间表：[{"dates": [(12, 26)], "items": [[开始, 结束, 名字, 特典, 在哪]]}]。
+    照片底下写时间的那种，名字可能在上面也可能在下面，先都带着（"grid"），由 fit 对着阵容挑。"""
+    width = size[0]
+    ps = _pieces(rows)
+    lines = _lines(ps)
+    for n, l in enumerate(lines):
+        for p in l:
+            p["n"] = n
+    dates = [(p, (int(m[1]), int(m[2]))) for p in ({**q, "text": _clean(r[1]), "x": r[0][0], "r": r[0][2]} for r in rows for q in [{"y": (r[0][1] + r[0][3]) / 2}]) for m in _DATE.finditer(p["text"])]
+    spans = [p for p in ps if p.get("b") is not None]
+    if len(spans) < 3:
+        spans = _joined(lines, width)
+    acts = []
+    for p in spans:
+        l = lines[p["n"]]
+        before = [q for q in l if q["r"] <= p["x"] + 4 and q is not p]
+        near = before[-1] if before else None
+        p["perk"] = bool(near and "text" in near and _PERK.search(near["text"]) and not _REST.fullmatch(near["text"]))
+        long = p["b"] is not None and (p["b"] - p["a"]) % 1440
+        p["long"] = long
+    for c in _columns([p for p in spans if not p["perk"]], width):
+        c.sort(key=lambda p: p["y"])
+        top = [p for p in ps if "text" in p and p["y"] < c[0]["y"] and c[0]["y"] - p["y"] < 6 * c[0]["h"] and p["x"] < c[0]["r"] and p["r"] > c[0]["x"]]
+        head = max(top, key=lambda p: p["y"], default=None)
+        mid = sorted(p["long"] for p in c if p["long"] is not None) or [20]
+        if head and re.search(r"特典|物贩|物販|平特", head["text"]) and not re.search("出演|演出", head["text"]) or mid[len(mid) // 2] > 75 or len(c) < 3 and len(spans) > 4:
+            for p in c:
+                p["perk"] = True
+        else:
+            acts.append(c)
+    out = []
+    side = None
+    for c in sorted(acts, key=lambda c: c[0]["x"]):
+        got = {"左": [], "右": []}
+        for p in c:
+            l = [q for q in lines[p["n"]] if q is not p]
+            slack = 0.6 * p["h"]  # 框常常画大一圈
+            stop_l = max((q["r"] for q in l if "a" in q and q["r"] <= p["x"] + slack), default=-1)
+            stop_r = min((q["x"] for q in l if "a" in q and q["x"] >= p["r"] - slack), default=1e9)
+            for k, ok in (("左", lambda q: stop_l - slack <= q["x"] and q["r"] <= p["x"] + slack), ("右", lambda q: q["x"] >= p["r"] - slack and q["r"] <= stop_r + slack)):
+                near = [q for q in l if "text" in q and ok(q) and _name(q)]
+                near = near[::-1] if k == "左" else near
+                got[k].append(_glue(near, k))
+        side = side or max(got, key=lambda k: (sum(bool(x) for x in got[k]), k == "右"))
+        items = []
+        for p, name in zip(c, got[side]):
+            perk, where = None, []
+            for q in lines[p["n"]]:  # 往右看到下一组为止
+                if q["x"] <= p["x"]:
+                    continue
+                if "a" in q:
+                    perk = q if q.get("perk") else None
+                    break
+                if _PERK.search(q["text"]) and not _name(q):
+                    where.append(q["text"])
+                elif _name(q) and q["text"] not in name:
+                    break
+            if name:
+                items.append([p["a"], p["b"], name, [perk["a"], perk["b"]] if perk else None, " ".join(where)])
+        items = _in_order(_mend(items))
+        if len(items) >= 3:
+            near = [d for q, d in dates if q["y"] < c[0]["y"] and q["x"] < c[0]["r"] + width * .12 and q["r"] > c[0]["x"] - width * .06]
+            out.append({"dates": sorted(set(near)) if len(acts) > 1 and len(set(near)) == 1 else sorted({d for _, d in dates}), "items": items})
+    for a, b in zip(out[:], out[1:]):  # 一张表排成两栏，右边接着左边
+        if a["dates"] == b["dates"] and b["items"][0][0] >= a["items"][-1][0] and out[0] is a:
+            a["items"] += b["items"]
+            out.remove(b)
+    return out + _grid(ps, sorted({d for _, d in dates}))
+
+
+def _mend(items: list) -> list:
+    """「16:20-16:40」读成「14:20-14:40」的，按前后两组把小时改回来。"""
+    for i in range(1, len(items) - 1):
+        (_, z), (a, b), (n, _) = items[i - 1][:2], items[i][:2], items[i + 1][:2]
+        if None in (z, b) or z <= a < b <= n:
+            continue
+        hours = [k * 60 for k in range(-12, 13) if z <= a + k * 60 < b + k * 60 <= n]
+        if len(hours) == 1:
+            items[i][:2] = [a + hours[0], b + hours[0]]
+        elif 5 <= n - z <= 30:
+            items[i][:2] = [z, n]
+    return items
+
+
+def _grid(ps: list[dict], dates: list) -> list[dict]:
+    """一格一组：照片、名字、时间竖着摞。"""
+    spans = [p for p in ps if p.get("b") is not None]
+    for p in spans:
+        p["cx"], p["for"] = (p["x"] + p["r"]) / 2, _late(p["b"], p["a"]) - p["a"]
+    acts, long = [p for p in spans if 5 <= p["for"] <= 75], [p for p in spans if p["for"] > 75]
+    if len(acts) < 3:
+        return []
+    levels = _lines(acts)
+    if max(map(len, levels)) < 2:
+        return []
+    ys = [sum(p["y"] for p in l) / len(l) for l in levels]
+    step = sorted(b - a for a, b in zip(ys, ys[1:]))[(len(ys) - 1) // 2] if len(ys) > 1 else 12 * acts[0]["h"]
+    texts = [{**q, "cx": (q["x"] + q["r"]) / 2} for q in ps if "text" in q and _name(q)]
+    items = []
+    for i, l in enumerate(levels):
+        up, down = ys[i - 1] if i else ys[i] - step, ys[i + 1] if i + 1 < len(ys) else ys[i] + step
+        for k, p in enumerate(l):
+            left = (l[k - 1]["cx"] + p["cx"]) / 2 if k else p["cx"] - (l[1]["cx"] - p["cx"]) / 2 if len(l) > 1 else -1e9
+            right = (l[k + 1]["cx"] + p["cx"]) / 2 if k + 1 < len(l) else p["cx"] + (p["cx"] - l[k - 1]["cx"]) / 2 if k else 1e9
+            mine = [q for q in texts if left < q["cx"] < right and abs(q["cx"] - p["cx"]) < max(p["r"] - p["x"], q["r"] - q["x"])]
+            near = lambda a, b: [[round(q["y"] - p["y"]), q["text"]] for q in sorted(mine, key=lambda q: abs(q["y"] - p["y"])) if a < q["y"] < b]
+            perk = next((q for q in long if abs(q["y"] - p["y"]) < p["h"] * 0.6 and 0 <= q["x"] - p["r"] < 2.5 * (p["r"] - p["x"]) and not any(p["r"] <= o["x"] < q["x"] for o in l)), None) \
+                or min((q for q in long if abs(q["cx"] - p["cx"]) < (p["r"] - p["x"]) and (up < q["y"] < p["y"] if min(o["y"] for o in long) < ys[0] else p["y"] < q["y"] < down)), key=lambda q: abs(q["y"] - p["y"]), default=None)
+            items.append([p["a"], p["b"], "", [perk["a"], perk["b"]] if perk and perk["a"] >= p["b"] else None, "", near(up + p["h"] * 0.6, p["y"]), near(p["y"], down - p["h"] * 0.6)])
+    items = _in_order(_mend(items))
+    return [{"dates": dates, "items": items, "grid": True}] if len(items) >= 3 else []
+
+
+def _joined(lines: list, width: int) -> list[dict]:
+    """开始和结束分成两列，或者只写了几点开始。"""
+    ones = [p for l in lines for p in l if "a" in p and p["b"] is None]
+    cols = [c for c in _columns(ones, width) if len(c) >= 4 and sum(x["a"] <= y["a"] for x, y in zip(sorted(c, key=lambda p: p["y"]), sorted(c, key=lambda p: p["y"])[1:])) >= len(c) - 2]
+    if not cols:
+        return []
+    ends = {p["n"]: p for p in (cols[1] if len(cols) > 1 else [])}
+    first = sorted(cols[0], key=lambda p: p["y"])
+    for p, q in zip(first, [*first[1:], None]):
+        e = ends.get(p["n"])
+        if e and 0 < _late(e["a"], p["a"]) - p["a"] <= 180:
+            p["b"], p["r"] = e["a"], p["r"]
+            lines[p["n"]].remove(e)
+        elif not cols[1:]:
+            p["b"] = q["a"] if q else None
+    return first
+
+
+def _glue(near: list[dict], side: str) -> str:
+    """名字被拆成几截的接起来，离得远的不要。"""
+    if not near:
+        return ""
+    keep = [near[0]]
+    for q in near[1:]:
+        gap = keep[-1]["x"] - q["r"] if side == "左" else q["x"] - keep[-1]["r"]
+        if gap > keep[-1]["h"] * 0.9:
+            break
+        keep.append(q)
+    keep = keep[::-1] if side == "左" else keep
+    return re.sub(r"\s+", " ", " ".join(q["text"] for q in keep)).strip(" -|/·.")
+
+
+def _in_order(items: list) -> list:
+    """一场接一场往后排，读错的那几行不要。单独写在上面的压轴，插回该在的位置。"""
+    late = any(i[0] >= 1080 for i in items)
+    fixed = []
+    for a, b, *rest in items:
+        a = a + 1440 if late and a < 360 else a
+        b = b if b is None else b + 1440 if b < a else b
+        if b is None or 0 < b - a <= 240:
+            fixed.append([a, b, *rest])
+    run: list[list[int]] = []
+    for i, x in enumerate(fixed):
+        run.append(max((r for j, r in enumerate(run) if fixed[j][0] < x[0] and (fixed[j][1] or 0) <= x[0] + 5), key=len, default=[]) + [i])
+    keep = max(run, key=len, default=[])
+    out = [fixed[i] for i in keep]
+    for i, x in enumerate(fixed):
+        if i not in keep and x[1] and all(y[1] and (y[1] <= x[0] or x[1] <= y[0]) for y in out):
+            out.append(x)
+            out.sort(key=lambda y: y[0])
+    return out
+
+
+@lru_cache(20000)
+def _key(name: str) -> str:
+    return norm_name(name)
+
+
+def match(name: str, known: list[str], strict: bool = False) -> str | None:
+    """图上读到的名字对到已知的团体名，差一两个字也认得。strict：不是这场阵容里的，第一个字得一样。"""
+    x = _key(name)
+    if not x or _SOLO.search(name):
+        return next((k for k in known if _key(k) == x), None)
+    best, top = None, 0.0
+    for k in known:
+        y = _key(k)
+        if not y or strict and x[0] != y[0] and y not in x:
+            continue
+        if len(y) >= 3 and y in x and (len(y) >= 0.7 * len(x) or not y.isascii()) and not _REST.search(name) or len(x) >= 3 and x in y and (len(x) >= 0.5 * len(y) or not x.isascii()):
+            r = 1 + len(y) / 100 if y in x else 1
+        else:
+            r = SequenceMatcher(None, x, y).ratio()
+            r = r if r >= (0.72 if min(len(x), len(y)) > 3 else 0.99) else 0
+        if r > top:
+            best, top = k, r
+    return best
+
+
+def _left(rows: list[dict], lineup: list[str]) -> None:
+    """还没对上的名字，跟阵容里剩下的比，像一半就算。"""
+    used = {r["n"] for r in rows}
+    left = [n for n in lineup if n not in used]
+    if len(used & set(lineup)) < 0.6 * len(rows):
+        return
+    for r in rows:
+        if r["n"] in lineup or r.get("rest") or _SOLO.search(r["n"]) or len(_key(r["n"])) < 4 or not left:
+            continue
+        score, name = max((SequenceMatcher(None, _key(r["n"]), _key(n)).ratio(), n) for n in left)
+        if score >= 0.6:
+            r["n"] = name
+            left.remove(name)
+
+
+def is_rest(name: str) -> bool:
+    return bool(_REST.search(name))
+
+
+def _pick(items: list, known: list[str], groups: list[str]) -> tuple[list, int]:
+    """格子里哪几个字是名字：上面和下面各试一遍，对上的团体多的那边算数；没对上的照着大家的位置取。"""
+    best: tuple[list, int] = ([], 0)
+    for side in (5, 6):
+        got = [next(((dy, m) for dy, s in i[side] if (m := match(s, known) or match(s, groups, True))), None) for i in items]
+        hits = [g for g in got if g]
+        if len({m for _, m in hits}) > best[1]:
+            usual = sorted(dy for dy, _ in hits)[len(hits) // 2]
+            names = [g[1] if g else min(i[side], key=lambda c: abs(c[0] - usual), default=(0, ""))[1] for g, i in zip(got, items)]
+            best = [[*i[:2], n, *i[3:5]] for i, n in zip(items, names) if n], len({m for _, m in hits})
+    return best
+
+
+def fit(tables: list[dict], ev: dict, sole: bool, groups: list[str] = ()) -> list[list[dict]]:
+    """这一场用哪几张表（几个舞台同时演就有几张）。sole：这张图只跟这一场有关。对不上的宁可不要。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    at = ev.get("start") or ev.get("open")
+    want, lists, cells, most = _hm(*at.split(":")) if at else None, [], [], [0, 0]
+    for t in tables:
+        grid, said, off = bool(t.get("grid")), (m, d) in t["dates"], bool(t["dates"]) and (m, d) not in t["dates"]
+        items, hit = _pick(t["items"], ev["lineup"], groups) if grid else (t["items"], 0)
+        acts = [i for i in items if not is_rest(i[2])]
+        sure = said and sole and not grid  # 图上写着这一天，又只跟这一场有关：另一个厅的也算
+        if not acts or off and not sole or want is not None and not -90 <= t["items"][0][0] - want <= (300 if sure else 150):
+            continue
+        ours = sum(bool(match(i[2], ev["lineup"])) for i in acts)
+        if grid and hit < max(3, 0.4 * len(t["items"])) or not grid and not sure and len(ev["lineup"]) >= 4 and ours < min(3, 0.3 * len(acts)):
+            continue
+        if (off or not said and not sole) and ours < max(4, 0.6 * len(acts)):  # 日期会读错，也可能没写：看阵容
+            continue
+        most[grid] += hit if grid else ours
+        rows = [
+            {"a": a, "b": b, "n": name if (rest := is_rest(name)) else match(name, ev["lineup"]) or match(name, groups, True) or name,
+             **({"rest": 1} if rest else {}), **({"pa": _late(perk[0], a), "pb": _late(perk[1], a)} if perk and perk[1] is not None else {}),
+             **({"p": where[:12]} if where and not rest else {})} for a, b, name, perk, where in items]
+        _left(rows, ev["lineup"])
+        (cells if grid else lists).append(rows)
+    return cells if most[1] > most[0] else lists

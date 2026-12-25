@@ -39,6 +39,14 @@ jobs:
           elif [ "$code" != 2 ]; then
             exit 1  # 网络问题。不能当成第一次运行，否则会把存档覆盖掉
           fi
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v6
+        with:
+          path: pics
+          key: pics-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pics-
       - name: 扫描并推送
         id: scan
         env:
@@ -63,6 +71,12 @@ jobs:
             sleep $((i * 5))
           done
           exit 1
+      - if: steps.scan.outputs.pics == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: pics
+          key: pics-${{ github.run_id }}-${{ github.run_attempt }}
       - if: steps.scan.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@v5
         with:

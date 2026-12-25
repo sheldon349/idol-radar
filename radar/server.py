@@ -25,7 +25,7 @@ LOGIN = """<!doctype html><meta charset=utf-8><meta name=viewport content="width
 def lasts(e: dict) -> int:
     """演多少分钟：帖子写了散场就用写的，不然按阵容猜，和网页 span() 一样。"""
     a, z = ((int(t[:2]) * 60 + int(t[3:5]) if t else 0) for t in (e.get("start") or e.get("open"), e.get("end")))
-    n = len(e["lineup"])
+    n, z = len(e["lineup"]), e.get("last") or z
     return z - a if z > a + 30 else max(120, n * 20) if n > 4 else 180 if a < 18 * 60 else 120
 
 

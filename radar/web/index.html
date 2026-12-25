@@ -75,10 +75,10 @@ a{color:var(--pinkt);overflow-wrap:anywhere}
 #sheet{position:fixed;inset:0;z-index:5;display:grid;align-items:end;justify-items:center;background:rgb(40 16 48/.45);padding:40px 10px calc(10px + env(safe-area-inset-bottom))}
 .sh{background:var(--bg);border-radius:28px;width:min(560px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:0 12px}
 .line{background:var(--card);border-radius:22px;box-shadow:0 3px 0 var(--line);padding:14px 14px 10px;margin-bottom:14px}.line h3{font:400 21px/1.2 var(--cute);margin:0 0 8px}.line .hint{font-size:13px;margin:6px 0 0}
-.rail{position:relative}.rail:before{content:"";position:absolute;inset:20px auto 0 var(--a);width:var(--w);background:var(--fill);border-radius:10px}.rail[style=""]:before{display:none}
-.hours{position:relative;height:20px;font-size:12px;color:var(--soft)}.hours span{position:absolute;transform:translateX(-50%);white-space:nowrap}.hours span:first-child{transform:none}.hours .end{transform:translateX(-100%)}
-.ln{display:block;width:100%;min-height:46px;padding:5px 0;background:none;border-radius:0;text-align:left;font-size:14px;line-height:1.4;position:relative;-webkit-tap-highlight-color:transparent}.ln span{display:flex;gap:6px;align-items:center}.ln b{flex:none;font-variant-numeric:tabular-nums}.ln em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ln svg{width:13px;height:13px;flex:none;fill:var(--pink)}
-.ln .bar{height:10px;border-radius:5px;margin:4px 0 2px;background:none}.ln .bar:after{background:linear-gradient(90deg,var(--c) 60%,color-mix(in srgb,var(--c) 45%,transparent))}.ln[aria-current] em{font-weight:700}.ln.off em{text-decoration:line-through}
+.rail{position:relative;margin:0 14px}.rail>i{position:absolute;inset:32px auto 0;border-left:2px dotted var(--line)}
+.hours{position:sticky;top:66px;z-index:2;height:32px;margin:0 -18px;background:var(--card);font-size:14px;font-weight:700}.hours div{position:relative;margin:0 18px}.hours span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
+.ln{display:block;width:100%;min-height:54px;padding:6px 0;background:none;border-radius:0;text-align:left;font-size:15px;line-height:1.4;position:relative;-webkit-tap-highlight-color:transparent}.ln span{display:flex;gap:8px;align-items:center;margin-left:-14px;width:fit-content;max-width:calc(100% + 28px);background:var(--card)}.ln b{flex:none;font-variant-numeric:tabular-nums}.ln em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ln svg{width:13px;height:13px;flex:none;fill:var(--pink)}
+.ln .bar{height:16px;border-radius:8px;margin:4px 0 2px;background:none}.ln .bar:after{background:linear-gradient(90deg,var(--c) 60%,color-mix(in srgb,var(--c) 45%,transparent))}.ln[aria-current] em{font-weight:700}.ln.off em{text-decoration:line-through}
 .sh .date{top:0;margin:0;padding:12px 6px 10px;align-items:center}.sh .date button{margin-left:auto;font:700 15px/1 ui-rounded,"PingFang SC",sans-serif}
 section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row a,details li a,#v-set a,.hint a{display:inline-block;padding:10px 0}.row a{margin:-10px 0}.hint a{margin:-10px 0}
@@ -212,20 +212,21 @@ function card(e){
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样
 const DAY=864e5,utc=d=>Date.parse(d+'T00:00Z'),iso=t=>new Date(t).toISOString().slice(0,10),today=()=>utc(iso(nowMs()+288e5)),md=t=>{const d=new Date(t);return [d.getUTCMonth()+1,d.getUTCDate()]};
 const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${n}日<small>周${'日一二三四五六'[new Date(t).getUTCDay()]}${k<3&&k>=0?'，'+['今天','明天','后天'][k]:''}</small>`};
-// 演到几点：主催贴出来的整场时间表，平均每组 20 分钟，最短按 3 小时；同一个场地后面还有一场，那场开门前就散场了
+// 演到几点：主催贴出来的整场时间表，平均每组 20 分钟，最短按 3 小时，凑到半点；同一个场地后面还有一场，那场开门前就散场了
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3),townOf=e=>e.city||e.home;
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
-function span(e){if(!at(e)||e.status==='cancelled')return;const a=mins(at(e));let z=Math.min(a+Math.max(180,e.lineup.length*20),Math.max(1440,a+60));
+function span(e){if(!at(e)||e.status==='cancelled')return;const a=mins(at(e));let z=Math.min(Math.round((a+Math.max(180,e.lineup.length*20))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}
-const ruler=l=>{l=l.filter(Boolean);const lo=Math.floor(Math.min(...l.map(x=>x[0]))/60)*60,hi=Math.ceil(Math.max(...l.map(x=>x[1]))/60)*60,k=x=>(x/(hi-lo)*100).toFixed(1)+'%';return {lo,hi,at:x=>k(x-lo),css:x=>x?`--a:${k(x[0]-lo)};--w:${k(x[1]-x[0])}`:''}};
+const ruler=(l,s=60)=>{l=l.filter(Boolean);const lo=Math.floor(Math.min(...l.map(x=>x[0]))/s)*s,hi=Math.ceil(Math.max(...l.map(x=>x[1]))/s)*s,k=x=>(x/(hi-lo)*100).toFixed(1)+'%';return {lo,hi,at:x=>k(x-lo),css:x=>x?`--a:${k(x[0]-lo)};--w:${k(x[1]-x[0])}`:''}};
 const hostOf=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
-// 票下面的时间轴：同城当天的每一场，自己这场的时段铺成底色，碰到底色的就是同时在演
+// 票下面的时间轴：同城当天的每一场，每个钟点一根竖线，压在同一根线上的就是同时在演
 function dayLine(e){
-  const l=town(e),sp=l.map(span),me=span(e);if(l.length<2||!sp.some(Boolean))return '';
-  const u=ruler(sp),step=u.hi-u.lo>540?180:120,hs=[];for(let h=u.lo;h<=u.hi;h+=step)hs.push(h);
-  return `<div class="line"><h3>这天${esc(townOf(e))}的场次</h3><div class="rail" style="${u.css(me)}"><div class="hours" aria-hidden="true">${hs.map(h=>`<span class="${h===u.hi?'end':''}" style="left:${u.at(h)}">${h/60}点</span>`).join('')}</div>
-  ${l.map((o,i)=>`<button class="ln ${o.status==='cancelled'?'off':''}" data-pick="${o.id}" ${o===e?'aria-current="true"':''} style="--c:${o===e?'var(--pink)':hue(hostOf(o))}"><span><b>${esc(at(o)||'待定')}</b><em>${esc(o.title)}</em>${o.starred?'<svg aria-label="已收藏"><use href="#heart"/></svg>':''}</span>${sp[i]?`<i class="bar" style="${u.css(sp[i])}"></i>`:''}</button>`).join('')}</div>
+  const l=town(e),sp=l.map(span);if(l.length<2||!sp.some(Boolean))return '';
+  const w=sp.filter(Boolean),k=Math.max(...w.map(x=>x[1]))-Math.min(...w.map(x=>x[0]))>660?180:120,u=ruler(sp,k),hs=[];for(let h=u.lo;h<=u.hi;h+=k)hs.push(h);
+  const hm=x=>`${x/60|0}:${String(x%60).padStart(2,'0')}`;
+  return `<div class="line"><h3>这天${esc(townOf(e))}的场次</h3><div class="rail">${hs.map(h=>`<i style="left:${u.at(h)}"></i>`).join('')}<div class="hours" aria-hidden="true"><div>${hs.map(h=>`<span style="left:${u.at(h)}">${h/60}点</span>`).join('')}</div></div>
+  ${l.map((o,i)=>`<button class="ln ${o.status==='cancelled'?'off':''}" data-pick="${o.id}" ${o===e?'aria-current="true"':''} style="--c:${o===e?'var(--pink)':hue(hostOf(o))}"><span><b>${sp[i]?`${esc(at(o))}–${hm(sp[i][1])}`:esc(at(o)||'待定')}</b><em>${esc(o.title)}</em>${o.starred?'<svg aria-label="已收藏"><use href="#heart"/></svg>':''}</span>${sp[i]?`<i class="bar" style="${u.css(sp[i])}"></i>`:''}</button>`).join('')}</div>
   <p class="hint">散场时间是本喵按阵容猜的喵～</p></div>`}
 // 课表：一周一张，七列是周一到周日，三排是白天、晚上、时间待定。选了城市，一格一场；看所有城市，一格一座城
 function weeks(by){

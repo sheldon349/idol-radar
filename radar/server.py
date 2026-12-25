@@ -22,6 +22,13 @@ LOGIN = """<!doctype html><meta charset=utf-8><meta name=viewport content="width
 <button style="font:inherit;padding:.6rem">进入</button><small>口令在 config.json 的 access_key 里，启动时也会打印。</small></form>"""
 
 
+def lasts(e: dict) -> int:
+    """演多少分钟：帖子写了散场就用写的，不然按阵容猜，和网页 span() 一样。"""
+    a, z = ((int(t[:2]) * 60 + int(t[3:5]) if t else 0) for t in (e.get("start") or e.get("open"), e.get("end")))
+    n = len(e["lineup"])
+    return z - a if z > a + 30 else max(120, n * 20) if n > 4 else 180 if a < 18 * 60 else 120
+
+
 def ics(events: list[dict]) -> str:
     def esc(s: str) -> str:
         return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
@@ -43,7 +50,7 @@ def ics(events: list[dict]) -> str:
         if t:
             begin = dt.datetime.fromisoformat(e["date"]) + dt.timedelta(hours=int(t[:2]), minutes=int(t[3:]))
             utc = begin - dt.timedelta(hours=8)
-            lines += [f"DTSTART:{utc:%Y%m%dT%H%M%SZ}", f"DTEND:{utc + dt.timedelta(hours=4):%Y%m%dT%H%M%SZ}"]
+            lines += [f"DTSTART:{utc:%Y%m%dT%H%M%SZ}", f"DTEND:{utc + dt.timedelta(minutes=lasts(e)):%Y%m%dT%H%M%SZ}"]
         else:
             lines.append(f"DTSTART;VALUE=DATE:{e['date'].replace('-', '')}")
         mark = {"cancelled": "已取消", "postponed": "延期或变更", "soldout": "售罄"}.get(e.get("status"))

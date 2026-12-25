@@ -218,6 +218,43 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     return (_hm(o[1], o[2]) if o else None), (_hm(s[1], s[2]) if s else None)
 
 
+_SPAN = re.compile(_TIME + r"\s*(?:-+|[~–—至到]+)\s*(?:次日|凌晨)?\s*" + _TIME)
+_AFTER = re.compile(r"特典|终特|平特|物[贩販]|见面|合影|签[售名]|[电团]切|拍摄|售|入场|检票|礼包|\bmeet\b|bonus", re.I)  # 这些时段不是在演
+_LAST = r"(?:终特|终[演场]后?[ \t]*(?:的)?特典?会?|终[演场]后特典?会?)"  # 终演后特典
+
+
+def find_end(text: str, start: str | None) -> str | None:
+    """帖子里写明的散场时间：「END 18:00」「14:00-19:00」、排期表最后一组下台、终演后特典开始。start 是这一场的开场或开演。"""
+    if not start:
+        return None
+    base = int(start[:2]) * 60 + int(start[3:5])
+
+    def since(h: str, m: str) -> int:  # 从开场算起多少分钟，过了零点接着数
+        return (int(h) * 60 + int(m) - base) % 1440
+
+    def told(n: int) -> str | None:
+        return f"{(base + n) // 60:02d}:{(base + n) % 60:02d}" if 45 <= n <= 14 * 60 else None
+
+    m = re.search(r"(?:(?<![a-z])end(?:\s*time)?|散场|终演|(?:演出|活动)结束)(?:时间)?\s*[:|/]?\s*" + _TIME, text, re.I) or re.search(_TIME + r"[ \t]*(?:散场|终演(?!后)|(?:演出|活动)?结束)", text)
+    if m and (hit := told(since(m[1], m[2]))):
+        return hit
+    slots = []
+    for line in text.split("\n"):
+        if not (m := _SPAN.search(line)) or _AFTER.search(line[:m.start()]) or not _SPAN.search(line, m.end()) and _AFTER.search(line[m.end():]):
+            continue
+        a, n = since(m[1], m[2]), (int(m[3]) * 60 + int(m[4]) - int(m[1]) * 60 - int(m[2])) % 1440
+        slots.append((a - 1440 if a >= 1380 else a, n))
+    reach, k, long = 45, 0, False
+    for a, n in sorted(slots):
+        if a > reach + 30:  # 接不上的，是别的什么时间
+            break
+        reach, k, long = max(reach if k else 0, a + n), k + 1, long or a <= 20 and n >= 75
+    if long or k >= 3 and "全文" not in text[-8:]:
+        return told(reach)
+    m = re.search(_LAST + r"[^\n\d]{0,10}" + _TIME, text) or re.search(r"特典会?(?:时间)?\s*[:|]?\s*" + _TIME + r"\s*(?:-+|[~–—至到]+)\s*\d{1,2}\s*:\s*\d{2}\s*\(?" + _LAST, text)
+    return told(since(m[1], m[2])) if m else None
+
+
 _TICKET = r"(?<!摄影)票|VIP|🎫"
 
 
@@ -621,7 +658,7 @@ def maybe_show(text: str) -> bool:
 
 
 def _blank(**kw) -> dict:
-    e = dict(title="", day=None, date=None, open=None, start=None, city=None, venue=None,
+    e = dict(title="", day=None, date=None, open=None, start=None, end=None, city=None, venue=None,
              prices=[], lineup=[], sale_at=None, ticket_url=None, ticket_hint=None, status=None, tags=[], detail_url=None)
     e.update(kw)
     return e
@@ -771,6 +808,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             shared = len(pages) == 1 and not any(text.find(blocks[0][1]) <= p < text.rfind(last) for p, _ in spots)
             e["ticket_url"] = mine[0] if mine else pages[0] if shared else None
         key = (e["date"], e["day"], e["start"])
+        e["end"] = find_end(block if len(blocks) > 1 else text, s or o)
         out.setdefault(key, e)
     timed = {(e["date"], e["day"], e["title"]) for e in out.values() if e["start"] or e["open"]}
     done = [e for e in out.values() if e["start"] or e["open"] or (e["date"], e["day"], e["title"]) not in timed]

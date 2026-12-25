@@ -39,6 +39,21 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(Store._merge(old, new, {"kind": "秀动", "author": "秀动", "url": "u"}), [])
         self.assertEqual(old["venue"], "MAO")
 
+    def test_end_time_is_filled_in_quietly(self):
+        blank = {"title": "x", "lineup": [], "prices": []}
+        old, org = {**blank, "sources": [{"kind": "主催", "author": "甲", "url": "a"}], "start": "14:00"}, {"kind": "主催", "author": "甲", "url": "b"}
+        self.assertEqual(Store._merge(old, {**blank, "end": "18:00"}, org), [])
+        self.assertEqual(Store._merge(old, {**blank, "end": "19:00"}, {"kind": "团体", "author": "乙", "url": "c"}), [])
+        self.assertEqual(old["end"], "18:00")
+        self.assertEqual(len(Store._merge(old, {**blank, "start": "15:00"}, org)), 1)  # 时间改了，旧的散场就不算数
+        self.assertIsNone(old["end"])
+
+    def test_calendar_length(self):
+        from radar.server import lasts
+        for e, n in (({"start": "14:00", "end": "17:20", "lineup": []}, 200), ({"start": "14:00", "lineup": []}, 180), ({"open": "19:30", "lineup": ["a"]}, 120),
+                     ({"start": "11:00", "lineup": list("abcdefghij")}, 200), ({"start": "22:00", "end": "24:30", "lineup": []}, 150)):
+            self.assertEqual(lasts(e), n)
+
     def test_organizer_post_corrects_a_wrong_date_in_the_table(self):
         day = now().date() + dt.timedelta(days=40)
         wrong, d = day - dt.timedelta(days=10), dt.date.isoformat

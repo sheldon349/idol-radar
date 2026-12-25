@@ -518,6 +518,17 @@ class Details(unittest.TestCase):
         e = self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n📍广州·粤發Live\n【入场】3楼\n【参演团体】\n7SENSES")
         self.assertEqual(e["prices"], [])
 
+    def test_when_it_ends(self):
+        head = "【星屑偶像祭】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 13:30 START 14:00\n预售票:58元\n"
+        table = "演出排期:\n霜降 14:00-14:20\n月蚀誓 14:20-14:40\nAstra 14:40-15:00\n终电 15:10-15:30\n"
+        for more, end in (("END 18:00", "18:00"), ("散场时间:17:40", "17:40"), ("活动时间:14:00-19:30", "19:30"), ("活动时间:13:30~次日 00:30", "24:30"), (table, "15:30"),
+                          (table + "终演后特典 16:00-18:00", "15:30"), ("终演后特典会 17:30-19:30", "17:30"), ("特典时间:18:10-20:00(终特)", "18:10"),
+                          (table + "...全文", None), ("特典会:15:00-19:00", None), ("预售时间:1.2 14:00-20:00", None), ("团切拍摄 14:00-17:00", None), ("", None),
+                          ("12:40-13:30 VIP入场\n14:00-15:30 A组演出\n15:50-17:20 B组演出\n18:00-20:00 特典会", "17:20")):
+            with self.subTest(more):
+                self.assertEqual(self.one(head + more)["end"], end)
+        self.assertEqual(self.one(head.replace("13:30 START 14:00", "21:30 START 22:00") + "END 00:30")["end"], "24:30")
+
 
 if __name__ == "__main__":
     unittest.main()

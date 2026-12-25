@@ -66,8 +66,7 @@ a{color:var(--pinkt);overflow-wrap:anywhere}
 .days .now{background:var(--pink);color:#3a0f2a}.all{padding-left:8px}.all span{text-align:center}.all em{position:static;padding:0}.all b{display:block;margin:0;font-size:16px}
 .slide{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;background:var(--card);border-radius:20px;box-shadow:0 3px 0 var(--line);padding:0 6px 0 0}
 .tt i{font:700 14px/1 ui-rounded,"PingFang SC",sans-serif;font-style:normal;position:sticky;left:0;z-index:2;background:var(--card);text-align:center;white-space:nowrap;letter-spacing:-.03em;border-radius:20px}
-.tt i.no{padding-top:15px}.axis span{position:absolute;inset-inline:0;transform:translateY(-50%)}
-.no.cell{display:grid;gap:4px;align-content:start;padding:2px 0 8px}
+.axis span{position:absolute;inset-inline:0;transform:translateY(-50%)}
 .col{position:relative;margin:14px 0 10px;background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 36px)}.col+.col:before{content:"";position:absolute;inset:-14px auto -10px -5px;border-left:2px dotted var(--line)}.axis{margin:14px 0 10px}
 .ev{display:block;width:100%;min-height:42px;padding:5px 4px;border-radius:10px;background:var(--c);color:var(--plum);text-align:left;font-size:12px;line-height:15px;letter-spacing:-.02em;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .col .ev{position:absolute;min-height:0;padding:5px 3px;font-size:11px;line-height:14px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
@@ -199,7 +198,7 @@ function card(e){
   <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
   ${e.venue?`<p class="meta">${esc(e.venue)}</p>`:''}
   ${e.open&&e.open!==e.start?`<p class="meta">${esc(e.open)} 开场${e.start?`，${esc(e.start)} 开演`:''}</p>`:''}
-  ${span(e)&&e.status!=='cancelled'?`<p class="meta">大约 ${hm(span(e)[1])} 散场</p>`:''}
+  ${span(e)&&e.status!=='cancelled'?`<p class="meta">${span(e)[2]?'':'大约 '}${hm(span(e)[1])} 散场</p>`:''}
   ${e.prices.length?`<p class="meta">${e.prices.map(p=>`${esc(p.name)} ${esc(p.price)} 元`).join('，')}</p>`:''}
   ${e.sale_at&&!onSale(e)?`<p class="meta"><b>${esc(e.sale_at.slice(5).replace('-','.').replace('T',' '))} 开票（北京时间）</b></p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}"><svg aria-hidden="true"><use href="#heart"/></svg>${n}</li>`).join('')}</ol>
@@ -213,10 +212,11 @@ function card(e){
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样
 const DAY=864e5,utc=d=>Date.parse(d+'T00:00Z'),iso=t=>new Date(t).toISOString().slice(0,10),today=()=>utc(iso(nowMs()+288e5)),md=t=>{const d=new Date(t);return [d.getUTCMonth()+1,d.getUTCDate()]};
 const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${n}日<small>周${'日一二三四五六'[new Date(t).getUTCDay()]}${k<3&&k>=0?'，'+['今天','明天','后天'][k]:''}</small>`};
-// 演到几点：主催贴出来的整场时间表，平均每组 20 分钟，最短按 3 小时，凑到半点；同一个场地后面还有一场，那场开门前就散场了
+// 演到几点：帖子写了就用写的；不然一组算 20 分钟，人少或阵容还不全的，白天算 3 小时、晚上算 2 小时。同一个场地后面还有一场，那场开门前就散场了
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3),townOf=e=>e.city||e.home;
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
-function span(e){if(!at(e))return;const a=mins(at(e));let z=Math.min(Math.round((a+Math.max(180,e.lineup.length*20))/30)*30,Math.max(1440,a+60));
+function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.end?mins(e.end):0;if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
+  let z=Math.min(Math.round((a+(n>4?Math.max(120,n*20):a<1080?180:120))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}
 const hm=x=>`${x/60|0}:${String(x%60).padStart(2,'0')}`;
@@ -231,17 +231,16 @@ const HOUR=36,slid={};
 function weeks(by){
   const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by).sort(),now=today();
   const one=(e,x)=>{const bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status],h=x&&(x.z-x.a)/60*HOUR-3;
-    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(hostOf(e))}${x?`;top:${(x.a-x.lo)/60*HOUR}px;height:${h}px;left:${(x.n/x.k*100).toFixed(2)}%;width:calc(${(100/x.k).toFixed(2)}% - 2px);--n:${Math.max(1,(h-(bad?42:26))/14|0)}`:''}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),x?`${at(e)} 到大约 ${hm(span(e)[1])}`:'时间待定',bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${x?`<b>${esc(at(e))}</b>`:''}${bad?`<b>${bad}</b>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
+    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(hostOf(e))}${x?`;top:${(x.a-x.lo)/60*HOUR}px;height:${h}px;left:${(x.n/x.k*100).toFixed(2)}%;width:calc(${(100/x.k).toFixed(2)}% - 2px);--n:${Math.max(1,(h-(bad?42:26))/14|0)}`:''}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),x?`${at(e)} 到${span(e)[2]?' ':'大约 '}${hm(span(e)[1])}`:'时间待定',bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${x?`<b>${esc(at(e))}</b>`:''}${bad?`<b>${bad}</b>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
   const sum=l=>{const c={};l.forEach(e=>(c[townOf(e)||'']??=[]).push(e));return Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>k?`<button class="ev sum" data-city="${esc(k)}" style="--c:${hue(k)}" aria-label="${esc(k)} ${c[k].length} 场"><b>${esc(k)}</b>${c[k].length}</button>`:c[k].map(e=>one(e)).join('')).join('')};
   return [...new Set(ds.map(d=>mon(utc(d))))].map(w=>{
     const [m,a]=md(w),[m2,b]=md(w+6*DAY),k=(w-mon(now))/DAY/7,l=ds.filter(d=>mon(utc(d))===w).map(d=>{
-      const on=city?by[d].filter(at).map(e=>{const [a,z]=span(e);return {e,a,z:Math.max(z,a+90)}}).sort((x,y)=>x.a-y.a||y.z-x.z):[];return {d,on,no:city?by[d].filter(e=>!at(e)):[],k:lanes(on)}});
+      const on=city?by[d].map(e=>{const [a,z]=span(e);return {e,a,z:Math.max(z,a+90)}}).sort((x,y)=>x.a-y.a||y.z-x.z):[];return {d,on,k:lanes(on)}});
     const all=l.flatMap(x=>x.on),lo=Math.floor(Math.min(...all.map(x=>x.a))/60)*60,hi=Math.ceil(Math.max(...all.map(x=>x.z))/60)*60,hs=[];all.forEach(x=>x.lo=lo);for(let h=lo;h<=hi;h+=60)hs.push(h);
     const cols=(city?'34px ':'')+l.map(x=>`minmax(${city?Math.max(64,x.k*50):50}px,${Math.max(city?1.5:1,x.k)}fr)`).join(' ');
     const head=l.map(({d})=>{const t=utc(d),[x,y]=md(t);return `<span class="${t===now?'now':''}"><em><b>${x}.${y}</b>周${'日一二三四五六'[new Date(t).getUTCDay()]}</em></span>`}).join('');
     return `<section class="wk" data-wk="${w}" style="--cols:${cols}"><h2 class="date">${m}月${a}日到${m2===m?'':m2+'月'}${b}日<small>${[city,['这周','下周'][k]].filter(Boolean).map(esc).join('，')}</small></h2><div class="days ${city?'':'all'}">${city?'<div></div>':''}${head}</div>
-    <div class="slide" data-slide="${w}">${city?`<div class="tt">${all.length?`<i class="axis">${hs.map(h=>`<span style="top:${(h-lo)/60*HOUR}px">${h/60}点</span>`).join('')}</i>${l.map(x=>`<div class="col" style="height:${(hi-lo)/60*HOUR+1}px">${x.on.map(y=>one(y.e,y)).join('')}</div>`).join('')}`:''}
-    ${l.some(x=>x.no.length)?'<i class="no">待定</i>'+l.map(x=>`<div class="cell no">${x.no.map(e=>one(e)).join('')}</div>`).join(''):''}</div>`
+    <div class="slide" data-slide="${w}">${city?`<div class="tt"><i class="axis">${hs.map(h=>`<span style="top:${(h-lo)/60*HOUR}px">${h/60}点</span>`).join('')}</i>${l.map(x=>`<div class="col" style="height:${(hi-lo)/60*HOUR+1}px">${x.on.map(y=>one(y.e,y)).join('')}</div>`).join('')}</div>`
     :`<div class="tt many">${l.map(x=>`<div class="cell">${sum(by[x.d])}</div>`).join('')}</div>`}</div></section>`}).join('')}
 // 横着滑的时候，上面的日期跟着走；重画以后还停在原处
 document.addEventListener('scroll',ev=>{const w=ev.target.dataset?.slide;if(w)slid[w]=ev.target.previousElementSibling.scrollLeft=ev.target.scrollLeft},true);
@@ -258,16 +257,17 @@ const put=(id,h)=>{const x=$(id);if(x.now!==h)x.innerHTML=x.now=h};  // 没变�
 let near=[],wide=false;const pin=c=>{const s=[...near];let i=s.indexOf(c);if(i<0){i=mem('near').o??1;s[i]=c}mem('near',{s,o:1-i})};
 function drawEvents(){
   const cn={};S.events.forEach(e=>e.city&&(cn[e.city]=(cn[e.city]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);if(city&&!cn[city])cs.push(city);
-  put('stageChips',STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${S.events.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join(''));
+  const pool=view==='week'?S.events.filter(at):S.events;  // 课表排定了时间的
+  put('stageChips',STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${pool.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join(''));
   $('cityChips').hidden=cs.length<2;
   // 第一排：所有城市、常看的两个、更多。点开更多，全部城市一次摊开
   near=[...new Set([...(mem('near').s||[]),...(S.ics_city?S.ics_city.names:[]),...cs])].filter(c=>cs.includes(c)).slice(0,2);if(city&&!near.includes(city))near[1]=city;
   const rest=cs.filter(c=>!near.includes(c)),chip=c=>`<button data-city="${esc(c)}" aria-pressed="${city===c}" ${c?`style="--c:${hue(c)}"`:''}>${esc(c||'所有城市')}</button>`;
   put('cityChips',['',...near].map(chip).join('')+(rest.length>1?`<button class="more" data-more aria-expanded="${wide}">${wide?'收起':'更多'}</button>`:'')+(wide||rest.length<2?rest.map(chip).join(''):''));
-  const by={};S.events.filter(e=>inStage(e,stage)&&inCity(e,stage)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
+  const by={},here=e=>inStage(e,stage)&&inCity(e,stage);pool.filter(here).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${dayName(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
-   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`));reslide()}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间一公布就排进来</h2><p class="hint">在「场次」里可以先看看。</p></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`));reslide()}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){

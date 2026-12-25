@@ -171,6 +171,10 @@ class Store:
                     changes.append("已拿到演出批文")
                 if k == "on_sale":
                     changes.append("秀动上架")
+        if any(c.startswith("开") and "→" in c for c in changes):
+            old["end"] = None  # 时间改了，散场也要重新看
+        if new.get("end") and (not old.get("end") or same_author or src["kind"] == "主催"):
+            old["end"] = new["end"]
         if len(new["lineup"]) > len(old["lineup"]):
             old["lineup"] = new["lineup"]
         if len(new["prices"]) > len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
@@ -188,7 +192,7 @@ class Store:
         self.moved(b["id"], a["id"], bool(a.get("told")))
         if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
             a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
-        for k in ("start", "open", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed"):
+        for k in ("start", "open", "end", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed"):
             if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
         for k in ("lineup", "prices"):

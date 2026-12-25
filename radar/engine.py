@@ -104,7 +104,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 9  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 10  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def read_post(p: dict, kind: str) -> list[dict]:
@@ -239,7 +239,7 @@ class Engine:
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
-            took = {k: e[k] for k in ("start", "open", "venue", "prices", "lineup", "sale_at", "status")}
+            took = {k: e[k] for k in ("start", "open", "end", "venue", "prices", "lineup", "sale_at", "status")}
             if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
                 keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())
                 took = {k: v for k, v in took.items() if k in keep or v and (not ev.get(k) and fits({**ev, **took}, k, v) or k in ("lineup", "prices") and len(v) > len(ev[k]))}
@@ -248,6 +248,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            if e["end"]:
+                took["end"] = e["end"]
             if e["venue"] and finer(ev.get("venue") or "", e["venue"]):
                 took["venue"] = e["venue"]
             if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x in e["prices"] or not re.search(rf"(?<!\d){x['price']}\s*积分", p["text"])]) != ev["prices"]:

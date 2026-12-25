@@ -518,13 +518,13 @@ class Engine:
             bits.append(f"秀动编号 {sid}，长按可复制")
         return title, "\n".join(b for b in bits if b), self.ticket_link(ev) or src["url"], sid or ""
 
-    def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False) -> list[str]:
+    def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False, extra: dict | None = None) -> list[str]:
         p, errors = self.cfg["push"], []
         jobs = []
         if p["bark_key"]:
             jobs.append((p["bark_server"].rstrip("/") + "/push", {
                 "device_key": p["bark_key"], "title": title, "body": body, "url": url, "group": "地偶雷达",
-                "level": "active", **({"copy": copy} if copy else {})}))
+                "level": "active", **({"copy": copy} if copy else {}), **(extra or {})}))
         if p["ntfy_url"]:
             base, _, topic = p["ntfy_url"].rstrip("/").rpartition("/")
             jobs.append((base, {"topic": topic, "title": title, "message": body, "click": url, "priority": 5 if urgent else 3}))

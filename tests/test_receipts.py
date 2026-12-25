@@ -1,0 +1,142 @@
+"""断网时被苹果挤掉的推送，联网后补回来；收到过的不再出现第二条。"""
+import io
+import json
+import os
+import unittest
+from unittest import mock
+from radar import cloud
+from radar.store import Store
+from tests.test_flow import D, GZ, show
+from tests.test_engine import post
+
+
+class Phone:
+    """一部手机、替它收信的苹果，和数下载次数的 GitHub。断网时苹果只留最后一条。"""
+    def __init__(self, icons=24):
+        self.online, self.kept, self.count = True, None, {i: 0 for i in range(icons)}
+        self.rang, self.screen, self.broken = [], {}, False  # 响过的每一条；通知中心里现在有的（按编号）
+
+    def arrive(self, m):
+        self.rang.append(m["title"])
+        self.screen[m["id"]] = m
+        if m.get("icon") and not self.broken:
+            self.count[int(m["icon"].split("/")[-1].split(".")[0])] += 1
+
+    def connect(self):
+        self.online = True
+        if self.kept:
+            self.arrive(self.kept)
+        self.kept = None
+
+    def open(self, req, timeout=0):
+        if "api.github.com" in req.full_url:
+            if not self.count:
+                raise OSError("404")
+            return io.BytesIO(json.dumps({"assets": [{"name": f"{i}.png", "download_count": n} for i, n in self.count.items()]}).encode())
+        m = json.loads(req.data)
+        if self.online:
+            self.arrive(m)
+        else:
+            self.kept = m
+        return io.BytesIO(b"{}")
+
+    def seen(self):
+        """通知中心里每一场各出现几次。"""
+        text = "\n".join(m["title"] + "\n" + m["body"] for m in self.screen.values())
+        return {n: text.count(f"{n}号之夜") for n in "甲乙丙丁戊己" if f"{n}号之夜" in text}
+
+
+class Receipts(unittest.TestCase):
+    def setUp(self):
+        self.phone, self.clock, self.store, self.saved = Phone(), 1.8e9, Store(":memory:"), {}
+        self.store.meta("told", "1")
+        for p in (mock.patch("urllib.request.urlopen", lambda *a, **k: self.phone.open(*a, **k)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/idol-radar", "GH_TOKEN": "t"}),
+                  mock.patch.object(cloud.time, "time", lambda: self.clock)):
+            p.start(); self.addCleanup(p.stop)
+
+    def run_once(self, *texts, wait=300):
+        """跑一轮：每条帖子之间隔几秒，跑完存档，等下一轮。"""
+        e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, self.saved, "", GZ), self.store, self.saved)
+        e.no_app = True
+        e.flush()
+        for i, text in enumerate(texts):
+            e.ingest_post(post(text=text, author="眠梦莉丝IDOLworks", id=f"wb:{self.clock}:{i}", url=f"https://weibo.com/9/{self.clock}{i}"), "主催")
+            e.catch_up(); self.clock += 20; e.flush()
+        for _ in range(3):
+            self.clock += 65; e.flush()
+        self.saved = json.loads(json.dumps(e.dump())); self.clock += wait - 215 if wait > 215 else 0
+        return e
+
+    def test_online(self):
+        for i, n in enumerate("甲乙丙丁"):
+            self.run_once(show(f"{n}号之夜", D(9 + i)))
+        for _ in range(6):
+            self.run_once()
+        self.assertEqual((len(self.phone.rang), self.phone.seen(), self.saved["sent"]), (4, dict.fromkeys("甲乙丙丁", 1), []))
+
+    def test_offline_all_night(self):
+        """断网时来了五条，只有最后一条自己到；其余的联网后补上，每场正好一次。"""
+        self.run_once(show("甲号之夜", D(9)))
+        self.phone.online = False
+        for i, n in enumerate("乙丙丁"):
+            self.run_once(show(f"{n}号之夜", D(10 + i)))
+        self.run_once(show("戊号之夜", D(13)), show("己号之夜", D(14)))
+        for _ in range(60):
+            self.run_once()
+        self.phone.connect(); self.assertEqual(self.phone.seen(), dict.fromkeys("甲己", 1))
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual((self.phone.seen(), len(self.phone.rang), self.saved["sent"]), (dict.fromkeys("甲乙丙丁戊己", 1), 3, []))
+        self.assertIn("4 场新演出", self.phone.rang[-1])
+
+    def test_later_message_already_told_it(self):
+        """错过了「新场次」，但同一场的取消已经收到，就不再说一遍新场次；错过的取消要补。"""
+        a = show("甲号之夜", D(9)); gone = a.replace("【甲", "【演出取消】【甲")
+        self.phone.online = False
+        self.run_once(a); self.run_once(gone); self.phone.connect()
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual([t[:3] for t in self.phone.rang], ["状态｜"])
+        self.phone.online = False; b = show("乙号之夜", D(10))
+        self.run_once(b); self.run_once(b.replace("【乙", "【演出取消】【乙")); self.run_once(show("丙号之夜", D(11))); self.phone.connect()
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual([t[:3] for t in self.phone.rang], ["状态｜", "新场次", "状态｜"])
+
+    def test_lost_receipt_replaces_the_same_notification(self):
+        """收到了、回执却丢了：补的那条编号相同，通知中心里还是一条；补两次就停。"""
+        self.phone.broken = True; self.run_once(show("甲号之夜", D(9))); self.phone.broken = False
+        self.run_once(show("乙号之夜", D(10)))
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual((self.phone.seen(), len(self.phone.rang)), (dict.fromkeys("甲乙", 1), 3))
+
+    def test_without_icons_or_receipts(self):
+        """图标还没放上去，或手机从不取图标：照常一条一次。"""
+        for icons, broken in ((0, False), (24, True)):
+            self.phone, self.saved, self.store = Phone(icons), {}, Store(":memory:"); self.store.meta("told", "1"); self.phone.broken = broken
+            for i, n in enumerate("甲乙丙"):
+                self.run_once(show(f"{n}号之夜", D(9 + i)))
+            for _ in range(8):
+                self.run_once()
+            self.assertEqual((len(self.phone.rang), self.phone.seen()), (3, dict.fromkeys("甲乙丙", 1)), icons)
+
+    def test_many_while_offline(self):
+        """断网期间来的比图标还多，也都补得回来。"""
+        self.phone.online = False
+        for i in range(30):
+            self.run_once(show(f"第{i:02d}回公演", D(9 + i)))
+        self.phone.connect()
+        for _ in range(12):
+            self.run_once()
+        got = "\n".join(m["title"] + m["body"] for m in self.phone.screen.values())
+        self.assertEqual(len(self.phone.rang), 2); self.assertIn("29 场新演出", self.phone.rang[1]); self.assertIn("还有 17 条", got)
+
+    def test_run_that_did_not_save(self):
+        """推完没存上档，下一轮重发的是同一个编号，手机上还是一条。"""
+        old = dict(self.saved); self.run_once(show("甲号之夜", D(9))); self.saved = old; self.store = Store(":memory:"); self.store.meta("told", "1")
+        self.run_once(show("甲号之夜", D(9))); self.assertEqual(self.phone.seen(), {"甲": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()

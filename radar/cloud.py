@@ -14,6 +14,7 @@ import shutil
 import threading
 import time
 import traceback
+import urllib.request
 from collections import Counter
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 
 log = logging.getLogger("radar")
-KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed")  # 每次都是新机器，这些要接着用
+KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "sent", "turn")  # 每次都是新机器，这些要接着用
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 3.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快
 REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
@@ -92,6 +93,9 @@ class CloudEngine(Engine):
         self.queue_lock, self.app_lock = threading.Lock(), threading.Lock()
         self.page, self.bad, self.no_app = "", 0, False
         self.flying: dict[int, list[dict]] = {}  # 正在发的，每个线程一份；这时候存档也要带上，免得丢
+        self.sent: list[dict] = []  # 发出去、还没见到回执的
+        self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
+        self.about, self.sent_lock, self.hits_lock, self.settling = threading.local(), threading.Lock(), threading.Lock(), threading.Lock()
         store.moved = self._moved
         book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
         self.home = {norm_name(a["name"]): a["city"] for a in book}  # 主催常驻的城市
@@ -129,9 +133,80 @@ class CloudEngine(Engine):
         """场次合并或删掉了，等着推的跟着改。并进去的那场已经说过，就不再当新场次说一遍。"""
         with self.queue_lock:
             self.queue = [q for q in self.queue if q.get("id") != old or new and not (told and q["state"] == "new")]
-            for q in self.queue:
+            for q in [*self.queue, *(q for m in self.sent for q in m["q"])]:
                 if q.get("id") == old:
                     q["id"] = new
+
+    # ------------------------------------------------------------ 回执
+
+    def read_hits(self, age: float = 60) -> dict[int, int]:
+        """每个图标被取过几次。手机收到一条推送，就会去取这条的图标，取过就是收到了。"""
+        repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN")
+        with self.hits_lock:
+            if repo and token and time.time() - self.hits_at > age:
+                self.hits_at = time.time()
+                try:
+                    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/icon", headers={"Authorization": f"Bearer {token}", "User-Agent": "radar"})
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        self.hits = {int(a["name"][:-4]): a["download_count"] for a in json.load(r)["assets"] if re.fullmatch(r"\d+\.png", a["name"])}
+                except Exception as ex:
+                    self.hits = {}
+                    log.info("回执读不到：%s", ex)
+            return self.hits
+
+    def push(self, title, body, url="", copy="", urgent=False, extra=None):
+        """每条推送带上编号和图标。编号相同的，手机上只留一条。"""
+        items, mid = getattr(self.about, "v", None) or ([], None)
+        self.about.v, slot = None, None
+        with self.sent_lock:
+            hits, busy = dict(self.read_hits()), {m["slot"]: m for m in self.sent}
+            if not mid or mid in self.used:
+                mid = hashlib.sha256(f"{title}\n{body}".encode()).hexdigest()[:16]
+            self.used.add(mid)
+            if hits:
+                order = sorted(hits, key=lambda s: (s in busy and busy[s]["at"], (s - self.turn) % (max(hits) + 1)))
+                slot = order[0]
+                if slot in busy:  # 图标都占着，最早那条就不再等它的回执
+                    busy[slot]["slot"] = None
+                self.turn = slot + 1
+                note = {"id": mid, "slot": slot, "base": hits[slot], "at": time.time(), "q": [{k: v for k, v in q.items() if k not in ("held", "fails", "mid")} for q in items]}
+                self.sent = [*self.sent, note][-60:]
+                extra = {**(extra or {}), "icon": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/icon/{slot}.png?{int(note['at'])}"}
+        errors = super().push(title, body, url, copy, urgent, {"id": mid, **(extra or {})})
+        if errors and slot is not None:
+            with self.sent_lock:
+                self.sent = [m for m in self.sent if m is not note]
+        return errors
+
+    def settle(self) -> None:
+        """对一遍回执。断网时苹果只替手机留最后一条，所以后来的收到了、前面的没收到，就把前面的补推一次。"""
+        if not self.sent or not self.settling.acquire(blocking=False):
+            return
+        try:
+            hits, t = self.read_hits(), time.time()
+            if not hits:
+                return
+            with self.queue_lock, self.sent_lock:
+                for m in self.sent:
+                    m["got"] = bool(m.get("got")) or m["slot"] is not None and hits.get(m["slot"], 0) > m["base"]
+                wait, known, seen = [], set(), False
+                for m in reversed(self.sent):
+                    if m["got"]:
+                        seen = True
+                        known |= {q["id"] for q in m["q"] if "id" in q}
+                        continue
+                    if seen and "lost" not in m:  # 后来那条已经说过同一场的，就不用再说一遍「新场次」
+                        m.update(lost=t, q=[q for q in m["q"] if not (q.get("state") == "new" and q["id"] in known)])
+                    if "lost" in m and t - m["lost"] >= 60 and t - m["at"] >= 480:  # 隔一会儿再看还是没有，才算丢了
+                        back = [{**q, "again": q.get("again", 0) + 1, "mid": m["id"]} for q in m["q"] if q.get("again", 0) < 2]
+                        self.queue = back + self.queue
+                        if back:
+                            log.info("补推 %d 条", len(back))
+                    elif t - m["at"] < 7 * 86400:
+                        wait.append(m)
+                self.sent = wait[::-1]
+        finally:
+            self.settling.release()
 
     def catch_up(self, first: bool = False) -> None:
         """不管从哪条路进来的，每一场都要说过一次。first：刚装好时已有的场次都算说过。"""
@@ -159,6 +234,7 @@ class CloudEngine(Engine):
 
     def flush(self) -> None:
         """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
+        self.settle()
         if self.bad > 1 or not self.cfg["push"]["bark_key"] or all(q.get("held") for q in self.queue):
             return
         self.link_apps()
@@ -205,7 +281,7 @@ class CloudEngine(Engine):
             elif (ev := events.get(q["id"])) and self.wants(ev)[0]:
                 if q["state"] == "new" and ev.get("status") == "cancelled":  # 头一回说就已经取消的，要写明
                     q = {**q, "state": "updated", "changes": ["状态：取消"]}
-                elif "秀动上架" in q["changes"] and ev.get("said") == sources.showstart_id(ev):  # 上一条里已经带着这个编号了
+                elif "秀动上架" in q["changes"] and ev.get("said") == sources.showstart_id(ev) and not q.get("again"):  # 上一条里已经带着这个编号了
                     q = {**q, "changes": [c for c in q["changes"] if c != "秀动上架"]}
                     if not q["changes"]:
                         continue
@@ -213,6 +289,7 @@ class CloudEngine(Engine):
                 old["changes"] += [c for c in q["changes"] if c not in old["changes"]]
         if not items and not loose:
             return []
+        self.about.v = [*items.values(), *loose], next((q["mid"] for q in [*items.values(), *loose] if q.get("mid")), None)
         if len(items) == 1 and not loose:
             q, = items.values()
             ev = events[q["id"]]

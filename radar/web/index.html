@@ -22,7 +22,7 @@ h1{white-space:nowrap;font:400 44px/1 var(--cute);margin:0 0 10px}
 .say:after{content:"";position:absolute;right:-9px;bottom:16px;border:8px solid transparent;border-left-color:var(--card);border-right:0}
 .say button{margin-top:8px;min-height:44px;font-weight:700;color:var(--pinkt)}.say p{margin:0}.say a{color:var(--pinkt);font-weight:700}.say b{color:var(--pinkt)}
 .cat{width:118px;display:block;margin-bottom:26px;overflow:visible;transform-origin:50% 100%}
-.pet{background:none;padding:0;border-radius:20px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}.joy,.happy .eye{display:none}.happy .joy{display:inline}
+.pet{background:none;padding:0;border-radius:20px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}.joy,.hiss,.happy .eye,.haa .calm,.haa .joy{display:none}.happy .joy,.haa .hiss{display:inline}
 .crowd{position:absolute;inset:auto 0 0;width:100%;height:46px;display:block}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border:0;border-radius:22px;background:var(--fill);padding:0 18px}
@@ -76,13 +76,13 @@ nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:70
 #toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:6}
 .empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
 @media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}h1{font-size:54px}.say{font-size:16px}.tk{grid-template-columns:92px 1fr}}
-@media(prefers-reduced-motion:no-preference){.sig{animation:b 1.8s ease-in-out infinite}@keyframes b{50%{opacity:.25}}.eye{transform-box:fill-box;transform-origin:50% 60%;animation:k 4.6s infinite}@keyframes k{0%,94%,to{transform:none}97%{transform:scaleY(.08)}}.happy .cat{animation:p .36s ease-in-out infinite}@keyframes p{50%{transform:scale(1.07,.92)}}}
+@media(prefers-reduced-motion:no-preference){.sig{animation:b 1.8s ease-in-out infinite}@keyframes b{50%{opacity:.25}}.eye{transform-box:fill-box;transform-origin:50% 60%;animation:k 4.6s infinite}@keyframes k{0%,94%,to{transform:none}97%{transform:scaleY(.08)}}.haa .cat{animation:h .13s linear 7}@keyframes h{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}.happy .cat{animation:p .36s ease-in-out infinite}@keyframes p{50%{transform:scale(1.07,.92)}}}
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="heart" viewBox="0 0 24 24"><path d="M12 21C5 15.500 2 12 2 8a5.300 5.300 0 0 1 10-2.500A5.300 5.300 0 0 1 22 8c0 4-3 7.500-10 13z"/></symbol></svg>
 <header><div class="wrap hero"><div><h1>地偶雷达</h1><div class="say" role="status"><p id="next" hidden></p><p id="status">本喵正在竖起天线…</p><button id="again">摸摸头刷新</button></div></div>
-<button class="pet" id="pet" aria-label="摸摸猫猫的头，刷新场次"><svg class="cat" viewBox="0 0 160 172" aria-hidden="true"><g class="sig" fill="none" stroke="#ff5c98" stroke-width="5" stroke-linecap="round"><path d="M56 40a28 28 0 0 1 0-28M104 40a28 28 0 0 0 0-28"/></g><path d="M80 68V38" stroke="#ff5c98" stroke-width="5" stroke-linecap="round"/><use href="#heart" x="64" y="10" width="32" height="32" fill="#ff5c98"/><path d="M27 92l4-32q1-5 5-2l22 14zM133 92l-4-32q-1-5-5-2l-22 14z" fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round"/><path d="M36 80l2-13 11 7zM124 80l-2-13-11 7z" fill="#ffb1cc" stroke="#ffb1cc" stroke-width="3" stroke-linejoin="round"/><path d="M80 64c44 0 68 22 68 52s-26 50-68 50-68-20-68-50 24-52 68-52z" fill="#fff"/><path d="M12 116c0 30 26 50 68 50s68-20 68-50c-6 22-32 36-68 36s-62-14-68-36z" fill="#f0e2f8"/><g fill="#ffb1cc"><ellipse cx="33" cy="129" rx="9.500" ry="5.500"/><ellipse cx="127" cy="129" rx="9.500" ry="5.500"/></g><g class="eye"><g fill="#54284c"><ellipse cx="46" cy="118" rx="6.500" ry="7"/><ellipse cx="114" cy="118" rx="6.500" ry="7"/></g></g><path class="joy" d="M37 121q9-12 18 0M105 121q9-12 18 0" fill="none" stroke="#54284c" stroke-width="4.500" stroke-linecap="round"/><path d="M72 119q4 5.2 8 0 4 5.2 8 0" fill="none" stroke="#54284c" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/><g transform="rotate(20 138 140)"><rect x="131" y="92" width="13" height="46" rx="6.500" fill="#ffe27a"/></g><circle cx="133" cy="150" r="10.500" fill="#fff"/></svg></button></div>
+<button class="pet" id="pet" aria-label="摸摸猫猫的头，刷新场次"><svg class="cat" viewBox="0 0 160 172" aria-hidden="true"><g class="sig" fill="none" stroke="#ff5c98" stroke-width="5" stroke-linecap="round"><path d="M56 32a28 28 0 0 1 0-28M104 32a28 28 0 0 0 0-28"/></g><path d="M80 60V30" stroke="#ff5c98" stroke-width="5" stroke-linecap="round"/><use href="#heart" x="64" y="2" width="32" height="32" fill="#ff5c98"/><path class="calm" d="M38 84L36 60 64 67zM122 84L124 60 96 67z" fill="#fff" stroke="#fff" stroke-width="14" stroke-linejoin="round"/><path class="calm" d="M42 73L40 64 51 69zM118 73L120 64 109 69z" fill="#ffb1cc" stroke="#ffb1cc" stroke-width="7" stroke-linejoin="round"/><g class="hiss" stroke-linejoin="round"><path d="M46 72L16 78 32 94zM114 72L144 78 128 94z" fill="#fff" stroke="#fff" stroke-width="13"/><path d="M37 79L25 80 32 86zM123 79L135 80 128 86z" fill="#ffb1cc" stroke="#ffb1cc" stroke-width="6"/></g><ellipse cx="80" cy="113" rx="58" ry="57" fill="#fff"/><path d="M22 113a58 57 0 0 0 116 0a58 44 0 0 1-116 0z" fill="#f0e2f8"/><g fill="#ffb1cc"><ellipse cx="38" cy="131" rx="9.500" ry="6"/><ellipse cx="122" cy="131" rx="9.500" ry="6"/></g><g class="eye" fill="#54284c"><ellipse cx="52" cy="117" rx="6.500" ry="7"/><ellipse cx="108" cy="117" rx="6.500" ry="7"/></g><path class="joy" d="M43 120q9-12 18 0M99 120q9-12 18 0" fill="none" stroke="#54284c" stroke-width="4.500" stroke-linecap="round"/><path class="calm" d="M71 119q4.500 6 9 0 4.500 6 9 0" fill="none" stroke="#54284c" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/><g class="hiss"><path d="M43 104l16 6M117 104l-16 6" fill="none" stroke="#54284c" stroke-width="4.500" stroke-linecap="round"/><path d="M64 124q16-6 32 0 2 24-16 24t-16-24z" fill="#8f2350"/><path d="M69 141q11-8 22 0-3 7-11 7t-11-7z" fill="#ff7fa8"/><path d="M67 123l8-1.500-3 9zM93 123l-8-1.500 3 9z" fill="#fff" stroke="#fff" stroke-width="1.500" stroke-linejoin="round"/></g><path d="M141 134l12-34" stroke="#ffe27a" stroke-width="13" stroke-linecap="round"/><circle cx="137" cy="146" r="11" fill="#fff"/></svg></button></div>
 <svg class="crowd" id="crowd" preserveAspectRatio="xMidYMax slice" viewBox="0 0 820 46" aria-hidden="true"></svg></header>
 <main class="wrap">
   <section id="v-events"><div class="chips" id="stageChips" role="group" aria-label="阶段"></div><div class="chips" id="cityChips" role="group" aria-label="城市" style="padding-top:4px"></div><div id="list"></div></section>
@@ -195,6 +195,7 @@ function drawEvents(){
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
+  if(mad)return;
   const h=Object.values(S.health),ok=lastOk(),bad=h.filter(x=>!x.ok).length,zz=slept();
   $('status').textContent=nowMs()-got>6e5?'上次叼回来的都在这里，本喵去看看有没有新的喵～':[`本喵盯着 ${S.config.accounts.length} 个账号`,zz||(ok?`${ago(nowMs()-T(ok))}前刚巡逻完`:'正要出门巡逻'),!zz&&S.delay!=null&&`新场次一般 ${ago(S.delay*1e3)}就叼回来`,bad&&`有 ${bad} 个地方信号弱弱的，等下再去看看`].filter(Boolean).join('，')+'喵～';
   drawNext()}
@@ -224,15 +225,22 @@ function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>
   if(on)for(const [i,r] of c){const b=document.querySelector(`#list [data-star="${i}"]`);if(b){const d=b.closest('article').getBoundingClientRect().top-r.top;if(d)scrollBy(0,d);break}}}
 function draw(){drawHead();if(view==='events')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(location.hash==='#new'&&!back.view&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0]}hold(draw);if(first){const c=$('cityChips'),b=c.querySelector('[aria-pressed=true]');if(b)c.scrollLeft=b.offsetLeft-c.offsetLeft-60;if(back.y)scrollTo(0,back.y)}return true}catch(e){if(S)hold(draw);$('status').textContent='信号飘走了，本喵正在追回来…'}}
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(location.hash==='#new'&&!back.view&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0]}hold(draw);if(first){const c=$('cityChips'),b=c.querySelector('[aria-pressed=true]');if(b)c.scrollLeft=b.offsetLeft-c.offsetLeft-60;if(back.y)scrollTo(0,back.y)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
-let petting=0;async function pet(){
+// 四秒里拍它五下，就炸毛哈气
+let petting=0,mad=0,taps=[];async function hiss(){
+  mad=1;taps=[];const s=$('status'),c=$('pet').classList;s.style.minHeight=s.offsetHeight+'px';c.remove('happy');c.add('haa');s.textContent='哈——！！！';$('again').textContent='炸毛中…';
+  await new Promise(r=>setTimeout(r,2600));c.remove('haa');$('again').textContent='摸摸头刷新';s.textContent='哼…要轻轻摸才可以喵。';
+  await new Promise(r=>setTimeout(r,2400));mad=0;s.style.minHeight='';if(S)drawHead()}
+async function pet(){
+  const at=Date.now();if(mad)return;taps=[...taps.filter(x=>at-x<4000),at];if(taps.length>4)return hiss();
   if(petting)return;petting=1;const s=$('status'),old=new Set(S?S.events.map(keyOf):[]);s.style.minHeight=s.offsetHeight+'px';
   $('pet').classList.add('happy');$('again').textContent='咕噜咕噜…';
   const [ok]=await Promise.all([load(),new Promise(r=>setTimeout(r,900))]);
+  if(mad){petting=0;return}
   if(ok){const n=S.events.filter(e=>!old.has(keyOf(e))).length,t=lastOk();s.textContent=old.size&&n?`叼来 ${n} 场新的，快看快看喵！`:slept()?`本喵${slept()}喵…`:`好舒服喵～场次已经是最新的啦${t?`，${ago(nowMs()-T(t))}前刚巡逻完`:''}！`}
   $('pet').classList.remove('happy');$('again').textContent='摸摸头刷新';petting=0;
-  if(ok)setTimeout(()=>{if(!petting){s.style.minHeight='';drawHead()}},5000)}
+  if(ok)setTimeout(()=>{if(!petting&&!mad){s.style.minHeight='';drawHead()}},5000)}
 const fresh=async()=>(S=await api('/api/state')).config.accounts;
 const save=async(d,m='已保存')=>{S.config=(await api('/api/settings',d)).config;fillForms();draw();toast(m)};
 const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，、/\n]+/).map(x=>x.trim()).filter(Boolean);

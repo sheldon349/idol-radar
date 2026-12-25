@@ -70,10 +70,16 @@ a{color:var(--pinkt);overflow-wrap:anywhere}
 .ev{display:block;width:100%;min-height:42px;padding:5px 4px;border-radius:10px;background:var(--c);color:var(--plum);text-align:left;font-size:11px;line-height:1.3;position:relative;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .ev b{display:block;font-size:12px;letter-spacing:-.03em}.ev span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere}
 .ev svg{position:absolute;top:5px;right:4px;width:12px;height:12px;fill:#d02468}.ev.off{opacity:.55}.ev.off span{text-decoration:line-through}
+.bar{display:block;height:5px;margin:3px 0 4px;border-radius:3px;background:rgb(84 40 76/.15);position:relative}.bar:after{content:"";position:absolute;inset:0 auto 0 var(--a);width:var(--w);min-width:5px;border-radius:inherit;background:linear-gradient(90deg,var(--plum) 60%,rgb(84 40 76/.4))}
 .ev.sum{text-align:center;padding:5px 1px}.ev.sum b{font-size:13px}
 #sheet{position:fixed;inset:0;z-index:5;display:grid;align-items:end;justify-items:center;background:rgb(40 16 48/.45);padding:40px 10px calc(10px + env(safe-area-inset-bottom))}
-.sh{background:var(--bg);border-radius:28px;width:min(560px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:8px 12px 0}
-.sh .date{position:static;margin:0;padding:6px 6px 10px;align-items:center}.sh .date button{margin-left:auto;font:700 15px/1 ui-rounded,"PingFang SC",sans-serif}
+.sh{background:var(--bg);border-radius:28px;width:min(560px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:0 12px}
+.line{background:var(--card);border-radius:22px;box-shadow:0 3px 0 var(--line);padding:14px 14px 10px;margin-bottom:14px}.line h3{font:400 21px/1.2 var(--cute);margin:0 0 8px}.line .hint{font-size:13px;margin:6px 0 0}
+.rail{position:relative}.rail:before{content:"";position:absolute;inset:20px auto 0 var(--a);width:var(--w);background:var(--fill);border-radius:10px}.rail[style=""]:before{display:none}
+.hours{position:relative;height:20px;font-size:12px;color:var(--soft)}.hours span{position:absolute;transform:translateX(-50%);white-space:nowrap}.hours span:first-child{transform:none}.hours .end{transform:translateX(-100%)}
+.ln{display:block;width:100%;min-height:46px;padding:5px 0;background:none;border-radius:0;text-align:left;font-size:14px;line-height:1.4;position:relative;-webkit-tap-highlight-color:transparent}.ln span{display:flex;gap:6px;align-items:center}.ln b{flex:none;font-variant-numeric:tabular-nums}.ln em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ln svg{width:13px;height:13px;flex:none;fill:var(--pink)}
+.ln .bar{height:10px;border-radius:5px;margin:4px 0 2px;background:none}.ln .bar:after{background:linear-gradient(90deg,var(--c) 60%,color-mix(in srgb,var(--c) 45%,transparent))}.ln[aria-current] em{font-weight:700}.ln.off em{text-decoration:line-through}
+.sh .date{top:0;margin:0;padding:12px 6px 10px;align-items:center}.sh .date button{margin-left:auto;font:700 15px/1 ui-rounded,"PingFang SC",sans-serif}
 section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row a,details li a,#v-set a,.hint a{display:inline-block;padding:10px 0}.row a{margin:-10px 0}.hint a{margin:-10px 0}
 .hint{color:var(--soft);font-size:15px;margin:0 0 12px}
@@ -135,7 +141,7 @@ nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:70
   </section>
 </main>
 <nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="week"><svg viewBox="0 0 24 24"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 0 1 2 0v1h1a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1zM4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9zm2 2h4v3H6zm6 0h2v6h-2zm4 0h2v3h-2zM6 16.500h4V18H6z" fill-rule="evenodd"/></svg>课表</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>粘贴</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
-<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shDay" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shDay" hidden><div class="sh" id="ticket"></div></div>
 <div id="toast" role="alert" hidden></div>
 <script>
 {
@@ -206,14 +212,29 @@ function card(e){
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样
 const DAY=864e5,utc=d=>Date.parse(d+'T00:00Z'),iso=t=>new Date(t).toISOString().slice(0,10),today=()=>utc(iso(nowMs()+288e5)),md=t=>{const d=new Date(t);return [d.getUTCMonth()+1,d.getUTCDate()]};
 const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${n}日<small>周${'日一二三四五六'[new Date(t).getUTCDay()]}${k<3&&k>=0?'，'+['今天','明天','后天'][k]:''}</small>`};
+// 演到几点：主催贴出来的整场时间表，平均每组 20 分钟，最短按 3 小时；同一个场地后面还有一场，那场开门前就散场了
+const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3),townOf=e=>e.city||e.home;
+const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
+function span(e){if(!at(e)||e.status==='cancelled')return;const a=mins(at(e));let z=Math.min(a+Math.max(180,e.lineup.length*20),Math.max(1440,a+60));
+  if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
+  return [a,z]}
+const ruler=l=>{l=l.filter(Boolean);const lo=Math.floor(Math.min(...l.map(x=>x[0]))/60)*60,hi=Math.ceil(Math.max(...l.map(x=>x[1]))/60)*60,k=x=>(x/(hi-lo)*100).toFixed(1)+'%';return {lo,hi,at:x=>k(x-lo),css:x=>x?`--a:${k(x[0]-lo)};--w:${k(x[1]-x[0])}`:''}};
+const hostOf=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
+// 票下面的时间轴：同城当天的每一场，自己这场的时段铺成底色，碰到底色的就是同时在演
+function dayLine(e){
+  const l=town(e),sp=l.map(span),me=span(e);if(l.length<2||!sp.some(Boolean))return '';
+  const u=ruler(sp),step=u.hi-u.lo>540?180:120,hs=[];for(let h=u.lo;h<=u.hi;h+=step)hs.push(h);
+  return `<div class="line"><h3>这天${esc(townOf(e))}的场次</h3><div class="rail" style="${u.css(me)}"><div class="hours" aria-hidden="true">${hs.map(h=>`<span class="${h===u.hi?'end':''}" style="left:${u.at(h)}">${h/60}点</span>`).join('')}</div>
+  ${l.map((o,i)=>`<button class="ln ${o.status==='cancelled'?'off':''}" data-pick="${o.id}" ${o===e?'aria-current="true"':''} style="--c:${o===e?'var(--pink)':hue(hostOf(o))}"><span><b>${esc(at(o)||'待定')}</b><em>${esc(o.title)}</em>${o.starred?'<svg aria-label="已收藏"><use href="#heart"/></svg>':''}</span>${sp[i]?`<i class="bar" style="${u.css(sp[i])}"></i>`:''}</button>`).join('')}</div>
+  <p class="hint">散场时间是本喵按阵容猜的喵～</p></div>`}
 // 课表：一周一张，七列是周一到周日，三排是白天、晚上、时间待定。选了城市，一格一场；看所有城市，一格一座城
 function weeks(by){
   const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by),now=today();
-  const host=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
-  const one=e=>{const at=e.start||e.open||'',bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
-    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(host(e))}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),at,bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${at||bad?`<b>${esc(bad||at)}</b>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
+  const all=city?ds.flatMap(d=>by[d]).map(span):[],u=all.some(Boolean)&&ruler(all);  // 整张课表共用一把尺，上下能对着看
+  const one=e=>{const t=at(e),x=span(e),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
+    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(hostOf(e))}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),t,bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${t||bad?`<b>${esc(bad||t)}</b>`:''}${u&&x?`<i class="bar" style="${u.css(x)}"></i>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
   const sum=l=>{const c={};l.forEach(e=>{const k=e.city||e.home||'';(c[k]??=[]).push(e)});return Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>k?`<button class="ev sum" data-city="${esc(k)}" style="--c:${hue(k)}" aria-label="${esc(k)} ${c[k].length} 场"><b>${esc(k)}</b>${c[k].length}</button>`:c[k].map(one).join('')).join('')};
-  const rows=city?[['白天',e=>(e.start||e.open||'99')<'17:00'],['晚上',e=>{const t=e.start||e.open||'';return t>='17:00'}],['待定',e=>!(e.start||e.open)]]:[['',()=>1]];
+  const rows=city?[['白天',e=>at(e)&&at(e)<'17:00'],['晚上',e=>at(e)>='17:00'],['待定',e=>!at(e)]]:[['',()=>1]];
   return [...new Set(ds.map(d=>mon(utc(d))))].sort((a,b)=>a-b).map(w=>{
     const l=Array.from({length:7},(_,i)=>w+i*DAY),[m,a]=md(w),[m2,b]=md(l[6]),k=(w-mon(now))/DAY/7,cols=l.map(t=>`minmax(0,${by[iso(t)]?1.5:.45}fr)`).join(' ');  // 有演出的日子宽一点
     return `<section class="wk" data-wk="${w}" style="--cols:${cols}"><h2 class="date">${m}月${a}日到${m2===m?'':m2+'月'}${b}日<small>${[city,['这周','下周'][k]].filter(Boolean).map(esc).join('，')}</small></h2>
@@ -222,9 +243,9 @@ function weeks(by){
 // 点课表里的一格，那张票从下面升上来
 let pick=0;
 function drawSheet(){const e=S.events.find(e=>e.id===pick||(e.was||[]).some(k=>parseInt(k)===pick));if(!e)return shut();
-  put('sheet',`<div class="sh"><h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${card(e)}</div>`)}
+  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${card(e)}${dayLine(e)}`)}
 function shade(on){$('sheet').hidden=!on;for(const x of document.querySelectorAll('header,main,nav'))x.inert=on;document.documentElement.style.overflow=on?'hidden':''}
-function shut(){const b=document.querySelector(`[data-pick="${pick}"]`);pick=0;shade(false);b?.focus({preventScroll:true})}
+function shut(){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;shade(false);b?.focus({preventScroll:true})}
 
 // 常看的两个城市位置不动；新选的城市，换掉不是刚才在看的那个
 const put=(id,h)=>{const x=$(id);if(x.now!==h)x.innerHTML=x.now=h};  // 没变就不动它
@@ -237,7 +258,7 @@ function drawEvents(){
   near=[...new Set([...(mem('near').s||[]),...(S.ics_city?S.ics_city.names:[]),...cs])].filter(c=>cs.includes(c)).slice(0,2);if(city&&!near.includes(city))near[1]=city;
   const rest=cs.filter(c=>!near.includes(c)),chip=c=>`<button data-city="${esc(c)}" aria-pressed="${city===c}" ${c?`style="--c:${hue(c)}"`:''}>${esc(c||'所有城市')}</button>`;
   put('cityChips',['',...near].map(chip).join('')+(rest.length>1?`<button class="more" data-more aria-expanded="${wide}">${wide?'收起':'更多'}</button>`:'')+(wide||rest.length<2?rest.map(chip).join(''):''));
-  const by={},at=e=>e.start||e.open||'99';S.events.filter(e=>inStage(e,stage)&&inCity(e,stage)).sort((a,b)=>at(a).localeCompare(at(b))).forEach(e=>(by[e.date]??=[]).push(e));
+  const by={};S.events.filter(e=>inStage(e,stage)&&inCity(e,stage)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${dayName(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
    ||`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`)}
@@ -279,7 +300,7 @@ const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;if(pick
 let later;
 async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&performance.now()<6e5&&[...asked].some(i=>!S.events.some(e=>e.id===i||(e.was||[]).some(k=>parseInt(k)===i)))){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
-// 一下接一下地拍：第 6 下起闭着嘴不高兴，第 10 下哈气，只有这时张嘴露牙。停一下就重新数
+// 一下接一下地拍：第 6 下起闭着嘴不高兴（只换表情，字不动），第 10 下哈气，只有这时张嘴露牙。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
 async function hiss(){
   mad=1;taps=0;clearTimeout(calm);const s=$('status');s.style.minHeight=s.offsetHeight+'px';face('haa','炸毛中…');s.textContent='哈——！！';
@@ -287,7 +308,7 @@ async function hiss(){
   await new Promise(r=>setTimeout(r,2600));face();mad=0;s.style.minHeight='';if(S)drawHead()}
 async function pet(){
   const at=Date.now();if(mad)return;taps=at-tapAt<900?taps+1:1;tapAt=at;if(taps>9)return hiss();
-  clearTimeout(calm);if(taps>5){face('grr','别拍啦…');calm=setTimeout(face,1500);return}
+  clearTimeout(calm);if(taps>5){face('grr',$('again').textContent);calm=setTimeout(face,1500);return}
   if(petting)return;petting=1;const s=$('status'),old=new Set(S?S.events.map(keyOf):[]);s.style.minHeight=s.offsetHeight+'px';
   face('happy','咕噜咕噜…');
   const [ok]=await Promise.all([load(),new Promise(r=>setTimeout(r,900))]);
@@ -301,7 +322,7 @@ const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，�
 
 document.addEventListener('click',run(async ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
-  if(d.pick){pick=+d.pick;drawSheet();shade(true);document.querySelector('[data-shut]').focus({preventScroll:true})}
+  if(d.pick){pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
   if('shut' in d)shut();
   if(d.all){orgAll=true;drawOrgs()}
   if(d.copy)await copy(d.copy);

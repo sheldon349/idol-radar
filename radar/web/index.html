@@ -28,6 +28,7 @@ h1{white-space:nowrap;font:400 44px/1 var(--cute);margin:0 0 10px}
 .crowd{position:absolute;inset:auto 0 0;width:100%;height:46px;display:block}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border:0;border-radius:22px;background:var(--fill);padding:0 18px}
+button,a{-webkit-tap-highlight-color:transparent}button:not(.pet):active,a:active{opacity:.7}
 button.go{background:var(--pink);color:#3a0f2a;font-weight:700;box-shadow:0 4px 0 #d93b78}
 button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 :focus-visible{outline:3px solid var(--pinkt);outline-offset:2px}
@@ -148,7 +149,7 @@ nav [aria-current=page]:before,nav [aria-current=page]:after{content:"";position
     <div class="lo"><h2 class="h">信息源状态</h2><div id="health"></div></div>
   </section>
 </main>
-<nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="week"><svg viewBox="0 0 24 24"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 0 1 2 0v1h1a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1zM4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9zm2 2h4v3H6zm6 0h2v6h-2zm4 0h2v3h-2zM6 16.500h4V18H6z" fill-rule="evenodd"/></svg>课表</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>粘贴</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
+<nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="week"><svg viewBox="0 0 24 24"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 0 1 2 0v1h1a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1zM4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9zm2 2h4v3H6zm6 0h2v6h-2zm4 0h2v3h-2zM6 16.500h4V18H6z" fill-rule="evenodd"/></svg>日历</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>粘贴</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shDay" hidden><div class="sh" id="ticket"></div></div>
 <div id="zoom" role="dialog" aria-modal="true" aria-label="看大图" hidden></div>
 <div id="toast" role="alert" hidden></div>
@@ -254,7 +255,7 @@ function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.e
   return [a,z]}
 const hm=x=>`${(x/60|0)%24}:${String(x%60).padStart(2,'0')}`,till=x=>(x>1440?'次日 ':'')+hm(x);
 const hostOf=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
-// 课表：一张日历，点哪天，那一周下面就展开当天的节目单。节目单横着是钟点，一场一行，从开演画到散场
+// 日历：点哪天，那一周下面就展开当天的节目单。节目单横着是钟点，一场一行，从开演画到散场
 let day='';
 function program(d,l,col){
   const all=l.map(e=>[e,...span(e)]).sort((x,y)=>x[1]-y[1]||y[2]-x[2]),end=Math.max(...all.map(x=>x[2]));
@@ -308,7 +309,7 @@ const put=(id,h)=>{const x=$(id);if(x.now!==h)x.innerHTML=x.now=h};  // 没变�
 let near=[],wide=false;const pin=c=>{const s=[...near];let i=s.indexOf(c);if(i<0){i=mem('near').o??1;s[i]=c}mem('near',{s,o:1-i})};
 function drawEvents(){
   const cn={};S.events.forEach(e=>e.city&&(cn[e.city]=(cn[e.city]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);if(city&&!cn[city])cs.push(city);
-  const pool=view==='week'?S.events.filter(at):S.events;  // 课表排定了时间的
+  const pool=view==='week'?S.events.filter(at):S.events;  // 日历里放排定了时间的
   put('stageChips',STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${pool.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join(''));
   $('cityChips').hidden=cs.length<2;
   // 第一排：所有城市、常看的两个、更多。点开更多，全部城市一次摊开
@@ -405,7 +406,7 @@ $('barkTest').onclick=run(async()=>{const r=await api('/api/test-push',{});toast
 $('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast('先粘贴 Cookie');await save({cookie:$('cookie').value});$('cookie').value=''});
 $('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
 $('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('没认出场次，正文里要有日期，再加上时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`加入了 ${r.events.length} 场`)});
-if(typeof mem('city')==='string')city=mem('city');  // 记住上次选的城市，和上次看的是列表还是课表
+if(typeof mem('city')==='string')city=mem('city');  // 记住上次选的城市，和上次看的是列表还是日历
 if(mem('view')==='week')view='week';
 // 点推送进来的那一次先看刚推的；之后再打开，还是自己上次看的城市
 const pushed=/^#new/.test(location.hash)&&!back.view&&!navigator.standalone;if(pushed){stage='fresh';view='events'}
@@ -416,6 +417,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(S
 addEventListener('online',()=>load());
 addEventListener('hashchange',()=>/^#new/.test(location.hash)&&location.reload());  // 网页开着时又点了一条推送
 $('again').onclick=$('pet').onclick=pet;
+document.addEventListener('touchstart',()=>{},{passive:true});  // iPhone 上有了这句，按下去才会变淡
 go(view);
 // 先摆上次看到的，再去取新的；没信号时也有得看
 if(CLOUD){const d=mem('last');if(d.ver===document.documentElement.dataset.ver)load(mark(d));navigator.serviceWorker?.register('sw.js').catch(()=>{})}

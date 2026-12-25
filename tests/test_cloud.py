@@ -212,6 +212,24 @@ class Cloud(unittest.TestCase):
         ver = json.loads((self.dir / "site/state.json").read_text("utf-8"))["ver"]
         self.assertIn(f'data-ver="{ver}"', (self.dir / "site/index.html").read_text("utf-8"))
 
+    def test_a_show_that_runs_past_midnight_stays_on_the_page(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        for title, end in (("跨年公演", "24:50"), ("昼公演", "18:00"), ("没写散场的公演", None)):
+            e.store.upsert({**BLANK, "title": title, "date": "2026-12-31", "start": "14:00", "end": end}, {**SRC, "url": f"https://weibo.com/1/{title}"})
+        e.store.upsert({**BLANK, "title": "元旦公演", "date": "2027-01-01"}, SRC)
+        for name, uid, n in (("常出现的主办", "1", 2), ("只见过一回的", "2", 1)):
+            for _ in range(n):
+                e.store.suggest(name, uid)
+
+        def page(at):
+            with mock.patch.object(cloud, "now", return_value=at), mock.patch("radar.store.now", return_value=at):
+                cloud.publish(e, self.dir / "site", "someone/idol-radar")
+            return json.loads((self.dir / "site/state.json").read_text("utf-8"))
+        first = page(dt.datetime(2027, 1, 1, 0, 20))
+        self.assertEqual([x["title"] for x in first["events"]], ["跨年公演", "元旦公演"])
+        self.assertEqual([x["title"] for x in page(dt.datetime(2027, 1, 1, 0, 51))["events"]], ["元旦公演"])
+        self.assertEqual([c["name"] for c in first["candidates"]], ["常出现的主办"])
+
     def test_open_app_page_is_used_until_direct_links_arrive(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
         ev = {"ticket_url": "https://www.showstart.com/event/7", "sources": []}

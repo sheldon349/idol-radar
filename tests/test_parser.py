@@ -318,6 +318,16 @@ class Merge(unittest.TestCase):
         self.assertTrue(same_event(a, b))
         self.assertFalse(same_event(a, c))
 
+    def test_a_group_at_a_convention_is_the_convention_show(self):
+        a = dict(parse_post(NEMULESS, POSTED)[0], title="萌卡动漫展", venue="长沙红星国际会展中心", start="12:20", open=None, city="长沙", lineup=[])
+        b = dict(a, title="春意渐浓Harumeku第一次漫展拼盘", venue="萌卡动漫展(长沙红星国际会展中心)", start=None)
+        self.assertTrue(same_event(a, b) and same_event(b, a))
+        self.assertFalse(same_event(a, dict(b, date="2099-01-01")))
+
+    def test_venue_in_a_sentence(self):
+        self.assertEqual(find_venue("将于2026.12.31 20:00-21:30在@萌趣厂 举行"), "萌趣厂")
+        self.assertIsNone(find_venue("我们在这里举行了第一次公演"))
+
 
 class Approval(unittest.TestCase):
     """样本是按公开批文的常见字段拼的，不是抄来的真实批文。"""

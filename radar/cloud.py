@@ -510,21 +510,28 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
         at = [c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))]
         return None if e.get("city") or not at else next((c for c in at if c in cities), at[0])
-    rows, groups = engine.store.events(), sorted(engine.store.names()) if shelf else []
+    rows, groups = engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names()) if shelf else []
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k != "pics"} for s in e["sources"]], "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+    events = [e for e in events if e["date"] >= at[:10] or running(e, now())]
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", [])))} if shelf else ():
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
-        "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",
+        "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1], "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
         (out / "city.ics").write_bytes(ics([e for e in events if (e.get("city") or e["home"]) in cities]).encode())
     return ver, at
+
+
+def running(e: dict, at: dt.datetime) -> bool:
+    """昨晚开始、过了零点还在演的。"""
+    end = e.get("last") or (int(e["end"][:2]) * 60 + int(e["end"][3:]) if e.get("end") else 0)
+    return dt.datetime.fromisoformat(e["date"]) + dt.timedelta(minutes=end) > at
 
 
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:

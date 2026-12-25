@@ -353,7 +353,7 @@ _VENUE = re.compile(
 def find_venue(text: str) -> str | None:
     m = _VENUE.search(text)
     if not m:
-        m = _ADDRESS.search(text) or _HOUSE.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」或「某某 Livehouse」
+        m = _ADDRESS.search(text) or _HOUSE.search(text) or _HELD.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」或「某某 Livehouse」
         return clean_venue(m[1]) if m else None
     return clean_venue(m["v"] or m["v2"])
 
@@ -365,6 +365,7 @@ def clean_venue(v: str | None) -> str | None:
 
 
 _FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费", re.I)
+_HELD = re.compile(r"\d{1,2}:\d\d\s*在\s*@?([^\s,。!?@:]{2,20}?)\s*(?:举行|举办|开演)")  # 「20:00-21:30在@某某 举行」
 _HOUSE = re.compile(r"(?:^|\n)\W{0,6}(?!票|购票|周边)([^\n:,。!?@]{0,20}\blive\s*house\b[^\n:,。!?@]{0,16})(?=\n|$)", re.I)
 _ADDRESS = re.compile(r"(?:^|\n)\W{0,4}((?![^\n(]*(?:票|秀动))[^\n(]{2,30}\([^)\n]*(?:市|(?<!评论)(?<!摄影)(?<!🍎)区)[^)\n]*\))")
 
@@ -1113,6 +1114,8 @@ def same_event(a: dict, b: dict) -> bool:
             return True
         if ha != hb and va and vb and va not in vb and vb not in va and SequenceMatcher(None, va, vb).ratio() < 0.6:
             return False  # 同名企划在同城两个场地各办一场
+    if any(len(t) >= 4 and v != t and v.startswith(t) for t, v in ((ta, vb), (tb, va))):
+        return True  # 团体说自己在「某某漫展(会展中心)」有演出，就是漫展的那一场
     if ta and tb and (ta == tb or (min(len(ta), len(tb)) >= 5 and (ta in tb or tb in ta))):
         return True
     if any(len(x) >= 2 and x == norm_name(re.split(r"[|~:]", t["title"])[0]) for x, t in ((ta, b), (tb, a))):

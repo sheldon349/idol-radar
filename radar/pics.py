@@ -1,6 +1,7 @@
 """海报和时间表：图片取回来存一份，图上的字读一次就记住。"""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import CITIES, norm_name
+from .store import now
 from .tt import fit, match, read_tables
 
 log = logging.getLogger("radar")
@@ -297,7 +299,7 @@ class Pics:
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""
-        events = self.store.events()
+        events = self.store.events((now() - dt.timedelta(days=1)).date().isoformat())  # 跨零点的还在演
         keep = {p for e in events for p in of(e)}
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():

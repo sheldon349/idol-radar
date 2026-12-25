@@ -204,6 +204,10 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     if not o and not s:  # 「【19:50】:入场」
         o = re.search(_TIME + r"\s*】?\s*:?\s*(?:入场|进场|开场|open\b)", text, re.I)
         s = re.search(_TIME + r"[ \t]*(?:开演|start\b)", text, re.I)
+    if not o and not s:  # 「TIME :13:30 - 21:00」
+        s = re.search(r"(?:^|\n)[^\w\n]*(?:time|时间)\s*[:|]\s*" + _TIME + r"\s*[-~–—]+\s*" + _TIME, text, re.I)
+        if s and not whole and 0 < (int(s[3]) - int(s[1])) * 60 + int(s[4]) - int(s[2]) <= 45:
+            s = None
     return (_hm(o[1], o[2]) if o else None), (_hm(s[1], s[2]) if s else None)
 
 
@@ -268,6 +272,7 @@ def num(s: str) -> int | float:
 def find_prices(text: str) -> list[dict]:
     out, seen = [], set()
     text = re.sub(r"([\u4e00-\u9fff]) ([\u4e00-\u9fff]) 票", r"\1\2票", text)  # 「普 通 票」
+    text = re.sub(r"\bnormal(?:\s*ticket)?(?=\s*:?\s*[¥￥]?\s*\d)", "普通票", text, flags=re.I)  # 「Normal:44|VIP:298」
     for m in _PRICE.finditer(text):
         name = m["n"]
         whole, _, frac = m["p"].partition(".")
@@ -293,7 +298,7 @@ def find_prices(text: str) -> list[dict]:
 
 
 _VENUE = re.compile(
-    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆|场所|地址)|address|venue|place|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,50})"
+    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆|场所|地址)|add(?:ress)?|venue|place|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,50})"
     r"|[📍📌🚏🏟]\ufe0f?\s*:?\s*(?P<v2>[^\n|]{2,50})",
     re.I,
 )
@@ -344,6 +349,7 @@ def find_city(*parts: str | None) -> str | None:
 _LINEUP_HEAD = re.compile(
     r"^\W*(?:day\s*\d+\s*)?(?:[当本两双]日)?(?:参演|出演|演出|登场|出席|参与|参加|活动|派对|地偶|乐队|偶像|嘉宾|特邀)*(?:团体|团队|阵容|偶像|嘉宾|艺人|人员|名单|者)"
     r"\s*(?:一览|名单)?(?:\([^)\n]*\))?(?:\W+(?P<rest>.*))?$"
+    r"|^[^\s:,。@]{2,8}(?:参演|参与|出演)(?:团体|团队|阵容|偶像)\s*:(?P<rest3>.*)$"
     r"|^\W*(?:day\s*\d+\s*)?(?:(?:参演|出演|line\s*-?\s*up|cast|act|idol)\s*[:|】\]]?|groups?\s*:)\s*(?P<rest2>.*)$",
     re.I,
 )
@@ -362,7 +368,7 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
         m = _LINEUP_HEAD.match(line)
         if not m:
             continue
-        chunk = [(m["rest"] or m["rest2"] or "").strip()]
+        chunk = [(m["rest"] or m["rest2"] or m["rest3"] or "").strip()]
         rest = lines[i + 1:]
         for j, nxt in enumerate(rest):
             nxt = nxt.strip()
@@ -375,6 +381,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
             if re.fullmatch(r"[^\s:@]{1,8}:", nxt):
                 continue
             if (h := _LINEUP_HEAD.match(nxt)) and h["rest2"] is None:  # 下一个「地偶阵容:」小标题
+                break
+            if any(chunk) and re.match(r"🎂|[^@]*生日", nxt):  # 名单下面的「🎂小弥、四白生日」
                 break
             if not re.match(r"\W*@", nxt) and (_FIELD_LINE.search(nxt) or _DATE.search(nxt) or (len(nxt) > 60 and not re.search(r"[/／、|，,]", nxt))):
                 break
@@ -392,6 +400,9 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
     slots = [a or b for a, b in _SLOT.findall(text)]  # 「团名 17:00-17:15」一行一个的演出排期
     if not names and len(slots) >= 4:
         names = split_names("\n".join(slots))
+    teams = re.findall(r"^[^\n:]{0,6}[A-Fa-f一二三四]组\s*:\s*([^\n]+[、/][^\n]+)$", text, re.M)  # 「A组:甲、乙」「B组:丙、丁」
+    if not names and len(teams) >= 2:
+        names = split_names("\n".join(teams))
     for line in lines if loose and not names else []:
         for sep, least in ((r"\s*[/／]\s*", 4), (r"\s+[×xX✕✖]\s+", 3)):
             parts = re.split(sep, line.strip())
@@ -449,11 +460,11 @@ def clean_title(t: str) -> str:
             t = re.sub(r"^[@\s\U0001F000-\U0001FAFF]+", "", m[2])
     if m := re.match(r"^(.{4,}?)[\s\-—~❄\ufe0f]+@", t):
         t = m[1]
-    short = re.sub(r"\s*(?:正式官宣|官宣|(?:参演)?阵容(?:公布|公开|解禁|官宣|发布)|[开開]催[决決]定|(?:活动|演出)?情报(?:公开|解禁))\W*$", "", t)
+    short = re.sub(r"\s*(?:正式官宣|官宣|[一二三四]宣|(?:参演)?阵容(?:公布|公开|解禁|官宣|发布)|[开開]催[决決]定|(?:活动|演出)?情报(?:公开|解禁))\W*$", "", t)
     t = short if len(short) >= 4 else t
-    if m := re.match(r"^[\[［【]([^\[\]［］【】]+)[\]］】]$", t):
+    if m := re.match(r"^[\[［【「『]([^\[\]［］【】「」『』]+)[\]］】」』]$", t):
         t = m[1]
-    return t.strip()
+    return t.strip(" ʚɞ")
 
 
 _NOISE = re.compile(r"^(?:无料|免费)入场|详情见|转发?[+➕&].{0,3}关|^[\d:.\-~/\s]+$")
@@ -494,6 +505,13 @@ def _raw_title(text: str) -> str:
     first = next((i for i, t in enumerate(good) if t), None)
     if first is None:
         return "未命名场次"
+    if not _SHOW_WORD.search(good[first]):
+        if j := next((j for j in range(first + 1, min(first + 4, len(good))) if re.search(r"周年|公演|演出其|专场", good[j]) and not re.search(r"[,，。!?]", good[j])), None):
+            return (good[j - 1] + " " if j - 1 > first else "") + good[j]  # 第一行是招呼语，下面才是「某某 周年庆系列演出其二」
+        if len(good[first]) > 12 and re.search(r"[!?,，。].", good[first]):  # 开头是玩笑话：从后面的句子里找「某地圣诞拼盘启动!」
+            said = [re.sub(r"(?:正式)?(?:启动|来啦|开始|开催).*$", "", _DATE.sub("", x)).strip() for x in re.split(r"[,，。!?\n]", head)]
+            if name := next((x for x in said if 4 <= len(x) <= 30 and _SHOW_WORD.search(x) and not _FIELD_LINE.search(x)), None):
+                return name
     if _DECIDED.search(good[first]) and first + 1 < len(good) and len(good[first + 1]) >= 6:
         return good[first + 1]  # 「某某 ONEMAN LIVE 开催决定!」下一行才是演出名
     if not re.search(r"vol|第\s*\d|\d+(?:st|nd|rd|th)", good[first], re.I):
@@ -517,7 +535,13 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
     tail = re.sub(r"\s*敬[请請]期待.*$", "", tail).strip()
     if len(tail) >= 4 and _SHOW_WORD.search(tail) and not _FIELD_LINE.search(tail) and not re.search(r"阵容|发布|公布", tail):
         return clean_title(tail[:60])
-    for near in (rest.split("\n")[:3], before[::-1]):  # 写在日期下面；没有再看日期上面几行
+    above = before[::-1]
+    for near in (rest.split("\n")[:3], above):  # 写在日期下面；没有再看日期上面几行
+        if near is above and m:  # 「12月20日(SUN) 广州」下面一行就是「💫小南2026生诞祭」
+            under = re.sub(r"^[^\w【「『《~～]+|[^\w】」』》)!~～]+$", "", next((x for x in rest.split("\n") if re.search(r"\w", x)), ""))
+            if 4 <= len(under) <= 50 and _SHOW_WORD.search(under) and not _FIELD_LINE.search(under) and not _is_heading(under) \
+                    and not _NOISE.search(under) and not re.search(r"^\w{2,10}\s*:|[,，。!?【「『@]|阵容|发布|公布|" + _TIME, under):
+                return clean_title(under)
         for line in near:
             b = re.search(r"[【「『]([^】」』\n]{3,60})[】」』]", line)
             if b and not _is_heading(b[1]) and not _NOISE.search(b[1]) and _SHOW_WORD.search(line if near is before else "\n".join(near)):

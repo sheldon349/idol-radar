@@ -291,6 +291,18 @@ class Flow(unittest.TestCase):
         e.reread(wb, x); x, = e.store.events()
         self.assertEqual((x["open"], x["start"], x["status"], x["sale_at"], x["tags"]), ("12:30", "13:00", None, None, ["生诞"]))
 
+    def test_reread_with_several_posts(self):
+        """几家都写过、又上了秀动：秀动把入场当开演、只写起售价的，按主催写的改；名字换成新读法。"""
+        e = eng(); wb = mock.Mock(); s2 = {**src("秀动"), "url": "https://www.showstart.com/event/7"}; low = [{"name": "起售价", "price": 44}]
+        ev = e.store.upsert({**BLANK, "title": "冬日公演", "date": D(9).isoformat(), "start": "12:30", "prices": low}, s2)[2]
+        e.store.patch(ev["id"], sources=[s2, src("主催", 1), src("团体", 2)]); x, = e.to_reread()
+        wb.original.return_value = {"text": show("冬日公演", D(9)), "at": now(), "links": []}
+        e.reread(wb, x); x, = e.store.events()
+        self.assertEqual((x["open"], x["start"], [p["name"] for p in x["prices"]]), ("12:30", "13:00", ["预售票"]))
+        e.store.patch(x["id"], prices=low, pv=None, sources=[s2, src("主催", 1)]); x, = e.to_reread()
+        wb.original.return_value["text"] = "招呼一下大家\n" + show("冬日公演 ONEMAN LIVE", D(9)); e.reread(wb, x)
+        self.assertEqual(e.store.events()[0]["title"], "冬日公演 ONEMAN LIVE")
+
     def test_blocked_reread_is_tried_again(self):
         e = eng(); wb = mock.Mock(); wb.original.side_effect = sources.Blocked("HTTP 432")
         e.store.upsert({**BLANK, "title": "冬日公演"}, src("主催", 1)); x, = e.to_reread()
@@ -331,11 +343,11 @@ class Flow(unittest.TestCase):
     def test_plan_then_announcement(self):
         """主催先发日程，名字以后才定：先占位，公布后换成正式的，不留两条。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"
-        text = f"近期活动预告🎫\n{l(2)} 成都·?🎂\n{l(5)} 广州·喜邻里\n{l(7)} 广州·喜邻里🎂\n{l(9)} 广州·唐人馆\n事务所旗下团体\n@永昼Eternal"
+        text = f"近期活动预告🎫\n{l(2)} 成都·?🎂\n{l(5)} 广州·喜邻里\n{l(7)} 广州·喜邻里🎂\n{l(9)} 广州·唐人馆\n{l(9)} 成都·?\n事务所旗下团体\n@永昼Eternal"
         plan = post(text=text, author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A", mentions=["永昼Eternal"])
         e = eng(); e.store.upsert({**BLANK, "date": D(7).isoformat(), "title": "VERGE · 永昼Eternal Oneman"}, src("揭示板", 3)); e.flush(); e.out.clear()
         e.ingest_post(plan, "主催"); e.prune(); e.flush()
-        self.assertEqual([(x["date"], x["title"], x["venue"]) for x in e.store.events() if x.get("plan")], [(D(2).isoformat(), "夏至 主催演出（名字待公布）", None), (D(5).isoformat(), "夏至 主催演出（名字待公布）", "喜邻里"), (D(9).isoformat(), "夏至 主催演出（名字待公布）", "唐人馆")])
+        self.assertEqual([(x["date"], x["title"], x["venue"]) for x in e.store.events() if x.get("plan")], [(D(2).isoformat(), "夏至 主催演出（名字待公布）", None), (D(5).isoformat(), "夏至 主催演出（名字待公布）", "喜邻里"), (D(9).isoformat(), "夏至 主催演出（名字待公布）", "唐人馆"), (D(9).isoformat(), "夏至 主催演出（名字待公布）", None)])
         self.assertEqual(len(e.out), 1); self.assertEqual(e.to_reread(), []); e.out.clear()
         e.ingest_post(post(text=show("岁末 LIVE", D(5), city="广州·粤发LIVE"), author="夏至Official", id="wb:2:0", url="https://weibo.com/9/B"), "主催"); e.flush()
         x, = [x for x in e.store.events() if x["date"] == D(5).isoformat()]; self.assertEqual((x["title"], x["venue"], x["plan"]), ("岁末 LIVE", "广州·粤发LIVE", None)); self.assertTrue(e.out[0][0].startswith("主催已官宣｜"))

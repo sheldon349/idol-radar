@@ -104,7 +104,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 5  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 6  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -230,11 +230,15 @@ class Engine:
             if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
                 keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())
                 took = {k: v for k, v in took.items() if k in keep or v and (not ev.get(k) and fits({**ev, **took}, k, v) or k in ("lineup", "prices") and len(v) > len(ev[k]))}
-            elif len(own) > 1:  # 几家都写过的，只补缺的
+            elif len(own) > 1:  # 几家都写过的，只补缺的；秀动把入场时间填成开演、只写了起售价的，也听主催的
+                if src["kind"] == "主催" and e["start"] and e["open"] and ev.get("start") == e["open"]:
+                    ev.update(start=None, open=None)
+                ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
             if "免费" not in e["tags"] and any(x["price"] and "VIP" not in x["name"] for x in took.get("prices") or ev["prices"]):
                 took["tags"] = [t for t in ev.get("tags") or [] if t != "免费"]
-            self.store.patch(ev["id"], **took, **({} if board or len(own) > 1 and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
+            ours = len(posts) == 1 and norm_name(ev["title"]) in norm_name(p["text"])  # 名字本来就是从这条帖子里读的，按新的读法来
+            self.store.patch(ev["id"], **took, **({} if board or len(own) > 1 and not ours and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
         elif len(own) == 1 and not ev.get("starred"):  # 这条帖子里没有这一天的演出，是以前认错的
             if board:
                 self.store.patch(ev["id"], start=None, open=None, prices=[], lineup=[], sources=[s for s in ev["sources"] if s["kind"] == "揭示板"])

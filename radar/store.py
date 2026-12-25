@@ -93,7 +93,8 @@ class Store:
             for r in rows:
                 old = json.loads(r["data"])
                 # 同一条微博改了时间或场地，仍是同一场
-                edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"])
+                edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"]) \
+                    and not (e.get("plan") and old["city"] != e["city"])  # 日程里同一天在两个城市各有一场
                 edited = edited or bool(old.get("redated") and old.get("detail_url") and old["detail_url"] == e.get("detail_url"))
                 edited = edited or bool(old.get("plan") and not e.get("plan") and old["city"] == e.get("city") and src["author"] == old["sources"][0]["author"])
                 if (r["id"] == into) if into else (edited or same_event(old, e)):

@@ -257,6 +257,20 @@ class Variants(unittest.TestCase):
         got = parse_post(t, dt.datetime(2026, 7, 27, 12, 0), keep_schedule=True)
         self.assertEqual([(e["date"][5:], [p["price"] for p in e["prices"]], e["city"], e["title"]) for e in got], [("08-07", [58, 68], "广州", "SYNAPSE WEEKEND"), ("08-08", [98, 108], "广州", "SYNAPSE WEEKEND"), ("08-09", [88], "广州", "SYNAPSE WEEKEND")])
 
+    def test_odd_layouts(self):
+        """真实帖子的写法：招呼语打头、ADD/TIME、A 组 B 组、「随机舞蹈及表演参与团队」、几天的行程各有名字。"""
+        at = dt.datetime(2026, 12, 14, 12, 0)
+        one = lambda t: parse_post(t, at, keep_schedule=True)[0]
+        self.assertEqual(one("是谁许愿今年要和小偶像共度圣诞的!我快要被圣诞老人打死了!\n打不过只能安排上了,杭州大悦城12.25圣诞拼盘启动!\n\n活动时间:2026.12.25 18:20-20:20\n活动地点:杭州大悦城地下一楼\n@KATARU-OFFICIAL\n@CutieHoney_official")["title"], "杭州大悦城圣诞拼盘")
+        self.assertEqual(one("星焰家族小偶像\nBlazeStarFactory&Glitch-Reset\n周年庆系列演出其二\n12.25 18:00\n派对地点\nWe Show Live\n早鸟49.9\n预售69.9")["title"], "BlazeStarFactory&Glitch-Reset 周年庆系列演出其二")
+        e = one("【音动vol.7 二次元专场】\n2026 .12.27(sun)\nADD:陕西省西安市莲湖区甜水井街33号负一层\nTIME :13:30 - 21:00\n🎫:预售39.9/现场49.9")
+        self.assertEqual((e["start"], e["venue"], e["city"]), ("13:30", "陕西省西安市莲湖区甜水井街33号负一层", "西安"))
+        self.assertEqual([p["price"] for p in one("「見えてるか? 1st Anniversary One-Man Live」\n2026.12.30\nOPEN 19:00|START 19:30\n🎫Normal:44|VIP:298(开票时间:12.17 20:00)")["prices"]], [44, 298])
+        self.assertEqual(one("星尘引力场 Vol.1 情报公开!\n日期:2026年12月27日\n地点:梓驿Space\n引力A组:不可解原子、RightNow!!\n引力B组:DustStar、真夜中ELF\n预售票:58元")["lineup"], ["不可解原子", "RightNow!!", "DustStar", "真夜中ELF"])
+        self.assertEqual(one("『LUMEN FES 偶像日』\n2026.12.26\n地点:成都不歪艺术空间\n预售票:98\n随机舞蹈及表演参与团队:\nStarCandy/StarXross/KyuMent\n🎂小弥、四白生日")["lineup"], ["StarCandy", "StarXross", "KyuMent"])
+        week = "🧚StarFairy本周活动情报\n\n12月19日(SAT) 广州\n💫恋栀Zhizhi · 2026生诞专场\n🕰 OPEN 10:30/START 11:00\n📍 MAOLivehouse(中大二号馆)\n\n12月20日(SUN) 广州 \n💫小南2026生诞祭\n🕰 OPEN 11:30/START 12:00\n📍 MAOLivehouse (太古仓)"
+        self.assertEqual([(e["date"][8:], e["title"]) for e in parse_post(week, at, keep_schedule=True)], [("19", "恋栀Zhizhi · 2026生诞专场"), ("20", "小南2026生诞祭")])
+
     def test_short_live_by_the_organizer(self):
         t = "【某某 Mini Live】\n日期:12月30日\n演出时间:19:00-19:40\n地点:MAO Livehouse广州"
         at = dt.datetime(2026, 12, 25, 12, 0)

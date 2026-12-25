@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_prices, find_sale_time, find_status, find_times, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_sale_time, find_status, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -220,6 +220,48 @@ class Variants(unittest.TestCase):
     def test_status(self):
         t = "【冬日拼盘】延期公告\n原定2026.12.31 START 16:00 预售票98元 的演出延期"
         self.assertEqual(parse_post(t, POSTED)[0]["status"], "postponed")
+
+    def test_first_announcement_with_little_detail(self):
+        """第一条官宣常常只有演出名、日期和场地，这正是最该早知道的。"""
+        at = dt.datetime(2026, 12, 24, 20, 0)
+        e, = parse_post("【重要情报】\nStarHoney 3rd Anniversary One Man Live「Promise」三周年纪念公演\n举办日期:2027.01.23(六)\n地点:MAO LIVE HOUSE 广州中大一号馆\n1月23号不见不散✨\n🧱+关 抽三张普票🎫", at)
+        self.assertEqual((e["title"], e["date"], e["city"]), ("StarHoney 3rd Anniversary One Man Live「Promise」三周年纪念公演", "2027-01-23", "广州"))
+        e, = parse_post("【重要情报】\n「YUME-II梦境作战计划 重构昭时」⛓️梦梦2027生诞祭⚙️\n🕰️活动详情\n2027.02.20(六)\n🪽更多情报待解禁中\n⏳贩售时间:12/11 20:00-12/21 20:00", dt.datetime(2026, 12, 11, 20, 0))
+        self.assertEqual((e["date"], e["title"][:8]), ("2027-02-20", "「YUME-II"))
+        a, b = parse_post("【🔥 阵容官宣|@ JAM上海 POP Vol.11 参演阵容公布!】\n2027年1月2日-3日,@ JAM上海 POP Vol.11 参演阵容今日正式发布🔥\n📅 演出信息\n2027年1月2日-3日\n📍 新世界树剧场", at)
+        self.assertEqual((a["title"], a["date"], b["title"], b["date"]), ("JAM上海 POP Vol.11", "2027-01-02", "JAM上海 POP Vol.11", "2027-01-03"))
+        for t in ("【#流媒体解禁#】\n2027.01.01| 00:00 |Digital Release\n8th Streaming Single\n『Just Fight! LIVE』", "🎂HAPPY BIRTHDAY\n祝某某生日快乐\n某某的生日SP将于2027.02.13举办。"):
+            self.assertEqual(parse_post(t, at), [])
+
+    def test_schedule_lines_are_the_lineup(self):
+        t = "绮丽偶像日mini Vol.221\n📅 日期:2026年12月25日\n⏰ 时间:16:45入场|17:00正式开演\n💴 票价:普通58|现场78\n🎤 演出排期:\n糖果盒 17:00-17:15\nNiakoNiako 17:15-17:30\n凌晨 12:00  17:30-17:45\n17:45-18:00 璨SannKa\n特典会 18:00-20:00"
+        e, = parse_post(t, dt.datetime(2026, 12, 23, 20, 0))
+        self.assertEqual((e["open"], e["start"], e["lineup"]), ("16:45", "17:00", ["糖果盒", "NiakoNiako", "凌晨 12:00", "璨SannKa"]))
+
+    def test_things_that_only_look_right(self):
+        for t in ("上海/北京/广州/成都/武汉/深圳", "点赞/关注/转发/评论/收藏", "参与者需提前报名,现场不接受,谢谢"):
+            self.assertEqual(find_lineup(t, True), [])
+        for t in ("🎫票务:秀动(见🍎区)", "普通票:50(详见评论区)"):
+            self.assertIsNone(find_venue(t))
+        self.assertEqual(find_venue("📍演出地址:\n酸空间Sourspace"), "酸空间Sourspace")
+        for t, st in (("票数有限,售罄为止", None), ("若早鸟票售罄,请购买普通票", None), ("本场已售罄", "soldout")):
+            self.assertEqual(find_status(t), st)
+        self.assertEqual(find_prices("🎫:未雨票 ￥66 / 现世票 ￥86"), [{"name": "未雨票", "price": 66}, {"name": "现世票", "price": 86}])
+        self.assertEqual((find_prices("门票:98人民币")[0]["price"], find_prices("本场活动普通门票 1 张")), (98, []))
+        at = dt.datetime(2026, 12, 25, 12, 0)
+        for t, want in (("生日权益包贩售\n12.27 20:00开售", None), ("摄影票开售时间:12月27日晚21:00", None), ("VIP票:388(含周边一份)\n开票时间:12.27 20:00", "2026-12-27T20:00"), ("普通票、VIP票、摄影票均于12月27日20:00开售", "2026-12-27T20:00")):
+            self.assertEqual(find_sale_time(t, at), want)
+
+    def test_each_day_keeps_its_own_prices(self):
+        t = "『SYNAPSE WEEKEND』先行解禁!\n📅DATE:2026年08月07日~08月09日\n📍广州·粤发LIVE\n🎫TICKET\n08.07 :网页链接\n预售票 ¥58\n现场票 ¥68\n\n08.08 :【户外同步举行】网页链接\n预售票 ¥98\n现场票 ¥108\n\n08.09 :网页链接\n预售票 ¥88"
+        got = parse_post(t, dt.datetime(2026, 7, 27, 12, 0), keep_schedule=True)
+        self.assertEqual([(e["date"][5:], [p["price"] for p in e["prices"]], e["city"], e["title"]) for e in got], [("08-07", [58, 68], "广州", "SYNAPSE WEEKEND"), ("08-08", [98, 108], "广州", "SYNAPSE WEEKEND"), ("08-09", [88], "广州", "SYNAPSE WEEKEND")])
+
+    def test_short_live_by_the_organizer(self):
+        t = "【某某 Mini Live】\n日期:12月30日\n演出时间:19:00-19:40\n地点:MAO Livehouse广州"
+        at = dt.datetime(2026, 12, 25, 12, 0)
+        self.assertEqual(parse_post(t, at, keep_schedule=True)[0]["start"], "19:00")
+        self.assertIsNone(parse_post(t, at)[0]["start"])
 
 
 class Html(unittest.TestCase):

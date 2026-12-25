@@ -324,10 +324,10 @@ class Cloud(unittest.TestCase):
 
     def test_chosen_city_is_checked_more_often(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
-        e.prefer = {u for u, c in e.uid_city.items() if c == "广州"}
+        e.prefer, e.batch = {u for u, c in e.uid_city.items() if c == "广州"}, 30  # 跟正式运行时一样
         wb, seen = mock.Mock(logged_in=False), []
         for name, _ in e.weibo_jobs(wb):
-            if e.round_no >= 60:
+            if e.round_no >= 20:
                 break
             if name and name.startswith("微博·"):
                 seen.append(name[3:])
@@ -336,6 +336,29 @@ class Cloud(unittest.TestCase):
         rest = [n for a, n in times.items() if e.home[cloud.norm_name(a)] != "广州"]
         self.assertGreater(min(gz), 1.5 * max(rest))
         self.assertGreaterEqual(min(rest), 2)  # 别的城市也没被饿着
+
+    def test_alt_account_is_used_sparingly(self):
+        """一次运行里小号最多看 8 个锁着的主页，先看要推送的城市的。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        accs = [a for a in e.cfg["weibo"]["accounts"] if a.get("uid") and a.get("auto")]; e.prefer = {u for u, c in e.uid_city.items() if c == "广州"}
+        mine = [a["uid"] for a in accs if a["uid"] in e.prefer][:6]
+        e.access = {u: "login" for u in mine + [a["uid"] for a in accs if a["uid"] not in e.prefer][:40]}; e.batch, e.login_left = 30, 8
+        uid, used = {a["name"]: a["uid"] for a in accs}, []
+        for name, _ in e.weibo_jobs(mock.Mock(logged_in=False)):
+            if e.round_no >= 3:
+                break
+            if name and e.access.get(uid.get(name[3:])) == "login":
+                used.append(uid[name[3:]])
+        self.assertEqual(len(used), 8); self.assertLessEqual(set(mine), set(used))
+
+    def test_slows_down_when_blocked(self):
+        wb = mock.Mock(logged_in=False); wb.search.side_effect = sources.Blocked("HTTP 432"); e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {})
+        with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"):
+            e.scan_weibo(time.time() + 60); slow = e.last["gap"]; self.assertGreater(slow, cloud.GAP); self.assertIn("weibo_pause", e.last)
+            e.last.pop("weibo_pause"); wb.search.side_effect = None; wb.search.return_value = []
+            with mock.patch.object(e, "weibo_jobs", return_value=iter(())):
+                e.scan_weibo(time.time() + 60)
+        self.assertEqual(e.cfg["weibo"]["gap"], slow); self.assertLess(e.last["gap"], slow)
 
     def test_nothing_private_reaches_public_files(self):
         boom = RuntimeError(f"Invalid header value {COOKIE} {BARK} _2AsecretCookieValue")

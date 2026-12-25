@@ -65,6 +65,11 @@ class Store:
             cur = self.db.execute("INSERT OR IGNORE INTO seen VALUES(?,?)", (sid, now().isoformat()))
             return cur.rowcount == 1
 
+    def again(self, sid: str, since: str) -> bool:
+        """看过，但那是 since 以前的事：规则改进后值得再看一遍，每条只给一次机会。"""
+        with self.lock, self.db:
+            return self.db.execute("UPDATE seen SET at=? WHERE id=? AND at<?", (now().isoformat(), sid, since)).rowcount == 1
+
     def forget(self, sid: str) -> None:
         with self.lock, self.db:
             self.db.execute("DELETE FROM seen WHERE id=?", (sid,))
@@ -90,6 +95,7 @@ class Store:
                 # 同一条微博改了时间或场地，仍是同一场
                 edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"])
                 edited = edited or bool(old.get("redated") and old.get("detail_url") and old["detail_url"] == e.get("detail_url"))
+                edited = edited or bool(old.get("plan") and not e.get("plan") and old["city"] == e.get("city") and src["author"] == old["sources"][0]["author"])
                 if (r["id"] == into) if into else (edited or same_event(old, e)):
                     changes = self._merge(old, e, src)
                     self.db.execute("UPDATE events SET data=?, updated=? WHERE id=?",
@@ -105,6 +111,9 @@ class Store:
         changes = []
         kinds = {s["kind"] for s in old["sources"]}
         same_author = src["author"] in {s["author"] for s in old["sources"]}
+        if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
+            old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None)
+            changes.append("主催已官宣")
         for k, label in WATCHED.items():
             a, b = old.get(k), new.get(k)
             if k == "venue" and a and re.search(r"^(?:演出|活动)?(?:地址|地点|场地)$|票务|购票|秀动", a):
@@ -114,6 +123,9 @@ class Store:
             if a is None and k in ("start", "open", "venue"):
                 if fits(old, k, b):
                     old[k] = b  # 补全资料，不算变更
+                continue
+            if k == "start" and src["kind"] in ("主催", "团体") and a == new.get("open") and old.get("open") in (None, a) and fits({"open": a}, k, b):
+                old[k] = b  # 秀动填的是入场时间，开演时间听主催的
                 continue
             if k in ("start", "open") and src["kind"] in ("主催", "秀动") and max(map(rank, old["sources"])) < 2:
                 old[k] = b  # 主办方和秀动写的时间，比转述的准

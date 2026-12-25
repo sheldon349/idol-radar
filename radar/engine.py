@@ -18,7 +18,7 @@ from collections import deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_status, idol_score, is_goods, is_organizer_bio, is_overground, norm_name, parse_approval, parse_post, parse_roundup, same_event, split_names, venue_city
+from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_status, idol_score, is_band, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
 from .store import CST, Store, fits, now
 
 log = logging.getLogger("radar")
@@ -71,6 +71,18 @@ def same_org(a: str, b: str) -> bool:
     return bool(p and q and p[0] == q[0])
 
 
+_PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
+
+
+def covers(x: dict, plan: dict) -> bool:
+    """日程里还没有名字的这一场，是不是已经公布了：同一天同城，是同一家办的，或者场地相同。"""
+    if (x["date"], x.get("city")) != (plan["date"], plan["city"]):
+        return False
+    v, w = (_PLACE.sub("喜邻里", norm_name(e.get("venue"))) for e in (x, plan))
+    return any(norm_name(clean_group(s["author"])) == plan["plan"][0] for s in x["sources"]) \
+        or any(n in norm_name(x["title"]) for n in plan["plan"][1:]) or not w or bool(v and (v in w or w in v))
+
+
 def merge_config(base: dict, over: dict) -> dict:
     out = dict(base)
     for k, v in over.items():
@@ -92,7 +104,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 4  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 5  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -108,13 +120,17 @@ class Engine:
         self.login: sources.Weibo | None = None  # 只拿来看锁着的主页的小号（GitHub 版）
         self.fed: dict[str, float] = {}    # uid → 上次在小号的关注流里见到的时间
         self.feed_ok = False               # 这次读到了关注流，而且跟上次接得上
-        self.prefer: set[str] = set()       # 这些账号（uid）看得更勤
+        self.prefer: set[str] = set()       # 这些账号（uid）看得更勤：每轮名额分一半给它们
+        self.batch, self.login_left = 8, 10 ** 9  # 一轮轮流看几个账号；还能用小号看几个锁着的主页
         self.round_no = 0
         self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
         self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
 
     def prune(self) -> int:
         """规则收紧后，把以前误收的（天偶、48 系、怀旧演唱会、歌手巡演、卖年卡的）清掉，认错的城市改对。收藏过的和主催、揭示板发过的不动。"""
+        if self.store.meta("rules") != str(PARSER):
+            self.store.meta("rules", str(PARSER))
+            self.store.meta("rules_at", now().isoformat())  # 这之前看过却没认出演出的帖子，再看一遍
         groups, orgs, n = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}, 0
         for e in (all_ := self.store.events()):
             kinds = {s["kind"] for s in e["sources"]}
@@ -140,9 +156,13 @@ class Engine:
                 self.store.patch(e["id"], detailed=False, retried=True, detail_url=e.get("detail_url") or own, **odd)  # 当时没认对原帖的写法，再读一次
             if e.get("pv") != PARSER and e.get("detailed") and e.get("detail_url") and kinds == {"揭示板"}:
                 self.store.patch(e["id"], detailed=False, pv=PARSER)  # 以前没读懂详情帖的，用新规则再读一次
+            if e.get("plan") and not e.get("starred") and any(not x.get("plan") and covers(x, e) for x in all_):
+                self.store.delete(e["id"])  # 正式公布了
+                n += 1
+                continue
             text = " ".join([e["title"], *(e.get("hosts") or [])])
             loose = kinds <= {"秀动"} and idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2
-            if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"])):
+            if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"])):
                 self.store.delete(e["id"])
                 n += 1
         self.dedupe()
@@ -175,7 +195,7 @@ class Engine:
         for e in self.store.events():
             own = [s for s in e["sources"] if s["kind"] != "揭示板"]
             lack = not (e.get("lineup") and e.get("prices") and e.get("venue") and (e.get("start") or e.get("open")))
-            if e.get("pv") != PARSER and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)):
+            if e.get("pv") != PARSER and not e.get("plan") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)):
                 out.append(e)
         return sorted(out, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))
 
@@ -189,7 +209,11 @@ class Engine:
         self.store.patch(ev["id"], pv=PARSER)  # 先标记，原帖被删也不会反复去取
         time.sleep(random.uniform(0.6, 1.4))
         src = self._own_post(ev)
-        p = wb.original(src["url"])
+        try:
+            p = wb.original(src["url"])
+        except sources.Blocked:  # 被限流不算读过，下次再读
+            self.store.patch(ev["id"], pv=ev.get("pv"))
+            raise
         with self.store.lock:  # 取原帖要好几秒，秀动那边可能刚给这一场配上编号，所以重新读一遍
             ev = next((e for e in self.store.events() if e["id"] == ev["id"]), None)
             return self._reread(p, ev, src) if p and ev else 0
@@ -197,13 +221,19 @@ class Engine:
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
+        posts = [s for s in own if s["kind"] != "秀动"]
         found = parse_post(p["text"], p["at"], p.get("city_hint"), p.get("links"), keep_schedule=src["kind"] in ("主催", "手动"))
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
             took = {k: e[k] for k in ("start", "open", "venue", "prices", "lineup", "sale_at", "status")}
-            if len(own) > 1:  # 几家都写过的，只补缺的
+            if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
+                keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())
+                took = {k: v for k, v in took.items() if k in keep or v and (not ev.get(k) and fits({**ev, **took}, k, v) or k in ("lineup", "prices") and len(v) > len(ev[k]))}
+            elif len(own) > 1:  # 几家都写过的，只补缺的
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            if "免费" not in e["tags"] and any(x["price"] and "VIP" not in x["name"] for x in took.get("prices") or ev["prices"]):
+                took["tags"] = [t for t in ev.get("tags") or [] if t != "免费"]
             self.store.patch(ev["id"], **took, **({} if board or len(own) > 1 and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
         elif len(own) == 1 and not ev.get("starred"):  # 这条帖子里没有这一天的演出，是以前认错的
             if board:
@@ -225,7 +255,10 @@ class Engine:
         found = parse_post(post["text"], post["at"], post.get("city_hint"), post.get("links"),
                            keep_schedule=kind in ("主催", "手动"))
         if kind != "手动":
-            found = [e for e in found if not is_overground(e["title"], post["author"])]
+            found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])]
+        if kind == "主催" and not found:
+            found = [e for e in parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))
+                     if e["date"] >= now().date().isoformat() and not any(covers(x, e) for x in self.store.events(e["date"]))]
         if kind in ("微博", "场地") and not into and not self._is_board(post.get("via")):  # 搜索和场地号里混着普通演出
             groups, orgs = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}
             found = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2]
@@ -376,6 +409,8 @@ class Engine:
                     self.store.redate(e["id"], i["date"])
                     self.notify_event("updated", [f"日期：{e['date']} → {i['date']}"], {**e, "date": i["date"]}, {"kind": "秀动", "url": i["url"]})
                 continue
+            if e and i["price"] is not None and [(p["name"], p["price"] != i["price"]) for p in e["prices"]] == [("起售价", True)]:
+                self.store.patch(e["id"], prices=[{"name": "起售价", "price": i["price"]}])
             if e and e.get("on_sale") and not (e["alone"] and (e.get("start"), e.get("venue")) != (i["start"], clean_venue(i["venue"]))):
                 continue
             known = bool(e) or self._matches_known(i)
@@ -490,13 +525,16 @@ class Engine:
 
     def _take_posts(self, wb: sources.Weibo, posts: list[dict], channel: str, kind_of) -> int:
         """首次看到某个频道时只建档不推送，否则一启动就会被旧帖刷屏。"""
-        seeded = self.store.meta(f"seeded:{channel}")
-        n = 0
+        seeded, since = self.store.meta(f"seeded:{channel}"), self.store.meta("rules_at") or ""
+        n = again = 0
         for p in reversed(posts):
-            if not self.store.is_new(p["id"]):
-                continue
-            n += 1
-            quiet = not seeded or now() - p["at"] > dt.timedelta(hours=12)
+            old = not self.store.is_new(p["id"])
+            if old:
+                if again >= 3 or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看三条，免得耽误新帖
+                    continue
+                again += 1
+            n += not old
+            quiet = old or not seeded or now() - p["at"] > dt.timedelta(hours=12)
             if p["long"]:
                 try:
                     time.sleep(random.uniform(1, 2.5))
@@ -515,6 +553,10 @@ class Engine:
                 self.store.forget(p["id"])
         self.store.meta(f"seeded:{channel}", "1")
         return n
+
+    def _missed(self, p: dict) -> bool:
+        """以前看过、没认出演出，但里面提到了日期或演出。"""
+        return maybe_show(p["text"]) and now() - p["at"] < dt.timedelta(days=60) and all(s["url"] != p["url"] for e in self.store.events("") for s in e["sources"])
 
     def role_of(self, post: dict) -> str:
         for a in self.cfg["weibo"]["accounts"]:
@@ -545,16 +587,31 @@ class Engine:
                         or round_no - checked.get(a["name"], -99) >= (12 if a.get("uid") in self.prefer else 36)]
             pinned = [a for a in accounts if a["role"] == "揭示板" or not (a.get("auto") or wb.logged_in)]
             rest = sorted((a for a in accounts if a not in pinned),
-                          key=lambda a: checked.get(a["name"], -99) + (-10 if a.get("uid") in self.prefer else
-                                                                     6 if a["role"] in ("团体", "场地") else 0))
-            for i, a in enumerate(pinned + rest[:2 if wb.logged_in else 8]):
-                if i == len(pinned):  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
+                          key=lambda a: checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
+            mine, others = [a for a in rest if a.get("uid") in self.prefer], [a for a in rest if a.get("uid") not in self.prefer]
+            half = min(len(mine), len(others))
+            locked = lambda a: self.access.get(a.get("uid") or "") == "login"
+            keep, batch = sum(map(locked, mine)), []
+            for a in [x for pair in zip(mine, others) for x in pair] + mine[half:] + others[half:]:
+                if len(batch) >= (2 if wb.logged_in else self.batch):
+                    break
+                if locked(a):  # 小号省着用，先留够给 mine 的
+                    if self.login_left <= (0 if a in mine else keep):
+                        continue
+                    self.login_left -= 1
+                    keep -= a in mine
+                batch.append(a)
+            first = len(pinned) + len(batch) // 3
+            for i, a in enumerate([*pinned, *batch, None]):
+                if i == first:  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
                     todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
                     todo.sort(key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))
                     for ev in todo[:2]:
                         yield "补全详情", lambda ev=ev: self.fill_detail(wb, ev)
                     for ev in self.to_reread()[:6]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
+                if not a:
+                    break
                 checked[a["name"]] = round_no
                 yield f"微博·{a['name']}", lambda a=a: self._poll_account(wb, a)
             # 秀动有、但还没见到主催原帖的场次：拿演出名去微博反查，顺便认出是谁办的

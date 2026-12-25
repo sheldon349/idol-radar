@@ -1,4 +1,4 @@
-{"version": 1, "checked": "2026-12-25", "accounts": [
+{"version": 2, "checked": "2026-12-25", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": ""},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -45,6 +45,11 @@
 {"name": "倍速speedhorse", "uid": "6346370255", "role": "主催", "city": "天津"},
 {"name": "TiARA_Official", "uid": "7398155659", "role": "主催", "city": "太原"},
 {"name": "DramaticProject", "uid": "8331850751", "role": "主催", "city": "广州"},
+{"name": "StarHoneyOfficial", "uid": "7901112897", "role": "团体", "city": "广州"},
+{"name": "StarFairyOfficial", "uid": "9055909765", "role": "团体", "city": "广州"},
+{"name": "空色轨迹Official", "uid": "7841518645", "role": "团体", "city": "广州"},
+{"name": "月匙Moon-Key", "uid": "7879504592", "role": "团体", "city": "广州"},
+{"name": "Malou_Media", "uid": "7926053458", "role": "主催", "city": ""},
 {"name": "HyperRing_Production", "uid": "8000664637", "role": "主催", "city": "广州"},
 {"name": "Kaleido偶像事务所", "uid": "8265033389", "role": "主催", "city": "广州"},
 {"name": "Kuria_Official", "uid": "9120213211", "role": "主催", "city": "广州"},

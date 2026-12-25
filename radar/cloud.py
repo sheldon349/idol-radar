@@ -26,6 +26,7 @@ from .store import Store, now
 log = logging.getLogger("radar")
 KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed")  # 每次都是新机器，这些要接着用
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
+GAP = 3.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快
 REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
 
 
@@ -232,6 +233,9 @@ class CloudEngine(Engine):
     def scan_weibo(self, deadline: float) -> None:
         if time.time() < self.last.get("weibo_pause", 0):
             return log.info("微博上次限流了，这次先不看")
+        c = self.cfg["weibo"]
+        c["gap"] = gap = min(8.0, max(GAP, self.last.get("gap", GAP)))
+        self.last["gap"], self.batch, self.login_left = max(GAP, round(gap * 0.8, 1)), 30, 8
         wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
         if self.cfg["weibo"]["cookie"]:
             self.login = sources.Weibo(self.cfg["weibo"]["cookie"])
@@ -261,7 +265,7 @@ class CloudEngine(Engine):
             extra = self._guard(name, fn)
             self.flush()
             if extra and re.search(r"HTTP \d|登录|访客|验证", self.health[name]["msg"]):
-                self.last["weibo_pause"] = time.time() + extra
+                self.last.update(weibo_pause=time.time() + extra, gap=min(8.0, round(gap * 1.7, 1)))
                 return log.warning("微博限流，这次先停")
             self._sleep(self.cfg["weibo"]["gap"])
 
@@ -340,7 +344,9 @@ def main() -> None:
     cfg = build_config(env, saved, accounts_txt, cities_txt)
     store = Store(str(state / "radar.db"))
     engine = CloudEngine(cfg, store, saved)
-    engine.prefer = {u for u, c in engine.uid_city.items() if c in read_cities(cities_txt)}  # Secrets 里的城市不用来排顺序，存档会露出来
+    near = read_cities(cities_txt)  # Secrets 里的城市不用来排顺序，存档会露出来
+    here = {norm_name(s["author"]) for e in store.events() if e.get("city") in near for s in e["sources"] if s["kind"] in ("主催", "团体")}
+    engine.prefer = {u for u, c in engine.uid_city.items() if c in near} | {a["uid"] for a in cfg["weibo"]["accounts"] if a.get("uid") and norm_name(a["name"]) in here}
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 

@@ -31,6 +31,12 @@ class RealPost(unittest.TestCase):
     def setUp(self):
         self.events = parse_post(NEMULESS, POSTED)
 
+    def test_price_tiers_and_doors(self):
+        text = ("AuNova Festival Vol 03上海\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse\n"
+                "▸ 票务|全通通票:预售88 / 全价 108\n VIP权益预售 128 / 全价 208\n SVIP1权益 288/ SVIP2权益666")
+        e, = parse_post(text, dt.datetime(2026, 12, 24, 20, 0))
+        self.assertEqual((e["open"], e["start"], [p["price"] for p in e["prices"]]), ("15:30", "16:00", [88, 108]))
+
     def test_basic(self):
         self.assertEqual(len(self.events), 1)
         e = self.events[0]

@@ -149,6 +149,8 @@ def find_times(text: str) -> tuple[str | None, str | None]:
         return _hm(both[1], both[2]), _hm(both[3], both[4])
     o = re.search(r"(?:\bop(?:en)?|开场|入场|进场|检票)(?:时间)?\s*[:|]?\s*" + _TIME, text, re.I)
     s = re.search(r"(?:\bst(?:art)?|开演|开始|演出时间)(?:时间)?\s*[:|]?\s*" + _TIME, text, re.I)
+    if not s and o and re.match(r"入场|进场|检票", o[0]):  # 「进场 15:30 开场 16:00」，这里的开场就是开演
+        s = re.search(r"开场(?:时间)?\s*[:|]?\s*" + _TIME, text[o.end():])
     return (_hm(o[1], o[2]) if o else None), (_hm(s[1], s[2]) if s else None)
 
 
@@ -187,9 +189,9 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
 
 # ---------------------------------------------------------------- 票价 / 场地 / 阵容 / 标题
 
-_TIER = r"(?:SS?R?|S)?VIP|早鸟|预售|现场|当日|普通|一般|单日|双日|两日|通|学生|女生|前排|优先|无料|入场|团体|双人|单人"
+_TIER = r"(?:SS?R?|S)?VIP|早鸟|预售|全价|现场|当日|普通|一般|单日|双日|两日|通|学生|女生|前排|优先|无料|入场|团体|双人|单人"
 _PRICE = re.compile(
-    rf"(?P<n>(?:{_TIER})(?:{_TIER})?(?:票|券)?)\s*[:|]?\s*(?:¥|￥|RMB)?\s*(?P<p>\d{{1,4}})(?![ \t]*[\d:倍张名人轮点日月号天./])\s*(?:元|r\b)?",
+    rf"(?P<n>(?:{_TIER})(?:{_TIER})?(?:票|券)?)\s*[:|]?\s*(?:¥|￥|RMB)?\s*(?P<p>\d{{1,4}})(?![ \t]*[\d:倍张名人轮点日月号天.]|[ \t]*/[ \t]*\d|/|[ \t]*权益)\s*(?:元|r\b)?",
     re.I,
 )
 

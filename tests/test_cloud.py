@@ -150,6 +150,21 @@ class Cloud(unittest.TestCase):
         self.run_once(ANON)
         self.assertEqual(len(self.pushed), start + 2)  # 只响一次
 
+    def test_cities_with_more_shows_waiting_are_matched_first(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {"last": {"showstart": 9e9, "approvals": 9e9}})
+        for i, c in enumerate(["上海"] * 6 + ["长春", "绍兴", "北京", "北京", "广州"]):
+            e.store.upsert({"title": f"公演{'甲乙丙丁戊己庚辛壬癸子'[i] * 6}", "day": None, "date": "2099-01-01", "city": c, "start": None, "open": None, "venue": None, "prices": [],
+                            "lineup": [], "tags": []}, {"kind": "主催", "author": str(i), "url": f"https://weibo.com/{i}", "at": "", "delay": 0})
+        seen, clock = [], [10**9]
+        with mock.patch.object(e, "_poll_showstart_city", side_effect=lambda c: seen.append(c) or clock.__setitem__(0, clock[0] + 25) or 0), \
+                mock.patch.object(e, "_sleep"), mock.patch.object(cloud.time, "time", side_effect=lambda: clock[0]):
+            for _ in range(4):
+                e.scan_others()
+                clock[0] += 200
+        self.assertEqual(seen[:3], ["广州", "上海", "北京"])
+        self.assertEqual(seen.count("广州"), 4)
+        self.assertEqual(set(seen), {"广州", "上海", "北京", "长春", "绍兴"})  # 场次少的也轮得到
+
     def test_unsent_pushes_are_kept_without_repeats(self):
         (self.dir / "cities.txt").write_text("广州")
         self.run_once(ANON)

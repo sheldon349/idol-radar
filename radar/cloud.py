@@ -233,11 +233,16 @@ class CloudEngine(Engine):
 
     def scan_others(self) -> None:
         mine = [c for c in self.cfg["push"]["cities"] if c in sources.AREA]
-        rest = sorted({e["city"] for e in self.store.events() if e.get("city") in sources.AREA} - set(mine))
-        k = self.round_no * 3 % max(1, len(rest))
-        for c in dict.fromkeys(mine + (rest + rest)[k:k + 3]):  # 要推送的城市每次都看，其他城市轮流
+        todo = Counter(e["city"] for e in self.store.events() if e.get("city") in sources.AREA and not sources.showstart_id(e))
+        began = time.time()
+        # 要推送的城市每次都看；其他城市按「等着对的场次 × 多久没看」排，看满一分钟为止
+        for c in mine + sorted(todo.keys() - set(mine), key=lambda c: -todo[c] * (began - self.last.get(f"秀动·{c}", 0))):
+            if c not in mine:
+                if time.time() - began > 60:
+                    break
+                self.last[f"秀动·{c}"] = time.time()
             self._side("秀动·各城市", lambda c=c: self._poll_showstart_city(c))
-            self._sleep(3)
+            self._sleep(2)
         if self.due("showstart", self.cfg["showstart"]["interval"]):
             self.last["showstart"] = time.time()
             for w in self.cfg["showstart"]["keywords"]:  # 不拿关注的团体去搜：搜索词会留在公开的存档里

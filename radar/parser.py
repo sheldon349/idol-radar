@@ -112,9 +112,11 @@ def _mk_date(m: re.Match, ref: dt.date) -> dt.date | None:
 def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
     """返回 [(所在位置, 日期)]，跳过开票日、抽奖截止日这类非演出日期。"""
     out = []
-    pos = 0
+    pos, label = 0, ""
     for line in text.split("\n"):
         for m in _DATE.finditer(line):
+            if re.search(r"(?:售卖|贩售|申请|报名|开票|预售|售票|抽奖|开奖)(?:时间|期间|日期)?\W*$", label) and not re.search(r"\w", line[: m.start()]):
+                continue  # 「预售时间」单独一行，日期写在下一行
             around = line[max(0, m.start() - 14): m.end() + 16]
             if _NOT_EVENT_DATE.search(around) or re.search(r"(?:售卖|贩售|申请|报名|开票|预售)(?:时间|期间)?\s*:", line[: m.start()]):
                 continue
@@ -124,6 +126,7 @@ def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
             if d:
                 out.append((pos + m.start(), d))
         pos += len(line) + 1
+        label = line if line.strip() else label
     return out
 
 
@@ -217,7 +220,7 @@ def find_prices(text: str) -> list[dict]:
 
 
 _VENUE = re.compile(
-    r"(?:^|\n)\W{0,6}(?:(?:演出|活动)?(?:地点|场地|会场|场馆)|地址|venue|place|live\s*house)\s*[:|】\]]\s*(?P<v>[^\n|]{2,50})"
+    r"(?:^|\n)\W{0,6}(?:(?:演出|活动)?(?:地点|场地|会场|场馆)|地址|venue|place|live\s*house)(?:\s*[:|】\]]|[ \t]*\n)\s*(?P<v>[^\n|]{2,50})"
     r"|[📍📌]\ufe0f?\s*:?\s*(?P<v2>[^\n|]{2,50})",
     re.I,
 )
@@ -434,7 +437,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         go, gs = find_times(text)
         if not (o or s or go or gs):  # 「2027年1月2日(周六) 14:00」
             pos = next(p for p, d in find_event_dates(block, ref) if d == ds[0])
-            t = re.search(r"\s" + _TIME + r"(?:\s*/\s*" + _TIME + ")?", block[pos:].split("\n")[0])
+            t = re.search(r"[\s)]" + _TIME + r"(?:\s*/\s*" + _TIME + ")?", block[pos:].split("\n")[0])
             if t and t[3]:  # 「18:30/19:00」是开场和开演
                 o, s = _hm(t[1], t[2]), _hm(t[3], t[4])
             elif t:

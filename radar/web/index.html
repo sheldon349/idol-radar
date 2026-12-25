@@ -33,7 +33,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .chips button{flex:none;background:var(--card);border:2px solid var(--line)}
 .chips [aria-pressed=true]{background:var(--c,var(--pink));border-color:var(--c,var(--pink));color:#3a0f2a;font-weight:700}
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);margin-right:7px}
-.date{font:400 25px/1.2 var(--cute);margin:24px 0 10px;display:flex;gap:8px;align-items:baseline}.date small{font-size:17px;color:var(--soft)}
+.date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg)}.date small{font-size:17px;color:var(--soft)}
 .tk{display:grid;grid-template-columns:70px 1fr;background:var(--card);border-radius:22px;margin-bottom:14px;box-shadow:0 3px 0 var(--line);position:relative}
 .stub{background:var(--c);color:var(--plum);border-radius:22px 0 0 22px;padding:16px 4px;text-align:center;border-right:3px dashed var(--bg);position:relative}
 .stub:before,.stub:after{content:"";position:absolute;right:-11px;width:19px;height:19px;border-radius:50%;background:var(--bg);z-index:1}
@@ -186,7 +186,7 @@ function drawEvents(){
   const by={};S.events.filter(e=>inStage(e,stage)&&(!city||e.city===city)).forEach(e=>(by[e.date]??=[]).push(e));
   $('list').innerHTML=Object.keys(by).sort().map(d=>{const [y,m,n]=d.split('-').map(Number),w='日一二三四五六'[new Date(y,m-1,n).getDay()];
     const left=Math.round((new Date(y,m-1,n)-new Date(new Date(nowMs()+288e5).toISOString().slice(0,10)+'T00:00'))/864e5);
-    return `<h2 class="date">${m}月${n}日<small>周${w}${left<3&&left>=0?'，'+['今天','明天','后天'][left]:''}</small></h2>${by[d].map(card).join('')}`}).join('')
+    return `<div class="day"><h2 class="date">${m}月${n}日<small>周${w}${left<3&&left>=0?'，'+['今天','明天','后天'][left]:''}</small></h2>${by[d].map(card).join('')}</div>`}).join('')
    ||`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 function drawHead(){

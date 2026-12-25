@@ -125,9 +125,12 @@ class Engine:
                     n += 1
                     continue
                 self.store.patch(e["id"], city=city)
-            odd = any(p["price"] < 5 for p in e["prices"])  # 「SVIP1权益」曾被认成 1 元
-            if e.get("detailed") and not e.get("retried") and (odd or not (e.get("start") or e.get("open") or e["prices"])):
-                self.store.patch(e["id"], detailed=False, retried=True, **({"prices": []} if odd else {}))  # 当时没认对原帖的写法，再读一次
+            odd = {"prices": []} if any(p["price"] < 5 for p in e["prices"]) else {}  # 「SVIP1权益」曾被认成 1 元
+            if re.fullmatch(r"(?:演出|活动)?(?:地址|地点|场地)", e.get("venue") or ""):
+                odd["venue"] = None
+            if not e.get("retried") and (odd or e.get("detailed") and not (e.get("start") or e.get("open") or e["prices"])):
+                own = next((s["url"] for s in e["sources"] if s["kind"] == "主催" and "weibo.com/" in (s["url"] or "")), None)
+                self.store.patch(e["id"], detailed=False, retried=True, detail_url=e.get("detail_url") or own, **odd)  # 当时没认对原帖的写法，再读一次
             text = " ".join([e["title"], *(e.get("hosts") or [])])
             loose = kinds <= {"秀动"} and idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2
             if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"])):

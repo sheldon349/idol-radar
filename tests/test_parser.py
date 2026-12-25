@@ -31,6 +31,12 @@ class RealPost(unittest.TestCase):
     def setUp(self):
         self.events = parse_post(NEMULESS, POSTED)
 
+    def test_labels_on_their_own_line(self):
+        text = ("🎄『Dramatic 圣诞 OFF会』活动情报解禁!\n🎀 参与团体\n@Angelic_Official \n@Faelune_official \n📅 活动时间\n2026.12.26(SAT)18:00–19:30\n\n"
+                "📍 活动地点\n广州市海珠区南洲路154号侨建大厦1楼\n\n🎫 活动门票\n98元/人\n⏰ 预售时间\n2026.12.18(FRI)19:00")
+        e, = parse_post(text, dt.datetime(2026, 12, 17, 20, 0))
+        self.assertEqual((e["date"], e["start"], e["venue"], e["city"]), ("2026-12-26", "18:00", "广州市海珠区南洲路154号侨建大厦1楼", "广州"))
+
     def test_price_tiers_and_doors(self):
         text = ("AuNova Festival Vol 03上海\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse\n"
                 "▸ 票务|全通通票:预售88 / 全价 108\n VIP权益预售 128 / 全价 208\n SVIP1权益 288/ SVIP2权益666")

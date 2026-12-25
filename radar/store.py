@@ -90,7 +90,7 @@ class Store:
         same_author = src["author"] in {s["author"] for s in old["sources"]}
         for k, label in WATCHED.items():
             a, b = old.get(k), new.get(k)
-            if k == "venue" and a and re.search(r"^(?:演出)?(?:地址|地点|场地)$|票务|购票|秀动", a):
+            if k == "venue" and a and re.search(r"^(?:演出|活动)?(?:地址|地点|场地)$|票务|购票|秀动", a):
                 a = old[k] = None  # 不是场地名
             if not b or a == b:
                 continue

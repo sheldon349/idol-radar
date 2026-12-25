@@ -179,6 +179,14 @@ class Cloud(unittest.TestCase):
         self.assertEqual(url, "https://4v0q.t4m.cn/51299750164820189184?mobDownload=https://itunes.apple.com/cn/app/id923912459?mt=8&scheme=ssdk12de8ed9d7f0eopenapp%3Fparams%3D"
                               "HcyWxI9VRAyc%2F%2FSCu%2BQ%2BfRfutyie0VOI1XczeM2nZTpZWJAGXAfaw9nRKmYk6igiane9av%2FrP0ohoMcr9P2OyKg8DkDKLCL5OUUBjvJezf6Km1EFD7AeWDmfimTS9hmKGyuSSTN4ZjVLQEEW929dAw%3D%3D%26data%3De30%3D")
 
+    def test_label_taken_for_a_venue_is_read_again_once(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        e.store.upsert({"title": "圣诞公演", "day": None, "date": "2099-01-01", "city": "广州", "start": None, "open": None, "venue": "活动地点", "prices": [], "lineup": [], "tags": []},
+                       {"kind": "主催", "author": "某主催", "url": "https://weibo.com/1/Rabc", "at": "", "delay": 0})
+        e.prune()
+        ev, = e.store.events()
+        self.assertEqual((ev["venue"], ev["detail_url"], ev["detailed"], ev["retried"]), (None, "https://weibo.com/1/Rabc", False, True))
+
     def test_cities_with_more_shows_waiting_are_matched_first(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {"last": {"showstart": 9e9, "approvals": 9e9}})
         for i, c in enumerate(["上海"] * 6 + ["长春", "绍兴", "北京", "北京", "广州"]):

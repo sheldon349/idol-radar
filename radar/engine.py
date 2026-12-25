@@ -317,7 +317,7 @@ class Engine:
         if p["bark_key"]:
             jobs.append((p["bark_server"].rstrip("/") + "/push", {
                 "device_key": p["bark_key"], "title": title, "body": body, "url": url, "group": "地偶雷达",
-                "level": "timeSensitive" if urgent else "active", **({"copy": copy} if copy else {})}))
+                "level": "active", **({"copy": copy} if copy else {})}))
         if p["ntfy_url"]:
             base, _, topic = p["ntfy_url"].rstrip("/").rpartition("/")
             jobs.append((base, {"topic": topic, "title": title, "message": body, "click": url, "priority": 5 if urgent else 3}))

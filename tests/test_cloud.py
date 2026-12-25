@@ -146,7 +146,7 @@ class Cloud(unittest.TestCase):
         self.assertEqual(sorted(self.copied[start:]), ["319008", "319009"])
         body, url = self.bodies[start]
         self.assertIn(self.copied[start], body)
-        self.assertEqual(url, "https://wap.showstart.com/pages/activity/detail/detail?activityId=" + self.copied[start])
+        self.assertEqual(url, "https://wap.showstart.com/pages/special/openApp?target=https%3A%2F%2Fwap.showstart.com%2Fpages%2Factivity%2Fdetail%2Fdetail%3FactivityId%3D" + self.copied[start])
         self.run_once(ANON)
         self.assertEqual(len(self.pushed), start + 2)  # 只响一次
 

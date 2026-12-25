@@ -274,9 +274,11 @@ def showstart_id(ev: dict) -> str | None:
 
 
 def ticket_link(ev: dict) -> str | None:
-    """手机上点开就能买的链接。"""
+    """手机上点开买票的链接：秀动官方的「打开秀动APP」页，直接进 App 里的这一场。"""
     sid = showstart_id(ev)
-    return f"https://wap.showstart.com/pages/activity/detail/detail?activityId={sid}" if sid else ev.get("ticket_url")
+    if not sid:
+        return ev.get("ticket_url")
+    return "https://wap.showstart.com/pages/special/openApp?target=" + quote(f"https://wap.showstart.com/pages/activity/detail/detail?activityId={sid}", safe="")
 
 
 def parse_showstart_hosts(html: str) -> list[str]:

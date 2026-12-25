@@ -373,6 +373,15 @@ class Web(unittest.TestCase):
             apply_settings(self.e.cfg, {"bark": given})
             self.assertEqual(self.e.cfg["push"]["bark_key"], "abc123", given)
 
+    def test_weibo_links_open_the_app(self):
+        """推送里的微博链接换成微博 App 接得住的那种，别的链接不动。"""
+        sent = []
+        with mock.patch("radar.engine.urllib.request.urlopen", side_effect=lambda r, timeout=0: sent.append(json.loads(r.data)["url"]) or mock.MagicMock()):
+            e = Engine({**DEFAULTS, "push": {**DEFAULTS["push"], "bark_key": "x" * 22}}, Store(":memory:"))
+            for u in ("https://weibo.com/9020801408/RxirTwDvG", "https://weibo.com/u/9020801408", "https://www.showstart.com/event/319212", ""):
+                e.push("a", "b", u)
+        self.assertEqual(sent, ["https://m.weibo.cn/status/RxirTwDvG", "https://weibo.com/u/9020801408", "https://www.showstart.com/event/319212", ""])
+
     def test_push_error_says_why_without_the_key(self):
         e = Engine(merge_config(json.loads(json.dumps(DEFAULTS)), {"push": {"bark_key": "mySecretKey"}}), Store(":memory:"))
         boom = urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO('{"message":"failed to get device token [mySecretKey]"}'.encode()))

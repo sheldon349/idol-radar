@@ -522,6 +522,7 @@ class Engine:
     def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False, extra: dict | None = None) -> list[str]:
         p, errors = self.cfg["push"], []
         jobs = []
+        url = re.sub(r"^https?://(?:www\.)?weibo\.com/\d+/(\w+)$", r"https://m.weibo.cn/status/\1", url)  # 手机上点开直接进微博 App 的那一条
         if p["bark_key"]:
             jobs.append((p["bark_server"].rstrip("/") + "/push", {
                 "device_key": p["bark_key"], "title": title, "body": body, "url": url, "group": "地偶雷达",

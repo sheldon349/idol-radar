@@ -159,14 +159,17 @@ const HUES=['#ffa9c8','#9be3cd','#c6b2ff','#ffdf7d','#a3d5ff','#ffbf9c','#f3aef0
 $('crowd').innerHTML=Array.from({length:42},(_,i)=>{const x=i*20+4,h=20+(i*37%17),r=(i*53%31)-15;return `<g transform="rotate(${r} ${x} 60)"><rect x="${x}" y="${46-h}" width="8" height="${h}" rx="4" fill="${HUES[i*5%8]}" stroke="#fff" stroke-opacity=".7" stroke-width="1.500"/></g>`}).join('');
 function buyOf(e){const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
   const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod/.test(navigator.userAgent)&&safe(e.app)||/iPhone|iPad|iPod|Android/.test(navigator.userAgent)&&'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss)||ss;return {sid,ss,app}}
-function homeOf(e){for(const [k,name] of [['主催','主催主页'],['团体','团体主页'],['微博','微博主页'],['场地','场地主页']]){const s=e.sources.find(s=>s.kind===k&&/weibo\.com\/\d{5,}\//.test(s.url));if(s)return {name,author:s.author,uid:s.url.match(/weibo\.com\/(\d+)/)[1]}}}
+// 手机上的微博 App 只接 m.weibo.cn/status/… 这种链接，电脑上用原来的
+const wbo=u=>/iPhone|iPad|iPod|Android/.test(navigator.userAgent)?String(u||'').replace(/^https?:\/\/(?:www\.)?weibo\.com\/\d+\/(\w+).*$/,'https://m.weibo.cn/status/$1'):u;
+// 这场演出的那条微博：先看主催发的，再看团体的；同一方发了几条，用最新的
+function postOf(e){for(const k of ['主催','团体','微博','场地','揭示板']){const s=e.sources.filter(s=>s.kind===k&&/weibo\.com\/\d{5,}\/\w/.test(s.url)).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')))[0];if(s)return s}}
 function card(e){
   const fav=new Set(S.config.groups.map(norm)),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
   const fresh=nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
   const free=(e.tags||[]).includes('免费')&&!e.prices.length&&!e.sale_at;
   const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]];
-  const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${safe(s.url)}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
-  const {sid,ss,app}=buyOf(e),home=homeOf(e),buy=!sid&&safe(e.ticket_url);
+  const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
+  const {sid,ss,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url);
   return `<article class="tk ${e.status==='cancelled'?'off':''}" style="--c:${hue(e.city)}"><div class="stub"><b>${esc(e.city||'城市待定')}</b><span>${esc(e.start||e.open||'')}</span></div><div class="in">
   <div class="top"><h2>${bad?`<span class="tag bad">${bad}</span>`:fresh?'<span class="tag">新</span>':''}${(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('')}${esc(e.title)}${e.day?' '+esc(e.day):''}</h2>
   <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
@@ -175,7 +178,7 @@ function card(e){
   ${e.prices.length?`<p class="meta">${e.prices.map(p=>`${esc(p.name)} ${esc(p.price)} 元`).join('，')}</p>`:''}
   ${e.sale_at&&!onSale(e)?`<p class="meta"><b>${esc(e.sale_at.slice(5).replace('-','.').replace('T',' '))} 开票（北京时间）</b></p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}"><svg aria-hidden="true"><use href="#heart"/></svg>${n}</li>`).join('')}</ol>
-  ${sid?`<p class="ss"><a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>${home?`<a class="home" href="https://m.weibo.cn/u/${home.uid}" target="_blank" rel="noreferrer" aria-label="${home.name}，${esc(home.author)}">${home.name}</a>`:''}<button data-copy="${ss}">复制链接</button></p>`:''}
+  ${sid||post?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="看微博，${esc(post.author)}发的">看微博</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
   <details data-id="${e.id}" ${open.has(e.id)?'open':''}><summary>${e.lineup.length?`${e.lineup.length} 组参演，看详情`:'看详情'}</summary>
   ${e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${fav.has(norm(n))?'fav':''}">${esc(n)}</span>`).join('')}</p>`:''}
   ${buy||e.ticket_hint&&!sid?`<p>${buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${esc(e.ticket_hint||'')}</p>`:''}
@@ -207,7 +210,7 @@ function drawHead(){
 function drawNext(){
   const n=S.events.filter(e=>e.sale_at&&!onSale(e)&&e.status!=='cancelled'&&(!city||e.city===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1)[0];
   $('next').hidden=!n;
-  if(n){const w=buyOf(n),u=w.sid?w.app:safe(n.ticket_url||n.sources[0].url);$('next').innerHTML=`喵！还有 <b>${left(T(n.sale_at)-nowMs())}</b>就开票啦：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`}}
+  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url));$('next').innerHTML=`喵！还有 <b>${left(T(n.sale_at)-nowMs())}</b>就开票啦：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`}}
 let orgAll=false;
 function drawOrgs(){
   const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));

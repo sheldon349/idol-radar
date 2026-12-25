@@ -192,7 +192,7 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     if pair := _PAIR_AFTER.search(text):  # 「18:30开场 19:00开演」，时间写在前面
         return _hm(pair[1], pair[2]), _hm(pair[3], pair[4])
     both = re.search(r"(?:\bop(?:en)?|开场|入场|进场|检票)(?:时间)?\s*[/&|]\s*(?:st(?:art)?|开演|开场|开始)(?:时间)?\s*[:|]?\s*" + _TIME + r"\s*[/&|\-~]\s*" + _TIME, text, re.I)
-    if both:
+    if both and (int(both[3]) * 60 + int(both[4]) - int(both[1]) * 60 - int(both[2])) % 1440 <= 180:  # 「开场/开演 13:30-20:00」是起止
         return _hm(both[1], both[2]), _hm(both[3], both[4])
     o = re.search(r"(?:\bop(?:en)?|开场|入场|进场|检票)(?:时间|\s*time)?\s*[:|]?\s*" + _TIME, text, re.I)
     s = re.search(r"(?:\bst(?:art)?|开演|开始|演出时间)(?:时间|\s*time)?\s*[:|]?\s*" + _TIME, text, re.I)
@@ -298,7 +298,7 @@ def find_prices(text: str) -> list[dict]:
 
 
 _VENUE = re.compile(
-    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆|场所|地址)|add(?:ress)?|venue|place|stage|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,50})"
+    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆|场所|地址)|add(?:ress)?|venue|place|stage(?=[^\w\n]*[^\W\d])|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,50})"
     r"|(?:[📍📌🚏🏟]\ufe0f?[ \t]*:?[ \t]*|(?:^|\n)[^\w\n]*[📍📌🚏🏟]\ufe0f?\s*:?\s*)(?P<v2>[^\n|]{2,50})",
     re.I,
 )
@@ -467,7 +467,8 @@ def clean_title(t: str) -> str:
     return t.strip(" ʚɞ")
 
 
-_NOISE = re.compile(r"^@|^(?:无料|免费)入场|详情见|转发?[+➕&].{0,3}关|^[\d:.\-~/\s]+$")
+_NOISE = re.compile(r"^@|^\W*(?:已|全部|门票|预售票?)*(?:售罄|完售|sold\s*out)\W*$|^(?:无料|免费)入场|详情见|转发?[+➕&].{0,3}关|^[\d:.\-~/\s]+$")
+_STOP = re.compile(r"\W*(?:%s)\W*(?:站|场|公演|篇)?\W*" % "|".join(CITIES))  # 「广州站」「广州公演」是巡演的一站，不是演出名
 _DECIDED = re.compile(r"[开開]催[决決]定\W*$")
 
 
@@ -485,7 +486,7 @@ def _raw_title(text: str) -> str:
     head = "\n".join(lines)
     for pat in (r"【([^】\n]{3,60})】", r"《([^》\n]{3,60})》", r"[「『]([^」』\n]{3,60})[」』]"):
         for m in re.finditer(pat, head):
-            if not _is_heading(m[1]) and not _NOISE.search(m[1]):
+            if not _is_heading(m[1]) and not _NOISE.search(m[1]) and not _STOP.fullmatch(m[1]):
                 vol = re.match(r"\s*(?:vol\.?|第)\s*\d+[\d.]*(?:回|期|弹)?|[^\n@【「『《|]{0,30}?\bvol\.?\s*\d+[\d.]*", head[m.end():], re.I)  # 「某某FES」VOL.14
                 front = head[: m.start()].rsplit("\n", 1)[-1]
                 if re.fullmatch(r"[\sA-Za-z.]*vol\.?\s*\d+[\d.]*\s*", m[1], re.I) and re.search(r"[\u4e00-\u9fff]{2}", front):  # 绮丽偶像日【ZhengZhou Vol.13】
@@ -500,7 +501,7 @@ def _raw_title(text: str) -> str:
         if (d := _DATE.match(t)) and _SHOW_WORD.search(t[d.end():]) and not _FIELD_LINE.search(t):  # 「2026.12.26 月见MOTO vol.10」
             t = re.sub(r"^\s*(?:\([^)]*\)|(?:周|星期)[一二三四五六日天])?[^\w【「『]*", "", t[d.end():])
         t = re.sub(r"[\s\W]+$", "", t) if not re.search(r"[)）」』】~!]$", t) else t
-        ok = len(t) >= 3 and not _is_heading(t) and not _FIELD_LINE.match(t) and not _DATE.match(t) and not _NOISE.search(t) and not re.match(r"\W*@", line)
+        ok = len(t) >= 3 and not _is_heading(t) and not _FIELD_LINE.match(t) and not _DATE.match(t) and not _NOISE.search(t) and not _STOP.fullmatch(t) and not re.match(r"\W*@", line)
         good.append(t[:60] if ok else "")
     first = next((i for i, t in enumerate(good) if t), None)
     if first is None:
@@ -523,10 +524,10 @@ def _raw_title(text: str) -> str:
     return good[first]
 
 
-_SHOW_WORD = re.compile(r"live(?!\s*house)|fes|vol|公演|one\s*man|专场|生诞|祭|party|拼盘|派对|周年|anniversary|bandset", re.I)
+_SHOW_WORD = re.compile(r"live(?!\s*house)|fes|vol|公演|one\s*man|专场|生诞|祭|party|拼盘|派对|周年|anniversary|bandset|\btour\b|巡演", re.I)
 
 
-_HALL = re.compile(r"(?:(?:%s)\W*)?(?:[\u4e00-\u9fff]{1,6}|[A-Za-z\d]{2,8})\s*live(?:\W*乐游园)?\W*(?:\(.*)?" % "|".join(CITIES), re.I)  # 「粤發Live」「WeShow Live」是场地，不是演出名
+_HALL = re.compile(r"(?!.*(?:[诞誕春年祭季夜]|周年|特别|毕业|偶像|主催))(?:(?:%s)\W*)?(?:[\u4e00-\u9fff]{1,6}|we\s*show|mao|sd|vox)\s*live(?:\W*乐游园)?\W*(?:\(.*)?" % "|".join(CITIES), re.I)  # 「粤發Live」「WeShow Live」是场地，不是演出名
 
 
 def _block_title(block: str, before: list[str] = []) -> str | None:
@@ -536,8 +537,10 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
     end = (more.end() if (more := _MORE_DAYS.match(first, m.end())) else m.end()) if m else 0
     tail = re.sub(r"^\s*(?:\([^)]*\)|(?:周|星期)[一二三四五六日天])*[\s:·|,]*", "", first[end:]) if m else ""
     tail = re.sub(r"\s*敬[请請]期待.*$", "", tail).strip()
-    own = next((b[1] for b in re.finditer(r"[【「『《]([^】」』》\n]{3,60})[】」』》]", tail) if not bad_title(b[1]) and not re.fullmatch(r"\W*(?:%s)\W*(?:站|场|公演)?\W*" % "|".join(CITIES), b[1])), None)
-    if own and (_SHOW_WORD.search(own) or "【" + own in tail) and not re.search(r"阵容|发布|公布|举行|举办", own):
+    own = next((b[1] for b in re.finditer(r"[【「『《]([^】」』》\n]{3,60})[】」』》]", tail) if not bad_title(b[1]) and not _STOP.fullmatch(b[1])
+                and not re.search(r"阵容|发布|公布|举行|举办|[票场日部]$|售罄|sold|完售|取消|延期|改期|待定|决定", b[1], re.I)
+                and (_SHOW_WORD.search(b[1]) or b[0][0] == "【" and not _SHOW_WORD.search(tail[b.end():b.end() + 12]))), None)
+    if own:
         return clean_title(own)  # 「1.9(六) 广州·喜邻里【MINERAL Vol.30】OPEN 18:50」一行一场
     if len(tail) >= 4 and _SHOW_WORD.search(tail) and not _HALL.fullmatch(tail) and not _FIELD_LINE.search(tail) and not re.search(r"阵容|发布|公布|支持|感谢|期待", tail):
         return clean_title(tail[:60])
@@ -551,7 +554,7 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
                 return clean_title(under)
         for line in near:
             b = re.search(r"[【「『]([^】」』\n]{3,60})[】」』]", line)
-            if b and not _is_heading(b[1]) and not _NOISE.search(b[1]) and _SHOW_WORD.search(line if near is before else "\n".join(near)):
+            if b and not _is_heading(b[1]) and not _NOISE.search(b[1]) and not _STOP.fullmatch(b[1]) and _SHOW_WORD.search(line if near is before else "\n".join(near)):
                 return clean_title(b[1])
     return None
 
@@ -571,10 +574,10 @@ _SESSION = re.compile(r"(?:^|\n)[^\w\n]{0,6}(昼公演|夜公演|昼の部|夜�
 
 
 def find_status(text: str) -> str | None:
-    door = re.search(r"(?:现场|当日|普通|其他)票(?![^\n,，。!]{0,8}(?:售罄|完售|SOLD))", text, re.I)
+    door = re.search(r"(?<!无)(?<!没有)(?<!不设)(?<!不售)(?:现场|当日|普通|其他)票(?![^\n,，。!]{0,8}(?:售罄|完售|SOLD))(?!\W*(?:待定|另行|视))", text, re.I)
     text = re.sub(r"(?m)^.*(?:VIP|早鸟|指名|前排|生日|摄影%s).*(?:售罄|SOLD\s*OUT|完售).*$" % ("|预售" if door else ""), "", text, flags=re.I)  # 只是其中一种票卖完了，现场还能买
     for name, pat in STATUS_WORDS:
-        if any(not re.search(r"(?:如|若|倘|万一|一旦|除(?!夕)|非(?!常))[^\n。!;；]{0,24}$", text[: m.start()]) and not re.match(r"为止|即止|后|则", text[m.end():]) for m in pat.finditer(text)):
+        if any(not re.search(r"(?:如|若|倘|万一|一旦)[^\n。!;；]{0,24}$|或\s*$|(?:除(?!夕)|非(?!常))[^\n,，。!;；]{0,20}$", text[: m.start()]) and not re.match(r"为止|即止|后|则|或|外", text[m.end():]) for m in pat.finditer(text)):
             return name  # 「如演出取消将全额退款」是购票须知，不是取消
     return None
 
@@ -613,13 +616,21 @@ def _blank(**kw) -> dict:
     return e
 
 
+def _own_city(block: str, before: list[str]) -> str | None:
+    """巡演：这一天自己写的场地、日期那一行、上面单独一行的「广州站」，写着哪座城市就是哪座。"""
+    names = "|".join(CITIES)
+    line = re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=[^\s\d日号)\]】])[ \t]*[(【](?:%s)[)】]" % names, "", block.split("\n")[0])
+    above = next((l for l in before[::-1] if not _DATE.search(l)), "")
+    return find_city(find_venue(block)) or find_city(line) or (find_city(above) if _STOP.fullmatch(above) else None)
+
+
 def _same_day(text: str, dates: list[tuple[int, dt.date]]) -> dict[int, str]:
     """一条帖子写了同一天的两场，各有「演出时间:」和单独一行的【演出名】。返回 {日期那行的位置: 演出名}，分不清就返回空。"""
     out: dict[int, str] = {}
     for p, _ in dates:
         start = text.rfind("\n", 0, p) + 1
         near = [l for l in text[:start].split("\n") if re.search(r"\w", l)][-3:]
-        name = next((m[1] for l in near[::-1] if (m := re.fullmatch(r"\W*[【「『]([^】」』\n]{3,60})[】」』]\W*", l)) and not bad_title(m[1])), None)
+        name = next((m[1] for l in near[::-1] if (m := re.fullmatch(r"\W*[【「『]([^】」』\n]{3,60})[】」』]\W*", l)) and not bad_title(m[1]) and not re.search(r"特典|[物贩]贩|贩售|注意|须知|抽奖|福利|购票|票务|阵容|合影", m[1])), None)
         if re.search(r"时间|日期|date|[⏰🗓📅📆🕐-🕧]", text[start:p], re.I) and name and name not in out.values():
             out[start] = clean_title(name)
     return out
@@ -699,7 +710,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     spots = list(zip(spots, links or [])) if len(spots) == len(links or []) else []  # 正文里第几个「网页链接」就是第几个外链
     out: dict[tuple, dict] = {}
     mini = keep_schedule and len(distinct) == 1 and not _SCHEDULE.search(title)
-    whole_first = len(blocks) > 1 and find_venue(blocks[0][1]) and re.search(_TIME, blocks[0][1])
+    whole_first = len(blocks) > 1 and blocks[0][2] and find_venue(blocks[0][1]) and re.search(_TIME, blocks[0][1])
     for day, block, on in blocks:
         ds = [on] if on else [d for _, d in find_event_dates(block, ref) if d >= ref - dt.timedelta(days=1)]
         if not ds:
@@ -725,15 +736,14 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         before = [l for l in text[: text.find(block)].split("\n") if re.search(r"\w", l)][-3:]
         name = names.get(text.find(block)) or (_block_title(block, before) if len(blocks) > 1 and not day else None)
         venue = None if _VENUE.search(block) and not find_venue(block) else own(find_venue, block)  # 「地点:待通知」就是还没定
-        above = next((l for l in before[::-1] if not _DATE.search(l)), "") if len(blocks) > 1 else ""
-        mine = [block.split("\n")[0], above if len(above) <= 16 else ""] if len(blocks) > 1 else []  # 巡演：日期那一行、上面的小标题写着哪座城市就是哪座
-        city = next(filter(None, (min(((x.find(c), c) for c in CITIES if re.search(c + _NOT_ROAD, x)), default=(0, None))[1] for x in mine)), None) or find_city(venue, title, re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=\S)[ \t]*[(【](?:%s)[)】]" % "|".join(CITIES), "", text))  # 「团名(上海)」说的是团从哪来
+        city = len(blocks) > 1 and _own_city(block, before) or find_city(venue, title, re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=\S)[ \t]*[(【](?:%s)[)】]" % "|".join(CITIES), "", text))  # 「团名(上海)」说的是团从哪来
         e = _blank(**common)
         e.update(day=day, date=ds[0].isoformat(), open=o, start=s, title=name or title,
                  venue=venue, prices=own(find_prices, block) or [],
                  lineup=find_lineup(block, True) or find_lineup(head, True),
                  city=city or city_hint or None, tags=["免费"] if _FREE.search(block) and all("VIP" in x["name"] for x in find_prices(block)) else [])
-        if whole_first and not (day or name or find_venue(block) or re.search(_TIME, block) or find_prices(block) or find_lineup(block) or re.search("同", block)):
+        if whole_first and ((ds[0] - blocks[0][2]).days > 1 or "见" in block) and not (day or name or find_venue(block) or re.search(_TIME, block) or find_prices(block) or find_lineup(block)
+                or re.search(r"同|待定|待公布|待通知|(?:%s)(?!\W*(?:再|不)?见)" % "|".join(CITIES), block)):
             continue  # 前面那场时间场地写得清清楚楚，这一天什么都没写：「下次见 12.27」只是预告，不是同名的另一场
         if (e["sale_at"] or "")[:10] > e["date"]:
             e["sale_at"] = None
@@ -753,7 +763,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         out.setdefault(key, e)
     timed = {(e["date"], e["day"], e["title"]) for e in out.values() if e["start"] or e["open"]}
     done = [e for e in out.values() if e["start"] or e["open"] or (e["date"], e["day"], e["title"]) not in timed]
-    done = [e for e in done if e["start"] or e["open"] or e["venue"] or e["prices"] or e["tags"] or _SHOW_WORD.search(e["title"])]  # 除了日期什么都不知道，名字也不像演出
+    done = [e for e in done if any(e[k] for k in ("start", "open", "venue", "prices", "tags", "sale_at", "ticket_url", "ticket_hint")) or _SHOW_WORD.search(e["title"])
+            or re.search(r"[【「『《]\s*" + re.escape(e["title"]), text)]  # 除了日期什么都不知道，名字也只是账号名、小标题
     if len(done) == len(pages) > 1:  # 一场一个购票页，按顺序配
         for e, u in zip(done, pages):
             e["ticket_url"] = u

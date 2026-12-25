@@ -257,7 +257,8 @@ class CloudEngine(Engine):
         many = len({q["id"] for q in ready if q.get("again") and "id" in q}) > 3  # 补发的多了就合成一条，免得一口气响十几下
         # 能买票的一场一条，点开就是购票页，长按复制编号；其余的合成一条
         alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and not (many and q.get("again")) and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
-        groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in ready if q.get("id") not in alone]]
+        rest = [q for q in ready if q.get("id") not in alone]  # 补发的和刚发现的各合成一条
+        groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in rest if q.get("again")], [q for q in rest if not q.get("again")]]
         groups.sort(key=lambda g: bool(g) and min(q.get("fails", 0) for q in g) > 0)  # 总发不出去的排最后，合成的那条也不等它
         self.flying[threading.get_ident()] = [q for g in groups for q in g]
         for g in groups:
@@ -436,8 +437,12 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
     engine.link_apps()
     at = now().isoformat()
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}"),
-               "home": None if e.get("city") else next((c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))), None)} for e in engine.store.events()]  # 没写城市的，看主催常驻在哪
+
+    def home(e: dict) -> str | None:
+        """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
+        at = [c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))]
+        return None if e.get("city") or not at else next((c for c in at if c in cities), at[0])
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in engine.store.events()]
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",

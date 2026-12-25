@@ -439,6 +439,24 @@ class ManyDates(unittest.TestCase):
         self.assertEqual(self.rows("【Shikisai Vol.5】\n📅2027年1月1日 OPEN 12:00 START 12:20\n📍广州·粤發Live\n🎫预售票75元\n\n【MINERAL IDOL LIVE Vol.29】\n📅2027年1月1日 OPEN 18:50 START 19:00\n📍喜邻里商业中心5F\n🎫票价38元", "title", "start"),
                          [("Shikisai Vol.5", "12:20"), ("MINERAL IDOL LIVE Vol.29", "19:00")])
 
+    def test_city_and_name_of_each_stop(self):
+        for text, want in (
+            ("拼盘情报\n1月9日(六) 来自上海的团体参演!\n📍广州·喜邻里\nOPEN 18:30 START 19:00\n1月10日(日) 续演\n📍广州·喜邻里\nOPEN 18:30 START 19:00\n预售票 58", ["广州", "广州"]),
+            ("霜降TOUR 2027\n\n【上海公演】\n2027年1月9日(六)\n会场:瓦肆\nOPEN 18:30 START 19:00\n\n【广州公演】\n2027年1月23日(六)\n会场:声音共和\nOPEN 18:30 START 19:00\n\n预售票 88", ["上海", "广州"]),
+            ("【霜降 TOUR】\n1月9日(六) 上海\n📍瓦肆\nOPEN 18:30 START 19:00\n1月23日(六) 广州\n时间场地后续公布\n预售票:88元", ["上海", "广州"])):
+            rows = self.rows(text, "city", "title")
+            self.assertEqual([c for c, _ in rows], want, text)
+            self.assertFalse([n for _, n in rows if "公演" in n], rows)
+
+    def test_names_on_the_date_line(self):
+        text = "1月公演情报\n1月2日(六) %s\n📍广州·喜邻里\nOPEN 18:30 START 19:00\n1月9日(六) %s\n📍广州·喜邻里\nOPEN 18:30 START 19:00\n预售票 58"
+        for names in (("圣诞特别LIVE", "新年LIVE"), ("ANNYX LIVE", "Rever Live")):
+            self.assertEqual(self.rows(text % names, "title"), [(n,) for n in names])
+        self.assertNotIn(("已售罄",), self.rows("1月情报\n1.2(六) 广州·喜邻里【已售罄】OPEN 12:00 START 12:20\n1.9(六) 广州·粤發Live【霜降之夜】OPEN 18:50 START 19:00\n票务:秀动", "title"))
+
+    def test_handshake_slot_is_not_a_second_show(self):
+        self.assertEqual(self.rows("【霜降 Vol.5】\n📅2027年1月1日 OPEN 12:00 START 12:20\n📍广州·粤發Live\n🎫预售票75元\n【特典会 A场】\n📅1月1日 13:30-14:00", "title"), [("霜降 Vol.5",)])
+
     def test_a_date_with_nothing_else_is_not_another_show(self):
         first = "【绮丽偶像日GZ Vol.21】\n📅2026年12月30日(三)\n📍广州市海珠区南洲路154号侨建大厦2F SDLivehouse(南馆)\nOPEN 18:30 START 19:00\n🎫普通票58\n\n"
         for tail in ("📅2027年1月9日(六)\n广州再见!", "——————&——————\n1.9\n暂定"):
@@ -455,6 +473,8 @@ class Details(unittest.TestCase):
         base = "【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n"
         for more, want in (("购票须知:除演出取消外,门票一经售出概不退换", None), ("现场票:78元\n预售票已售罄,现场票当日贩售", None), ("预售票已售罄", "soldout"), ("非常抱歉,演出取消", "cancelled")):
             self.assertEqual(self.one(base + more)["status"], want, more)
+        for more, want in (("预售票:38元 已售罄\n无现场票", "soldout"), ("预售票已售罄,现场票视情况开放", "soldout"), ("因不可抗力导致演出取消或延期,主办方不承担责任", None)):
+            self.assertEqual(self.one(base + more)["status"], want, more)
         both = parse_post("【霜降TOUR】\n【重要通知】深圳站因故取消,广州站照常举行\n📅2027年1月9日 广州站\n📍粤發Live\nSTART 19:00\n📅2027年1月16日 深圳站\n📍九序音乐中心\nSTART 19:00\n预售票 88", dt.datetime(2026, 12, 25, 12))
         self.assertEqual({e["city"]: e["status"] for e in both}, {"广州": None, "深圳": "cancelled"})
         moved = parse_post("延期公告\n原定于2026年12月30日举办的「霜降之夜」因场地原因,现延期至2027年1月17日举办。\n📍广州·粤發Live", dt.datetime(2026, 12, 25, 12))
@@ -464,6 +484,10 @@ class Details(unittest.TestCase):
         for line in ("开场/开演:13:30/14:00", "入场/开演 13:30/14:00", "OP/ST 13:30/14:00", "开场&开演 13:30 & 14:00"):
             e = self.one(f"【星屑偶像祭 Vol.3】\n📅2027年1月9日(六)\n{line}\n📍广州·喜邻里商业中心5F")
             self.assertEqual((e["open"], e["start"]), ("13:30", "14:00"), line)
+
+    def test_from_and_until_is_not_doors_and_start(self):
+        e = self.one("【星屑偶像祭 Vol.3】\n📅2027年1月9日(六)\n开场/开演 13:30-20:00\n📍广州·喜邻里商业中心5F")
+        self.assertNotEqual(e["start"], "20:00")
 
     def test_points_are_not_a_price(self):
         self.assertEqual([p["price"] for p in self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n预售票125\n普通票2000积分兑换")["prices"]], [125])

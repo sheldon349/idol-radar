@@ -211,9 +211,10 @@ function drawHead(){
   $('status').textContent=nowMs()-got>6e5?'上次叼回来的都在这里，本喵去看看有没有新的喵～':[`本喵盯着 ${S.config.accounts.length} 个账号`,zz||(ok?`${ago(nowMs()-T(ok))}前刚巡逻完`:'正要出门巡逻'),!zz&&S.delay!=null&&`新场次一般 ${ago(S.delay*1e3)}就叼回来`,bad&&`有 ${bad} 个地方信号弱弱的，等下再去看看`].filter(Boolean).join('，')+'喵～';
   drawNext()}
 function drawNext(){
-  const n=S.events.filter(e=>e.sale_at&&T(e.sale_at)>nowMs()-6e5&&e.status!=='cancelled'&&(!city||(e.city||e.home)===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1)[0];
+  const till=e=>T(e.sale_at)-nowMs(),q=S.events.filter(e=>e.sale_at&&till(e)>-6e5&&e.status!=='cancelled'&&(!city||(e.city||e.home)===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1);
+  const n=q.find(e=>till(e)>-6e4&&till(e)<3e5)||q.filter(e=>till(e)<=0).pop()||q[0];  // 刚开票的留十分钟，除非下一场五分钟内就开
   $('next').hidden=!n;
-  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=T(n.sale_at)-nowMs(),h=`喵！${wait>0?`还有 <b>${left(wait)}</b>就开票啦`:'<b>已经开票啦</b>'}：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`;put('next',h)}}
+  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=till(n),h=`喵！${wait>0?`还有 <b>${left(wait)}</b>就开票啦`:'<b>已经开票啦</b>'}：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`;put('next',h)}}
 let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(onSale).length;if(k!==sold&&sold!=null)hold(draw);else drawNext();sold=k},5e3);
 let orgAll=false;
 function drawOrgs(){

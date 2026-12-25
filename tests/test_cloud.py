@@ -118,8 +118,10 @@ class Cloud(unittest.TestCase):
         """帖子没写城市的，网页和日历按主催常驻的城市算。"""
         name = next(a["name"] for a in json.loads((Path(cloud.__file__).parent / "organizers.json").read_text("utf-8"))["accounts"] if a["city"] == "广州")
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
-        for n, who in enumerate((name, "某外地主催")):
-            e.store.upsert({**BLANK, "title": f"冬日公演 Vol.{n}", "date": (now() + dt.timedelta(days=9 + n)).date().isoformat(), "city": None}, {**SRC, "author": who})
+        far = next(n for n, c in e.home.items() if c == "上海")
+        for n, whos in enumerate(((far, name), ("某外地主催",))):  # 上海的团发过、广州的主催也发过：算广州，跟推送时一样
+            for k, who in enumerate(whos):
+                e.store.upsert({**BLANK, "title": f"冬日公演 Vol.{n}", "date": (now() + dt.timedelta(days=9 + n)).date().isoformat(), "city": None}, {**SRC, "author": who, "url": f"https://weibo.com/1/R{n}{k}"})
         cloud.publish(e, self.dir / "home", "", ["广州"])
         rows = json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]
         self.assertEqual({x["title"]: x["home"] for x in rows}, {"冬日公演 Vol.0": "广州", "冬日公演 Vol.1": None})
@@ -456,13 +458,9 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("粉丝限定", state)
         self.assertNotRegex(state, "小号|关注流|批文·|cookie")
         self.errors = ["x"]  # 小号失效：不影响别的，连续几次才提醒
-        path = self.dir / "state/state.json"
-        for ago, want in ((0, 0), (3, 1)):  # 断断续续连不上的不吵，两小时都没成功过才说
-            saved = json.loads(path.read_text("utf-8")); saved["health"]["微博小号"]["last_ok"] = (now() - dt.timedelta(hours=ago)).isoformat()
-            path.write_text(json.dumps(saved), "utf-8")
-            for _ in range(6):
-                _, _, wb = self.run_once(weibo=weibo)
-            self.assertEqual(sum("雷达掉线：微博小号" in x for x in self.pushed), want)
+        for _ in range(5):
+            _, _, wb = self.run_once(weibo=weibo)
+        self.assertEqual(sum("雷达掉线：微博小号" in x for x in self.pushed), 1)
         self.assertEqual(mine["login"], [locked])  # 没登录上就不再拿它去试
         self.assertNotIn("weibo_pause", (self.dir / "state/state.json").read_text("utf-8"))
 

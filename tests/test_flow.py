@@ -210,6 +210,16 @@ class Flow(unittest.TestCase):
         self.assertEqual({x["title"] for x in e.store.events()}, {"她吃了那朵花 公演", "再登楼 公演"})
         self.assertEqual(len(e.out), 2, e.out)
 
+    def test_announced_then_listed_then_named(self):
+        """先发预告，秀动按正式名字上架，主催再把预告改成正式名字：始终是一场。"""
+        e = eng(); d = D(9); early = f"【一月主催公演 预告】\n日期:{d:%Y年%m月%d日}\n地点:广州SD Livehouse\n预售票:58元"
+        say = lambda text, n: (e.ingest_post(post(text=text, author="眠梦莉丝IDOLworks", id=f"wb:1:{n}", url="https://weibo.com/9/1"), "主催"), e.flush())
+        say(early, 0)
+        e.take_listings([{**ss(400001, "地下偶像 霜降之夜 Vol.3", d.isoformat()), "venue": "SD Livehouse"}], True); e.flush()
+        say(show("霜降之夜 Vol.3", d, city="广州SD Livehouse 南馆"), 1)
+        e.prune()
+        self.assertEqual([x["title"] for x in e.store.events()], ["霜降之夜 Vol.3"])
+
     def test_goods_title_loop(self):
         e = eng(); row = {**BLANK, "title": "某某写真集发售纪念LIVE", "date": D(9).isoformat(), "detail_url": "https://weibo.com/1/a"}
         for i in range(3):

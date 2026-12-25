@@ -236,8 +236,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
-            if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x["price"] < 1000 or x in e["prices"]]) != ev["prices"]:
-                took["prices"] = left  # 「普通票2000积分兑换」曾经认成票价
+            if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x in e["prices"] or not re.search(rf"(?<!\d){x['price']}\s*积分", p["text"])]) != ev["prices"]:
+                took["prices"] = left  # 「普通票2000积分兑换」曾被认成 2000 元
             if "免费" not in e["tags"] and any(x["price"] and "VIP" not in x["name"] for x in took.get("prices") or ev["prices"]):
                 took["tags"] = [t for t in ev.get("tags") or [] if t != "免费"]
             ours = len(posts) == 1 and norm_name(ev["title"]) in norm_name(p["text"])  # 名字本来就是从这条帖子里读的，按新的读法来
@@ -302,7 +302,9 @@ class Engine:
             edited = re.fullmatch(r"wb:\w+:[1-9]\d*", post.get("id") or "")
             was = [x for x in day if x["title"] != e["title"] and not x.get("plan") and (edited and [s["url"] for s in x["sources"]] == [post["url"]] or {s["author"] for s in x["sources"]} == {post["author"]}
                    and not (x.get("start") or x.get("open")) and e["start"] and x.get("venue") and e["venue"] and (hall(x["venue"]) in hall(e["venue"]) or hall(e["venue"]) in hall(x["venue"])))]
-            if alone and len(was) == 1 and not any(same_event(x, e) for x in day):  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
+            same = [x for x in day if same_event(x, e)]  # 这一场早就收过，那预告过的就是同一天的另一场
+            other = bool(was) and any(post["author"] in {s["author"] for s in x["sources"]} or post["url"] not in {s["url"] for s in was[0]["sources"]} for x in same)
+            if alone and len(was) == 1 and was[0] not in same and not other:  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
                 self.store.patch(was[0]["id"], title=e["title"])
                 _, changes, ev = self.store.upsert(e, src, was[0]["id"])
                 state, changes = "updated", [f"演出名：{e['title']}", *changes]
@@ -575,7 +577,7 @@ class Engine:
             self._warned.discard(name)
         else:
             h["fails"] += 1
-            if h["fails"] >= 5 and name not in self._warned and (not h["last_ok"] or now() - dt.datetime.fromisoformat(h["last_ok"]) > dt.timedelta(hours=2)):
+            if h["fails"] >= 5 and name not in self._warned:
                 self._warned.add(name)
                 self.push(f"雷达掉线：{name}", f"连续 {h['fails']} 次失败：{msg}", urgent=True)
 

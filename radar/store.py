@@ -29,6 +29,19 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "开场时间", "venue": "场地", "status": "状态"}
 
 
+def rank(src: dict) -> int:
+    """谁说的更准：主办方自己和秀动，高过转述。"""
+    return 2 if src["kind"] in ("主催", "团体", "秀动") else 1
+
+
+def fits(e: dict, k: str, v: str) -> bool:
+    """团体只写自己几点上台。比开场晚一个多小时的，不是整场的开演时间。"""
+    o, s = (v if k == "open" else e.get("open")), (v if k == "start" else e.get("start"))
+    if k not in ("open", "start") or not o or not s:
+        return True
+    return 0 <= int(s[:2]) * 60 + int(s[3:5]) - int(o[:2]) * 60 - int(o[3:5]) <= 60
+
+
 class Store:
     def __init__(self, path: str):
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
@@ -95,7 +108,11 @@ class Store:
             if not b or a == b:
                 continue
             if a is None and k in ("start", "open", "venue"):
-                old[k] = b  # 补全资料，不算变更
+                if fits(old, k, b):
+                    old[k] = b  # 补全资料，不算变更
+                continue
+            if k in ("start", "open") and src["kind"] in ("主催", "秀动") and max(map(rank, old["sources"])) < 2:
+                old[k] = b  # 主办方和秀动写的时间，比转述的准
                 continue
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
@@ -116,7 +133,7 @@ class Store:
                     changes.append("秀动上架")
         if len(new["lineup"]) > len(old["lineup"]):
             old["lineup"] = new["lineup"]
-        if len(new["prices"]) > len(old["prices"]):
+        if len(new["prices"]) > len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
             old["prices"] = new["prices"]
         # 批文标题常是报批用名，官宣后换成官宣标题
         if kinds == {"获批"} and src["kind"] in ("主催", "团体", "揭示板", "微博"):
@@ -125,6 +142,22 @@ class Store:
         if all(s["url"] != src["url"] for s in old["sources"]):
             old["sources"].append(src)
         return changes
+
+    def absorb(self, a: dict, b: dict) -> dict:
+        """早先分开存的两条其实是同一场：b 并进 a。"""
+        better = max(map(rank, b["sources"])) > max(map(rank, a["sources"]))
+        for k in ("start", "open", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed"):
+            if b.get(k) and (not a.get(k) or better and k in ("start", "open")) and fits(a, k, b[k]):
+                a[k] = b[k]
+        for k in ("lineup", "prices"):
+            a[k] = max(a[k], b[k], key=len)
+        a["tags"] = list(dict.fromkeys([*(a.get("tags") or []), *(b.get("tags") or [])]))
+        have = {s["url"] for s in a["sources"]}
+        a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
+        a["starred"] = bool(a.get("starred") or b.get("starred"))
+        self.patch(a["id"], **{k: v for k, v in a.items() if k not in ("id", "first_seen", "updated")})
+        self.delete(b["id"])
+        return a
 
     def events(self, since: str | None = None) -> list[dict]:
         since = since or now().date().isoformat()

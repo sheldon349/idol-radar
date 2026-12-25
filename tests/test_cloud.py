@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from radar import cloud, sources
+from radar.engine import now
 from radar.store import Store
 from tests.test_engine import DAY, TEXT, post
 
@@ -186,6 +187,33 @@ class Cloud(unittest.TestCase):
         e.prune()
         ev, = e.store.events()
         self.assertEqual((ev["venue"], ev["detail_url"], ev["detailed"], ev["retried"]), (None, "https://weibo.com/1/Rabc", False, True))
+
+    def _engine(self, *rows):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        for i, (row, kind) in enumerate(rows):
+            base = {"title": "x", "day": None, "date": "2099-01-01", "city": "广州", "start": None, "open": None, "venue": None, "prices": [], "lineup": [], "tags": []}
+            with mock.patch("radar.store.same_event", return_value=False):
+                e.store.upsert({**base, **row}, {"kind": kind, "author": f"a{i}", "url": f"https://weibo.com/{i}/R{i}", "at": "", "delay": 0})
+        return e
+
+    def test_same_show_stored_twice_becomes_one(self):
+        e = self._engine(({"title": "冬日公演 Vol.3", "open": "12:30"}, "揭示板"), ({"title": "冬日公演 Vol.3", "start": "13:40", "venue": "MAO"}, "团体"), ({"title": "春日公演 Vol.4"}, "主催"))
+        e.dedupe()
+        a, b = e.store.events()
+        self.assertEqual((a["venue"], a["open"], a["start"], len(a["sources"])), ("MAO", "12:30", None, 2))  # 13:40 是团体自己上台的时间
+        self.assertEqual(b["title"], "春日公演 Vol.4")
+
+    def test_old_shows_are_read_again_with_new_rules(self):
+        e = self._engine(({"title": "19:50", "start": "01:00"}, "主催"), ({"title": "认错的一场"}, "团体"))
+        text = "冬日公演 Vol.3\n时间:2099年1月1日\n地点:MAO Livehouse\n预售票:58元\nOPEN 12:30 START 13:00"
+        wb = mock.Mock()
+        wb.original.side_effect = [{"text": text, "at": now(), "links": []}, {"text": "本周行程\n" + text.replace("1月1日", "1月2日"), "at": now(), "links": []}]
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e, "push") as push:
+            for ev in e.to_reread():
+                e.reread(wb, ev)
+        ev, = e.store.events()
+        self.assertEqual((ev["title"], ev["start"], ev["prices"][0]["price"], e.to_reread()), ("冬日公演 Vol.3", "13:00", 58, []))
+        push.assert_not_called()
 
     def test_cities_with_more_shows_waiting_are_matched_first(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {"last": {"showstart": 9e9, "approvals": 9e9}})

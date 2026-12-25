@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from radar.parser import (extract_links, find_event_dates, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_prices, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -36,6 +36,28 @@ class RealPost(unittest.TestCase):
                 "📍 活动地点\n广州市海珠区南洲路154号侨建大厦1楼\n\n🎫 活动门票\n98元/人\n⏰ 预售时间\n2026.12.18(FRI)19:00")
         e, = parse_post(text, dt.datetime(2026, 12, 17, 20, 0))
         self.assertEqual((e["date"], e["start"], e["venue"], e["city"]), ("2026-12-26", "18:00", "广州市海珠区南洲路154号侨建大厦1楼", "广州"))
+
+    def test_each_day_in_one_post_keeps_its_own_show(self):
+        text = ("【追加公演‼️三场无料入场‼️】\n12月23日 碎夜瑠璃 x 惑星VORTEX Winter Twoman Live\n📍新世界树剧场\nopen 19:00 start 19:30\n"
+                "12月24日 惑星VORTEX ~Winter Special~Oneman Live\n📍聚一场8号馆\nopen 19:30 start 20:00\n2027年1月24日 凉時Uri生诞祭&Rever BANDSET敬請期待")
+        a, b, c = parse_post(text, dt.datetime(2026, 12, 21, 19, 0))
+        self.assertEqual((a["title"], a["start"], a["venue"]), ("碎夜瑠璃 x 惑星VORTEX Winter Twoman Live", "19:30", "新世界树剧场"))
+        self.assertEqual((b["title"], b["start"], b["venue"]), ("惑星VORTEX ~Winter Special~Oneman Live", "20:00", "聚一场8号馆"))
+        self.assertEqual((c["title"], c["date"], c["open"], c["start"]), ("凉時Uri生诞祭&Rever BANDSET", "2027-01-24", None, None))
+
+    def test_dates_of_sales_are_not_shows(self):
+        text = "某某 Live 36.0\n📆2026.12.27(日)14:30\n演出时间:15:00~17:00\n地点:NEO LIVE\n上架时间:2026.12.24 19:30\n下架时间:2026.12.27 00:00"
+        self.assertEqual([(e["date"], e["start"]) for e in parse_post(text, dt.datetime(2026, 12, 24, 12, 0), keep_schedule=True)], [("2026-12-27", "15:00")])
+
+    def test_small_details(self):
+        self.assertEqual([p["price"] for p in find_prices("一般:9.9\nA票:68(含优先入场)\nVIP票:388(团体5寸拍立得)")], [9.9, 68, 388])
+        self.assertEqual(find_prices("预售12.22 20:00 开始"), [])
+        self.assertEqual([clean_venue(v) for v in ("新世界树剧场❗️", "Address: 某路1号", "待通知")], ["新世界树剧场", "某路1号", None])
+        self.assertEqual(find_city("山西省晋中市榆次区龙湖大街998号"), "晋中")
+        self.assertEqual(split_names("TENKI-official (成都)\n初雪:小雪生诞SP\n━━━━\n交通:地铁1号线\nRe:IDOL"), ["TENKI", "初雪", "Re:IDOL"])
+        self.assertEqual([clean_title(t) for t in ("🔥 重磅官宣|@ JAM上海 新年开演!", "GLORY Vol.55-@某某 生日SP", "[MUREBOSHI vol.18]")], ["JAM上海 新年开演!", "GLORY Vol.55", "MUREBOSHI vol.18"])
+        e, = parse_post("心动信号Vol.01\n活动时间:12.26\n预售票:58¥\n检票:12:50\nstart:1:00", dt.datetime(2026, 12, 14, 18, 0))
+        self.assertEqual(e["start"], "13:00")
 
     def test_price_tiers_and_doors(self):
         text = ("AuNova Festival Vol 03上海\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse\n"

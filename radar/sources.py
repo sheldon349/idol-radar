@@ -13,7 +13,7 @@ import urllib.request
 from html.parser import HTMLParser
 from urllib.parse import quote, urlencode, urljoin
 
-from .parser import extract_links, html_to_text
+from .parser import extract_links, html_to_text, num
 from .store import CST
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
@@ -228,13 +228,13 @@ def parse_showstart(html: str) -> list[dict]:
         if not t:
             continue
         addr = re.match(r"\[([^\]]+)\]\s*(.*)", i["addr"])
-        price = re.search(r"(\d+)", i["price"])
+        price = re.search(r"(\d+(?:\.\d+)?)", i["price"])
         artists = re.sub(r"^艺人\s*[:：]\s*", "", i["artist"])
         out.append({
             "id": f"ss:{i['id']}", "url": f"https://www.showstart.com/event/{i['id']}", "title": i["title"],
             "date": f"{t[1]}-{int(t[2]):02d}-{int(t[3]):02d}", "start": f"{int(t[4]):02d}:{t[5]}" if t[4] else None,
             "city": addr[1] if addr else None, "venue": (addr[2] if addr else i["addr"]) or None,
-            "price": int(price[1]) if price else None,
+            "price": num(price[1]) if price else None,
             "lineup": list(dict.fromkeys(x.strip() for x in re.split(r"\s*[/／、,，]\s*", artists) if x.strip())),
         })
     return out

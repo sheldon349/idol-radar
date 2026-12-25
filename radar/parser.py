@@ -928,7 +928,7 @@ def _date_range(s: str) -> list[str]:
 
 
 # 「千禧偶像回忆杀」这类怀旧拼盘、翻唱演唱会，名字里有「偶像」但不是地偶
-_BAND = re.compile(r"少女乐队|音乐番|rock\s*专场|摇滚专场", re.I)  # 乐队演动漫歌的场
+_BAND = re.compile(r"少女乐队|音乐番|rock\s*专场|摇滚专场|(?<![a-z])kuria(?![a-z])", re.I)  # 乐队的场
 _NOT_IDOL = re.compile(_BAND.pattern + r"|回忆杀|致敬|翻唱|华语乐团|金曲|虚拟偶像|love\s*live", re.I)
 # 账号简介像主办方：既说自己做偶像，又说自己是事务所、厂牌、主办
 _ORG_BIO = re.compile(r"(?=.*(?:偶像|地偶|idol))(?=.*(?:事务所|厂牌|主办|主催|制作|剧场|拼盘|运营))", re.I | re.S)
@@ -948,6 +948,13 @@ def is_goods(title: str) -> bool:
 
 def is_band(title: str) -> bool:
     return bool(_BAND.search(title))
+
+
+def is_band_account(author: str, text: str = "") -> bool:
+    """名字里写着乐队，或者给自己打「#某某乐队#」标签的账号。"""
+    me = norm_name(author)
+    tags = re.findall(r"#([^#\n]{2,20}?)[ \t]*(?:乐队|樂隊|バンド|band)#", text, re.I)
+    return bool(re.search(r"乐队|樂隊", author)) or is_band(author) or any(len(n := norm_name(x)) >= 3 and n in me for x in tags)
 
 
 # 团体每周发的行程汇总：标题是「本周行程」，不是场次名

@@ -48,6 +48,17 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(Store._merge(old, {**blank, "start": "15:00"}, org)), 1)  # 时间改了，旧的散场就不算数
         self.assertIsNone(old["end"])
 
+    def test_bands_stay_out(self):
+        e = engine()
+        text = "【霜降之夜】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"
+        self.assertEqual(len(e.ingest_post(post(text=text, author="霜降Frost_official"), "主催")), 1)
+        e.ingest_post(post(text="新歌配信中!\n#霜降Frost乐队#", author="霜降Frost_official"), "主催")  # 自己说是乐队
+        e.prune()
+        self.assertEqual(e.store.events(), [])
+        self.assertEqual(e.ingest_post(post(text=text, author="霜降Frost_official"), "主催"), [])
+        self.assertEqual(len(e.ingest_post(post(text=text + "\n#月蚀誓乐队#", author="眠梦莉丝IDOLworks"), "主催")), 1)  # 请了乐队来的地偶场照收
+        self.assertEqual(e.ingest_post(post(text=text.replace("霜降之夜", "Kuria 同窗会 Vol.2"), author="某账号"), "主催"), [])
+
     def test_calendar_length(self):
         from radar.server import lasts
         for e, n in (({"start": "14:00", "end": "17:20", "lineup": []}, 200), ({"start": "14:00", "lineup": []}, 180), ({"open": "19:30", "lineup": ["a"]}, 120),
@@ -57,17 +68,17 @@ class Pipeline(unittest.TestCase):
     def test_organizer_post_corrects_a_wrong_date_in_the_table(self):
         day = now().date() + dt.timedelta(days=40)
         wrong, d = day - dt.timedelta(days=10), dt.date.isoformat
-        text = ("【Live】\n「Kuria Present - Indigo Session Vol.5」3man Live\n@Kuria_Official × 梅花五\n\n...743:59:59\n\n"
+        text = ("【Live】\n「Astra Present - Indigo Session Vol.5」3man Live\n@Astra_Official × 梅花五\n\n...743:59:59\n\n"
                 f"⏰:{day:%Y/%m/%d}(五) 18:30/19:00\n🎫:78/88\n📌:广州Mao Livehouse 中大二号馆")
         for already in (False, True):
             e = engine()
-            row = {"title": "Kuria Present - Indigo Session Vol.5", "day": None, "date": d(wrong), "open": None, "start": None, "city": "广州", "venue": None,
+            row = {"title": "Astra Present - Indigo Session Vol.5", "day": None, "date": d(wrong), "open": None, "start": None, "city": "广州", "venue": None,
                    "status": None, "sale_at": None, "prices": [], "lineup": [], "tags": [], "ticket_url": None, "ticket_hint": None, "detail_url": "https://weibo.com/1/a"}
             src = {"kind": "揭示板", "author": "板", "url": "https://weibo.com/2/b", "at": now().isoformat(), "delay": 0}
             _, _, ev = e.store.upsert(row, src)
             if already:
                 e.store.upsert({**row, "date": d(day), "detail_url": None}, {**src, "kind": "秀动", "url": "https://www.showstart.com/event/9"})
-            e.ingest_post(post(text=text, author="Kuria_Official"), "主催", silent=True, into=ev["id"])
+            e.ingest_post(post(text=text, author="Astra_Official"), "主催", silent=True, into=ev["id"])
             got, = e.store.events()
             self.assertEqual((got["date"], got["open"], got["start"], got["venue"], [p["price"] for p in got["prices"]]),
                              (d(day), "18:30", "19:00", "广州Mao Livehouse 中大二号馆", [78, 88]))

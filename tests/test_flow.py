@@ -106,9 +106,9 @@ class Flow(unittest.TestCase):
 
     def test_redated_survives_merge(self):
         e = eng(); board = "https://weibo.com/7/板"
-        row = {**BLANK, "title": "Kuria Session Vol.5", "date": D(5).isoformat(), "detail_url": "https://weibo.com/1/a"}
+        row = {**BLANK, "title": "Astra Session Vol.5", "date": D(5).isoformat(), "detail_url": "https://weibo.com/1/a"}
         with mock.patch("radar.store.same_event", return_value=False):
-            e.store.upsert({**BLANK, "title": "Kuria Session Vol.5", "date": D(15).isoformat()}, src("团体", 3))
+            e.store.upsert({**BLANK, "title": "Astra Session Vol.5", "date": D(15).isoformat()}, src("团体", 3))
             b = e.store.upsert(row, src("揭示板", 4))[2]
         e.store.redate(b["id"], D(15).isoformat())
         e.dedupe(); self.assertEqual(len(e.store.events()), 1); e.flush()

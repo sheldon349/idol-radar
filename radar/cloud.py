@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import sources
 from .engine import DEFAULTS, Engine, add_builtin_accounts
-from .parser import norm_name
+from .parser import is_band_account, norm_name
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 
@@ -66,7 +66,7 @@ def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = ""
     have = {a["uid"] for a in w["accounts"] if a["uid"]} | {norm_name(a["name"]) for a in w["accounts"]}
     w["accounts"] += [a for a in saved.get("auto", []) if a["uid"] not in have and norm_name(a["name"]) not in have]
     add_builtin_accounts(cfg)
-    w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop]
+    w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop and not is_band_account(a["name"])]
     apply_settings(cfg, {"cookie": sources.clean_cookie(env.get("WEIBO_COOKIE") or ""), "bark": env.get("BARK") or "",
                          "cities": read_cities(cities_txt) or read_cities(env.get("CITIES") or ""), "groups": words(env.get("GROUPS") or "")})
     return cfg

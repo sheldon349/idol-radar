@@ -18,7 +18,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, idol_score, is_band, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
+from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, idol_score, is_band, is_band_account, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
 from .store import CST, Store, finer, fits, hall, now
 
 log = logging.getLogger("radar")
@@ -175,7 +175,8 @@ class Engine:
                 continue
             text = " ".join([e["title"], *(e.get("hosts") or [])])
             loose = kinds <= {"秀动"} and idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2
-            if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"])):
+            if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"])
+                                                                         or (own := {s["author"] for s in e["sources"] if s["kind"] not in ("揭示板", "秀动", "获批")}) and all(map(self._band, own)) and "揭示板" not in kinds):
                 self.store.delete(e["id"])
                 n += 1
         self.dedupe()
@@ -275,6 +276,8 @@ class Engine:
         """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
         delay = max(0, int((now() - post["at"]).total_seconds()))
         src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay}
+        if kind != "手动" and self._band(post["author"], post["text"]):
+            return []
         found = read_post(post, kind)
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])]
@@ -368,6 +371,12 @@ class Engine:
 
     def _is_board(self, name: str | None) -> bool:
         return bool(name) and any(a["role"] == "揭示板" and a["name"] == name for a in self.cfg["weibo"]["accounts"])
+
+    def _band(self, author: str, text: str = "") -> bool:
+        """乐队的账号。认出来一次就记住，它别的帖子没打标签也算。"""
+        if is_band_account(author, text):
+            self.store.meta(f"band:{norm_name(author)}", "1")
+        return bool(self.store.meta(f"band:{norm_name(author)}"))
 
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""

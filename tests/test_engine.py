@@ -59,6 +59,40 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(e.ingest_post(post(text=text + "\n#月蚀誓乐队#", author="眠梦莉丝IDOLworks"), "主催")), 1)  # 请了乐队来的地偶场照收
         self.assertEqual(e.ingest_post(post(text=text.replace("霜降之夜", "Kuria 同窗会 Vol.2"), author="某账号"), "主催"), [])
 
+    def test_only_her_shows(self):
+        text = "【霜降之夜 地下偶像拼盘】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"
+        for kw in ({"author": "STAR_TOWN星计划"}, {"author": "DreamFlyer偶像事务所"}, {"bio": "广州男子地下偶像团体 持续招募中"}, {"bio": "上海地下偶像男团"},
+                   {"mentions": ["Rooftop_Project", "LEVAN_official", "某某"]}, {"mentions": ["小船Gali_Rooftop", "某某", "某某2"]}, {"text": text + "\n#广州男地偶#"},
+                   {"text": text.replace("粤發Live", "可游米剧场").replace("霜降之夜", "米粒宇宙")}):
+            for kind in ("主催", "团体", "微博", "场地"):
+                e = engine(); e.store.learn_groups(["霜降", "月蚀誓"])
+                self.assertEqual(e.ingest_post(post(**{"text": text, "author": "某主催", "mentions": [], **kw}), kind), [], (kind, kw))
+        for kw in ({"bio": "广州女子地下偶像团体"}, {"bio": ""}, {"mentions": ["霜降_official", "月蚀誓_official", "Rooftop_Project", "某某"]}):
+            e = engine(); e.store.learn_groups(["霜降", "月蚀誓"])
+            self.assertEqual(len(e.ingest_post(post(**{"text": text, "author": "某主催", "mentions": [], **kw}), "微博")), 1, kw)
+
+    def test_her_shows_only_from_listings(self):
+        e = engine(); add_builtin_accounts(e.cfg); e.store.learn_groups(["Rooftop", "KiraNeko", "Cascade"]); e.prune()
+        i = {"id": "ss:1", "url": "https://www.showstart.com/event/1", "date": DAY.isoformat(), "start": "15:00", "city": "北京", "venue": "MASK", "price": 80}
+        for t, names in (("GLORY星际搭车指南 Vol.56", ["Rooftop"]), ("地下偶像拼盘 冬", ["Rooftop", "LEVAN", "KiraNeko"]), ("某某地下偶像拼盘", ["甲", "乙", "丙"]), ("男子地下偶像之夜", ["KiraNeko"])):
+            self.assertIsNone(e.ingest_showstart({**i, "title": t, "lineup": names}, silent=False), t)
+        self.assertEqual(e.sent, [])
+        for n, (t, names) in enumerate((("地下偶像拼盘 夏", ["KiraNeko", "Cascade", "Rooftop"]), ("绮丽偶像日mini Vol.300", []))):
+            self.assertIsNotNone(e.ingest_showstart({**i, "id": f"ss:{n}", "url": f"https://www.showstart.com/event/{n}", "start": f"1{n}:00", "title": t, "lineup": names}, silent=False), t)
+        ev = e.store.events()[0]; e._sleep = lambda s: None
+        with mock.patch.object(sources, "showstart_hosts", return_value=["Glory偶像事务所"]):
+            e._check_hosts(ev, "u")
+        self.assertNotIn(ev["id"], [x["id"] for x in e.store.events()])
+        self.assertEqual([c["name"] for c in e.store.candidates()], [])
+
+    def test_his_line_on_the_board_goes_too(self):
+        e = engine(); wb = mock.Mock(); wb.original.return_value = post(text=TEXT, author="Etherea_Project")
+        line = {"day": None, "date": DAY.isoformat(), "open": None, "start": None, "city": "上海", "venue": None, "prices": [], "lineup": [], "tags": [],
+                "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None, "title": "冬夜拼盘", "detail_url": "https://weibo.com/1/x"}
+        with mock.patch("radar.engine.time.sleep"):
+            e.ingest_roundup([line], post(author="地下偶像相关揭示板"), silent=False, wb=wb)
+        self.assertEqual((e.store.events(), e.sent), ([], []))
+
     def test_calendar_length(self):
         from radar.server import lasts
         for e, n in (({"start": "14:00", "end": "17:20", "lineup": []}, 200), ({"start": "14:00", "lineup": []}, 180), ({"open": "19:30", "lineup": ["a"]}, 120),
@@ -242,7 +276,9 @@ class Coverage(unittest.TestCase):
         e = engine()
         item = {"id": "ss:1", "url": "https://www.showstart.com/event/1", "title": "闪耀偶像日 TiARA FES VOL.24", "date": DAY.isoformat(),
                 "start": "15:00", "city": "太原", "venue": "The Boo", "price": 80, "lineup": []}
-        ev = e.ingest_showstart(item, silent=True)
+        self.assertIsNone(e.ingest_showstart(item, silent=True))  # 名字里只写了「偶像」，看不出是谁办的
+        e.store.learn_groups(["Vitaleet"])
+        ev = e.ingest_showstart({**item, "lineup": ["Vitaleet"]}, silent=True)
         t = f"「闪耀偶像日 TiARA FES VOL.24」\n{DAY:%Y年%m月%d日}\nOPEN 14:30 / START 15:00\n地点:The Boo\n预售 80 现场 100"
         wb = mock.Mock()
         wb.search.return_value = [post(text=t, author="TiARA_Official", uid="70", bio="")]
@@ -276,7 +312,8 @@ class Coverage(unittest.TestCase):
         e = engine()
         plain = f"【某某摇滚乐队巡演】\n{DAY:%Y年%m月%d日}\nOPEN 19:00 / START 20:00\n地点:某某LIVE\n预售 80 现场 100"
         self.assertEqual(e.ingest_post(post(text=plain, author="某场地"), "场地"), [])
-        self.assertEqual(len(e.ingest_post(post(text=plain + "\n地下偶像拼盘", author="某场地"), "场地")), 1)
+        self.assertEqual(e.ingest_post(post(text=plain + "\n地下偶像拼盘", author="某场地"), "场地"), [])  # 没说是谁
+        self.assertEqual(len(e.ingest_post(post(text=plain + "\n地下偶像拼盘 女团专场", author="某场地"), "场地")), 1)
 
     def test_showstart_hosts_are_checked_against_list(self):
         html = ('<a href="/host/list">厂牌</a><div class="title"><i></i>演出主办方</div><div><a href="/host/1"><div class="name" data-v>MOMENTIA</div></a>'
@@ -300,6 +337,7 @@ class Coverage(unittest.TestCase):
 
     def test_prune_removes_old_mistakes_only(self):
         e = engine()
+        add_builtin_accounts(e.cfg)
         base = {"day": None, "date": DAY.isoformat(), "open": None, "start": None, "city": "广州", "venue": None, "prices": [], "lineup": []}
         for i, (title, kind) in enumerate((("千禧偶像回忆杀演唱会", "秀动"), ("某歌手《Idol》巡演", "秀动"), ("绮丽偶像日mini Vol.9", "秀动"),
                                            ("冬夜特别公演", "主催"), ("AKB48 粉丝见面会", "获批"))):

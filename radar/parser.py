@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import datetime as dt
 import html as html_lib
+import json
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 CITIES = (
@@ -971,6 +973,44 @@ def is_overground(*texts: str | None) -> bool:
     return any(_OVERGROUND.search(unicodedata.normalize("NFKC", t or "")) for t in texts)
 
 
+# 只收女地偶。others.json 是核实过的另一个圈子：a 账号全名，n 团名，t 场次系列
+_BOOK = {k: set(v) for k, v in json.loads((Path(__file__).parent / "others.json").read_text("utf-8")).items()}
+_HE = re.compile(r"(?<!女)男(?:子|性)?(?:地下|地偶|偶像|爱豆)|(?:地下|偶像|地偶|组合)\s*男(?:子|团|偶像)|男(?:子|性)(?:组合|团)|男アイドル|メンズ(?:地下|アイドル)|メン地下", re.I)
+_SHE = re.compile(r"女(?:子|性)?(?:地下|地偶|偶像|爱豆|团|组合)|少女|女仆|女アイドル|ガールズ")
+
+
+def _his(name: str) -> bool:
+    """账号全名对得上，或者写成「成员_团名」。"""
+    return norm_name(name) in _BOOK["a"] or any(len(n := norm_name(x)) >= 4 and n in _BOOK["n"] for x in re.split(r"[_\-]", name)[1:])
+
+
+def is_other(author: str = "", bio: str = "", text: str = "", mentions=(), names=(), title: str = "") -> bool:
+    """男地偶的账号、帖子或场次：看账号名单、简介和正文的自称、请的都是谁。"""
+    if norm_name(author) in _BOOK["a"] or any(t in norm_name(title) for t in _BOOK["t"]):
+        return True
+    if _HE.search(bio) and not _SHE.search(bio) or _HE.search(f"{title}\n{text}") and not _SHE.search(f"{title}\n{text}"):
+        return True
+    his, them = sum(map(_his, set(mentions))), sum(norm_name(n) in _BOOK["n"] or _his(n) for n in names)
+    return bool(his) and his * 3 >= len(set(mentions)) or bool(them) and them * 2 >= len(names)
+
+
+def is_hers(text: str, names: list[str], known_groups: set[str], hosts: set[str]) -> bool:
+    """来路不明的场次要有凭据才收：写明是女团，阵容里有认得的团，或者名单上的主催办的。"""
+    hit = sum(norm_name(n) in known_groups for n in names)
+    nt = norm_name(text)
+    return bool(_SHE.search(text)) or bool(hit) and hit * 3 >= len(names) or any(n in nt for h in hosts for n in _own_words(h))
+
+
+def _own_words(name: str) -> list[str]:
+    """账号名里独有的部分：绮丽偶像日KileFestivalCity → 绮丽偶像日、kilefestivalcity。"""
+    n = re.sub(r"(?:偶像)?(?:事务所|团体|企划|计划)", " ", norm_name(clean_group(name)))
+    return [w for w in re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]{4,}|[a-z0-9]{5,}", n) if w > "z" or len(re.sub("house|works|factory", "", _COMMON.sub("", w))) >= 4]
+
+
+def his_names() -> set[str]:
+    return _BOOK["n"]
+
+
 # 明确是地偶的说法，出现就算。单独一个「偶像」「idol」「生诞」歌手和天偶也用，只算半个证据
 _CHIKA = re.compile(r"地下偶像|地偶|地下アイドル|偶像\s*(?:日|祭|拼盘|纪|之夜|派对|party|live|fes)|"
                     r"idol[\s\-·]*(?:live|fes|party|world|in\s|day|night)|生诞祭.{0,12}(?:live|fes|拼盘)|(?:live|fes|拼盘).{0,12}生诞祭", re.I)
@@ -981,7 +1021,7 @@ def idol_score(text: str, names: list[str], known_groups: set[str], organizers: 
     """批文、秀动里混着大量普通演出和天偶，用地偶用语、已知团体名和主催名判断。≥2 视为地偶。"""
     why = []
     score = 0
-    if _NOT_IDOL.search(title or text) or is_overground(title or text):
+    if _NOT_IDOL.search(title or text) or is_overground(title or text) or is_other(names=names, title=text):
         return 0, ["不是地偶"]
     if _CHIKA.search(text):
         score += 2

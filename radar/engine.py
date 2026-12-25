@@ -18,7 +18,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, idol_score, is_band, is_band_account, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
+from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
 from .store import CST, Store, finer, fits, hall, now
 
 log = logging.getLogger("radar")
@@ -144,6 +144,7 @@ class Engine:
         if self.store.meta("rules") != str(PARSER):
             self.store.meta("rules", str(PARSER))
             self.store.meta("rules_at", now().isoformat())  # 这之前看过却没认出演出的帖子，再看一遍
+        self.store.forget_groups(his_names())
         groups, orgs, n = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}, 0
         for e in (all_ := self.store.events()):
             kinds = {s["kind"] for s in e["sources"]}
@@ -174,9 +175,11 @@ class Engine:
                 n += 1
                 continue
             text = " ".join([e["title"], *(e.get("hosts") or [])])
-            loose = kinds <= {"秀动"} and idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2
-            if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"])
-                                                                         or (own := {s["author"] for s in e["sources"] if s["kind"] not in ("揭示板", "秀动", "获批")}) and all(map(self._band, own)) and "揭示板" not in kinds):
+            loose = kinds <= {"秀动"} and (idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2 or not is_hers(text, e["lineup"], groups, self._vetted()))
+            own = {s["author"] for s in e["sources"] if s["kind"] not in ("揭示板", "秀动", "获批")}
+            other = is_other(names=e["lineup"], title=f"{e['title']} {e.get('venue') or ''}") or any(map(is_other, own | set(e.get("hosts") or [])))
+            if not e.get("starred") and "手动" not in kinds and (loose or other or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"])
+                                                                         or "揭示板" not in kinds and bool(own) and all(map(self._band, own))):
                 self.store.delete(e["id"])
                 n += 1
         self.dedupe()
@@ -230,6 +233,9 @@ class Engine:
             raise
         with self.store.lock:  # 取原帖要好几秒，秀动那边可能刚给这一场配上编号，所以重新读一遍
             ev = next((e for e in self.store.events() if e["id"] == ev["id"]), None)
+            if p and ev and self._other(p) and not ev.get("starred"):
+                self.store.delete(ev["id"])
+                return 0
             return self._reread(p, ev, src) if p and ev else 0
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
@@ -276,17 +282,21 @@ class Engine:
         """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
         delay = max(0, int((now() - post["at"]).total_seconds()))
         src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay}
-        if kind != "手动" and self._band(post["author"], post["text"]):
+        if kind != "手动" and (self._band(post["author"], post["text"]) or self._other(post)):
+            if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，原帖打开才知道不收
+                self.store.delete(into)
             return []
         found = read_post(post, kind)
         if kind != "手动":
-            found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])]
+            found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])
+                     and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")]
         if kind == "主催" and not found:
             found = [e for e in parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))
                      if e["date"] >= now().date().isoformat() and not any(covers(x, e) for x in self.store.events(e["date"]))]
         if kind in ("微博", "场地") and not into and not self._is_board(post.get("via")):  # 搜索和场地号里混着普通演出
             groups, orgs = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}
-            found = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2]
+            found = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2
+                     and (self._matches_known(e) or is_hers(f"{post['author']} {post.get('bio', '')} {post['text']}", e["lineup"], groups, self._vetted()))]
         out = []
         target = next((e for e in self.store.events("") if e["id"] == into), None) if into else None
         if target and kind in ("主催", "团体") and len(found) == 1 and found[0]["date"] != target["date"] \
@@ -378,6 +388,13 @@ class Engine:
             self.store.meta(f"band:{norm_name(author)}", "1")
         return bool(self.store.meta(f"band:{norm_name(author)}"))
 
+    @staticmethod
+    def _other(post: dict) -> bool:
+        return is_other(post.get("author", ""), post.get("bio", ""), post["text"], post.get("mentions", ()))
+
+    def _vetted(self) -> set[str]:
+        return {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] in ("主催", "团体")}
+
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""
         accounts = self.cfg["weibo"]["accounts"]
@@ -401,7 +418,7 @@ class Engine:
         n, bid = 0, lambda u: (u or "").split("?")[0].rstrip("/").split("/")[-1]
         links, named = Counter((e["date"], bid(e["detail_url"])) for e in lines), {(e["date"], norm_name(e["title"])) for e in lines}
         for e in lines:
-            if e["date"] < now().date().isoformat() or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"]):
+            if e["date"] < now().date().isoformat() or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"]) or is_other(title=e["title"]):
                 continue
             key = bid(e["detail_url"])  # 这一行链接的原帖早就收过，就是那一场，名字写得不一样也不算新的
             twin = [x["id"] for x in self.store.events(e["date"]) if key and links[e["date"], key] == 1 and x["date"] == e["date"] and any(bid(s["url"]) == key for s in x["sources"])]
@@ -458,7 +475,7 @@ class Engine:
                  "city": doc.get("city") or city or None, "venue": doc.get("venue"), "prices": [],
                  "lineup": [], "tags": [], "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None,
                  "approval": {"doc_no": doc.get("doc_no"), "organizer": doc.get("organizer"), "url": url, "from": src_name}}
-            if score < 2 and not self._matches_known(e):
+            if (score < 2 or not is_hers(text, doc["performers"], self.store.groups(), organizers)) and not self._matches_known(e):
                 continue
             src = {"kind": "获批", "author": src_name, "url": url, "at": now().isoformat(), "delay": 0, "why": why}
             state, changes, ev = self.store.upsert(e, src)
@@ -484,7 +501,9 @@ class Engine:
         return ev
 
     def _is_idol(self, item: dict) -> bool:
-        return not is_goods(item["title"]) and idol_score(item["title"], item["lineup"], self.store.groups(), set())[0] >= 2
+        groups = self.store.groups()
+        return not is_goods(item["title"]) and not is_other(title=f"{item['title']} {item['venue']}") and idol_score(item["title"], item["lineup"], groups, set())[0] >= 2 \
+            and is_hers(item["title"], item["lineup"], groups, self._vetted())
 
     def take_listings(self, items: list[dict], seeded: bool) -> list[tuple[dict, str]]:
         """秀动上架的演出跟已知场次对一遍：对上的配上购票页和编号，没见过的地偶场收进来。返回新配上或新收的。"""
@@ -892,9 +911,11 @@ class Engine:
             log.warning("没读到主办方：%s", ex)
             return
         for h in hosts:
-            if not is_overground(h) and not any(same_org(h, a["name"]) for a in self.cfg["weibo"]["accounts"]):
+            if not is_overground(h) and not is_other(h) and not any(same_org(h, a["name"]) for a in self.cfg["weibo"]["accounts"]):
                 self.store.suggest(h, None)
         self.store.patch(ev["id"], hosts=hosts)
+        if any(map(is_other, hosts)) and not ev.get("starred"):
+            self.store.delete(ev["id"])
 
     def reminder_loop(self) -> None:
         while not self.stop.is_set():

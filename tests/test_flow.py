@@ -16,12 +16,12 @@ D = lambda n: (now() + dt.timedelta(days=n)).date()
 GZ = "广州"
 BLANK = {"title": "x", "day": None, "date": "2099-01-01", "city": GZ, "start": None, "open": None, "venue": None, "prices": [], "lineup": [], "tags": []}
 def src(kind, n=1, author=None): return {"kind": kind, "author": author or f"a{n}", "url": f"https://weibo.com/{n}/R{n}", "at": "", "delay": 0}
-def ss(n, title, date, start="13:00", city=GZ, lineup=()): return {"id": f"ss:{n}", "url": f"https://www.showstart.com/event/{n}", "title": title, "date": date, "start": start, "city": city, "venue": "MAO", "price": 98, "lineup": list(lineup)}
+def ss(n, title, date, start="13:00", city=GZ, lineup=("KiraNeko",)): return {"id": f"ss:{n}", "url": f"https://www.showstart.com/event/{n}", "title": title, "date": date, "start": start, "city": city, "venue": "MAO", "price": 98, "lineup": list(lineup)}
 def eng(saved=None, key="k" * 22):
     e = cloud.CloudEngine(cloud.build_config({"BARK": key}, saved or {}, "", GZ), Store(":memory:"), saved or {})
     e.out = []; e.fail = False
     e.push = lambda t, b="", u="", c="", urgent=False: (["断网"] if e.fail else e.out.append((t, b, u, c)) or [])
-    e.store.meta('told','1'); fl=e.flush
+    e.store.meta('told','1'); e.store.learn_groups(["KiraNeko"]); fl=e.flush
     def end():
         e.catch_up(); fl()
     e.flush=end
@@ -37,7 +37,7 @@ class Flow(unittest.TestCase):
         e = eng()
         a = e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3"}, src("主催", 1))[2]
         with mock.patch("radar.store.same_event", return_value=False):
-            b = e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3", "on_sale": True, "ticket_url": "https://www.showstart.com/event/7"}, {**src("秀动", 2), "url": "https://www.showstart.com/event/7"})[2]
+            b = e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3", "lineup": ["KiraNeko"], "on_sale": True, "ticket_url": "https://www.showstart.com/event/7"}, {**src("秀动", 2), "url": "https://www.showstart.com/event/7"})[2]
         e.notify_event("new", [], b, {"kind": "秀动", "url": "u"})
         e.fail = True; e.flush(); saved = json.loads(json.dumps(e.dump())); self.assertIn(b["id"], [q["id"] for q in saved["queue"]])
         e.fail = False; e.bad = 0; [q.pop('held',None) for q in e.queue]
@@ -117,7 +117,7 @@ class Flow(unittest.TestCase):
 
     def test_showstart_show_recognised_later(self):
         e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
-        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "MIDNIGHT PARTY", day)]): e._poll_showstart_city(GZ)
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "MIDNIGHT PARTY", day, lineup=())]): e._poll_showstart_city(GZ)
         self.assertEqual(e.store.events(), [])
         e.store.learn_groups(["KiraNeko", "Cascade", "StarFairy"])
         with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "MIDNIGHT PARTY", day, lineup=["KiraNeko", "Cascade", "StarFairy"])]): e._poll_showstart_city(GZ)
@@ -460,7 +460,7 @@ class Flow(unittest.TestCase):
         e = eng(); wb = mock.Mock(); wb.full_text.side_effect = lambda p: p; e.store.meta("seeded:uid:9", "1")
         p = {**post(text="【星屑偶像祭】活动详情 ...全文", author="某新主催", uid="9", id="wb:7:0"), "long": True, "at": now() - dt.timedelta(days=5)}
         e._take_posts(wb, [p], "uid:9", e.role_of)
-        wb.full_text.side_effect = lambda q: {**q, "text": show("星屑偶像祭", D(9))}
+        wb.full_text.side_effect = lambda q: {**q, "text": show("星屑偶像祭", D(9), "参演团体:\nKiraNeko\nCascade")}
         e._take_posts(wb, [p], "uid:9", e.role_of)
         self.assertEqual([x["title"] for x in e.store.events()], ["星屑偶像祭"])
 

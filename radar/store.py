@@ -7,7 +7,7 @@ import re
 import sqlite3
 import threading
 
-from .parser import norm_name, same_event
+from .parser import is_other, norm_name, same_event
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -248,6 +248,10 @@ class Store:
             for n in names:
                 self.db.execute("INSERT INTO groups VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET n=n+1", (norm_name(n), n))
 
+    def forget_groups(self, keys: set[str]) -> None:
+        with self.lock, self.db:
+            self.db.executemany("DELETE FROM groups WHERE key=?", [(k,) for k in keys])
+
     def groups(self) -> set[str]:
         with self.lock:
             return {r["key"] for r in self.db.execute("SELECT key FROM groups") if len(r["key"]) >= 2}
@@ -260,4 +264,4 @@ class Store:
 
     def candidates(self) -> list[dict]:
         with self.lock:
-            return [dict(r) for r in self.db.execute("SELECT * FROM candidates ORDER BY n DESC, last DESC LIMIT 60")]
+            return [dict(r) for r in self.db.execute("SELECT * FROM candidates ORDER BY n DESC, last DESC LIMIT 60") if not is_other(r["name"])]

@@ -161,7 +161,7 @@ function card(e){
   const steps=[['官宣',!only(e)],['开票',onSale(e)],['演出',T(e.date+'T23:59:00')<nowMs()]];
   const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${safe(s.url)}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
   const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
-  const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod|Android/.test(navigator.userAgent)?'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss):ss,buy=!sid&&safe(e.ticket_url);
+  const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod/.test(navigator.userAgent)&&safe(e.app)||/iPhone|iPad|iPod|Android/.test(navigator.userAgent)&&'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss)||ss,buy=!sid&&safe(e.ticket_url);
   return `<article class="tk ${e.status==='cancelled'?'off':''}" style="--c:${hue(e.city)}"><div class="stub"><b>${esc(e.city||'城市待定')}</b><span>${esc(e.start||e.open||'')}</span></div><div class="in">
   <div class="top"><h2>${bad?`<span class="tag bad">${bad}</span>`:fresh?'<span class="tag">新</span>':''}${(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('')}${esc(e.title)}${e.day?' '+esc(e.day):''}</h2>
   <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>

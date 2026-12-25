@@ -286,8 +286,11 @@ class Engine:
         if ok:
             self.push(*self.message(state, changes, ev, src), urgent=urgent)
 
-    @staticmethod
-    def message(state: str, changes: list[str], ev: dict, src: dict) -> tuple[str, str, str, str]:
+    def ticket_link(self, ev: dict) -> str | None:
+        sid = sources.showstart_id(ev)
+        return (sid and self.store.meta(f"app:{sid}")) or sources.ticket_link(ev)
+
+    def message(self, state: str, changes: list[str], ev: dict, src: dict) -> tuple[str, str, str, str]:
         """一场演出的推送：标题、正文、点开去哪、长按复制什么（秀动编号）。"""
         d = dt.date.fromisoformat(ev["date"])
         head = "已获批" if state == "new" and src["kind"] == "获批" else "新场次" if state == "new" else changes[0].split("：")[0]
@@ -306,7 +309,7 @@ class Engine:
         sid = sources.showstart_id(ev)
         if sid:
             bits.append(f"秀动编号 {sid}，长按可复制")
-        return title, "\n".join(b for b in bits if b), sources.ticket_link(ev) or src["url"], sid or ""
+        return title, "\n".join(b for b in bits if b), self.ticket_link(ev) or src["url"], sid or ""
 
     def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False) -> list[str]:
         p, errors = self.cfg["push"], []
@@ -344,7 +347,7 @@ class Engine:
                 sid = sources.showstart_id(ev)
                 self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
                           "\n".join(x for x in (ev.get("ticket_hint") or "点开直达", sid and f"秀动编号 {sid}，长按可复制") if x),
-                          sources.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True)
+                          self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True)
 
     # ------------------------------------------------------------ 轮询
 

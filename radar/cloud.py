@@ -88,8 +88,8 @@ class CloudEngine(Engine):
         super().__init__(cfg, store)
         self.scrub = scrubber(cfg)
         self.queue: list[dict] = []  # 等着推送的。存档是公开的，所以存全部、发的时候才按城市筛
-        self.queue_lock = threading.Lock()
-        self.page, self.hold = "", False
+        self.queue_lock, self.app_lock = threading.Lock(), threading.Lock()
+        self.page, self.hold, self.no_app = "", False, False
         book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
         self.home = {norm_name(a["name"]): a["city"] for a in book}  # 主催常驻的城市
         self.uid_city = {a["uid"]: a["city"] for a in book}
@@ -116,6 +116,19 @@ class CloudEngine(Engine):
         with self.queue_lock:
             self.queue.append(q)
 
+    def link_apps(self) -> None:
+        """给有秀动编号的场次备好直接进 App 的链接，每场只取一次。"""
+        with self.app_lock:
+            ids = list(dict.fromkeys(s for e in self.store.events() if (s := sources.showstart_id(e)) and not self.store.meta(f"app:{s}")))[:60]
+            if not ids or self.no_app:
+                return
+            try:
+                for sid, url in sources.app_links(ids).items():
+                    self.store.meta(f"app:{sid}", url)
+            except Exception as e:
+                self.no_app = True  # 这次运行先用官方的打开页，下次再取
+                log.warning("App 直达链接没取到：%s", type(e).__name__)
+
     def flush(self) -> None:
         """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
         if self.hold or not self.cfg["push"]["bark_key"]:
@@ -124,6 +137,7 @@ class CloudEngine(Engine):
             return
         with self.queue_lock:
             batch, self.queue = self.queue, []
+        self.link_apps()
         events = {e["id"]: e for e in self.store.events()}
         ready = [q for q in batch if not self._unsure(events.get(q.get("id")))]
         waiting = [q for q in batch if self._unsure(events.get(q.get("id")))]
@@ -267,7 +281,8 @@ def publish(engine: CloudEngine, out: Path, repo: str) -> None:
     full = public_config(engine.cfg)
     cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
-    events = engine.store.events()
+    engine.link_apps()
+    events = [{**e, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
     (out / "state.json").write_text(json.dumps({
         "now": now().isoformat(), "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics"}, ensure_ascii=False), "utf-8")

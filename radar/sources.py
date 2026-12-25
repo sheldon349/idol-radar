@@ -6,6 +6,7 @@ import gzip
 import html as html_lib
 import json
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -273,8 +274,26 @@ def showstart_id(ev: dict) -> str | None:
     return None
 
 
+def app_links(sids: list[str]) -> dict[str, str]:
+    """直接打开秀动 App 里某一场的链接，和官方「打开秀动APP」按钮生成的一样。同一场每次都相同。"""
+    params = [{"url": f"https://wap.showstart.com/pages/activity/detail/detail?activityId={i}"} for i in sids]
+    dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+    host = "https://wap.showstart.com"
+    _, body = http("https://4v0q.t4m.cn/web/link/init", {"Content-Type": "application/json", "Origin": host, "Referer": host + "/"},
+                   dump({"links": [{"path": "/openapp", "params": dump(p)} for p in params], "title": "秀动"}).encode(), timeout=8)
+    res, out = json.loads(body)["res"], {}
+    if len(res["links"]) != len(sids):
+        raise ValueError("数量对不上")
+    for sid, p, link in zip(sids, params, res["links"]):
+        raw = dump({"params": p, "path": "/openapp"}).encode()
+        enc = subprocess.run(["openssl", "enc", "-aes-128-ecb", "-K", b"moblink.sdk.link".hex(), "-nopad", "-a", "-A"],
+                             input=raw + b"\0" * (-len(raw) % 16), capture_output=True, check=True, timeout=10).stdout.decode().strip()
+        out[sid] = f"{link['targetLink']}?mobDownload={res['download']}&scheme=" + quote(f"{res['iosScheme']}openapp?params={enc}&data=e30=", safe="")
+    return out
+
+
 def ticket_link(ev: dict) -> str | None:
-    """手机上点开买票的链接：秀动官方的「打开秀动APP」页，直接进 App 里的这一场。"""
+    """手机上点开买票的链接：秀动官方的「打开秀动APP」页。直达链接还没取到时用它。"""
     sid = showstart_id(ev)
     if not sid:
         return ev.get("ticket_url")

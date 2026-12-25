@@ -27,8 +27,12 @@ class Cloud(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
-        self.pushed, self.bodies, self.errors, self.copied = [], [], [], []
+        self.pushed, self.bodies, self.errors, self.copied, self.asked = [], [], [], [], []
         self.posts = [post(uid="9020801408")]
+
+    def app_links(self, sids):
+        self.asked.append(sids)
+        return {i: f"https://4v0q.t4m.cn/{i}" for i in sids}
 
     def run_once(self, env=ENV, **fail):
         wb = mock.Mock(logged_in=False)
@@ -45,6 +49,7 @@ class Cloud(unittest.TestCase):
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
+                mock.patch.object(sources, "app_links", side_effect=self.app_links), \
                 mock.patch.object(cloud.CloudEngine, "push", lambda s, t, b="", u="", c="", urgent=False: self.bodies.append((b, u)) or self.copied.append(c) or self.pushed.append(t) or list(self.errors)), \
                 mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)), \
                 mock.patch("radar.engine.time.sleep"), self.assertLogs("radar", logging.INFO) as logs:
@@ -146,7 +151,10 @@ class Cloud(unittest.TestCase):
         self.assertEqual(sorted(self.copied[start:]), ["319008", "319009"])
         body, url = self.bodies[start]
         self.assertIn(self.copied[start], body)
-        self.assertEqual(url, "https://wap.showstart.com/pages/special/openApp?target=https%3A%2F%2Fwap.showstart.com%2Fpages%2Factivity%2Fdetail%2Fdetail%3FactivityId%3D" + self.copied[start])
+        self.assertEqual(url, "https://4v0q.t4m.cn/" + self.copied[start])  # 直接进 App
+        rows = json.loads((self.dir / "site/state.json").read_text("utf-8"))["events"]
+        self.assertEqual({e["app"] for e in rows if e["app"]}, {"https://4v0q.t4m.cn/319008", "https://4v0q.t4m.cn/319009"})
+        self.assertEqual(sorted(sum(self.asked, [])), ["319008", "319009"])  # 每场只取一次
         self.run_once(ANON)
         self.assertEqual(len(self.pushed), start + 2)  # 只响一次
 
@@ -154,6 +162,22 @@ class Cloud(unittest.TestCase):
         self.run_once(ANON)
         ver = json.loads((self.dir / "site/state.json").read_text("utf-8"))["ver"]
         self.assertIn(f'data-ver="{ver}"', (self.dir / "site/index.html").read_text("utf-8"))
+
+    def test_open_app_page_is_used_until_direct_links_arrive(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        ev = {"ticket_url": "https://www.showstart.com/event/7", "sources": []}
+        with mock.patch.object(e.store, "events", return_value=[ev]), mock.patch.object(sources, "app_links", side_effect=OSError) as ask, self.assertLogs("radar"):
+            e.link_apps()
+            e.link_apps()
+        self.assertEqual(ask.call_count, 1)
+        self.assertIn("/openApp?target=", e.ticket_link(ev))
+
+    def test_direct_link_is_the_same_as_the_official_button(self):
+        reply = {"res": {"links": [{"targetLink": "https://4v0q.t4m.cn/51299750164820189184"}], "download": "https://itunes.apple.com/cn/app/id923912459?mt=8", "iosScheme": "ssdk12de8ed9d7f0e"}}
+        with mock.patch.object(sources, "http", return_value=(None, json.dumps(reply).encode())):
+            url = sources.app_links(["319015"])["319015"]
+        self.assertEqual(url, "https://4v0q.t4m.cn/51299750164820189184?mobDownload=https://itunes.apple.com/cn/app/id923912459?mt=8&scheme=ssdk12de8ed9d7f0eopenapp%3Fparams%3D"
+                              "HcyWxI9VRAyc%2F%2FSCu%2BQ%2BfRfutyie0VOI1XczeM2nZTpZWJAGXAfaw9nRKmYk6igiane9av%2FrP0ohoMcr9P2OyKg8DkDKLCL5OUUBjvJezf6Km1EFD7AeWDmfimTS9hmKGyuSSTN4ZjVLQEEW929dAw%3D%3D%26data%3De30%3D")
 
     def test_cities_with_more_shows_waiting_are_matched_first(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {"last": {"showstart": 9e9, "approvals": 9e9}})

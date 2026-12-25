@@ -80,6 +80,7 @@ a{color:var(--pinkt);overflow-wrap:anywhere}
 .ln{display:grid;grid-template-columns:42px 1fr;gap:0 14px;align-items:center;width:100%;min-height:0;padding:6px 16px 6px 8px;border-radius:14px;background:none;text-align:left;-webkit-tap-highlight-color:transparent;touch-action:manipulation}.ln .ph{border-radius:8px}
 .ln p{margin:0 0 5px;font-size:15px;line-height:1.35;font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.ln small{display:block;font-size:13px;line-height:1.35;font-weight:700;color:var(--pinkt)}.ln p svg{width:13px;height:13px;margin-left:5px;vertical-align:-1px;fill:var(--pink)}
 .tr{position:relative;height:14px;border-radius:7px;background:var(--card)}.tr i{position:absolute;inset-block:0;border-radius:7px;background:var(--c)}
+.fan{clip-path:inset(0);isolation:isolate}.fan .ln{pointer-events:none}.fan .ph{transform-origin:50% 125%}.fan .tr i{box-shadow:0 0 0 1.5px var(--card)}
 .ln.off{opacity:.55}.ln.off p{text-decoration:line-through}
 #sheet{position:fixed;inset:0;z-index:5;display:grid;align-items:end;justify-items:center;background:rgb(40 16 48/.45);padding:40px 10px calc(10px + env(safe-area-inset-bottom))}
 .sh{transition:transform .18s ease-out;position:relative;background:var(--bg);border-radius:28px;width:min(560px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:0 12px}
@@ -295,7 +296,24 @@ function weeks(by){
 // 点开一天：点的那格留在原处，节目单露不全就往上带一点
 function turn(d){const f=()=>document.querySelector(`[data-day="${d}"]`),y=f().getBoundingClientRect().top;day=day===d?'':d;drawEvents();const b=f();scrollBy(0,b.getBoundingClientRect().top-y);b.focus({preventScroll:true});
   const p=document.querySelector('.pg');if(!p)return;const over=p.getBoundingClientRect().bottom+12-document.querySelector('nav').getBoundingClientRect().top;
-  if(over>0)scrollBy({top:Math.max(0,Math.min(over,b.getBoundingClientRect().top-40)),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+  const still=matchMedia('(prefers-reduced-motion:reduce)').matches;if(!still)fan(p);
+  if(over>0)scrollBy({top:Math.max(0,Math.min(over,b.getBoundingClientRect().top-40)),behavior:still?'auto':'smooth'})}
+// 同一座城市当天的场次先叠成一摞，时间条落进同一条槽里；停一下再一场场滑开。途中点一下就直接到位
+function fan(p){const L=[...p.querySelectorAll('.ln')],at=[];L.forEach((x,i)=>at.push(i&&x.previousElementSibling===L[i-1]?at[i-1]+1:0));const n=Math.max(...at)+1;if(n<2||!p.animate)return;
+  const R=x=>x.getBoundingClientRect(),P=L.map(x=>x.querySelector('.ph')),B=L.map(x=>x.querySelector('.tr')),W=B.map(x=>x.firstChild.offsetWidth),up=a=>{const y=a.map(x=>R(x).top);return y.map((v,i)=>`translateY(${y[i-at[i]]-v}px)`)},UP=up(P),UB=up(B),
+    step=Math.min(90,400/n),lag=Math.min(45,280/n),hold=120+step*(n-1)+180+360,T=hold+lag*(n-1)+430,all=[],low=R(L[0]).bottom-R(p).top+10,
+    run=(x,...k)=>all.push(x.animate(k.map(([t,s,easing='ease-out'])=>({...s,offset:Math.min(1,t/T),easing})),{duration:T}));
+  const list=$('list');list.style.minHeight=list.offsetHeight+'px';p.classList.add('fan');
+  run(p,[0,{height:'0px'}],[200,{height:low+'px'}],[hold,{height:low+'px'},'ease-in-out'],[T,{height:p.offsetHeight+'px'}]);
+  L.forEach((x,i)=>{const j=at[i],come=120+j*step,go=hold+j*lag,k=Math.min(j,4),soft='cubic-bezier(.3,1.25,.5,1)';
+    const pile=UP[i]+` rotate(${k*6}deg)`,bar=UB[i];P[i].style.zIndex=n-j;B[i].style.zIndex=1+W.filter(w=>w>W[i]).length;
+    run(P[i],[0,{transform:pile+' scale(.8)',opacity:0}],[come,{transform:pile+' scale(.8)',opacity:0}],[come+180,{transform:pile,opacity:1}],[go,{transform:pile,opacity:1},soft],[go+430,{transform:'none',opacity:1}],[T,{transform:'none',opacity:1}]);
+    const c=getComputedStyle(B[i]).backgroundColor,no=j?'transparent':c;
+    run(B[i],[0,{transform:bar,backgroundColor:no}],[go,{transform:bar,backgroundColor:no},soft],[go+430,{transform:'none',backgroundColor:c}],[T,{transform:'none',backgroundColor:c}]);
+    run(B[i].firstChild,[0,{transform:'translateY(-10px)',opacity:0}],[come,{transform:'translateY(-10px)',opacity:0}],[come+180,{transform:'none',opacity:.6}],[go,{transform:'none',opacity:.6}],[go+430,{transform:'none',opacity:1}],[T,{transform:'none',opacity:1}]);
+    run(x.querySelector('p'),[0,{opacity:0}],[go+120,{opacity:0}],[go+430,{opacity:1}],[T,{opacity:1}])});
+  const end=()=>{list.style.minHeight='';p.classList.remove('fan');[...P,...B].forEach(x=>x.style.zIndex='')};
+  all[0].onfinish=end;setTimeout(()=>list.style.minHeight='',T+300);p.addEventListener('pointerdown',()=>all.forEach(a=>a.finish()),{once:true})}
 
 // 点开一场，从下面升上来
 let pick=0;

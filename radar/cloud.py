@@ -1,0 +1,345 @@
+"""GitHub 版：扫几分钟、推送、生成静态网页，然后退出。由 .github/workflows/scan.yml 定时运行。
+
+仓库、网页、运行日志和存档都是公开的。推送链接、Cookie、关注的城市和团体只从环境变量（GitHub Secrets）读，
+不写进任何文件；报错里万一带出来也会抹掉。"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import threading
+import time
+import traceback
+from collections import Counter
+from pathlib import Path
+
+from . import sources
+from .engine import DEFAULTS, Engine, add_builtin_accounts
+from .parser import norm_name
+from .server import WEB, apply_settings, ics, public_config
+from .store import Store, now
+
+log = logging.getLogger("radar")
+KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed")  # 每次都是新机器，这些要接着用
+PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
+REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
+
+
+def words(s: str) -> list[str]:
+    return [w.strip() for w in re.split(r"[,，、\n]+", s or "") if w.strip()]
+
+
+def read_accounts(text: str) -> tuple[list[dict], set[str]]:
+    """accounts.txt：一行一个微博名或主页链接；前面加减号表示不看这个账号；# 后面是备注。"""
+    add, drop = [], set()
+    for line in text.splitlines():
+        line = re.sub(r"(^|\s)#.*", "", line).strip()
+        if not line:
+            continue
+        minus, line = line[0] in "-－", line.lstrip("-－ ").lstrip("@") if line[0] in "-－@" else line
+        m = re.search(r"weibo\.(?:com|cn)/(?:u/|profile/)?(\d{6,})", line) or re.fullmatch(r"(\d{8,})", line)
+        if minus:
+            drop.add(m[1] if m else norm_name(line))
+        else:
+            add.append({"name": m[1] if m else line, "uid": m[1] if m else "", "role": "主催"})
+    return add, drop
+
+
+def read_cities(text: str) -> list[str]:
+    return [re.sub("市$", "", c) for line in text.splitlines() for c in re.split(r"[\s,，、]+", line.split("#")[0]) if c]
+
+
+def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = "") -> dict:
+    cfg = json.loads(json.dumps(DEFAULTS))
+    w = cfg["weibo"]
+    add, drop = read_accounts(accounts_txt)
+    for a in add:
+        a["uid"] = a["uid"] or saved.get("uids", {}).get(a["name"], "")
+    w["accounts"] += add
+    have = {a["uid"] for a in w["accounts"] if a["uid"]} | {norm_name(a["name"]) for a in w["accounts"]}
+    w["accounts"] += [a for a in saved.get("auto", []) if a["uid"] not in have and norm_name(a["name"]) not in have]
+    add_builtin_accounts(cfg)
+    w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop]
+    apply_settings(cfg, {"cookie": sources.clean_cookie(env.get("WEIBO_COOKIE") or ""), "bark": env.get("BARK") or "",
+                         "cities": read_cities(cities_txt) or read_cities(env.get("CITIES") or ""), "groups": words(env.get("GROUPS") or "")})
+    return cfg
+
+
+def scrubber(cfg: dict):
+    c, p = cfg["weibo"]["cookie"], cfg["push"]
+    hide = {c, p["bark_key"], *(v.partition("=")[2] for v in re.split(r";\s*", c))}
+    hide = sorted((h for h in hide if len(h) >= 6), key=len, reverse=True)
+
+    def scrub(s: str) -> str:
+        for h in hide:
+            s = s.replace(h, "***")
+        return s
+    return scrub
+
+
+class CloudEngine(Engine):
+    public = True
+
+    def __init__(self, cfg, store, saved):
+        super().__init__(cfg, store)
+        self.scrub = scrubber(cfg)
+        self.queue: list[dict] = []  # 等着推送的。存档是公开的，所以存全部、发的时候才按城市筛
+        self.queue_lock = threading.Lock()
+        self.page, self.hold = "", False
+        book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
+        self.home = {norm_name(a["name"]): a["city"] for a in book}  # 主催常驻的城市
+        self.uid_city = {a["uid"]: a["city"] for a in book}
+        for k in KEEP:
+            if k in saved:
+                setattr(self, k, saved[k])
+        self.checked = {n: r for n, r in self.checked.items() if f"微博·{n}" in self.health}  # 没有结果的不算看过
+        self._warned = set(saved.get("warned", []))
+        self.delays.extend(saved.get("delays", []))
+        self.last: dict[str, float] = saved.get("last", {})
+        if saved.get("cookie_set") != bool(cfg["weibo"]["cookie"]):
+            self.locked, self.access = {}, {}
+
+    def _mark(self, name, ok, msg="", n=0):
+        super()._mark(name, ok, self.scrub(msg), n)
+
+    def notify_event(self, state, changes, ev, src):
+        self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
+
+    def _notify_loose_status(self, post, status):
+        self._add({"author": post["author"], "text": f"{post['author']}：{' '.join(post['text'].split())[:60]}", "url": post["url"]})
+
+    def _add(self, q: dict) -> None:
+        with self.queue_lock:
+            self.queue.append(q)
+
+    def flush(self) -> None:
+        """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
+        if self.hold or not self.cfg["push"]["bark_key"]:
+            return
+        if not self.queue:
+            return
+        with self.queue_lock:
+            batch, self.queue = self.queue, []
+        events = {e["id"]: e for e in self.store.events()}
+        ready = [q for q in batch if not self._unsure(events.get(q.get("id")))]
+        waiting = [q for q in batch if self._unsure(events.get(q.get("id")))]
+        # 能买票的一场一条，点开就是购票页，长按复制编号；其余的合成一条
+        alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
+        groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in ready if q.get("id") not in alone]]
+        for g in groups:
+            if g and (self.hold or self._send(g, events)):
+                self.hold = True  # 推送服务有问题，这次运行不再反复试，没发出去的留着
+                waiting += g
+        with self.queue_lock:
+            self.queue = waiting + self.queue
+
+    def wants(self, ev: dict) -> tuple[bool, bool]:
+        """只推指定城市时，没写城市的场次看主催常驻在哪。"""
+        ok, hit = super().wants(ev)
+        cities = self.cfg["push"]["cities"]
+        if ok and not hit and cities and not ev.get("city"):
+            ok = any(self.home.get(norm_name(s["author"])) in cities for s in ev["sources"])
+        return ok, hit
+
+    def _unsure(self, ev: dict | None) -> bool:
+        """还不知道在哪个城市。先留着，等别的来源补上城市再决定推不推。"""
+        return bool(ev and self.cfg["push"]["cities"] and not ev.get("city") and not self.wants(ev)[0])
+
+    def _send(self, batch: list[dict], events: dict[int, dict]) -> list[str]:
+        items, loose, cities = {}, [], self.cfg["push"]["cities"]
+        for q in batch:
+            if "text" in q:
+                if not cities or self.home.get(norm_name(q.get("author", ""))) in cities:
+                    loose.append(q)
+            elif (ev := events.get(q["id"])) and self.wants(ev)[0]:
+                old = items.setdefault(q["id"], {**q, "changes": []})  # 同一场又有变动，并成一行
+                old["changes"] += [c for c in q["changes"] if c not in old["changes"]]
+        if not items and not loose:
+            return []
+        if len(items) == 1 and not loose:
+            q, = items.values()
+            ev = events[q["id"]]
+            return self.push(*self.message(q["state"], q["changes"], ev, q), urgent=self.wants(ev)[1] or "秀动上架" in q["changes"])
+        rows = sorted(items.values(), key=lambda q: (not self.wants(events[q["id"]])[1], q["state"] != "new", events[q["id"]]["date"], q["id"]))
+        new = [events[q["id"]] for q in rows if q["state"] == "new"]
+        lines = [self._line(q, events[q["id"]]) for q in rows] + [q["text"] for q in loose]
+        head = "，".join(x for x in (f"{len(new)} 场新演出" if new else "", f"{len(lines) - len(new)} 条变动" if len(lines) > len(new) else "") if x)
+        by = Counter(e["city"] for e in new if e.get("city")).most_common(3)
+        title = head + ("｜" + " ".join(f"{c}{n}" for c, n in by) if by else "")
+        more = [f"还有 {len(lines) - 12} 条，点开看全部"] if len(lines) > 12 else []
+        return self.push(title, "\n".join(lines[:12] + more), self.page, urgent=any(self.wants(events[q["id"]])[1] for q in rows))
+
+    def _line(self, q: dict, ev: dict) -> str:
+        d = ev["date"][5:].lstrip("0").replace("-0", ".").replace("-", ".")
+        title = ev["title"] if len(ev["title"]) <= 26 else ev["title"][:25] + "…"
+        what = "；".join(q["changes"]) if q["state"] != "new" else "已获批" if q["kind"] == "获批" else ""
+        return ("★ " if self.wants(ev)[1] else "") + " ".join(x for x in (d, ev.get("city") or "", title) if x) + (f"（{what}）" if what else "")
+
+    def dump(self) -> dict:
+        acc = self.cfg["weibo"]["accounts"]
+        return {**{k: getattr(self, k) for k in KEEP}, "warned": sorted(self._warned), "delays": list(self.delays), "last": self.last,
+                "cookie_set": bool(self.cfg["weibo"]["cookie"]), "auto": [a for a in acc if a.get("auto")],
+                "uids": {a["name"]: a["uid"] for a in acc if a.get("uid") and not a.get("auto")}}
+
+    def due(self, key: str, every: float) -> bool:
+        return time.time() - self.last.get(key, 0) >= every
+
+    def scan_weibo(self, deadline: float) -> None:
+        if time.time() < self.last.get("weibo_pause", 0):
+            return log.info("微博上次限流了，这次先不看")
+        wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
+        if self.cfg["weibo"]["cookie"]:
+            self.login = sources.Weibo(self.cfg["weibo"]["cookie"])
+            try:
+                why = self.login.why_not_logged_in()
+            except Exception as ex:
+                why = str(ex) or type(ex).__name__
+            self._mark("微博小号", not why, why)
+            if why:
+                self.login = None
+                log.warning("登录没成功：%s", self.scrub(why))
+            self._sleep(self.cfg["weibo"]["gap"])
+            if self.login:
+                if self._guard("微博关注流", lambda: self._poll_feed(wb)):
+                    self.login = None  # 出问题就别再用小号去碰
+                self.flush()
+                self._sleep(self.cfg["weibo"]["gap"])
+        self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
+        jobs = self.weibo_jobs(wb)
+        while time.time() < deadline:  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
+            job = next(jobs, None)
+            if not job:
+                return
+            name, fn = job
+            if not name:
+                continue
+            extra = self._guard(name, fn)
+            self.flush()
+            if extra and re.search("HTTP|登录|访客|验证", self.health[name]["msg"]):
+                self.last["weibo_pause"] = time.time() + extra
+                return log.warning("微博限流，这次先停")
+            self._sleep(self.cfg["weibo"]["gap"])
+
+    def _side(self, name: str, fn) -> None:
+        """跟看微博同时进行的采集：自己有新发现才推，免得把微博那边正要合成一条的拆开。"""
+        got: list[int] = []
+        self._guard(name, lambda: got.append(fn()) or got[0])
+        if got and got[0]:
+            self.flush()
+
+    def scan_others(self) -> None:
+        mine = [c for c in self.cfg["push"]["cities"] if c in sources.AREA]
+        rest = sorted({e["city"] for e in self.store.events() if e.get("city") in sources.AREA} - set(mine))
+        k = self.round_no * 3 % max(1, len(rest))
+        for c in dict.fromkeys(mine + (rest + rest)[k:k + 3]):  # 要推送的城市每次都看，其他城市轮流
+            self._side("秀动·各城市", lambda c=c: self._poll_showstart_city(c))
+            self._sleep(3)
+        if self.due("showstart", self.cfg["showstart"]["interval"]):
+            self.last["showstart"] = time.time()
+            for w in self.cfg["showstart"]["keywords"]:  # 不拿关注的团体去搜：搜索词会留在公开的存档里
+                self._side(f"秀动·{w}", lambda w=w: self._poll_showstart(w))
+                self._sleep(5)
+        if self.due("approvals", self.cfg["approvals"]["interval"]):
+            self.last["approvals"] = time.time()
+            for src in self.cfg["approvals"]["sources"]:
+                self._guard(f"批文·{src['name']}", lambda src=src: self._poll_approvals(src))
+                self._sleep(3)
+
+
+def publish(engine: CloudEngine, out: Path, repo: str) -> None:
+    """生成可以直接放上 GitHub Pages 的网页。"""
+    out.mkdir(parents=True, exist_ok=True)
+    for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
+        shutil.copy(WEB / f, out / f)
+    page = (WEB / "index.html").read_text("utf-8")
+    page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}">', 1)
+    (out / "index.html").write_text(page.replace("<title>", '<meta name="robots" content="noindex"><title>', 1), "utf-8")
+    full = public_config(engine.cfg)
+    cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
+    health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
+    events = engine.store.events()
+    (out / "state.json").write_text(json.dumps({
+        "now": now().isoformat(), "events": events, "health": health, "delay": engine.median_delay(),
+        "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics"}, ensure_ascii=False), "utf-8")
+    (out / "calendar.ics").write_bytes(ics(events).encode())
+
+
+def fingerprint(engine: CloudEngine) -> str:
+    rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="python3 -m radar.cloud")
+    ap.add_argument("--state", default="state")
+    ap.add_argument("--out", default="site")
+    ap.add_argument("--accounts", default="accounts.txt")
+    ap.add_argument("--cities", default="cities.txt")
+    ap.add_argument("--minutes", type=float, default=3.2)  # 连同准备和发布，要在下一次触发（5 分钟）之前跑完
+    a = ap.parse_args()
+    env, state = os.environ, Path(a.state)
+    state.mkdir(parents=True, exist_ok=True)
+    path = state / "state.json"
+    accounts_txt, cities_txt = (Path(p).read_text("utf-8") if Path(p).exists() else "" for p in (a.accounts, a.cities))
+    saved = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    cfg = build_config(env, saved, accounts_txt, cities_txt)
+    store = Store(str(state / "radar.db"))
+    engine = CloudEngine(cfg, store, saved)
+    engine.prefer = {u for u, c in engine.uid_city.items() if c in read_cities(cities_txt)}  # Secrets 里的城市不用来排顺序，存档会露出来
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    def clean(r: logging.LogRecord) -> bool:
+        r.msg, r.args, r.exc_info = engine.scrub(r.getMessage()), (), None
+        return True
+    log.filters = [clean]
+
+    manual = env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and not env.get("AUTO")  # 外部定时也走这个入口，不算手动
+    before = len(store.events())
+    owner, _, name = env.get("GITHUB_REPOSITORY", "").partition("/")
+    page = f"https://{owner.lower()}.github.io/{name}/"
+    engine.page = page + "#new"
+    try:
+        engine.prune()
+        engine.flush()  # 上次没发出去的
+        engine.remind_sales(1800)  # 定时不准，提前量放宽到半小时
+        side = threading.Thread(target=engine.scan_others, daemon=True)
+        side.start()
+        engine.scan_weibo(time.time() + a.minutes * 60)
+        side.join(300)
+        engine.remind_sales(1800)
+        engine.flush()
+        if not cfg["push"]["bark_key"]:
+            engine.queue = []
+        n = len(store.events())
+        key = cfg["push"]["bark_key"]
+        if key and not re.fullmatch(r"[A-Za-z0-9]{16,40}", key):
+            log.warning("BARK 填的内容不像 Bark 链接（取到 %d 个字符，正常是 22 位字母和数字）", len(key))
+        if key and (manual or not saved.get("hello")):
+            saved["hello"] = not engine.push("地偶雷达已接通", f"现在有 {n} 场，以后一有新场次就会发到这里。", page)
+        log.info("看完了：%d 场（之前 %d 场），%d 个来源正常，%d 个出错", n, before,
+                 sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
+        print_ = fingerprint(engine)
+        go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or time.time() - saved.get("published", 0) >= REPUBLISH
+                                             or manual or env.get("GITHUB_EVENT_NAME") == "push")
+        publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""))
+        if go:
+            saved.update(print=print_, published=time.time())
+        if env.get("GITHUB_OUTPUT"):
+            with open(env["GITHUB_OUTPUT"], "a") as f:
+                f.write(f"publish={'true' if go else 'false'}\n")
+    except Exception:
+        log.error("扫描中断\n%s", traceback.format_exc())
+        raise SystemExit(1) from None
+    finally:  # 中途出错也要存：已经推送过的不能下次再推一遍
+        keep = {k: saved[k] for k in ("hello", "print", "published") if k in saved}
+        path.write_text(json.dumps({**engine.dump(), **keep}, ensure_ascii=False, indent=1), "utf-8")
+        store.tidy()
+
+
+if __name__ == "__main__":
+    main()

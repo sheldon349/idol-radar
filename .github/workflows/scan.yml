@@ -1,0 +1,84 @@
+name: 扫描
+on:
+  schedule:
+    - cron: "33 * * * *"
+  workflow_dispatch:
+    inputs:
+      auto:
+        required: false
+        default: ""
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: scan
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: read
+    outputs:
+      publish: ${{ steps.scan.outputs.publish }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: 取回上次的存档
+        id: load
+        run: |
+          mkdir state
+          code=0
+          git ls-remote --exit-code --heads origin state >/dev/null || code=$?
+          if [ "$code" = 0 ]; then
+            git fetch --depth 1 origin state
+            git archive FETCH_HEAD | tar -x -C state
+            test -s state/radar.db
+          elif [ "$code" != 2 ]; then
+            exit 1  # 网络问题。不能当成第一次运行，否则会把存档覆盖掉
+          fi
+      - name: 扫描并推送
+        id: scan
+        env:
+          BARK: ${{ secrets.BARK }}
+          CITIES: ${{ secrets.CITIES }}
+          GROUPS: ${{ secrets.GROUPS }}
+          WEIBO_COOKIE: ${{ secrets.WEIBO_COOKIE }}
+          AUTO: ${{ inputs.auto }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then export PAGES_ON=1
+          else echo "::notice::网页还没开：Settings → Pages → Source 选 GitHub Actions"; fi
+          python3 -m radar.cloud
+      - name: 存档
+        if: ${{ !cancelled() && steps.load.outcome == 'success' }}
+        run: |
+          cd state
+          git init -q -b state
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "存档"
+          for i in 1 2 3 4; do
+            git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" state && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
+      - if: steps.scan.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+          retention-days: 1
+  publish:
+    needs: scan
+    if: needs.scan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

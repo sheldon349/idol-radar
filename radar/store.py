@@ -1,0 +1,179 @@
+"""SQLite 存储：原始来源、合并后的场次、候选主催。"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import sqlite3
+import threading
+
+from .parser import norm_name, same_event
+
+CST = dt.timezone(dt.timedelta(hours=8))
+
+
+def now() -> dt.datetime:
+    """北京时间，不带时区信息。整个程序只用这一种时间。"""
+    return dt.datetime.now(CST).replace(tzinfo=None, microsecond=0)
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY, at TEXT);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, date TEXT, data TEXT, first_seen TEXT, updated TEXT);
+CREATE INDEX IF NOT EXISTS events_date ON events(date);
+CREATE TABLE IF NOT EXISTS groups(key TEXT PRIMARY KEY, name TEXT, n INTEGER);
+CREATE TABLE IF NOT EXISTS candidates(key TEXT PRIMARY KEY, name TEXT, uid TEXT, n INTEGER, last TEXT);
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+"""
+
+WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "开场时间", "venue": "场地", "status": "状态"}
+
+
+class Store:
+    def __init__(self, path: str):
+        self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
+        self.db.row_factory = sqlite3.Row
+        self.lock = threading.RLock()
+        with self.lock, self.db:
+            self.db.executescript(SCHEMA)
+
+    def tidy(self) -> None:
+        """清掉半年前的去重记录并关库，存档不会越滚越大。"""
+        with self.lock:
+            with self.db:
+                self.db.execute("DELETE FROM seen WHERE at<?", ((now() - dt.timedelta(days=180)).isoformat(),))
+            self.db.execute("VACUUM")
+            self.db.close()
+
+    # ---- 去重
+    def is_new(self, sid: str) -> bool:
+        with self.lock, self.db:
+            cur = self.db.execute("INSERT OR IGNORE INTO seen VALUES(?,?)", (sid, now().isoformat()))
+            return cur.rowcount == 1
+
+    def forget(self, sid: str) -> None:
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM seen WHERE id=?", (sid,))
+
+    def meta(self, k: str, v: str | None = None) -> str | None:
+        with self.lock, self.db:
+            if v is not None:
+                self.db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (k, v))
+                return v
+            r = self.db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+            return r["v"] if r else None
+
+    # ---- 场次
+    def upsert(self, e: dict, src: dict, into: int | None = None) -> tuple[str, list[str], dict]:
+        """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
+        stamp = now().isoformat()
+        with self.lock, self.db:
+            for r in self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall():
+                old = json.loads(r["data"])
+                # 同一条微博改了时间或场地，仍是同一场
+                edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"])
+                edited = edited or bool(old.get("redated") and old.get("detail_url") == e.get("detail_url"))
+                if (r["id"] == into) if into else (edited or same_event(old, e)):
+                    changes = self._merge(old, e, src)
+                    self.db.execute("UPDATE events SET data=?, updated=? WHERE id=?",
+                                    (json.dumps(old, ensure_ascii=False), stamp, r["id"]))
+                    return ("updated" if changes else "same"), changes, dict(old, id=r["id"], first_seen=r["first_seen"])
+            data = dict(e, sources=[src], starred=False)
+            cur = self.db.execute("INSERT INTO events(date,data,first_seen,updated) VALUES(?,?,?,?)",
+                                  (e["date"], json.dumps(data, ensure_ascii=False), stamp, stamp))
+            return "new", [], dict(data, id=cur.lastrowid, first_seen=stamp)
+
+    @staticmethod
+    def _merge(old: dict, new: dict, src: dict) -> list[str]:
+        changes = []
+        kinds = {s["kind"] for s in old["sources"]}
+        same_author = src["author"] in {s["author"] for s in old["sources"]}
+        for k, label in WATCHED.items():
+            a, b = old.get(k), new.get(k)
+            if k == "venue" and a and re.search(r"^(?:演出)?(?:地址|地点|场地)$|票务|购票|秀动", a):
+                a = old[k] = None  # 不是场地名
+            if not b or a == b:
+                continue
+            if a is None and k in ("start", "open", "venue"):
+                old[k] = b  # 补全资料，不算变更
+                continue
+            # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
+            if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
+                continue
+            if k == "status" and src["kind"] not in ("主催", "团体", "秀动") and not same_author:
+                continue
+            old[k] = b
+            shown = {"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else b.replace("T", " ")
+            changes.append(f"{label}：{a.replace('T', ' ')} → {shown}" if a and k != "status" else f"{label}：{shown}")
+        for k in ("city", "day", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed", "tags"):
+            if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
+                continue  # 秀动的标题里已经带了 Day1
+            if new.get(k) and not old.get(k):
+                old[k] = new[k]
+                if k == "approval" and "获批" not in kinds:
+                    changes.append("已拿到演出批文")
+                if k == "on_sale":
+                    changes.append("秀动上架")
+        if len(new["lineup"]) > len(old["lineup"]):
+            old["lineup"] = new["lineup"]
+        if len(new["prices"]) > len(old["prices"]):
+            old["prices"] = new["prices"]
+        # 批文标题常是报批用名，官宣后换成官宣标题
+        if kinds == {"获批"} and src["kind"] in ("主催", "团体", "揭示板", "微博"):
+            old["title"] = new["title"]
+            changes.insert(0, "主催已官宣")
+        if all(s["url"] != src["url"] for s in old["sources"]):
+            old["sources"].append(src)
+        return changes
+
+    def events(self, since: str | None = None) -> list[dict]:
+        since = since or now().date().isoformat()
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM events WHERE date>=? ORDER BY date, id", (since,)).fetchall()
+        return [dict(json.loads(r["data"]), id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows]
+
+    def _right_date(self, e: dict) -> str:
+        """总表写错过日期、已经按主催原帖改正的场次，总表再发一遍也不变回去。"""
+        if e.get("detail_url"):
+            for r in self.db.execute("SELECT date, data FROM events WHERE data LIKE '%\"redated\"%'").fetchall():
+                if json.loads(r["data"]).get("detail_url") == e["detail_url"]:
+                    return r["date"]
+        return e["date"]
+
+    def redate(self, eid: int, date: str) -> None:
+        with self.lock, self.db:
+            self.db.execute("UPDATE events SET date=? WHERE id=?", (date, eid))
+        self.patch(eid, date=date, redated=True)
+
+    def patch(self, eid: int, **kw) -> bool:
+        with self.lock, self.db:
+            r = self.db.execute("SELECT data FROM events WHERE id=?", (eid,)).fetchone()
+            if not r:
+                return False
+            self.db.execute("UPDATE events SET data=? WHERE id=?",
+                            (json.dumps(dict(json.loads(r["data"]), **kw), ensure_ascii=False), eid))
+            return True
+
+    def delete(self, eid: int) -> None:
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM events WHERE id=?", (eid,))
+
+    # ---- 团体名册与候选主催：从看到的阵容、转发、@ 里自动积累
+    def learn_groups(self, names: list[str]) -> None:
+        with self.lock, self.db:
+            for n in names:
+                self.db.execute("INSERT INTO groups VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET n=n+1", (norm_name(n), n))
+
+    def groups(self) -> set[str]:
+        with self.lock:
+            return {r["key"] for r in self.db.execute("SELECT key FROM groups") if len(r["key"]) >= 2}
+
+    def suggest(self, name: str, uid: str | None) -> None:
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO candidates VALUES(?,?,?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1, "
+                            "uid=COALESCE(excluded.uid, uid), last=excluded.last",
+                            (norm_name(name), name, uid, now().isoformat()))
+
+    def candidates(self) -> list[dict]:
+        with self.lock:
+            return [dict(r) for r in self.db.execute("SELECT * FROM candidates ORDER BY n DESC, last DESC LIMIT 60")]

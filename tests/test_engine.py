@@ -1,0 +1,386 @@
+import datetime as dt
+import io
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from unittest import mock
+
+from radar import sources
+from radar.__main__ import lan_ips
+from radar.engine import DEFAULTS, Engine, add_builtin_accounts, merge_config, same_org
+from radar.parser import find_city
+from radar.server import apply_settings, ics, make_server, public_config
+from radar.store import Store, now
+from tests.test_parser import NEMULESS
+
+DAY = (now() + dt.timedelta(days=6)).date()
+TEXT = NEMULESS.replace("2026.12.31", DAY.strftime("%Y.%m.%d"))
+
+
+def engine(**over):
+    e = Engine(merge_config(json.loads(json.dumps(DEFAULTS)), over), Store(":memory:"))
+    e.sent = []
+    e.push = lambda title, body, url="", copy="", urgent=False: e.sent.append((title, body, url, urgent)) or []
+    return e
+
+
+def post(text=TEXT, author="眠梦莉丝IDOLworks", secs=40, **kw):
+    return {"id": "wb:1", "bid": "X", "uid": "1", "author": author, "at": now() - dt.timedelta(seconds=secs), "text": text,
+            "links": [], "mentions": ["MOMENTIA", "某新主催"], "long": False,
+            "url": f"https://weibo.com/1/{author}", **kw}
+
+
+class Pipeline(unittest.TestCase):
+    def test_showstart_venue_replaces_a_non_venue(self):
+        old = {"title": "x", "sources": [], "lineup": [], "prices": [], "venue": "票务:秀动(稍后见🍎区)"}
+        new = {"title": "x", "lineup": [], "prices": [], "venue": "MAO"}
+        self.assertEqual(Store._merge(old, new, {"kind": "秀动", "author": "秀动", "url": "u"}), [])
+        self.assertEqual(old["venue"], "MAO")
+
+    def test_organizer_post_corrects_a_wrong_date_in_the_table(self):
+        day = now().date() + dt.timedelta(days=40)
+        wrong, d = day - dt.timedelta(days=10), dt.date.isoformat
+        text = ("【Live】\n「Kuria Present - Indigo Session Vol.5」3man Live\n@Kuria_Official × 梅花五\n\n...743:59:59\n\n"
+                f"⏰:{day:%Y/%m/%d}(五) 18:30/19:00\n🎫:78/88\n📌:广州Mao Livehouse 中大二号馆")
+        for already in (False, True):
+            e = engine()
+            row = {"title": "Kuria Present - Indigo Session Vol.5", "day": None, "date": d(wrong), "open": None, "start": None, "city": "广州", "venue": None,
+                   "status": None, "sale_at": None, "prices": [], "lineup": [], "tags": [], "ticket_url": None, "ticket_hint": None, "detail_url": "https://weibo.com/1/a"}
+            src = {"kind": "揭示板", "author": "板", "url": "https://weibo.com/2/b", "at": now().isoformat(), "delay": 0}
+            _, _, ev = e.store.upsert(row, src)
+            if already:
+                e.store.upsert({**row, "date": d(day), "detail_url": None}, {**src, "kind": "秀动", "url": "https://www.showstart.com/event/9"})
+            e.ingest_post(post(text=text, author="Kuria_Official"), "主催", silent=True, into=ev["id"])
+            got, = e.store.events()
+            self.assertEqual((got["date"], got["open"], got["start"], got["venue"], [p["price"] for p in got["prices"]]),
+                             (d(day), "18:30", "19:00", "广州Mao Livehouse 中大二号馆", [78, 88]))
+            state, _, _ = e.store.upsert(row, {**src, "url": "https://weibo.com/2/c"})  # 总表又发一遍错的日期
+            self.assertEqual((state, len(e.store.events()), e.store.events()[0]["date"]), ("same", 1, d(day)))
+
+    def test_new_event_pushes_once(self):
+        e = engine()
+        e.ingest_post(post(), "主催")
+        e.ingest_post(post(author="路人转发"), "微博")
+        self.assertEqual(len(e.sent), 1)
+        self.assertIn("新场次", e.sent[0][0])
+        self.assertIn("预售票98", e.sent[0][1])
+        self.assertEqual(len(e.store.events()), 1)
+        self.assertEqual(len(e.store.events()[0]["sources"]), 2)
+
+    def test_first_scan_is_silent(self):
+        e = engine()
+        wb = mock.Mock()
+        e._take_posts(wb, [post()], "c", lambda p: "主催")
+        self.assertEqual((e.sent, len(e.store.events())), ([], 1))
+        e._take_posts(wb, [post(), post(text=TEXT.replace("Nemuless IDOL World~暮れ明けDay&Night~", "另一场冬日公演").replace(" / ", "x / z"), id="wb:2")], "c", lambda p: "主催")
+        self.assertEqual(len(e.sent), 1)
+
+    def test_approval_then_announcement(self):
+        e = engine(approvals={"organizer_companies": ["某某文化传播有限公司"]})
+        doc = {"title": "Nemuless IDOL World", "organizer": "某某文化传播有限公司", "venue": "某剧场", "dates": [DAY.isoformat()],
+               "doc_no": "0000", "performers": [], "city": "上海"}
+        e.ingest_approval(doc, "http://gov/1", "上海市文旅局", "上海", silent=False)
+        self.assertTrue(e.sent[0][0].startswith("已获批"))
+        e.ingest_post(post(), "主催")
+        ev, = e.store.events()
+        self.assertTrue(e.sent[1][0].startswith("主催已官宣"))
+        self.assertEqual((ev["title"], len(ev["lineup"]), ev["approval"]["doc_no"]), ("Nemuless IDOL World~暮れ明けDay&Night~", 22, "0000"))
+
+    def test_showstart_first_then_organizer(self):
+        e = engine()
+        item = {"title": "Nemuless IDOL World Day1", "date": DAY.isoformat(), "start": "16:00", "city": "广州", "venue": "MAO", "price": 98,
+                "lineup": ["山海誓约", "青苔法则", "弥漫星云", "SIRIUS"], "url": "https://www.showstart.com/event/319212"}
+        e.store.learn_groups(["山海誓约", "SIRIUS"])
+        e.ingest_showstart(item, False)
+        e.ingest_post(post(), "主催")
+        ev, = e.store.events()
+        self.assertEqual((ev["city"], ev["day"], ev["on_sale"], len(ev["lineup"]), len(ev["prices"])), ("广州", None, True, 22, 3))
+
+    def test_unrelated_approval_ignored(self):
+        e = engine()
+        doc = {"title": "新年交响音乐会", "organizer": "某交响乐团", "venue": "音乐厅", "dates": [DAY.isoformat()], "doc_no": "1", "performers": ["甲"], "city": "上海"}
+        self.assertEqual(e.ingest_approval(doc, "http://gov/2", "上海市文旅局", "上海", False), [])
+
+    def test_change_only_from_trusted_source(self):
+        e = engine()
+        e.ingest_post(post(), "主催")
+        e.ingest_post(post(text=TEXT.replace("16:00", "16:30"), author="路人"), "微博")
+        self.assertEqual(len(e.sent), 1)
+        e.ingest_post(post(text=TEXT.replace("16:00", "16:30")), "主催")
+        self.assertIn("开演时间：16:00 → 16:30", e.sent[1][1])
+
+    def test_loose_cancel_notice(self):
+        e = engine()
+        e.ingest_post(post(text="非常抱歉，本次演出取消，退票方式稍后公布"), "主催")
+        self.assertTrue(e.sent[0][3])
+
+    def test_city_filter_and_favourite(self):
+        t = TEXT + "\n地点：上海 某剧场"
+        e = engine(push={"cities": ["广州"]})
+        e.ingest_post(post(t), "主催")
+        self.assertEqual(e.sent, [])
+        e = engine(push={"cities": ["广州"], "groups": ["kiraneko"]})
+        e.ingest_post(post(t), "主催")
+        self.assertTrue(e.sent[0][3])
+
+    def test_unknown_city_still_pushes(self):
+        e = engine(push={"cities": ["广州"]})
+        e.ingest_post(post(), "主催")
+        self.assertEqual(len(e.sent), 1)
+
+    def test_board_edit_pushes_only_new_line_with_details(self):
+        e = engine()
+        d = f"{DAY.month}/{DAY.day}"
+        def raw(n): return "<br />".join(f'{d} 上海 某演出 Vol.{i} <a href="https://weibo.com/77/{i}">网页链接</a>' for i in range(1, n + 1))
+        def board(n): return post(text="总表", author="地下偶像相关揭示板", uid="7716940453", raw=raw(n), id=f"wb:9:{n}")
+        wb = mock.Mock()
+        e._take_posts(wb, [board(6)], "b", e.role_of)
+        self.assertEqual((e.sent, len(e.store.events())), ([], 6))
+        wb.original.return_value = post(author="新主催A", uid="42", text=f"【某演出 Vol.7】\n{DAY:%Y.%m.%d}\n地点：上海 某馆\nOPEN 13:00 START 13:30\n预售票 66元")
+        with mock.patch("time.sleep"):
+            e._take_posts(wb, [board(7)], "b", e.role_of)
+        self.assertEqual(len(e.sent), 1)
+        self.assertIn("预售票66", e.sent[0][1])
+        self.assertIn({"name": "新主催A", "uid": "42", "role": "主催", "auto": True}, e.cfg["weibo"]["accounts"])
+
+    def test_sale_reminder_once(self):
+        e = engine()
+        e.ingest_post(post(), "主催", silent=True)
+        e.store.patch(1, sale_at=(now() + dt.timedelta(minutes=9)).isoformat(timespec="minutes"))
+        e.remind_sales(); e.remind_sales()
+        self.assertEqual(len(e.sent), 1)
+
+    def test_candidates_learned(self):
+        e = engine()
+        e.ingest_post(post(author="某拼盘主办"), "微博")
+        self.assertEqual({c["name"] for c in e.store.candidates()}, {"某拼盘主办"})
+
+
+class Coverage(unittest.TestCase):
+    """主催名单齐不齐：内置名单、锁住的主页、自动发现、秀动主办方核对。"""
+    ACC = {"name": "MOMENTIA", "uid": "7", "role": "主催"}
+
+    def test_builtin_list_merges_once(self):
+        cfg = merge_config(json.loads(json.dumps(DEFAULTS)), {})
+        n = add_builtin_accounts(cfg)
+        acc = cfg["weibo"]["accounts"]
+        self.assertGreater(n, 80)
+        self.assertEqual(len({a["uid"] for a in acc}), len(acc))
+        acc.pop()
+        self.assertEqual((add_builtin_accounts(cfg), len(acc)), (0, n + 3))
+
+    def test_locked_page_is_not_mistaken_for_no_news(self):
+        wb = sources.Weibo()
+        wb._json = lambda *a, **k: {"cards": [{"card_type": 7, "name": "登录注册后查看更多微博"}]}
+        self.assertRaises(sources.Locked, wb.timeline, "7")
+        wb._json = lambda *a, **k: {"cards": []}
+        self.assertEqual(wb.timeline("7"), [])
+
+    def test_locked_account_falls_back_to_search(self):
+        e = engine(weibo={"gap": 0})
+        wb = mock.Mock(logged_in=False)
+        wb.timeline.side_effect = sources.Locked("锁")
+        wb.search.return_value = [post(uid="7", author="MOMENTIA"), post(uid="8", id="wb:9", author="路人")]
+        self.assertEqual([p["uid"] for p in e._account_posts(wb, self.ACC)], ["7"])
+        self.assertEqual(e.access, {"7": "search"})
+        wb.search.return_value = []
+        e._account_posts(wb, self.ACC)
+        self.assertEqual((e.access["7"], wb.timeline.call_count), ("blind", 1))
+        wb.search.side_effect = lambda w: [post(uid="7", author="MOMENTIA")] if "偶像" in w else []
+        e._account_posts(wb, self.ACC)
+        wb.search.reset_mock()
+        e._account_posts(wb, self.ACC)
+        self.assertEqual((e.access["7"], [c.args[0] for c in wb.search.call_args_list]), ("search", ["MOMENTIA 偶像"]))
+
+    def test_login_unlocks_immediately(self):
+        e = engine(weibo={"gap": 0})
+        e.locked, e.access = {"7": __import__("time").time()}, {"7": "blind"}
+        self.assertTrue(e._connect("SUB=x").logged_in)
+        wb = mock.Mock(logged_in=True)
+        wb.timeline.return_value = [post(uid="7", author="MOMENTIA")]
+        self.assertEqual(len(e._account_posts(wb, self.ACC)), 1)
+        self.assertEqual((e.access["7"], wb.search.called), ("open", False))
+
+    def test_new_organizer_found_by_bio(self):
+        e = engine()
+        names = lambda: [a["name"] for a in e.cfg["weibo"]["accounts"]]
+        e.ingest_post(post(author="某偶像厂牌", uid="77", bio="某地偶像活动主办厂牌"), "微博")
+        self.assertIn("某偶像厂牌", names())
+        e.ingest_post(post(author="路人甲", uid="78", bio="吃饭睡觉"), "微博")
+        self.assertNotIn("路人甲", names())
+        self.assertIn("路人甲", [c["name"] for c in e.store.candidates()])
+
+    def test_trace_finds_organizer_of_showstart_only_event(self):
+        e = engine()
+        item = {"id": "ss:1", "url": "https://www.showstart.com/event/1", "title": "闪耀偶像日 TiARA FES VOL.24", "date": DAY.isoformat(),
+                "start": "15:00", "city": "太原", "venue": "The Boo", "price": 80, "lineup": []}
+        ev = e.ingest_showstart(item, silent=True)
+        t = f"「闪耀偶像日 TiARA FES VOL.24」\n{DAY:%Y年%m月%d日}\nOPEN 14:30 / START 15:00\n地点:The Boo\n预售 80 现场 100"
+        wb = mock.Mock()
+        wb.search.return_value = [post(text=t, author="TiARA_Official", uid="70", bio="")]
+        e._trace(wb, ev)
+        self.assertIn("TiARA_Official", [a["name"] for a in e.cfg["weibo"]["accounts"]])
+        got, = e.store.events()
+        self.assertEqual((got["traced"], len(got["sources"])), (True, 2))
+
+    def test_failed_post_is_retried(self):
+        e = engine()
+        e.store.meta("seeded:c", "1")
+        wb, real = mock.Mock(), e.ingest_post
+        e.ingest_post = mock.Mock(side_effect=RuntimeError("临时故障"))
+        e._take_posts(wb, [post()], "c", lambda p: "主催")
+        self.assertEqual(e.sent, [])
+        e.ingest_post = real
+        e._take_posts(wb, [post()], "c", lambda p: "主催")
+        self.assertEqual(len(e.sent), 1)
+
+    def test_new_board_line_is_pushed_even_if_detail_fails(self):
+        e = engine()
+        wb = mock.Mock()
+        wb.original.side_effect = sources.Blocked("HTTP 432")
+        line = {"day": None, "date": DAY.isoformat(), "open": None, "start": None, "city": "广州", "venue": None, "prices": [], "lineup": [], "tags": [],
+                "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None, "title": "冬夜拼盘", "detail_url": "https://weibo.com/1/x"}
+        with mock.patch("radar.engine.time.sleep"):
+            e.ingest_roundup([line], post(), silent=False, wb=wb)
+        self.assertEqual(len(e.sent), 1)
+
+    def test_search_ignores_ordinary_shows(self):
+        e = engine()
+        plain = f"【某某摇滚乐队巡演】\n{DAY:%Y年%m月%d日}\nOPEN 19:00 / START 20:00\n地点:某某LIVE\n预售 80 现场 100"
+        self.assertEqual(e.ingest_post(post(text=plain, author="某场地"), "场地"), [])
+        self.assertEqual(len(e.ingest_post(post(text=plain + "\n地下偶像拼盘", author="某场地"), "场地")), 1)
+
+    def test_showstart_hosts_are_checked_against_list(self):
+        html = ('<a href="/host/list">厂牌</a><div class="title"><i></i>演出主办方</div><div><a href="/host/1"><div class="name" data-v>MOMENTIA</div></a>'
+                '<a href="/host/2"><div class="name">某家没见过的主办</div></a></div>')
+        self.assertEqual(sources.parse_showstart_hosts(html), ["MOMENTIA", "某家没见过的主办"])
+        e = engine()
+        e._sleep = lambda s: None
+        ev = e.ingest_post(post(), "主催")[0]
+        with mock.patch.object(sources, "showstart_hosts", return_value=["MOMENTIA", "七韵", "某家没见过的主办"]):
+            e._check_hosts(ev, "u")
+        self.assertIn("某家没见过的主办", [c["name"] for c in e.store.candidates()])
+        self.assertFalse({"MOMENTIA", "七韵"} & {c["name"] for c in e.store.candidates()})
+
+    def test_no_48_or_overground_from_any_source(self):
+        e = engine()
+        t = TEXT.replace("Nemuless IDOL World~暮れ明けDay&Night~", "SNH48 GROUP 新年演唱会")
+        for kind in ("主催", "团体", "微博"):
+            self.assertEqual(e.ingest_post(post(text=t), kind), [])
+        self.assertEqual(e.ingest_post(post(author="CGT48-某成员"), "微博"), [])
+        self.assertEqual(e.sent, [])
+
+    def test_prune_removes_old_mistakes_only(self):
+        e = engine()
+        base = {"day": None, "date": DAY.isoformat(), "open": None, "start": None, "city": "广州", "venue": None, "prices": [], "lineup": []}
+        for i, (title, kind) in enumerate((("千禧偶像回忆杀演唱会", "秀动"), ("某歌手《Idol》巡演", "秀动"), ("绮丽偶像日mini Vol.9", "秀动"),
+                                           ("冬夜特别公演", "主催"), ("AKB48 粉丝见面会", "获批"))):
+            e.store.upsert({**base, "title": title}, {"kind": kind, "author": kind, "url": f"u{i}", "at": now().isoformat()})
+        self.assertEqual(e.prune(), 3)
+        self.assertEqual({x["title"] for x in e.store.events()}, {"绮丽偶像日mini Vol.9", "冬夜特别公演"})
+
+    def test_same_org(self):
+        self.assertTrue(same_org("绮丽偶像日KFC", "绮丽偶像日KileFestivalCity"))
+        self.assertFalse(same_org("星极STUDIO", "星辰iDols"))
+
+
+class Sources(unittest.TestCase):
+    def test_weibo_retweet_uses_original(self):
+        orig = {"id": 2, "bid": "B", "created_at": "Wed Dec 23 05:37:00 +0800 2026", "text": "原帖<br />正文",
+                "user": {"id": 9020801408, "screen_name": "眠梦莉丝IDOLworks"}}
+        p, = sources.Weibo("x")._posts([{"id": 1, "text": "转", "user": {"id": 7, "screen_name": "揭示板"}, "retweeted_status": orig}])
+        self.assertEqual((p["author"], p["text"], p["at"]), ("眠梦莉丝IDOLworks", "原帖\n正文", dt.datetime(2026, 12, 23, 5, 37)))
+
+    def test_showstart_list(self):
+        html = ('<a href="/event/291573" class="show-item item"><div class="title">冬日偶像祭</div><div class="artist">艺人：KiraNeko/Seafoam</div>'
+                '<div class="price">价格：<span>¥49起</span></div><div class="time">时间：2026/12/31 16:00</div>'
+                '<div class="addr"><i class="el-icon-location"></i>[上海]某LIVE</div></a>')
+        i, = sources.parse_showstart(html)
+        self.assertEqual((i["date"], i["start"], i["city"], i["venue"], i["price"], i["lineup"]),
+                         ("2026-12-31", "16:00", "上海", "某LIVE", 49, ["KiraNeko", "Seafoam"]))
+
+    def test_approval_links(self):
+        i = "0" * 32
+        html = f'<a href="javascript:void(0)" onclick="show(\'{i}\')">某演出</a><a href="/about">关于</a>'
+        l, = sources.approval_links("http://wsbs.wgj.sh.gov.cn/a/web/welcome/index!toResultNotice.action?flag=1", html, "getDocumentinfobyId")
+        self.assertEqual(l["url"], f"http://wsbs.wgj.sh.gov.cn/a/web/welcome/index!getDocumentinfobyId.action?id={i}")
+
+
+class Web(unittest.TestCase):
+    def setUp(self):
+        self.e = engine(access_key="secret-key", port=0, weibo={"cookie": "SUB=private"}, push={"bark_key": "private"})
+        self.srv = make_server(self.e, lambda: None)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_port}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def call(self, path, data=None, key="secret-key"):
+        req = urllib.request.Request(self.base + path, json.dumps(data).encode() if data is not None else None,
+                                     {"Cookie": f"radar_key={key}", "Content-Type": "application/json"})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req) as r:
+            return r.read().decode()
+
+    def test_requires_key(self):
+        for path, data in (("/api/state", None), ("/calendar.ics?key=bad", None), ("/api/settings", {"cities": []})):
+            with self.assertRaises(urllib.error.HTTPError) as c:
+                self.call(path, data, key="wrong")
+            self.assertEqual(c.exception.code, 401)
+
+    def test_paste_state_and_ics(self):
+        r = json.loads(self.call("/api/paste", {"text": TEXT, "city": "广州"}))
+        self.assertTrue(r["ok"])
+        state = self.call("/api/state")
+        self.assertNotIn("private", state)
+        cal = self.call("/calendar.ics?key=secret-key", key="none")
+        self.assertIn(f"DTSTART:{DAY:%Y%m%d}T080000Z", cal)
+        self.assertTrue(all(len(l.encode()) <= 75 for l in cal.split("\r\n")))
+
+    def test_home_screen_icon_opens_without_login(self):
+        page = self.call("/")
+        path = page.split('rel="manifest" href="')[1].split('"')[0]
+        self.assertEqual(json.loads(self.call("/" + path, key="none"))["start_url"], "/?key=secret-key")
+        self.assertEqual(json.loads(self.call("/manifest.webmanifest", key="none"))["start_url"], "./")  # 没口令的人拿不到口令
+
+    def test_lan_address(self):
+        fake = mock.MagicMock()
+        fake.__enter__.return_value.getsockname.side_effect = [("198.18.0.1", 1), ("10.8.0.2", 1), ("192.168.1.20", 1), ("192.168.1.20", 1), ("59.66.1.2", 1)]
+        with mock.patch("radar.__main__.socket.socket", return_value=fake), \
+                mock.patch("radar.__main__.socket.gethostbyname_ex", side_effect=OSError):
+            self.assertEqual(lan_ips(), ["192.168.1.20", "10.8.0.2", "59.66.1.2"])
+
+    def test_nanjing_road_is_in_shanghai(self):
+        self.assertEqual(find_city("新世界树剧场 (南京西路2-68号)"), "上海")
+        self.assertIsNone(find_city("某剧场（南京东路100号）"))
+        self.assertEqual((find_city("南京 1865 创意园"), find_city("北京路步行街 广州某馆")), ("南京", "广州"))
+        e = engine()
+        base = dict(day=None, date=DAY.isoformat(), open=None, start="19:30", prices=[], tags=[], sale_at=None, ticket_url=None, ticket_hint=None, status=None, lineup=[])
+        src = {"kind": "团体", "author": "4EYEZ_Official", "url": "u1", "at": "", "delay": 0}
+        e.store.upsert({**base, "title": "見えてるか?", "city": "南京", "venue": "新世界树剧场"}, src)
+        e.store.upsert({**base, "title": "見えてるか? 4EYEZ 1st Anniversary One-Man Live", "city": "上海", "venue": None}, {**src, "kind": "揭示板", "url": "u2"})
+        e.store.upsert({**base, "title": "呆素鸡 2027 年卡 · 启航开售", "city": "杭州", "venue": None}, {**src, "kind": "微博", "url": "u3"})
+        self.assertEqual(e.prune(), 2)
+        self.assertEqual([x["city"] for x in e.store.events()], ["上海"])
+
+    def test_bark_link(self):
+        apply_settings(self.e.cfg, {"bark": "https://bark.example.com/abc123/推送内容"})
+        self.assertEqual((self.e.cfg["push"]["bark_server"], self.e.cfg["push"]["bark_key"]), ("https://bark.example.com", "abc123"))
+        for given in ("“https://api.day.app/abc123”", "推送：https://api.day.app/abc123?sound=bell", " https://api.day.app/abc123/\n", "abc123"):
+            apply_settings(self.e.cfg, {"bark": given})
+            self.assertEqual(self.e.cfg["push"]["bark_key"], "abc123", given)
+
+    def test_push_error_says_why_without_the_key(self):
+        e = Engine(merge_config(json.loads(json.dumps(DEFAULTS)), {"push": {"bark_key": "mySecretKey"}}), Store(":memory:"))
+        boom = urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO('{"message":"failed to get device token [mySecretKey]"}'.encode()))
+        with mock.patch("radar.engine.urllib.request.urlopen", side_effect=boom), self.assertLogs("radar") as logs:
+            err, = e.push("t", "b")
+        self.assertIn("failed to get device token [***]", err)
+        self.assertNotIn("mySecretKey", "".join(logs.output) + err)
+
+
+if __name__ == "__main__":
+    unittest.main()

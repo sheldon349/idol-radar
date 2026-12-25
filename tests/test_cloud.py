@@ -1,0 +1,363 @@
+import datetime as dt
+import json
+import logging
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from radar import cloud, sources
+from radar.store import Store
+from tests.test_engine import DAY, TEXT, post
+
+COOKIE, BARK = "SUB=_2AsecretCookieValue; XSRF-TOKEN=abc", "barkSecretKey123"
+ENV = {"BARK": f"https://api.day.app/{BARK}/", "WEIBO_COOKIE": COOKIE, "CITIES": "上海 杭州", "GROUPS": "绝密团体", "PAGES_ON": "1",
+       "GITHUB_REPOSITORY": "someone/idol-radar"}
+
+ANON = {k: v for k, v in ENV.items() if k != "WEIBO_COOKIE"}
+
+
+class Cloud(unittest.TestCase):
+    feed: list = []
+    listed: list = []
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.pushed, self.bodies, self.errors, self.copied = [], [], [], []
+        self.posts = [post(uid="9020801408")]
+
+    def run_once(self, env=ENV, **fail):
+        wb = mock.Mock(logged_in=False)
+        wb.search.return_value = []
+        wb.original.return_value = None
+        wb.why_not_logged_in.return_value = ""
+        wb.following.return_value = []
+        wb.timeline.side_effect = fail.get("timeline") or (lambda uid: [p for p in self.posts if p["uid"] == uid])
+        out = self.dir / "out.txt"
+        out.write_text("")
+        with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), \
+                mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
+                                        "--cities", f"{self.dir}/cities.txt"]), \
+                mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), \
+                mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c]), \
+                mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
+                mock.patch.object(cloud.CloudEngine, "push", lambda s, t, b="", u="", c="", urgent=False: self.bodies.append((b, u)) or self.copied.append(c) or self.pushed.append(t) or list(self.errors)), \
+                mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)), \
+                mock.patch("radar.engine.time.sleep"), self.assertLogs("radar", logging.INFO) as logs:
+            cloud.main()
+        return "\n".join(logs.output), out.read_text(), wb
+
+    @staticmethod
+    def limited(real):  # 只跑一轮，不等到时间用完
+        def jobs(self, wb):
+            for name, fn in real(self, wb):
+                if not name:
+                    return
+                yield name, fn
+        return jobs
+
+    def test_state_carries_over_between_machines(self):
+        self.run_once(ANON)
+        self.assertEqual(self.pushed, ["地偶雷达已接通"])  # 第一次只建档，不拿旧帖刷屏
+        self.posts.append(self.other("另一场冬日公演", 2))
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 2)
+        self.assertIn("新场次", self.pushed[1])
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 2)
+        d = json.loads((self.dir / "site/state.json").read_text("utf-8"))
+        self.assertEqual(len(d["events"]), 2)
+        self.assertEqual(json.loads((self.dir / "state/state.json").read_text("utf-8"))["round_no"], 6)
+
+    def other(self, title, n, **kw):
+        kw = {"city_hint": "上海", **kw}
+        return post(text=TEXT.replace("Nemuless IDOL World~暮れ明けDay&Night~", title).replace(" / ", f"x{n} / z{n}"), id=f"wb:{n}", uid="9020801408", **kw)
+
+    def test_pushes_as_soon_as_found(self):
+        self.run_once(ANON)
+        self.posts += [self.other("冬日公演", 11), self.other("春日公演", 12)]
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 2)  # 同时放出两场，只响一次
+        self.assertTrue(self.pushed[1].startswith("2 场新演出"), self.pushed)
+        body, url = self.bodies[1]
+        self.assertTrue("冬日公演" in body and "春日公演" in body)
+        self.assertEqual(url, "https://someone.github.io/idol-radar/#new")
+        self.posts.append(self.other("夏日公演", 13))
+        self.errors = ["HTTP 500"]
+        self.run_once(ANON)  # 紧接着又有新的，马上推；发失败也不会反复试
+        self.errors = []
+        self.run_once(ANON)
+        self.assertEqual(["夏日公演" in x for x in self.pushed], [False, False, True, True])
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 4)
+
+    def test_push_does_not_wait_for_the_scan_to_end(self):
+        self.run_once(ANON)
+        self.posts.append(self.other("冬日公演", 11))
+        after = []
+        self.run_once(ANON, timeline=lambda uid: (after.append((uid, len(self.pushed))), [p for p in self.posts if p["uid"] == uid])[1])
+        self.assertEqual(after[-1][1], 2)  # 看后面的账号时，前面发现的已经推出去了
+
+    def test_push_respects_cities(self):
+        env = {**ANON, "CITIES": "哈尔滨", "GROUPS": ""}
+        self.run_once(env)
+        self.posts += [self.other("冬日公演", 11, city_hint="上海"), self.other("春日公演", 12, city_hint="广州")]
+        self.run_once(env)
+        self.assertEqual(self.pushed, ["地偶雷达已接通"])
+        self.posts += [self.other("夏日公演", 13, city_hint="哈尔滨"), self.other("秋日公演", 14, city_hint="上海")]
+        self.run_once(env)
+        self.assertEqual(len(self.pushed), 2)
+        self.assertIn("夏日公演", self.pushed[1])  # 只有一场时，标题直接写演出
+
+    def test_only_guangzhou(self):
+        (self.dir / "cities.txt").write_text("# 说明\n广州市\n", "utf-8")
+        self.run_once(ANON)
+        nowhere = {"uid": "9020801408", "author": "某外地主催"}
+        self.posts += [self.other("冬日公演", 11, city_hint="上海"), self.other("春日公演", 12, city_hint="广州")]
+        self.run_once(ANON)  # Secrets 里写着上海，以 cities.txt 为准
+        self.assertEqual((len(self.pushed), "春日公演" in self.pushed[1]), (2, True), self.pushed)
+        self.posts.append({**self.other("夏日公演", 13, city_hint=None), **nowhere})
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 2)  # 不知道在哪，先不推
+        self.posts.append({**self.other("夏日公演", 13, city_hint="广州"), **nowhere, "id": "wb:14", "url": "https://weibo.com/2/x"})
+        self.run_once(ANON)
+        self.assertEqual((len(self.pushed), "夏日公演" in self.pushed[2]), (3, True))  # 认出是广州，补推
+        self.posts.append(self.other("秋日公演", 15, city_hint=None))
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), 4)  # 没写城市，但主催眠梦莉丝在广州
+
+    def test_showstart_listing_is_pushed_with_link_and_number(self):
+        (self.dir / "cities.txt").write_text("广州")
+        self.run_once(ANON)
+        two = [self.other("冬日公演", 41, city_hint="广州"), self.other("春日公演", 42, city_hint="广州")]
+        self.posts += two
+        self.run_once(ANON)
+        start = len(self.pushed)
+        ev = {e["title"]: e for e in Store(str(self.dir / "state/radar.db")).events()}
+        item = lambda n, title: {"id": f"ss:{n}", "url": f"https://www.showstart.com/event/{n}", "title": title, "date": ev[title]["date"],
+                                 "start": ev[title]["start"], "city": "广州", "venue": "MAO", "price": 98, "lineup": []}
+        self.listed = [item(319008, "冬日公演"), item(319009, "春日公演"), {**item(5, "冬日公演"), "title": "交响音乐会", "id": "ss:5", "url": "https://www.showstart.com/event/5"}]
+        self.run_once(ANON)
+        self.assertEqual(sorted(t.split("｜")[0] for t in self.pushed[start:]), ["秀动上架"] * 2)  # 一场一条
+        self.assertEqual(sorted(self.copied[start:]), ["319008", "319009"])
+        body, url = self.bodies[start]
+        self.assertIn(self.copied[start], body)
+        self.assertEqual(url, "https://wap.showstart.com/pages/activity/detail/detail?activityId=" + self.copied[start])
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), start + 2)  # 只响一次
+
+    def test_unsent_pushes_are_kept_without_repeats(self):
+        (self.dir / "cities.txt").write_text("广州")
+        self.run_once(ANON)
+        self.posts += [self.other("冬日公演", 41, city_hint="广州")]
+        self.run_once(ANON)
+        ev = Store(str(self.dir / "state/radar.db")).events()[-1]
+        self.listed = [{"id": "ss:7", "url": "https://www.showstart.com/event/7", "title": "冬日公演", "date": ev["date"], "start": ev["start"],
+                        "city": "广州", "venue": None, "price": None, "lineup": []}]
+        n, self.errors = len(self.pushed), ["断网"]
+        self.run_once(ANON)
+        self.errors = []
+        self.listed = []
+        self.run_once(ANON)
+        self.assertEqual([t.split("｜")[0] for t in self.pushed[n:]], ["秀动上架"] * 2)  # 第一次没发出去，下次补发
+        self.run_once(ANON)
+        self.assertEqual(len(self.pushed), n + 2)
+
+    def test_followed_accounts_come_from_the_feed(self):
+        old = self.other("旧公演", 30); old["at"] -= dt.timedelta(days=2)
+        polled = []
+        wb = mock.Mock()
+        wb.search.return_value, wb.original.return_value, wb.why_not_logged_in.return_value = [], None, ""
+        wb.timeline.side_effect = lambda uid: polled.append(uid) or []
+        saved, store = {}, Store(":memory:")
+
+        def scan(feed):
+            nonlocal saved
+            polled.clear()
+            wb.following.side_effect = feed if isinstance(feed, Exception) else None
+            wb.following.return_value = feed
+            e = cloud.CloudEngine(cloud.build_config({"WEIBO_COOKIE": "SUB=x", "BARK": "k"}, saved, "", "广州"), store, saved)
+            with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), \
+                    mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)), \
+                    mock.patch.object(e, "push", side_effect=lambda t, *a, **k: self.pushed.append(t) or []):
+                wb.logged_in = False
+                e.scan_weibo(time.time() + 60)
+            saved = json.loads(json.dumps(e.dump()))
+            return e
+        me = old["uid"]
+        scan([old])
+        self.assertIn(me, polled)  # 第一次读，还不能确定接得上
+        stranger = {**self.other("私人关注的演出", 31), "uid": "1", "author": "路人"}
+        hidden = self.other("粉丝限定公演", 32, public=False)
+        e = scan([self.other("元旦公演", 33), stranger, hidden, old])
+        self.assertNotIn(me, polled)  # 关注流里有，就不去主页了
+        self.assertEqual([t["title"] for t in store.events() if "公演" in t["title"] or "演出" in t["title"]].count("元旦公演"), 1)
+        everything = json.dumps([saved, store.events()], ensure_ascii=False)
+        self.assertNotIn("路人", everything)
+        self.assertNotIn("私人关注", everything)
+        self.assertNotIn("粉丝限定", everything)
+        saved["last"]["feed"] -= 86400 * 5
+        scan([self.other("二月公演", 34)])
+        self.assertIn(me, polled)  # 中间断了一段，照常去看主页
+        scan(sources.Blocked("需要登录或登录已失效"))
+        self.assertIn(me, polled)  # 关注流读不到，也照常去看
+        self.assertNotIn("weibo_pause", saved["last"])
+
+    def test_details_are_filled_before_time_runs_out(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        evs = [{"id": i, "city": c, "date": d, "detail_url": "u", "sources": []} for i, c, d in
+               ((1, "上海", "2099-01-01"), (2, "广州", "2099-01-09"), (3, "广州", "2099-01-05"))]
+        got = []
+        with mock.patch.object(e.store, "events", return_value=evs), mock.patch.object(e, "fill_detail", side_effect=lambda wb, ev: got.append(ev["id"])):
+            names = []
+            for name, fn in e.weibo_jobs(mock.Mock(logged_in=False)):
+                if not name:
+                    break
+                names.append(name)
+                if name == "补全详情":
+                    fn()
+        self.assertEqual(got, [3, 2])  # 先补要推送的城市，近的在前
+        self.assertLess(names.index("补全详情"), len(names) - 6)
+
+    def test_running_out_of_time_never_skips_an_account(self):
+        saved, polled = {}, set()
+        wb = mock.Mock(logged_in=False)
+        wb.search.return_value, wb.original.return_value = [], None
+        wb.timeline.side_effect = lambda uid: polled.add(uid) or []
+        for _ in range(30):
+            e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), saved)
+            clock = iter(range(10**9, 10**9 + 10_000))
+            with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), \
+                    mock.patch.object(e, "_guard", side_effect=lambda n, fn: (fn(), e._mark(n, True), 0)[2]), \
+                    mock.patch.object(cloud.time, "time", side_effect=lambda: next(clock)):
+                e.scan_weibo(10**9 + 25)  # 每次都在看账号的途中到点
+            saved = e.dump()
+            uids = {a["name"]: a["uid"] for a in e.cfg["weibo"]["accounts"]}
+            self.assertEqual([n for n in saved["checked"] if uids[n] not in polled], [])
+        self.assertGreater(len(polled), 60)
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {"checked": {"甲": 3, "乙": 3}, "health": {"微博·甲": {"ok": True}}})
+        self.assertEqual(e.checked, {"甲": 3})  # 以前记错的，重新看
+
+    def test_chosen_city_is_checked_more_often(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        e.prefer = {u for u, c in e.uid_city.items() if c == "广州"}
+        wb, seen = mock.Mock(logged_in=False), []
+        for name, _ in e.weibo_jobs(wb):
+            if e.round_no >= 60:
+                break
+            if name and name.startswith("微博·"):
+                seen.append(name[3:])
+        times = {a["name"]: seen.count(a["name"]) for a in e.cfg["weibo"]["accounts"] if a.get("auto")}
+        gz = [n for a, n in times.items() if e.home[cloud.norm_name(a)] == "广州"]
+        rest = [n for a, n in times.items() if e.home[cloud.norm_name(a)] != "广州"]
+        self.assertGreater(min(gz), 1.5 * max(rest))
+        self.assertGreaterEqual(min(rest), 2)  # 别的城市也没被饿着
+
+    def test_nothing_private_reaches_public_files(self):
+        boom = RuntimeError(f"Invalid header value {COOKIE} {BARK} _2AsecretCookieValue")
+        logs, _, _ = self.run_once(timeline=lambda uid: (_ for _ in ()).throw(boom))
+        text = logs.replace("radar", "")
+        for f in self.dir.rglob("*"):
+            if f.is_file():
+                text += f.read_bytes().decode("utf-8", "ignore")
+        self.assertIn("Invalid header value", text)
+        for secret in ("_2AsecretCookieValue", BARK, "绝密团体", "杭州\"]"):
+            self.assertNotIn(secret, text)
+
+    def test_crash_is_scrubbed_and_state_kept(self):
+        with mock.patch.object(cloud, "publish", side_effect=RuntimeError(COOKIE)), self.assertRaises(SystemExit) as stop, \
+                self.assertLogs("radar", logging.ERROR) as logs:
+            self.run_once()
+        self.assertEqual(stop.exception.code, 1)
+        self.assertNotIn("_2AsecretCookieValue", "".join(logs.output))
+        self.assertGreater(json.loads((self.dir / "state/state.json").read_text("utf-8"))["round_no"], 0)
+
+    def test_alt_account_only_reads_locked_pages(self):
+        locked = "9020801408"
+        mine = {"login": [], "visitor": []}
+        good = [post(uid=locked), self.other("粉丝限定", 21, public=False)]
+
+        def weibo(cookie=""):
+            who = "login" if cookie else "visitor"
+            wb = mock.Mock(logged_in=bool(cookie))
+            wb.search.return_value, wb.original.return_value = [], None
+            wb.why_not_logged_in.return_value = "复制 Cookie 时还没登录" if self.errors == ["x"] else ""
+
+            def timeline(uid):
+                mine[who].append(uid)
+                if who == "visitor" and uid == locked:
+                    raise sources.Locked("要登录")
+                return good if uid == locked else []
+            wb.timeline.side_effect = timeline
+            wb.following.side_effect = lambda: self.feed if cookie else self.fail("没登录不该读关注流")
+            return wb
+        self.run_once(weibo=weibo)
+        self.assertEqual(mine["login"], [locked])
+        self.assertGreater(len(set(mine["visitor"])), 8)
+        state = (self.dir / "site/state.json").read_text("utf-8")
+        self.assertIn("Nemuless", state)
+        self.assertNotIn("粉丝限定", state)
+        self.assertNotRegex(state, "小号|关注流|批文·|cookie")
+        self.errors = ["x"]  # 小号失效：不影响别的，连续几次才提醒
+        for _ in range(5):
+            _, _, wb = self.run_once(weibo=weibo)
+        self.assertEqual(sum("雷达掉线：微博小号" in x for x in self.pushed), 1)
+        self.assertEqual(mine["login"], [locked])  # 没登录上就不再拿它去试
+        self.assertNotIn("weibo_pause", (self.dir / "state/state.json").read_text("utf-8"))
+
+    def test_publish_only_when_needed(self):
+        self.assertIn("publish=true", self.run_once()[1])
+        self.assertIn("publish=false", self.run_once()[1])
+        self.assertIn("publish=true", self.run_once({**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch"})[1])
+        self.assertIn("publish=false", self.run_once({**ENV, "PAGES_ON": ""})[1])
+        self.assertEqual(self.pushed.count("地偶雷达已接通"), 2)  # 手动运行时再报一次平安
+        self.assertIn("publish=false", self.run_once({**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch", "AUTO": "1"})[1])
+        self.assertEqual(self.pushed.count("地偶雷达已接通"), 2)  # 外部定时每 5 分钟来一次，不能每次都响
+
+    def test_rate_limit_backs_off_next_run(self):
+        self.run_once(timeline=lambda uid: (_ for _ in ()).throw(sources.Blocked("HTTP 432")))
+        _, _, wb = self.run_once()
+        self.assertFalse(wb.timeline.called)
+
+    def test_rotation_continues(self):
+        seen = [{c.args[0] for c in self.run_once(ANON)[2].timeline.call_args_list} for _ in range(2)]
+        self.assertGreaterEqual(len(seen[0] | seen[1]), 3 + 16)
+
+    def test_cookie_formats(self):
+        want = "SUB=_2A25a; MLOGIN=1; XSRF-TOKEN=ab-c="
+        for raw in (want, "Cookie: " + want, "cookie:\n" + want, want.replace("; ", ";\n"), f"“{want}”"[1:-1] + ";",
+                    f"curl 'https://m.weibo.cn/api/config' -H 'accept: */*' -b '{want}' -H 'mweibo-pwa: 1'",
+                    f"curl 'https://m.weibo.cn/api/config' -H 'cookie: {want}' -H 'mweibo-pwa: 1'",
+                    'curl ^"https://m.weibo.cn/api/config^" ^\n  -H ^"accept: */*^" ^\n  -b ^"' + want + '^" ^\n  -H ^"mweibo-pwa: 1^"',
+                    '$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession\n' + "\n".join(
+                        '$session.Cookies.Add((New-Object System.Net.Cookie("%s", "%s", "/", ".weibo.cn")))' % tuple(p.split("=", 1)) for p in want.split("; "))):
+            self.assertEqual(sources.clean_cookie(raw), want, raw)
+        self.assertEqual(sources.clean_cookie("  "), "")
+
+    def test_login_check_says_what_is_wrong(self):
+        def check(cookie, login=False):
+            w = sources.Weibo(cookie)
+            with mock.patch.object(w, "_json", return_value={"login": login}):
+                return w.why_not_logged_in()
+        self.assertEqual(check("SUB=a; MLOGIN=1", True), "")
+        self.assertIn("没有 SUB", check("_T_WM=1; MLOGIN=1"))
+        self.assertIn("还没登录", check("SUB=a; MLOGIN=0"))
+        self.assertIn("m.weibo.cn", check("SUB=a; SCF=b"))
+        self.assertIn("已经不认了", check("SUB=a; MLOGIN=1"))
+
+    def test_accounts_file(self):
+        (self.dir / "accounts.txt").write_text("# 说明\n新主催 # 备注\nhttps://weibo.com/u/1234567890\n@某团\n-MOMENTIA\n", "utf-8")
+        cfg = cloud.build_config({}, {"uids": {"新主催": "42"}, "auto": [{"name": "自动的", "uid": "77", "role": "主催", "auto": True}]},
+                                 (self.dir / "accounts.txt").read_text("utf-8"))
+        acc = {a["name"]: a["uid"] for a in cfg["weibo"]["accounts"]}
+        self.assertEqual((acc["新主催"], acc["1234567890"], acc["某团"], acc["自动的"]), ("42", "1234567890", "", "77"))
+        self.assertNotIn("MOMENTIA", acc)
+        self.assertGreater(len(acc), 90)
+
+
+if __name__ == "__main__":
+    unittest.main()

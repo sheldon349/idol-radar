@@ -1,0 +1,623 @@
+"""调度：轮询各源 → 解析 → 合并 → 推送。"""
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import json
+import logging
+import random
+import re
+import statistics
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.request
+from collections import deque
+
+from pathlib import Path
+
+from . import sources
+from .parser import clean_group, find_status, idol_score, is_goods, is_organizer_bio, is_overground, norm_name, parse_approval, parse_post, parse_roundup, same_event, venue_city
+from .store import Store, now
+
+log = logging.getLogger("radar")
+
+ROLES = ("主催", "揭示板", "团体", "场地")
+MAX_ACCOUNTS = 500
+
+# 专门用来发现新主催的搜索词，每轮换一个。前几个是实测最容易搜出新账号的
+DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料"] + [
+    f"{c} 地下偶像 拼盘" for c in "上海 北京 广州 深圳 成都 重庆 武汉 长沙 杭州 南京 西安 郑州 天津 沈阳 长春 哈尔滨 大连 "
+    "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
+
+DEFAULTS = {
+    "host": "127.0.0.1", "port": 8787, "access_key": "",
+    "weibo": {
+        "cookie": "",
+        "interval": 60,      # 有 Cookie：关注流多久看一次（秒）
+        "gap": 8,            # 任意两次微博请求的最小间隔（秒）
+        "accounts": [
+            {"name": "地下偶像相关揭示板", "uid": "7716940453", "role": "揭示板"},
+            {"name": "眠梦莉丝IDOLworks", "uid": "9020801408", "role": "主催"},
+            {"name": "MOMENTIA", "uid": "7848449494", "role": "主催"},
+            {"name": "七韵IdolProductions", "uid": "9005908525", "role": "主催"},
+        ],
+        "auto_follow": True,  # 揭示板提到的主催自动加入名单
+        "keywords": ["live演出情报", "偶像 OPEN START 参演团体", "地下偶像 预售票"],
+    },
+    "approvals": {
+        "interval": 1800,
+        "sources": [
+            {"name": "上海市文旅局", "city": "上海", "match": "getDocumentinfobyId",
+             "url": "http://wsbs.wgj.sh.gov.cn/shwgj_ywtb/core/web/welcome/index!toResultNotice.action?flag=1"},
+            {"name": "广东省文旅厅", "city": "", "match": "营业性演出准予许可",
+             "url": "https://whly.gd.gov.cn/audit_newspjggg/index.html"},
+        ],
+        # 主催报批时用的公司全称。知道一个就填一个，命中即视为地偶场。
+        "organizer_companies": [],
+    },
+    "showstart": {"interval": 600, "keywords": ["偶像", "idol", "地下偶像"]},
+    "push": {"bark_key": "", "bark_server": "https://api.day.app", "ntfy_url": "", "cities": [], "groups": []},
+}
+
+
+def same_org(a: str, b: str) -> bool:
+    """秀动和微博的写法常不一样：「七韵」和「七韵IdolProductions」、「绮丽偶像日KFC」和「绮丽偶像日KileFestivalCity」。"""
+    x, y = sorted((norm_name(a), norm_name(b)), key=len)
+    if len(x) >= 2 and (y.startswith(x) or (len(x) >= 4 and x in y)):
+        return True
+    p, q = (re.match(r"[\u4e00-\u9fff]{3,}", s) for s in (x, y))
+    return bool(p and q and p[0] == q[0])
+
+
+def merge_config(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge_config(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+def add_builtin_accounts(cfg: dict) -> int:
+    """把核实过的主催名单并进配置。每版名单只并一次，用户移除的不会每次启动又冒出来。"""
+    book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))
+    w = cfg["weibo"]
+    if w.get("builtin", 0) >= book["version"]:
+        return 0
+    uids, names = {a.get("uid") for a in w["accounts"]}, {norm_name(a["name"]) for a in w["accounts"]}
+    new = [{"name": a["name"], "uid": a["uid"], "role": a["role"], "auto": True} for a in book["accounts"]
+           if a["uid"] not in uids and norm_name(a["name"]) not in names]
+    w["accounts"] += new
+    w["builtin"] = book["version"]
+    return len(new)
+
+
+class Engine:
+    public = False  # 结果会不会公开出去（GitHub 版）
+
+    def __init__(self, cfg: dict, store: Store, save_config=lambda: None):
+        self.cfg, self.store, self.save_config = cfg, store, save_config
+        self.health: dict[str, dict] = {}
+        self.delays: deque[float] = deque(maxlen=50)
+        self.stop = threading.Event()
+        self._warned: set[str] = set()
+        self.locked: dict[str, float] = {}  # 主页要登录才能看的账号 → 发现时间
+        self.word_no: dict[str, int] = {}
+        self.login: sources.Weibo | None = None  # 只拿来看锁着的主页的小号（GitHub 版）
+        self.fed: dict[str, float] = {}    # uid → 上次在小号的关注流里见到的时间
+        self.feed_ok = False               # 这次读到了关注流，而且跟上次接得上
+        self.prefer: set[str] = set()       # 这些账号（uid）看得更勤
+        self.round_no = 0
+        self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
+        self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
+
+    def prune(self) -> int:
+        """规则收紧后，把以前误收的（天偶、48 系、怀旧演唱会、歌手巡演、卖年卡的）清掉，认错的城市改对。收藏过的和主催、揭示板发过的不动。"""
+        groups, orgs, n = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}, 0
+        for e in (all_ := self.store.events()):
+            kinds = {s["kind"] for s in e["sources"]}
+            city = venue_city(e.get("venue"))
+            if city and e.get("city") != city:
+                e["city"] = city
+                if not e.get("starred") and any(x is not e and same_event(x, e) for x in all_):  # 改对后发现早就有这一场
+                    self.store.delete(e["id"])
+                    e["date"] = ""
+                    n += 1
+                    continue
+                self.store.patch(e["id"], city=city)
+            if e.get("detailed") and not e.get("retried") and not (e.get("start") or e.get("open") or e["prices"]):
+                self.store.patch(e["id"], detailed=False, retried=True)  # 当时没认出原帖的写法，再读一次
+            text = " ".join([e["title"], *(e.get("hosts") or [])])
+            loose = kinds <= {"秀动"} and idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2
+            if not e.get("starred") and "手动" not in kinds and (loose or is_overground(e["title"]) or is_goods(e["title"])):
+                self.store.delete(e["id"])
+                n += 1
+        return n
+
+    # ------------------------------------------------------------ 入库
+
+    def ingest_post(self, post: dict, kind: str, silent: bool = False, into: int | None = None) -> list[dict]:
+        """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
+        delay = max(0, int((now() - post["at"]).total_seconds()))
+        src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay}
+        found = parse_post(post["text"], post["at"], post.get("city_hint"), post.get("links"),
+                           keep_schedule=kind in ("主催", "手动"))
+        if kind != "手动":
+            found = [e for e in found if not is_overground(e["title"], post["author"])]
+        if kind in ("微博", "场地") and not into and not self._is_board(post.get("via")):  # 搜索和场地号里混着普通演出
+            groups, orgs = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}
+            found = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2]
+        out = []
+        target = next((e for e in self.store.events("") if e["id"] == into), None) if into else None
+        if target and kind in ("主催", "团体") and len(found) == 1 and found[0]["date"] != target["date"] \
+                and same_event({**target, "date": found[0]["date"], "start": None, "detail_url": None}, found[0]):
+            # 总表把日期写错了，以主催原帖为准
+            twin = next((x for x in self.store.events(found[0]["date"]) if x["id"] != into and same_event(x, found[0])), None)
+            if twin:  # 正确的日期上早就有这一场，并过去
+                self.store.patch(twin["id"], detail_url=target.get("detail_url"), detailed=True, redated=True)
+                self.store.delete(into)
+                target = into = None
+            else:
+                self.store.redate(into, found[0]["date"])
+                target["date"] = found[0]["date"]
+        for e in found:
+            state, changes, ev = self.store.upsert(e, src, into if target and e["date"] == target["date"] else None)
+            self.store.learn_groups(e["lineup"])
+            out.append(ev)
+            if not silent and state != "same":
+                self.notify_event(state, changes, ev, src)
+        if target and all(ev["id"] != into for ev in out):  # 原帖没解析出这一天，至少把主催原帖挂上去
+            blank = {k: ([] if isinstance(v, list) else None) for k, v in target.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
+            self.store.upsert({**blank, "title": target["title"], "date": target["date"]}, src, into)
+        if found:
+            if not silent and delay < 6 * 3600:
+                self.delays.append(delay)
+            self._discover(post, kind, trusted=bool(into) or self._is_board(post.get("via")), titles=[e["title"] for e in found])
+        elif len(post.get("mentions", [])) >= 30:  # 「官博指路」这类名录，用来认团体名
+            self.store.learn_groups([clean_group(n) for n in post["mentions"]])
+        elif not silent and kind == "主催" and (st := find_status(post["text"])):
+            self._notify_loose_status(post, st)
+        return out
+
+    def _is_board(self, name: str | None) -> bool:
+        return bool(name) and any(a["role"] == "揭示板" and a["name"] == name for a in self.cfg["weibo"]["accounts"])
+
+    def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
+        """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""
+        accounts = self.cfg["weibo"]["accounts"]
+        known = {norm_name(a["name"]) for a in accounts}
+        author = post["author"]
+        if author and kind != "手动" and not is_overground(author) and norm_name(author) not in known and post.get("uid", "") not in {a.get("uid") or "?" for a in accounts}:
+            is_group = norm_name(clean_group(author)) in self.store.groups()
+            key = norm_name(clean_group(author))
+            named = len(key) >= 3 and any(key in norm_name(t) for t in titles)  # 「TiARA FES」是 TiARA_Official 办的
+            trusted = trusted or named or is_organizer_bio(post.get("bio", ""))
+            if trusted and post.get("uid") and self.cfg["weibo"]["auto_follow"] and len(accounts) < MAX_ACCOUNTS:
+                accounts.append({"name": author, "uid": post["uid"], "role": "团体" if is_group else "主催", "auto": True})
+                self.save_config()
+            elif not is_group:
+                self.store.suggest(author, post.get("uid") or None)
+
+    def ingest_roundup(self, lines: list[dict], post: dict, silent: bool, wb: sources.Weibo | None = None) -> int:
+        """揭示板总表。首次整张入库；之后每次编辑只推新增的行，并先取原帖把阵容票价补齐再推。"""
+        src = {"kind": "揭示板", "author": post["author"], "url": post["url"], "at": post["at"].isoformat(),
+               "delay": max(0, int((now() - post["at"]).total_seconds()))}
+        n = 0
+        for e in lines:
+            if e["date"] < now().date().isoformat() or is_overground(e["title"]):
+                continue
+            state, _, ev = self.store.upsert(e, src)
+            if state != "new":
+                continue
+            n += 1
+            if not silent:
+                if wb and n <= 5:
+                    try:
+                        self.fill_detail(wb, ev)
+                    except Exception as ex:  # 补不到详情也要先把新场次推出去
+                        log.warning("没取到原帖，先推总表里的信息：%s", ex)
+                    ev = next(x for x in self.store.events() if x["id"] == ev["id"])
+                self.notify_event("new", [], ev, src)
+        return n
+
+    def fill_detail(self, wb: sources.Weibo, ev: dict) -> int:
+        """顺着总表里的链接取主催原帖，补上时间、场地、票价、阵容。"""
+        self.store.patch(ev["id"], detailed=True)  # 先标记，原帖被删也不会反复去取
+        time.sleep(random.uniform(1, 2.5))
+        p = wb.original(ev["detail_url"])
+        return len(self.ingest_post(p, self.role_of(p), silent=True, into=ev["id"])) if p else 0
+
+    def _notify_loose_status(self, post: dict, status: str) -> None:
+        """「公演延期」这类没写日期的短帖：解析不出场次，但不能漏。"""
+        label = {"cancelled": "取消", "postponed": "延期/变更", "soldout": "售罄"}[status]
+        self.push(f"主催动态 · {label}", f"{post['author']}：{post['text'][:120]}", post["url"], urgent=True)
+
+    def ingest_approval(self, doc: dict, url: str, src_name: str, city: str, silent: bool) -> list[dict]:
+        organizers = {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}
+        organizers |= set(self.cfg["approvals"]["organizer_companies"])
+        text = " ".join(str(doc.get(k) or "") for k in ("title", "organizer", "venue"))
+        score, why = idol_score(text, doc["performers"], self.store.groups(), organizers)
+        out = []
+        for d in doc["dates"]:
+            if d < now().date().isoformat():
+                continue
+            e = {"title": doc["title"], "day": None, "date": d, "open": None, "start": None,
+                 "city": doc.get("city") or city or None, "venue": doc.get("venue"), "prices": [],
+                 "lineup": [], "tags": [], "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None,
+                 "approval": {"doc_no": doc.get("doc_no"), "organizer": doc.get("organizer"), "url": url, "from": src_name}}
+            if score < 2 and not self._matches_known(e):
+                continue
+            src = {"kind": "获批", "author": src_name, "url": url, "at": now().isoformat(), "delay": 0, "why": why}
+            state, changes, ev = self.store.upsert(e, src)
+            out.append(ev)
+            if not silent and state != "same":
+                self.notify_event(state, changes, ev, src)
+        return out
+
+    def _matches_known(self, e: dict) -> bool:
+        return any(same_event(x, e) for x in self.store.events(e["date"]) if x["date"] == e["date"])
+
+    def ingest_showstart(self, item: dict, silent: bool) -> dict | None:
+        score, _ = idol_score(item["title"], item["lineup"], self.store.groups(), set())
+        e = {"title": item["title"], "day": None, "date": item["date"], "open": None, "start": item["start"],
+             "city": item["city"], "venue": item["venue"], "status": None, "sale_at": None,
+             "prices": [{"name": "起售价", "price": item["price"]}] if item["price"] is not None else [],
+             "lineup": item["lineup"], "tags": [], "ticket_url": item["url"], "ticket_hint": None, "on_sale": True}
+        if item["date"] < now().date().isoformat() or (score < 2 and not self._matches_known(e)):
+            return None
+        src = {"kind": "秀动", "author": "秀动", "url": item["url"], "at": now().isoformat(), "delay": 0}
+        state, changes, ev = self.store.upsert(e, src)
+        if not silent and state != "same":
+            self.notify_event(state, changes, ev, src)
+        return ev
+
+    # ------------------------------------------------------------ 推送
+
+    def wants(self, ev: dict) -> tuple[bool, bool]:
+        """(要不要推, 是不是重点)。没设城市就全推；关注的团体不受城市限制。"""
+        p = self.cfg["push"]
+        fav = {norm_name(g) for g in p["groups"]}
+        hit = any(norm_name(n) in fav for n in ev["lineup"]) or ev.get("starred", False)
+        return hit or not p["cities"] or not ev.get("city") or ev["city"] in p["cities"], hit
+
+    def notify_event(self, state: str, changes: list[str], ev: dict, src: dict) -> None:
+        ok, urgent = self.wants(ev)
+        if ok:
+            self.push(*self.message(state, changes, ev, src), urgent=urgent)
+
+    @staticmethod
+    def message(state: str, changes: list[str], ev: dict, src: dict) -> tuple[str, str, str, str]:
+        """一场演出的推送：标题、正文、点开去哪、长按复制什么（秀动编号）。"""
+        d = dt.date.fromisoformat(ev["date"])
+        head = "已获批" if state == "new" and src["kind"] == "获批" else "新场次" if state == "new" else changes[0].split("：")[0]
+        title = f"{head}｜{d.month}.{d.day} {ev.get('city') or ''} {ev['title']}{' ' + ev['day'] if ev.get('day') else ''}"
+        bits = []
+        if state == "updated" and changes != ["秀动上架"]:
+            bits.append("；".join(changes))
+        times = " / ".join(x for x in (ev.get("open") and ev["open"] + " 开场", ev.get("start") and ev["start"] + " 开演") if x)
+        bits += [times, ev.get("venue") or "", " ".join(f"{p['name']}{p['price']}" for p in ev["prices"][:4])]
+        if ev["lineup"]:
+            bits.append("、".join(ev["lineup"][:4]) + (f" 等 {len(ev['lineup'])} 组" if len(ev["lineup"]) > 4 else ""))
+        if ev.get("sale_at") and state == "new":
+            bits.append("开票 " + ev["sale_at"][5:].replace("T", " "))
+        if src["kind"] == "获批":
+            bits.append("批文公示，主催可能还没官宣")
+        sid = sources.showstart_id(ev)
+        if sid:
+            bits.append(f"秀动编号 {sid}，长按可复制")
+        return title, "\n".join(b for b in bits if b), sources.ticket_link(ev) or src["url"], sid or ""
+
+    def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False) -> list[str]:
+        p, errors = self.cfg["push"], []
+        jobs = []
+        if p["bark_key"]:
+            jobs.append((p["bark_server"].rstrip("/") + "/push", {
+                "device_key": p["bark_key"], "title": title, "body": body, "url": url, "group": "地偶雷达",
+                "level": "timeSensitive" if urgent else "active", **({"copy": copy} if copy else {})}))
+        if p["ntfy_url"]:
+            base, _, topic = p["ntfy_url"].rstrip("/").rpartition("/")
+            jobs.append((base, {"topic": topic, "title": title, "message": body, "click": url, "priority": 5 if urgent else 3}))
+        for u, payload in jobs:
+            try:
+                req = urllib.request.Request(u, json.dumps(payload).encode(), {"Content-Type": "application/json; charset=utf-8"})
+                urllib.request.urlopen(req, timeout=10).close()
+            except Exception as ex:  # 推送失败不能拖垮抓取
+                why = ""
+                if isinstance(ex, urllib.error.HTTPError):  # 服务器会说明原因，例如钥匙不对
+                    with contextlib.suppress(Exception):
+                        why = "，" + ex.read(300).decode("utf-8", "replace")
+                errors.append(f"{type(ex).__name__}: {ex}{why}".replace(p["bark_key"] or "\0", "***"))
+                log.warning("推送失败 %s", errors[-1])
+        if not jobs:
+            errors.append("还没有设置推送")
+        return errors
+
+    def remind_sales(self, lead: int = 600) -> None:
+        """开票前 lead 秒内提醒，每场一次。"""
+        t = now()
+        for ev in self.store.events():
+            if not ev.get("sale_at") or ev.get("status") == "cancelled":
+                continue
+            left = (dt.datetime.fromisoformat(ev["sale_at"]) - t).total_seconds()
+            if 0 < left <= lead and self.wants(ev)[0] and self.store.is_new(f"remind:{ev['id']}:{ev['sale_at']}"):
+                sid = sources.showstart_id(ev)
+                self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
+                          "\n".join(x for x in (ev.get("ticket_hint") or "点开直达", sid and f"秀动编号 {sid}，长按可复制") if x),
+                          sources.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True)
+
+    # ------------------------------------------------------------ 轮询
+
+    def _mark(self, name: str, ok: bool, msg: str = "", n: int = 0) -> None:
+        h = self.health.setdefault(name, {"fails": 0, "last_ok": None})
+        h.update(ok=ok, msg=msg, at=now().isoformat())
+        if ok:
+            h.update(fails=0, last_ok=now().isoformat(), n=n)
+            self._warned.discard(name)
+        else:
+            h["fails"] += 1
+            if h["fails"] >= 5 and name not in self._warned:
+                self._warned.add(name)
+                self.push(f"雷达掉线：{name}", f"连续 {h['fails']} 次失败：{msg}", urgent=True)
+
+    def _guard(self, name: str, fn) -> float:
+        """跑一次采集，返回失败后需要额外等多久（指数退避，最多 30 分钟）。"""
+        try:
+            self._mark(name, True, n=fn() or 0)
+            return 0
+        except Exception as ex:
+            self._mark(name, False, str(ex) or type(ex).__name__)
+            log.warning("%s 失败：%s", name, ex)
+            log.debug(traceback.format_exc())
+            return min(1800, 60 * 2 ** (self.health[name]["fails"] - 1))
+
+    def _take_posts(self, wb: sources.Weibo, posts: list[dict], channel: str, kind_of) -> int:
+        """首次看到某个频道时只建档不推送，否则一启动就会被旧帖刷屏。"""
+        seeded = self.store.meta(f"seeded:{channel}")
+        n = 0
+        for p in reversed(posts):
+            if not self.store.is_new(p["id"]):
+                continue
+            n += 1
+            quiet = not seeded or now() - p["at"] > dt.timedelta(hours=12)
+            if p["long"]:
+                try:
+                    time.sleep(random.uniform(1, 2.5))
+                    p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "links", "mentions", "raw")}}
+                except Exception as ex:
+                    log.warning("取长文失败，先用摘要：%s", ex)
+            try:
+                kind = kind_of(p)
+                if kind == "揭示板" and (lines := parse_roundup(p.get("raw", ""), now().date())):
+                    self.ingest_roundup(lines, p, quiet, wb)
+                else:
+                    self.ingest_post(p, kind, silent=quiet)
+            except Exception as ex:  # 一条出错不连累其他的；撤销「看过」，下轮重试
+                log.warning("处理失败，下轮重试 %s：%s", p["url"], ex)
+                log.debug(traceback.format_exc())
+                self.store.forget(p["id"])
+        self.store.meta(f"seeded:{channel}", "1")
+        return n
+
+    def role_of(self, post: dict) -> str:
+        for a in self.cfg["weibo"]["accounts"]:
+            if (a.get("uid") and a["uid"] == post["uid"]) or norm_name(a["name"]) == norm_name(post["author"]):
+                return a["role"]
+        return "微博"
+
+    def weibo_jobs(self, wb: sources.Weibo):
+        """无限产出 (名字, 任务)，每轮以 (None, None) 结束。
+
+        每轮必看：关注流（登录后）、话题搜索、揭示板、你手动加的账号。自动发现的主催很多，轮流看。"""
+        checked = self.checked
+        while True:
+            round_no = self.round_no
+            c = self.cfg["weibo"]
+            if wb.logged_in:
+                yield "微博关注流", lambda: self._take_posts(wb, wb.following(), "following", self.role_of)
+            words = c["keywords"][:1] + ([c["keywords"][1 + round_no // 4 % (len(c["keywords"]) - 1)]]
+                                         if len(c["keywords"]) > 1 and round_no % 4 == 0 else [])
+            for w in words:
+                yield f"微博搜索·{w}", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
+            if c["auto_follow"]:
+                w = DISCOVER[round_no % len(DISCOVER)]
+                yield "微博搜索·找新主催", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
+            # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
+            fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
+            accounts = [a for a in c["accounts"] if a["role"] == "揭示板" or a.get("uid") not in fed
+                        or round_no - checked.get(a["name"], -99) >= 36]
+            pinned = [a for a in accounts if a["role"] == "揭示板" or not (a.get("auto") or wb.logged_in)]
+            rest = sorted((a for a in accounts if a not in pinned),
+                          key=lambda a: checked.get(a["name"], -99) + (-10 if a.get("uid") in self.prefer else
+                                                                     6 if a["role"] in ("团体", "场地") else 0))
+            for i, a in enumerate(pinned + rest[:2 if wb.logged_in else 8]):
+                if i == len(pinned):  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
+                    todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
+                    todo.sort(key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))
+                    for ev in todo[:2]:
+                        yield "补全详情", lambda ev=ev: self.fill_detail(wb, ev)
+                checked[a["name"]] = round_no
+                yield f"微博·{a['name']}", lambda a=a: self._poll_account(wb, a)
+            # 秀动有、但还没见到主催原帖的场次：拿演出名去微博反查，顺便认出是谁办的
+            for ev in [e for e in self.store.events() if not e.get("traced") and {s["kind"] for s in e["sources"]} == {"秀动"}][:1]:
+                yield "微博反查主办", lambda ev=ev: self._trace(wb, ev)
+            self.round_no += 1
+            yield None, None
+
+    def _trace(self, wb: sources.Weibo, ev: dict) -> int:
+        self.store.patch(ev["id"], traced=True)
+        word = re.sub(r"[^\w\s.]+", " ", ev["title"]).strip()[:30]
+        return self._take_posts(wb, wb.search(word), f"trace:{ev['id']}", self.role_of)
+
+    def _poll_account(self, wb: sources.Weibo, a: dict) -> int:
+        if not a.get("uid"):
+            uid = wb.resolve(a["name"])
+            if not uid:
+                raise RuntimeError("找不到这个微博账号，请在设置里补上 uid")
+            a["uid"] = uid
+            self.save_config()
+            time.sleep(self.cfg["weibo"]["gap"])
+        return self._take_posts(wb, self._account_posts(wb, a), f"uid:{a['uid']}", self.role_of)
+
+    def _account_posts(self, wb: sources.Weibo, a: dict) -> list[dict]:
+        """先看主页；主页要登录才能看的，改用公开搜索找本人发的帖。锁着的主页每天重试一次。"""
+        uid = a["uid"]
+        if time.time() - self.locked.get(uid, 0) > 86400:
+            try:
+                posts = wb.timeline(uid)
+                self.locked.pop(uid, None)
+                self.access[uid] = "open"
+                return posts
+            except sources.Locked:
+                self.locked[uid] = time.time()
+                self._sleep(self.cfg["weibo"]["gap"])
+        if self.login and (posts := self._locked_posts(uid)) is not None:
+            return posts
+        name, posts = a["name"], []
+        words = list(dict.fromkeys([name, clean_group(name), name + " 偶像"]))  # 常见词当名字的，加「偶像」才搜得到本人
+        first = self.word_no.get(uid, 0)
+        for k in range(len(words)):
+            if k:
+                self._sleep(self.cfg["weibo"]["gap"])
+            i = (first + k) % len(words)
+            if posts := [p for p in wb.search(words[i]) if p["uid"] == uid]:
+                self.word_no[uid] = i  # 记住管用的搜法，下次先用它
+                break
+        self.access[uid] = "search" if posts else "blind"
+        return posts
+
+    def _locked_posts(self, uid: str) -> list[dict] | None:
+        """用小号看锁着的主页。小号一出问题，这次运行就不再用它，退回搜索。"""
+        try:
+            posts = self.login.timeline(uid)
+        except sources.Locked:
+            return None
+        except Exception as ex:
+            self.login = None
+            self._mark("微博小号", False, str(ex) or type(ex).__name__)
+            log.warning("登录没成功：%s", ex)
+            self._sleep(self.cfg["weibo"]["gap"])
+            return None
+        self._mark("微博小号", True, n=len(posts))
+        self.access[uid] = "login"
+        return [p for p in posts if p.get("public", True)] if self.public else posts  # 仅粉丝可见的不能公开出去
+
+    def _poll_feed(self, wb: sources.Weibo) -> int:
+        """小号的关注流：请求一次就能看到所有关注的主催。结果会公开，所以只取名单内账号的公开帖，别的关注不碰也不记。"""
+        last, self.last["feed"] = self.last.get("feed", 0), time.time()
+        raw = self.login.following()
+        posts = [p for p in raw if p.get("public", True) and self.role_of(p) != "微博"]
+        self.fed.update({p["uid"]: time.time() for p in posts})
+        # 一页只有最近的帖：最旧的一条都比上次读的时间新，说明中间漏了一段
+        self.feed_ok = bool(raw) and min(p["at"] for p in raw).timestamp() <= last
+        return self._take_posts(wb, posts, "following", self.role_of)
+
+    def _connect(self, cookie: str) -> sources.Weibo:
+        """换了登录状态，之前「主页锁着」的判断全部作废，马上重新看。"""
+        self.locked.clear()
+        self.access.clear()
+        return sources.Weibo(cookie)
+
+    def weibo_loop(self) -> None:
+        cookie, wb, jobs, started = None, None, None, 0.0
+        while not self.stop.is_set():
+            c = self.cfg["weibo"]
+            if cookie != c["cookie"]:
+                cookie = c["cookie"]
+                wb = self._connect(cookie)
+                jobs = self.weibo_jobs(wb)
+                started = time.time()
+            name, fn = next(jobs)
+            if name is None:
+                wait = max(c["gap"], c["interval"] - (time.time() - started)) if wb.logged_in else c["gap"]
+                self._sleep(wait * random.uniform(0.9, 1.1))
+                started = time.time()
+                continue
+            extra = self._guard(name, fn)
+            # 单个账号出错接着看下一个；整体被限流才停下来等
+            blocked = extra and ("HTTP" in self.health[name]["msg"] or "登录" in self.health[name]["msg"])
+            self._sleep(extra if blocked else c["gap"] * random.uniform(0.9, 1.3))
+
+    def approvals_loop(self) -> None:
+        while not self.stop.is_set():
+            extra = 0
+            for src in self.cfg["approvals"]["sources"]:
+                extra = max(extra, self._guard(f"批文·{src['name']}", lambda src=src: self._poll_approvals(src)))
+                self._sleep(3)
+            self._sleep(max(self.cfg["approvals"]["interval"], extra))
+
+    def _poll_approvals(self, src: dict) -> int:
+        links = sources.fetch_approval_list(src)
+        if not links:
+            raise RuntimeError("公示页里没找到批文链接，网页可能改版了")
+        key = f"seeded:approval:{src['name']}"
+        seeded, n = self.store.meta(key), 0
+        for l in links:
+            if not self.store.is_new(l["id"]):
+                continue
+            time.sleep(random.uniform(1.5, 3))
+            doc = parse_approval(sources.fetch_approval_doc(l["url"]))
+            if doc and doc["dates"]:
+                self.ingest_approval(doc, l["url"], src["name"], src["city"], silent=not seeded)
+                n += 1
+        self.store.meta(key, "1")
+        return n
+
+    def showstart_loop(self) -> None:
+        while not self.stop.is_set():
+            extra = 0
+            for w in self.cfg["showstart"]["keywords"] + self.cfg["push"]["groups"]:
+                extra = max(extra, self._guard(f"秀动·{w}", lambda w=w: self._poll_showstart(w)))
+                self._sleep(random.uniform(4, 7))
+            self._sleep(max(self.cfg["showstart"]["interval"], extra))
+
+    def _poll_showstart(self, word: str) -> int:
+        seeded = self.store.meta(f"seeded:ss:{word}")
+        n = 0
+        for i in sources.showstart_search(word):
+            if self.store.is_new(i["id"]) and (ev := self.ingest_showstart(i, silent=not seeded)):
+                n += 1
+                self._check_hosts(ev, i["url"])
+        self.store.meta(f"seeded:ss:{word}", "1")
+        return n
+
+    def _poll_showstart_city(self, city: str) -> int:
+        """拿一个城市在秀动上架的全部演出跟已知场次对一遍，对上的配上购票页和编号；没见过的地偶场也收进来。"""
+        items = sources.showstart_city(city)
+        linked = {m for e in self.store.events() for s in [{"url": e.get("ticket_url")}, *e["sources"]] if (m := sources.showstart_id({"sources": [s]}))}
+        seeded, n = self.store.meta(f"seeded:sscity:{city}"), 0
+        for i in items:
+            if i["id"][3:] in linked:
+                continue
+            known, new = self._matches_known(i), self.store.is_new(i["id"])
+            if (known or new) and self.ingest_showstart(i, silent=not (known or seeded)):
+                n += 1
+        self.store.meta(f"seeded:sscity:{city}", "1")
+        return n
+
+    def _check_hosts(self, ev: dict, url: str) -> None:
+        """秀动写明了主办方。拿它跟名单对一遍，对不上的列进「可能漏掉的主催」。"""
+        self._sleep(random.uniform(2, 4))
+        try:
+            hosts = sources.showstart_hosts(url)
+        except Exception as ex:
+            log.warning("没读到主办方：%s", ex)
+            return
+        for h in hosts:
+            if not is_overground(h) and not any(same_org(h, a["name"]) for a in self.cfg["weibo"]["accounts"]):
+                self.store.suggest(h, None)
+        self.store.patch(ev["id"], hosts=hosts)
+
+    def reminder_loop(self) -> None:
+        while not self.stop.is_set():
+            self.remind_sales()
+            self.stop.wait(30)
+
+    def _sleep(self, sec: float) -> None:
+        self.stop.wait(sec)
+
+    def start(self) -> None:
+        for fn in (self.weibo_loop, self.approvals_loop, self.showstart_loop, self.reminder_loop):
+            threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
+
+    def median_delay(self) -> int | None:
+        return int(statistics.median(self.delays)) if self.delays else None

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>地偶雷达</title>
+<link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#ffc3da">
+<style>
+@font-face{font-family:Kuaile;src:url(kuaile.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff6fa,#221530);--card:light-dark(#fff,#33224a);--ink:light-dark(#54284c,#fdeef8);--soft:light-dark(#8b6484,#cbaed6);
+--line:light-dark(#f6d9e8,#4d3767);--fill:light-dark(#ffeaf3,#432f5c);--pink:#ff5c98;--pinkt:light-dark(#d02468,#ff9dc4);--plum:#54284c;
+--sky1:light-dark(#ffc3da,#4a2a63);--sky2:light-dark(#dccbff,#2c1c45);--cute:Kuaile,"Yuanti SC",ui-rounded,"PingFang SC",sans-serif}
+*{box-sizing:border-box;min-width:0}
+[hidden],html[data-cloud] .lo,html:not([data-cloud]) .cl{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 ui-rounded,"SF Pro Rounded","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+.wrap{max-width:820px;margin:auto;padding-inline:max(16px,env(safe-area-inset-left))}
+header{background:linear-gradient(var(--sky1),var(--sky2));padding-top:calc(16px + env(safe-area-inset-top));position:relative;overflow:hidden}
+.hero{display:grid;grid-template-columns:1fr 124px;gap:10px;align-items:end;position:relative}
+h1{font:400 44px/1 var(--cute);margin:0 0 10px}
+.say{background:var(--card);border-radius:20px;padding:10px 14px;font-size:14px;line-height:1.5;position:relative;margin-bottom:46px}
+.say:after{content:"";position:absolute;right:-9px;bottom:16px;border:8px solid transparent;border-left-color:var(--card);border-right:0}
+.say p{margin:0}.say a{color:var(--pinkt);font-weight:700}.say b{color:var(--pinkt)}
+.cat{width:118px;display:block;margin-bottom:26px;overflow:visible}
+.crowd{position:absolute;inset:auto 0 0;width:100%;height:46px;display:block}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:0;border-radius:22px;background:var(--fill);padding:0 18px}
+button.go{background:var(--pink);color:#3a0f2a;font-weight:700;box-shadow:0 4px 0 #d93b78}
+button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
+:focus-visible{outline:3px solid var(--pinkt);outline-offset:2px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px;scrollbar-width:none}
+.chips button{flex:none;background:var(--card);border:2px solid var(--line)}
+.chips [aria-pressed=true]{background:var(--c,var(--pink));border-color:var(--c,var(--pink));color:#3a0f2a;font-weight:700}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);margin-right:7px}
+.date{font:400 25px/1.2 var(--cute);margin:24px 0 10px;display:flex;gap:8px;align-items:baseline}.date small{font-size:17px;color:var(--soft)}
+.tk{display:grid;grid-template-columns:70px 1fr;background:var(--card);border-radius:22px;margin-bottom:14px;box-shadow:0 3px 0 var(--line);position:relative}
+.stub{background:var(--c);color:var(--plum);border-radius:22px 0 0 22px;padding:16px 4px;text-align:center;border-right:3px dashed var(--bg);position:relative}
+.stub:before,.stub:after{content:"";position:absolute;right:-11px;width:19px;height:19px;border-radius:50%;background:var(--bg);z-index:1}
+.stub:before{top:-10px}.stub:after{bottom:-10px}
+.stub b{display:block;font:400 21px/1.25 var(--cute);overflow-wrap:anywhere}.stub span{font-size:14px;font-weight:600}
+.in{padding:14px 14px 8px 18px}
+.in h2{font-size:17px;line-height:1.35;margin:0;font-weight:700;overflow-wrap:anywhere}
+.top{display:flex;gap:6px;align-items:start;justify-content:space-between}
+.star{flex:none;width:44px;padding:0;margin:-9px -8px 0 0;background:none;display:grid;place-items:center}
+.star svg{width:25px;fill:none;stroke:var(--soft);stroke-width:2}.star[aria-pressed=true] svg{fill:var(--pink);stroke:var(--pink)}
+.meta{margin:3px 0 0;font-size:15px}.meta b{color:var(--pinkt)}
+.tag{display:inline-block;font-size:13px;font-weight:700;border-radius:11px;padding:0 9px;margin:0 6px 2px 0;background:#ffe27a;color:var(--plum)}
+.tag.t{background:#c9f1e2}.tag.bad{background:var(--ink);color:var(--card)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:12px 0 0;padding:0;font-size:13px;color:var(--soft);text-align:center}
+.steps li{position:relative}.steps svg{width:20px;height:20px;display:block;margin:auto;position:relative;fill:var(--line)}
+.steps li+li:before{content:"";position:absolute;top:8px;right:calc(50% + 11px);width:calc(100% - 22px);height:4px;border-radius:2px;background:var(--line)}
+.steps .on{color:var(--ink);font-weight:600}.steps .on svg{fill:var(--pink)}
+.off h2{text-decoration:line-through}
+details{margin-top:4px}summary{min-height:40px;display:flex;align-items:center;color:var(--pinkt);font-size:15px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+details p,details ul{margin:0 0 10px;font-size:15px}details ul{padding-left:1.1em}
+.buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;margin-right:8px;box-shadow:0 4px 0 #d93b78}
+.ss{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.ss .buy{margin:0}
+a{color:var(--pinkt);overflow-wrap:anywhere}
+.names{display:flex;flex-wrap:wrap;gap:6px}.names span{background:var(--fill);border-radius:14px;padding:2px 11px;font-size:14px}.names .fav{background:var(--pink);color:#3a0f2a;font-weight:700}
+section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
+.hint{color:var(--soft);font-size:15px;margin:0 0 12px}
+.row{display:flex;gap:8px;align-items:center;background:var(--card);border-radius:18px;padding:10px 12px 10px 16px;margin-bottom:8px}
+.row>div{flex:1}.row small{display:block;color:var(--soft);font-size:13px}.row button{flex:none}
+label{display:block;font-weight:700;margin:16px 0 5px}
+input,textarea,select{width:100%;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:10px 14px;min-height:46px}
+textarea{min-height:130px;resize:vertical}
+.pair{display:flex;gap:8px}.pair input{flex:1}.pair select{width:104px;flex:none}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(440px,calc(100% - 28px));background:var(--card);border-radius:34px;display:flex;padding:6px;box-shadow:0 4px 0 var(--line),0 10px 30px rgb(84 40 76/.22);z-index:5}
+nav button{flex:1;height:56px;background:none;border-radius:28px;color:var(--soft);font-size:13px;padding:0;display:grid;place-content:center;justify-items:center;line-height:1.3}
+nav svg{width:24px;height:24px;fill:currentColor}
+nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:700}
+#toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:6}
+.empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
+@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}h1{font-size:54px}.say{font-size:16px}.tk{grid-template-columns:92px 1fr}}
+@media(prefers-reduced-motion:no-preference){.sig{animation:b 1.8s ease-in-out infinite}@keyframes b{50%{opacity:.25}}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="heart" viewBox="0 0 24 24"><path d="M12 21C5 15.500 2 12 2 8a5.300 5.300 0 0 1 10-2.500A5.300 5.300 0 0 1 22 8c0 4-3 7.500-10 13z"/></symbol></svg>
+<header><div class="wrap hero"><div><h1>地偶雷达</h1><div class="say" role="status"><p id="next" hidden></p><p id="status">正在连接…</p></div></div>
+<svg class="cat" viewBox="0 0 160 172" aria-hidden="true"><g class="sig" fill="none" stroke="#ff5c98" stroke-width="5" stroke-linecap="round"><path d="M56 34a28 28 0 0 1 0-28M104 34a28 28 0 0 0 0-28"/></g><path d="M80 52V32" stroke="#54284c" stroke-width="5" stroke-linecap="round"/><use href="#heart" x="64" y="4" width="32" height="32" fill="#ff5c98"/>
+<path d="M26 96 31 53c1-7 7-8 12-4l22 18zM134 96l-5-43c-1-7-7-8-12-4L95 67z" fill="#fff"/><path d="M37 80l3-20 13 11zM123 80l-3-20-13 11z" fill="#ffb1cc"/>
+<path d="M80 58c42 0 64 26 64 60s-24 54-64 54-64-20-64-54 22-60 64-60z" fill="#fff"/><path d="M16 118c0 34 24 54 64 54s64-20 64-54c-7 24-31 38-64 38s-57-14-64-38z" fill="#eedcf6"/>
+<g fill="#54284c"><circle cx="54" cy="112" r="7.500"/><circle cx="106" cy="112" r="7.500"/></g><g fill="#fff"><circle cx="57" cy="109" r="2.600"/><circle cx="109" cy="109" r="2.600"/></g><path d="M69 121q5.500 8 11 0 5.500 8 11 0" fill="none" stroke="#54284c" stroke-width="4" stroke-linecap="round"/><g fill="#ffb1cc"><ellipse cx="38" cy="126" rx="10" ry="6"/><ellipse cx="122" cy="126" rx="10" ry="6"/></g>
+<g transform="rotate(24 136 140)"><rect x="129" y="84" width="14" height="50" rx="7" fill="#ffe27a"/><rect x="130" y="130" width="12" height="26" rx="4" fill="#54284c"/></g><circle cx="131" cy="146" r="11" fill="#fff"/></svg></div>
+<svg class="crowd" id="crowd" preserveAspectRatio="xMidYMax slice" viewBox="0 0 820 46" aria-hidden="true"></svg></header>
+<main class="wrap">
+  <section id="v-events"><div class="chips" id="stageChips" role="group" aria-label="阶段"></div><div class="chips" id="cityChips" role="group" aria-label="城市" style="padding-top:4px"></div><div id="list"></div></section>
+  <section id="v-orgs" hidden>
+    <h2 class="h">正在盯的主催</h2><p class="lo hint">揭示板和你手动加的每一轮都看，内置的和自动发现的轮流看。</p><p class="hint" id="orgSum" role="status"></p><input id="orgFind" type="search" placeholder="搜名单" aria-label="搜名单"><div id="orgs" style="margin-top:12px"></div>
+    <p class="cl hint">想多看或者不看哪个账号，<a data-gh="/edit/main/accounts.txt">改名单</a>。</p>
+    <div class="lo"><label for="orgName">添加账号</label>
+    <div class="pair"><input id="orgName" placeholder="微博名，或主页链接"><select id="orgRole" aria-label="类型"></select></div>
+    <p><button class="go" id="orgAdd">添加</button></p></div>
+    <h2 class="h">可能漏掉的主催</h2><p class="lo hint">在搜索里发过场次，或者秀动写着是主办方，但不在名单里的账号。</p><div id="cands"></div>
+    <div class="lo"><label for="companies">主催的公司全称</label><p class="hint">批文上写的是公司名，不是微博名。每行一个，命中就算地偶场。</p>
+    <textarea id="companies"></textarea><p><button class="go" id="compSave">保存</button></p></div>
+  </section>
+  <section id="v-paste" hidden>
+    <h2 class="h">粘贴一条微博</h2><p class="hint">群里看到、还没盯上的场次，复制正文贴进来就会变成场次。</p>
+    <label for="pText">微博正文</label><textarea id="pText" style="min-height:240px"></textarea>
+    <label for="pCity">城市（正文没写时填）</label><input id="pCity" placeholder="例如 广州">
+    <p><button class="go" id="pGo">解析并加入</button></p>
+  </section>
+  <section id="v-set" hidden>
+    <div class="cl"><h2 class="h">推送城市</h2><p><a data-gh="/edit/main/cities.txt">改城市</a></p></div>
+    <h2 class="lo h">手机推送</h2>
+    <div class="lo"><p class="hint" id="barkState"></p>
+    <label for="bark">Bark 链接</label><input id="bark" autocomplete="off" placeholder="https://api.day.app/你的密钥/">
+    <p style="display:flex;gap:8px"><button class="go" id="barkSave">保存</button><button id="barkTest">发一条试试</button></p>
+    <label for="cities">只推这些城市（空着就全推）</label><input id="cities" placeholder="上海 杭州">
+    <label for="groups">关注的团体（不受城市限制，优先提醒）</label><input id="groups" placeholder="KiraNeko，山海誓约">
+    <p><button class="go" id="filterSave">保存</button></p></div>
+    <div class="lo"><h2 class="h">微博登录</h2><p class="hint" id="cookieState"></p>
+    <label for="cookie">Cookie</label><input id="cookie" type="password" autocomplete="off">
+    <p style="display:flex;gap:8px"><button class="go" id="cookieSave">保存</button><button id="cookieClear">清除</button></p></div>
+    <h2 class="h">系统日历</h2><p class="hint">在 iPhone 上点开并订阅，场次会出现在自带日历里。</p>
+    <p><a id="ics">订阅全部场次</a><span class="lo">　<a id="icsStar">只订阅收藏</a></span></p>
+    <div class="lo"><h2 class="h">信息源状态</h2><div id="health"></div></div>
+  </section>
+</main>
+<nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>粘贴</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
+<div id="toast" role="alert" hidden></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safe=u=>/^https?:\/\//.test(u||'')?esc(u):'';
+const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+const CLOUD=document.documentElement.dataset.cloud||'';
+let S=null,view='events',stage='all',city='',open=new Set(),skew=0;
+const STAGES=[['all','全部'],['fresh','24 小时内发现'],['early','只有批文'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
+const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
+const ago=ms=>{const s=Math.max(0,ms/1000);return s<90?`${Math.round(s)} 秒`:s<5400?`${Math.round(s/60)} 分钟`:s<129600?`${Math.round(s/3600)} 小时`:`${Math.round(s/86400)} 天`};
+const kinds=e=>new Set(e.sources.map(s=>s.kind));
+const only=e=>e.sources.every(s=>s.kind==='获批');
+const onSale=e=>e.on_sale||(e.sale_at&&T(e.sale_at)<=nowMs());
+const inStage=(e,k)=>k==='all'||(k==='fresh'&&nowMs()-T(e.first_seen)<864e5)||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
+// GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
+const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
+const keyOf=e=>`${e.id}|${e.first_seen}`;
+async function cloud(p,b){
+  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('还没有数据');const d=await r.json(),star=new Set(mem('star'));
+    d.events.forEach(e=>e.starred=star.has(keyOf(e)));return d}
+  const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
+  b.on?s.add(keyOf(e)):s.delete(keyOf(e));mem('star',[...s].slice(-500));return {ok:true}}
+async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'出错了');return d}
+let tt;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,3200)}
+async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error('长按这里复制：'+t)}toast('已复制 '+(t.length<20?t:'购票链接'))}
+const run=f=>async ev=>{try{await f(ev)}catch(e){toast(e.message)}};
+
+const HUES=['#ffa9c8','#9be3cd','#c6b2ff','#ffdf7d','#a3d5ff','#ffbf9c','#f3aef0','#bfe59a'],hue=c=>{if(!c)return '#e6d6e4';const l=['上海','广州','北京','成都','武汉','杭州','深圳','重庆'].indexOf(c);if(l>=0)return HUES[l];let h=0;for(const x of c)h=h*31+x.codePointAt(0)>>>0;return HUES[h%8]};
+$('crowd').innerHTML=Array.from({length:42},(_,i)=>{const x=i*20+4,h=20+(i*37%17),r=(i*53%31)-15;return `<g transform="rotate(${r} ${x} 60)"><rect x="${x}" y="${46-h}" width="8" height="${h}" rx="4" fill="${HUES[i*5%8]}" stroke="#fff" stroke-opacity=".7" stroke-width="1.500"/></g>`}).join('');
+function card(e){
+  const fav=new Set(S.config.groups.map(norm)),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
+  const fresh=nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
+  const steps=[['官宣',!only(e)],['开票',onSale(e)],['演出',T(e.date+'T23:59:00')<nowMs()]];
+  const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${safe(s.url)}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
+  const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
+  const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,buy=!sid&&safe(e.ticket_url);
+  return `<article class="tk ${e.status==='cancelled'?'off':''}" style="--c:${hue(e.city)}"><div class="stub"><b>${esc(e.city||'城市待定')}</b><span>${esc(e.start||e.open||'')}</span></div><div class="in">
+  <div class="top"><h2>${bad?`<span class="tag bad">${bad}</span>`:fresh?'<span class="tag">新</span>':''}${(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('')}${esc(e.title)}${e.day?' '+esc(e.day):''}</h2>
+  <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
+  ${e.venue?`<p class="meta">${esc(e.venue)}</p>`:''}
+  ${e.open&&e.start&&e.open!==e.start?`<p class="meta">${esc(e.open)} 开场，${esc(e.start)} 开演</p>`:''}
+  ${e.prices.length?`<p class="meta">${e.prices.map(p=>`${esc(p.name)} ${esc(p.price)} 元`).join('，')}</p>`:''}
+  ${e.sale_at&&!onSale(e)?`<p class="meta"><b>${esc(e.sale_at.slice(5).replace('-','.').replace('T',' '))} 开票（北京时间）</b></p>`:''}
+  <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}"><svg aria-hidden="true"><use href="#heart"/></svg>${n}</li>`).join('')}</ol>
+  ${sid?`<p class="ss"><a class="buy" href="${ss}" target="_blank" rel="noreferrer">去秀动买票</a><button data-copy="${sid}" aria-label="复制秀动编号 ${sid}">编号 ${sid}</button><button data-copy="${ss}">复制链接</button></p>`:''}
+  <details data-id="${e.id}" ${open.has(e.id)?'open':''}><summary>${e.lineup.length?`${e.lineup.length} 组参演，看详情`:'看详情'}</summary>
+  ${e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${fav.has(norm(n))?'fav':''}">${esc(n)}</span>`).join('')}</p>`:''}
+  ${buy||e.ticket_hint?`<p>${buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${esc(e.ticket_hint||'')}</p>`:''}
+  ${e.approval?`<p>批文 ${esc(e.approval.doc_no||'')}，举办单位 ${esc(e.approval.organizer||'未写明')}</p>`:''}
+  <ul>${src}</ul></details></div></article>`}
+
+function drawEvents(){
+  const cn={};S.events.forEach(e=>e.city&&(cn[e.city]=(cn[e.city]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
+  $('stageChips').innerHTML=STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${S.events.filter(e=>inStage(e,k)).length}</button>`).join('');
+  $('cityChips').hidden=cs.length<2;
+  $('cityChips').innerHTML=['',...cs].map(c=>`<button data-city="${esc(c)}" aria-pressed="${city===c}" ${c?`style="--c:${hue(c)}"`:''}>${c&&city!==c?'<span class="dot"></span>':''}${esc(c||'所有城市')}</button>`).join('');
+  const by={};S.events.filter(e=>inStage(e,stage)&&(!city||e.city===city)).forEach(e=>(by[e.date]??=[]).push(e));
+  $('list').innerHTML=Object.keys(by).sort().map(d=>{const [y,m,n]=d.split('-').map(Number),w='日一二三四五六'[new Date(y,m-1,n).getDay()];
+    const left=Math.round((new Date(y,m-1,n)-new Date(new Date(nowMs()+288e5).toISOString().slice(0,10)+'T00:00'))/864e5);
+    return `<h2 class="date">${m}月${n}日<small>周${w}${left<3&&left>=0?'，'+['今天','明天','后天'][left]:''}</small></h2>${by[d].map(card).join('')}`}).join('')
+   ||`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`}
+function drawHead(){
+  const h=Object.values(S.health),ok=h.map(x=>x.last_ok).filter(Boolean).sort().pop(),bad=h.filter(x=>!x.ok).length;
+  $('status').textContent=[`盯着 ${S.config.accounts.length} 个账号`,ok?`${ago(nowMs()-T(ok))}前扫描`:'还没有扫描成功',S.delay!=null&&`通常在发布后 ${ago(S.delay*1e3)}发现`,bad&&`${bad} 个来源出错`].filter(Boolean).join('，');
+  const n=S.events.filter(e=>e.sale_at&&!onSale(e)&&e.status!=='cancelled').sort((a,b)=>a.sale_at<b.sale_at?-1:1)[0];
+  $('next').hidden=!n;
+  if(n){const u=safe(n.ticket_url||n.sources[0].url);$('next').innerHTML=`<b>${ago(T(n.sale_at)-nowMs())}</b>后开票：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`}}
+let orgAll=false;
+function drawOrgs(){
+  const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));
+  const f=norm($('orgFind').value),acc=S.access||{},n=k=>c.accounts.filter(a=>acc[a.uid]===k).length,tip={search:'，主页要登录才能看，现在靠搜索',blind:'，不登录看不到，只能等揭示板和秀动'};
+  $('orgSum').textContent=[`名单里有 ${c.accounts.length} 个账号`,n('search')&&`${n('search')} 个主页锁着，改用搜索看`,n('blind')&&`${n('blind')} 个不登录完全看不到`,(n('search')||n('blind'))&&!c.cookie_set&&'在「设置」里登录微博就能看到，这些排在最前面，点名字可以去关注'].filter(Boolean).join('；')+'。';
+  const all=orgAll||f||c.accounts.length<=10;
+  const rank=a=>c.cookie_set?2:{blind:0,search:1}[acc[a.uid]]??2;
+  $('orgs').innerHTML=c.accounts.map((a,i)=>[a,i]).sort((x,y)=>rank(x[0])-rank(y[0])).map(([a,i],pos)=>{if(!all&&pos>=6)return '';const h=S.health['微博·'+a.name];return f&&!norm(a.name).includes(f)?'':`<div class="row"><div>${a.uid?`<a href="https://m.weibo.cn/u/${esc(a.uid)}" target="_blank" rel="noreferrer">${esc(a.name)}</a>`:esc(a.name)}<small>${esc(a.role)}${a.uid?(!c.cookie_set&&tip[acc[a.uid]])||'':'，首次扫描时自动查找 uid'}${h&&!h.ok?'，出错：'+esc(h.msg):''}</small></div><button class="lo" data-rm="${i}">移除</button></div>`}).join('')+(all?'':`<p><button data-all="1">显示全部 ${c.accounts.length} 个</button></p>`)||'<p class="hint">名单里没有这个名字，可以在下面添加。</p>';
+  $('cands').innerHTML=S.candidates.filter(x=>!known.has(norm(x.name))).slice(0,20).map(x=>`<div class="row"><div>${esc(x.name)}<small>出现 ${x.n} 次</small></div><button class="lo" data-add="${esc(x.name)}" data-uid="${esc(x.uid||'')}">加入</button></div>`).join('')||'<p class="hint">暂时没有。</p>'}
+function drawSet(){
+  const c=S.config;
+  $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置。填新的链接会替换掉原来的。':'在 App Store 装 Bark，把它首页显示的链接粘到这里。';
+  $('cookieState').textContent=c.cookie_set?'已登录，正在读你的关注流。':'没登录时逐个账号看，容易被限流。登录后一次请求就能看完你关注的所有主催。';
+  $('ics').href=new URL(S.ics,location.href).href.replace(/^https?/,'webcal');$('icsStar').href=$('ics').href+'&starred=1';
+  $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'出错：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">还没开始扫描。</p>'}
+function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
+function draw(){drawHead();if(view==='events')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
+function go(v){view=v;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');scrollTo(0,0);if(S)draw()}
+async function load(){try{const first=!S;S=await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(first)fillForms();draw()}catch(e){$('status').textContent='连不上雷达，正在重试'}}
+const fresh=async()=>(S=await api('/api/state')).config.accounts;
+const save=async(d,m='已保存')=>{S.config=(await api('/api/settings',d)).config;fillForms();draw();toast(m)};
+const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，、/\n]+/).map(x=>x.trim()).filter(Boolean);
+
+document.addEventListener('click',run(async ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.v)go(d.v);
+  if(d.all){orgAll=true;drawOrgs()}
+  if(d.copy)await copy(d.copy);
+  if(d.stage){stage=d.stage;drawEvents()}
+  if('city' in d){city=d.city;drawEvents()}
+  if(d.star){const e=S.events.find(x=>x.id==d.star);await api('/api/star',{id:e.id,on:!e.starred});e.starred=!e.starred;drawEvents()}
+  if(d.rm){const x=S.config.accounts[d.rm],l=await fresh();await save({accounts:l.filter(a=>!(a.name===x.name&&a.uid===x.uid))},'已移除')}
+  if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已加入')}));
+document.addEventListener('toggle',ev=>{const i=+ev.target.dataset?.id;if(i)ev.target.open?open.add(i):open.delete(i)},true);
+$('orgFind').oninput=drawOrgs;
+$('orgAdd').onclick=run(async()=>{const v=$('orgName').value.trim();if(!v)return;const m=v.match(/(?:weibo\.(?:com|cn)\/(?:u\/|profile\/)?)(\d{6,})/)||v.match(/^(\d{8,})$/);
+  await save({accounts:[...await fresh(),{name:m?m[1]:v.replace(/^@/,''),uid:m?m[1]:'',role:$('orgRole').value}]},'已添加');$('orgName').value=''});
+$('compSave').onclick=run(()=>save({companies:$('companies').value.split('\n')}));
+$('filterSave').onclick=run(()=>save({cities:words($('cities').value),groups:names($('groups').value)}));
+$('barkSave').onclick=run(async()=>{if(!$('bark').value.trim())return toast('先粘贴 Bark 链接');await save({bark:$('bark').value});$('bark').value=''});
+$('barkTest').onclick=run(async()=>{const r=await api('/api/test-push',{});toast(r.ok?'已发送，看看手机':r.error)});
+$('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast('先粘贴 Cookie');await save({cookie:$('cookie').value});$('cookie').value=''});
+$('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
+$('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('没认出场次，正文里要有日期，再加上时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`加入了 ${r.events.length} 场`)});
+if(location.hash==='#new')stage='fresh';
+go('events');load();setInterval(()=>{if(!document.hidden&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))load()},CLOUD?120000:15000);
+for(const a of document.querySelectorAll('[data-gh]')){a.href=CLOUD+a.dataset.gh;a.target='_blank';a.rel='noreferrer'}
+}
+</script>
+</body>
+</html>

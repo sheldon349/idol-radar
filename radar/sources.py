@@ -1,0 +1,345 @@
+"""信息源。每个源只负责「取回来 + 变成统一结构」，合并和推送在 engine 里。"""
+from __future__ import annotations
+
+import datetime as dt
+import gzip
+import html as html_lib
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from html.parser import HTMLParser
+from urllib.parse import quote, urlencode, urljoin
+
+from .parser import extract_links, html_to_text
+from .store import CST
+
+UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+      "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
+
+
+# 秀动给手机 UA 返回空壳页，给电脑 UA 才有场次列表
+UA_DESKTOP = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
+
+
+class Blocked(Exception):
+    """被限流或登录失效。上层据此退避，不硬闯。"""
+
+
+class Locked(Exception):
+    """这个账号的主页只给登录用户看。"""
+
+
+def http(url: str, headers: dict | None = None, data: bytes | None = None, timeout: int = 15):
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Accept-Encoding": "gzip", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read()
+            if r.headers.get("Content-Encoding") == "gzip":
+                body = gzip.decompress(body)
+            return r, body
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 418, 429, 432):
+            raise Blocked(f"HTTP {e.code}") from None
+        raise
+
+
+def decode(resp, body: bytes) -> str:
+    cs = resp.headers.get_content_charset()
+    if not cs:
+        m = re.search(rb"charset=[\"']?([\w-]+)", body[:2000], re.I)
+        cs = m[1].decode() if m else "utf-8"
+    return body.decode("gb18030" if cs.lower() in ("gbk", "gb2312") else cs, "replace")
+
+
+# ---------------------------------------------------------------- 微博
+
+def clean_cookie(raw: str) -> str:
+    """从各种复制法里取出 Cookie：只有内容、带着「Cookie:」、断成几行，或者 Chrome「复制为 cURL / PowerShell」的整条命令。"""
+    raw = raw.strip()
+    if ps := re.findall(r'System\.Net\.Cookie\("([^"]+)",\s*"([^"]*)"', raw):
+        return "; ".join(f"{k}={v}" for k, v in ps)
+    if re.match(r"curl\b", raw) and '^"' in raw:  # Windows 的 cmd 写法，每个特殊字符前都有 ^
+        raw = re.sub(r"\^(.)", r"\1", raw)
+    m = (re.search(r"(?:-b|--cookie)\s+\$?(['\"])(.+?)\1", raw, re.S) or re.search(r"(['\"])cookie:\s*(.+?)\1", raw, re.S | re.I))
+    if m:
+        raw = m[2]
+    return "; ".join(re.findall(r"[\w.-]+=[\x21-\x3a\x3c-\x7e]*", re.sub(r"^\s*cookie\s*:?\s*", "", raw, flags=re.I)))
+
+
+class Weibo:
+    """有登录 Cookie：读自己的关注流，一次请求覆盖所有关注的主催。
+    没有 Cookie：走微博给访客的通行方式，逐个账号看公开主页。"""
+
+    BASE = "https://m.weibo.cn"
+
+    def __init__(self, cookie: str = ""):
+        self.cookie = cookie.strip()
+        self.logged_in = bool(self.cookie)
+        self._visitor = ""
+
+    def _visitor_cookie(self) -> str:
+        r, body = http(self.BASE + "/")
+        page = body.decode("utf-8", "replace")
+        ver, rid = re.search(r"&ver=(\d+)", page), re.search(r'request_id = "(\w+)"', page)
+        if not (ver and rid):
+            raise Blocked("访客通行页结构变了，请改用登录 Cookie")
+        form = urlencode({"cb": "visitor_gray_callback", "ver": ver[1], "request_id": rid[1], "tid": "", "from": "weibo",
+                          "webdriver": "false", "rid": str(int(time.time() * 1000)), "return_url": self.BASE + "/"}).encode()
+        r, _ = http("https://visitor.passport.weibo.cn/visitor/genvisitor2", data=form)
+        jar = "; ".join(c.split(";", 1)[0] for c in r.headers.get_all("Set-Cookie") or [])
+        if not jar:
+            raise Blocked("没拿到访客通行证，请改用登录 Cookie")
+        return jar
+
+    def _json(self, path: str, retry: bool = True) -> dict:
+        if not self.logged_in and not self._visitor:
+            self._visitor = self._visitor_cookie()
+        try:
+            _, body = http(self.BASE + path, {"Cookie": self.cookie or self._visitor, "Referer": self.BASE + "/",
+                                              "MWeibo-Pwa": "1", "X-Requested-With": "XMLHttpRequest"})
+            d = json.loads(body)
+            if d.get("ok") == -100:
+                raise Blocked("需要登录或登录已失效")
+            return d.get("data") or {}
+        except json.JSONDecodeError:
+            raise Blocked("返回的不是数据，可能是验证页") from None
+        except Blocked:
+            if self.logged_in or not retry:
+                raise
+            self._visitor = ""
+            return self._json(path, retry=False)
+
+    def why_not_logged_in(self) -> str:
+        """登录有效返回空字符串，否则说明卡在哪。只说结论，不带出 Cookie 内容。"""
+        jar = dict(p.partition("=")[::2] for p in self.cookie.split("; "))
+        if not jar.get("SUB"):
+            return "Cookie 不完整：里面没有 SUB"
+        if self._json("/api/config").get("login"):
+            return ""
+        if jar.get("MLOGIN") == "0":
+            return "复制 Cookie 时还没登录"
+        if "MLOGIN" not in jar:
+            return "微博不认这个 Cookie，可能不是从 m.weibo.cn 复制的"
+        return "Cookie 是登录后复制的，但微博已经不认了（可能退出过登录，或者不接受从国外登录）"
+
+    def following(self) -> list[dict]:
+        return self._posts(self._json("/feed/friends").get("statuses") or [])
+
+    def timeline(self, uid: str) -> list[dict]:
+        d = self._json(f"/api/container/getIndex?type=uid&value={uid}&containerid=107603{uid}")
+        cards = d.get("cards") or []
+        posts = self._posts([c["mblog"] for c in cards if c.get("mblog")])
+        if not posts and "登录" in json.dumps(cards, ensure_ascii=False):  # 返回成功，但只有一张「登录后查看更多」的卡片
+            raise Locked("主页要登录才能看")
+        return posts
+
+    def search(self, word: str) -> list[dict]:
+        cid = quote(f"100103type=61&q={word}&t=0", safe="")
+        cards = self._json(f"/api/container/getIndex?containerid={cid}&page_type=searchall").get("cards") or []
+        flat = [c for card in cards for c in [card, *(card.get("card_group") or [])]]
+        return self._posts([c["mblog"] for c in flat if c.get("mblog")])
+
+    def resolve(self, name: str) -> str | None:
+        """用户名 → uid。/n/用户名 会跳到 /u/uid。"""
+        r, _ = http(f"{self.BASE}/n/{quote(name)}", {"Cookie": self.cookie or self._visitor})
+        m = re.search(r"/(?:u|profile)/(\d+)", r.geturl())
+        return m[1] if m else None
+
+    def full_text(self, post: dict) -> dict:
+        d = self._json(f"/statuses/show?id={post['bid']}")
+        return self._post(d) if d.get("text") else post
+
+    def original(self, url: str) -> dict | None:
+        """揭示板总表里的链接 → 那场演出的原帖（多数是揭示板转发的主催微博）。"""
+        m = re.search(r"weibo\.c(?:om|n)/(?:\d+|status|detail)/(\w+)", url)
+        d = self._json(f"/statuses/show?id={m[1]}") if m else {}
+        if not d.get("text"):
+            return None
+        p = self._posts([d])[0]
+        return self.full_text(p) if p["long"] and p.get("via") else p
+
+    def _posts(self, blogs: list[dict]) -> list[dict]:
+        out = []
+        for b in blogs:
+            p = self._post(b)
+            if b.get("retweeted_status", {}).get("user"):
+                orig = self._post(b["retweeted_status"])
+                orig["via"] = p["author"]
+                out.append(orig)
+            else:
+                out.append(p)
+        return out
+
+    @staticmethod
+    def _post(b: dict) -> dict:
+        user, raw = b.get("user") or {}, b.get("text") or ""
+        edits = int(b.get("edit_count") or 0)  # 总表和官宣帖都会反复编辑，每次编辑当作新内容重读
+        try:
+            at = dt.datetime.strptime(b["edit_at"] if edits and b.get("edit_at") else b["created_at"], "%a %b %d %H:%M:%S %z %Y")
+            at = at.astimezone(CST).replace(tzinfo=None)
+        except (KeyError, ValueError):
+            at = dt.datetime.now(CST).replace(tzinfo=None, microsecond=0)
+        bid, uid = b.get("bid") or str(b.get("id")), str(user.get("id") or "")
+        return {"id": f"wb:{b.get('id') or bid}:{edits}", "bid": bid, "uid": uid, "author": user.get("screen_name") or "",
+                "at": at, "text": html_to_text(raw), "links": extract_links(raw), "raw": raw,
+                "bio": f"{user.get('verified_reason') or ''} {user.get('description') or ''}".strip(),
+                "mentions": re.findall(r">@([^<\s]{2,30})</a>", raw), "long": bool(b.get("isLongText")),
+                "public": not (b.get("visible") or {}).get("type"),
+                "url": f"https://weibo.com/{uid}/{bid}" if uid else f"https://m.weibo.cn/status/{bid}"}
+
+
+# ---------------------------------------------------------------- 秀动（公开列表页，不碰签名接口）
+
+class _ShowList(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.items: list[dict] = []
+        self.cur: dict | None = None
+        self.field: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = (a.get("class") or "").split()
+        if tag == "a" and "show-item" in cls and (a.get("href") or "").startswith("/event/"):
+            self.cur = {"id": a["href"].rsplit("/", 1)[-1], "title": "", "artist": "", "price": "", "time": "", "addr": ""}
+        elif self.cur is not None and tag == "div":
+            self.field = next((c for c in cls if c in self.cur and c != "id"), self.field)
+
+    def handle_data(self, data):
+        if self.cur is not None and self.field:
+            self.cur[self.field] += data.strip()
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.cur is not None:
+            if self.cur["title"]:
+                self.items.append(self.cur)
+            self.cur, self.field = None, None
+
+
+def parse_showstart(html: str) -> list[dict]:
+    p = _ShowList()
+    p.feed(html)
+    out = []
+    for i in p.items:
+        t = re.search(r"(20\d\d)[/.-](\d{1,2})[/.-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?", i["time"])
+        if not t:
+            continue
+        addr = re.match(r"\[([^\]]+)\]\s*(.*)", i["addr"])
+        price = re.search(r"(\d+)", i["price"])
+        artists = re.sub(r"^艺人\s*[:：]\s*", "", i["artist"])
+        out.append({
+            "id": f"ss:{i['id']}", "url": f"https://www.showstart.com/event/{i['id']}", "title": i["title"],
+            "date": f"{t[1]}-{int(t[2]):02d}-{int(t[3]):02d}", "start": f"{int(t[4]):02d}:{t[5]}" if t[4] else None,
+            "city": addr[1] if addr else None, "venue": (addr[2] if addr else i["addr"]) or None,
+            "price": int(price[1]) if price else None,
+            "lineup": list(dict.fromkeys(x.strip() for x in re.split(r"\s*[/／、,，]\s*", artists) if x.strip())),
+        })
+    return out
+
+
+def showstart_search(word: str) -> list[dict]:
+    r, body = http(f"https://www.showstart.com/event/list?pageNo=1&pageSize=30&cityCode=0&keyword={quote(word)}",
+                   {"User-Agent": UA_DESKTOP})
+    return parse_showstart(decode(r, body))
+
+
+# 秀动的城市代码就是电话区号
+AREA = {"北京": 10, "广州": 20, "上海": 21, "天津": 22, "重庆": 23, "沈阳": 24, "南京": 25, "武汉": 27, "成都": 28, "西安": 29, "石家庄": 311, "太原": 351,
+        "郑州": 371, "大连": 411, "长春": 431, "哈尔滨": 451, "呼和浩特": 471, "无锡": 510, "苏州": 512, "常州": 519, "济南": 531, "青岛": 532, "合肥": 551,
+        "杭州": 571, "宁波": 574, "绍兴": 575, "温州": 577, "福州": 591, "厦门": 592, "泉州": 595, "长沙": 731, "深圳": 755, "珠海": 756, "佛山": 757,
+        "东莞": 769, "南宁": 771, "南昌": 791, "贵阳": 851, "昆明": 871, "海口": 898, "兰州": 931}
+
+
+def showstart_city(city: str) -> list[dict]:
+    """一个城市在秀动上架的全部演出。一页 100 场，读两三页就够。"""
+    out: dict[str, dict] = {}
+    for n in range(1, 13):
+        r, body = http(f"https://www.showstart.com/event/list?pageNo={n}&pageSize=100&cityCode={AREA[city]}&keyword=", {"User-Agent": UA_DESKTOP})
+        page = parse_showstart(decode(r, body))
+        out.update((i["id"], i) for i in page if i["city"] == city)
+        if len(page) < 100:
+            break
+        time.sleep(2)
+    return list(out.values())
+
+
+def showstart_id(ev: dict) -> str | None:
+    """场次在秀动上的编号。"""
+    for u in [ev.get("ticket_url"), *(s["url"] for s in ev.get("sources", []))]:
+        if m := re.search(r"showstart\.com/(?:event/|\S*?activityId=)(\d+)", u or ""):
+            return m[1]
+    return None
+
+
+def ticket_link(ev: dict) -> str | None:
+    """手机上点开就能买的链接。"""
+    sid = showstart_id(ev)
+    return f"https://wap.showstart.com/pages/activity/detail/detail?activityId={sid}" if sid else ev.get("ticket_url")
+
+
+def parse_showstart_hosts(html: str) -> list[str]:
+    """场次页的「演出主办方」。"""
+    _, _, tail = html.partition("演出主办方</div>")
+    return list(dict.fromkeys(html_lib.unescape(n).strip() for n in re.findall(
+        r'href="/host/\d+"(?:(?!href=).)*?<div class="name"[^>]*>([^<]+)</div>', tail, re.S)))
+
+
+def showstart_hosts(url: str) -> list[str]:
+    r, body = http(url, {"User-Agent": UA_DESKTOP})
+    return parse_showstart_hosts(decode(r, body))
+
+
+# ---------------------------------------------------------------- 审批公示
+
+class _Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.out: list[tuple[str, str]] = []
+        self.href: str | None = None
+        self.buf = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            a = dict(attrs)
+            self.href, self.buf = a.get("href") or "", a.get("title") or ""
+            js = re.search(r"['\"]([0-9a-f]{32})['\"]", (a.get("onclick") or "") + self.href)
+            if js:  # 上海公示页的条目用脚本打开，取其中的文书 id
+                self.href = f"index!getDocumentinfobyId.action?id={js[1]}"
+
+    def handle_data(self, data):
+        if self.href is not None:
+            self.buf += data
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.href is not None:
+            self.out.append((self.href, re.sub(r"\s+", " ", self.buf).strip()))
+            self.href = None
+
+
+def approval_links(page_url: str, html: str, pattern: str) -> list[dict]:
+    """公示列表页 → 命中 pattern（匹配链接或标题）的文书链接。"""
+    p = _Links()
+    p.feed(html)
+    out, seen = [], set()
+    for href, title in p.out:
+        url = urljoin(page_url, href)
+        if url.startswith("http") and url not in seen and re.search(pattern, f"{url} {title}"):
+            seen.add(url)
+            out.append({"id": f"ap:{url}", "url": url, "title": title})
+    return out
+
+
+def fetch_approval_list(src: dict) -> list[dict]:
+    r, body = http(src["url"])
+    return approval_links(src["url"], decode(r, body), src["match"])
+
+
+def fetch_approval_doc(url: str) -> str:
+    r, body = http(url)
+    html = decode(r, body)
+    html = re.sub(r"<(script|style)\b.*?</\1>", " ", html, flags=re.S | re.I)
+    html = re.sub(r"</t[dh]>\s*", " ", html, flags=re.I)
+    html = re.sub(r"</(tr|div|li|h\d)>", "\n", html, flags=re.I)
+    return html_to_text(html)

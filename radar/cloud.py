@@ -399,7 +399,17 @@ class CloudEngine(Engine):
                 self._sleep(3)
 
 
-def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> str:
+def online(page: str) -> str:
+    """线上网页是哪一次发布的。读不到就是空的。"""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{page}state.json?{int(time.time())}", headers={"Range": "bytes=0-60", "User-Agent": "radar"}), timeout=8) as r:
+            m = re.search(r'"now": "([^"]+)"', r.read(61).decode("utf-8", "ignore"))
+        return m[1] if m else ""
+    except Exception:
+        return ""
+
+
+def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> tuple[str, str]:
     """生成可以直接放上 GitHub Pages 的网页。"""
     out.mkdir(parents=True, exist_ok=True)
     for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest", "sw.js"):
@@ -412,15 +422,16 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
     cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
     engine.link_apps()
+    at = now().isoformat()
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
     (out / "state.json").write_text(json.dumps({
-        "now": now().isoformat(), "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
+        "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
         (out / "city.ics").write_bytes(ics([e for e in events if e.get("city") in cities]).encode())
-    return ver
+    return ver, at
 
 
 def fingerprint(engine: CloudEngine) -> str:
@@ -484,11 +495,12 @@ def main() -> None:
         log.info("看完了：%d 场（之前 %d 场），%d 个来源正常，%d 个出错", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         print_ = fingerprint(engine)
-        ver = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt))
+        ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt))
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
-                                             or manual or env.get("GITHUB_EVENT_NAME") == "push")
+                                             or manual or env.get("GITHUB_EVENT_NAME") == "push"
+                                             or saved.get("live") and online(page) not in ("", saved["live"]))  # 上次发布那一步没成
         if go:
-            saved.update(print=print_, ver=ver, published=time.time())
+            saved.update(print=print_, ver=ver, live=at, published=time.time())
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(f"publish={'true' if go else 'false'}\n")
@@ -496,7 +508,7 @@ def main() -> None:
         log.error("扫描中断\n%s", traceback.format_exc())
         raise SystemExit(1) from None
     finally:  # 中途出错也要存：已经推送过的不能下次再推一遍
-        keep = {k: saved[k] for k in ("hello", "print", "ver", "published") if k in saved}
+        keep = {k: saved[k] for k in ("hello", "print", "ver", "live", "published") if k in saved}
         path.write_text(json.dumps({**engine.dump(), **keep}, ensure_ascii=False, indent=1), "utf-8")
         store.tidy()
 

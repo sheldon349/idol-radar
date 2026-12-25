@@ -50,7 +50,7 @@ class Cloud(unittest.TestCase):
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
-                mock.patch.object(sources, "app_links", side_effect=self.app_links), \
+                mock.patch.object(sources, "app_links", side_effect=self.app_links), mock.patch.object(cloud, "online", return_value=fail.get("online", "")), \
                 mock.patch.object(cloud.CloudEngine, "push", lambda s, t, b="", u="", c="", urgent=False: self.bodies.append((b, u)) or self.copied.append(c) or self.pushed.append(t) or list(self.errors)), \
                 mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)), \
                 mock.patch("radar.engine.time.sleep"), self.assertLogs("radar", logging.INFO) as logs:
@@ -434,6 +434,9 @@ class Cloud(unittest.TestCase):
         path.write_text(json.dumps({**json.loads(path.read_text("utf-8")), "ver": "旧网页"}), "utf-8")
         self.assertIn("publish=true", self.run_once()[1])  # 场次没变，网页改过了，也要发布
         self.assertIn("publish=false", self.run_once()[1])
+        live = json.loads(path.read_text("utf-8"))["live"]
+        for shown, want in ((live, "false"), ("", "false"), ("2026-01-01T00:00:00", "true")):  # 线上还是更早那次的，说明上次没发成
+            self.assertIn(f"publish={want}", self.run_once(online=shown)[1], shown)
 
     def test_rate_limit_backs_off_next_run(self):
         self.run_once(timeline=lambda uid: (_ for _ in ()).throw(sources.Blocked("HTTP 432")))

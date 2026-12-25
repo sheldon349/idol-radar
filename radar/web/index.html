@@ -232,15 +232,15 @@ function draw(){drawHead();if(view==='events')drawEvents();if(view==='orgs')draw
 const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
 async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(location.hash==='#new')history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
-// 拍快了先闭着嘴不高兴；四秒里拍它五下就哈气，只有这时张嘴露牙
-let petting=0,mad=0,taps=[],calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
+// 一下接一下地拍：第 6 下起闭着嘴不高兴，第 10 下哈气，只有这时张嘴露牙。停一下就重新数
+let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
 async function hiss(){
-  mad=1;taps=[];clearTimeout(calm);const s=$('status');s.style.minHeight=s.offsetHeight+'px';face('haa','炸毛中…');s.textContent='哈——！！';
+  mad=1;taps=0;clearTimeout(calm);const s=$('status');s.style.minHeight=s.offsetHeight+'px';face('haa','炸毛中…');s.textContent='哈——！！';
   await new Promise(r=>setTimeout(r,1800));face('grr');s.textContent='要轻轻摸喵。';
   await new Promise(r=>setTimeout(r,2600));face();mad=0;s.style.minHeight='';if(S)drawHead()}
 async function pet(){
-  const at=Date.now();if(mad)return;taps=[...taps.filter(x=>at-x<4000),at];if(taps.length>4)return hiss();
-  clearTimeout(calm);if(taps.filter(x=>at-x<1500).length>2){face('grr','别拍啦…');calm=setTimeout(face,1500);return}
+  const at=Date.now();if(mad)return;taps=at-tapAt<900?taps+1:1;tapAt=at;if(taps>9)return hiss();
+  clearTimeout(calm);if(taps>5){face('grr','别拍啦…');calm=setTimeout(face,1500);return}
   if(petting)return;petting=1;const s=$('status'),old=new Set(S?S.events.map(keyOf):[]);s.style.minHeight=s.offsetHeight+'px';
   face('happy','咕噜咕噜…');
   const [ok]=await Promise.all([load(),new Promise(r=>setTimeout(r,900))]);

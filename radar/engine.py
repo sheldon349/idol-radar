@@ -108,7 +108,8 @@ PARSER = 11  # 解析规则的版本，改进后加一，旧场次会重读原�
 
 
 def pics_of(p: dict) -> dict:
-    return {"pics": p["pics"][:9]} if p.get("pics") else {}
+    """帖子里的图。没图也记下空的，表示看过了。"""
+    return {"pics": p["pics"][:9]} if "pics" in p else {}
 
 
 def read_post(p: dict, kind: str) -> list[dict]:
@@ -220,6 +221,33 @@ class Engine:
                 out.append(e)
         return sorted(out, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))
 
+    def no_pics(self) -> list[tuple[dict, dict]]:
+        """以前收的、还不知道有没有海报的原帖：(场次, 来源)，推送的城市在前，日子近的在前。"""
+        out = [(e, s) for e in self.store.events() for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "") and "pics" not in s]
+        return sorted(out, key=lambda x: (x[0].get("city") not in self.cfg["push"]["cities"], any(s.get("pics") for s in x[0]["sources"]), x[0]["date"], x[1]["kind"] != "主催"))
+
+    def keep_pics(self, posts: list[dict]) -> None:
+        """看主页、关注流、搜索时，旧帖的图也一起带回来了，顺手记到场次上。"""
+        got = {p["url"].rpartition("/")[2]: pics_of(p) for p in posts if p.get("url") and "pics" in p}
+        with self.store.lock:
+            for e in self.store.events() if got else ():
+                new = [{**s, **x} if s["kind"] != "揭示板" and (x := got.get((s["url"] or "").rpartition("/")[2])) and (x["pics"] or "pics" not in s) else s for s in e["sources"]]
+                if new != e["sources"]:
+                    self.store.patch(e["id"], sources=new)
+
+    def ask_pics(self, wb: sources.Weibo, url: str) -> int:
+        time.sleep(random.uniform(0.6, 1.4))
+        try:
+            p = wb.original(url)
+        except sources.Blocked:
+            raise
+        except Exception:
+            if self.store.spare(f"pics:{url}", 3):
+                raise
+            p = None  # 试了三回都打不开
+        self.keep_pics([{"url": url, "pics": (p or {}).get("pics") or []}])
+        return 0
+
     @staticmethod
     def _own_post(e: dict) -> dict | None:
         """最该读的那条原帖：主催的优先，其次团体。"""
@@ -243,9 +271,8 @@ class Engine:
             return self._reread(p, ev, src) if p and ev else 0
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
-        if new := pics_of(p):
-            self.store.patch(ev["id"], sources=[{**s, **new} if s["url"] == src["url"] else s for s in ev["sources"]])
-            ev["sources"] = [{**s, **new} if s["url"] == src["url"] else s for s in ev["sources"]]
+        self.keep_pics([{**p, "url": src["url"]}])
+        ev["sources"] = [{**s, **pics_of(p)} if s["url"] == src["url"] else s for s in ev["sources"]]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
@@ -655,6 +682,7 @@ class Engine:
         seeded, since = self.store.meta(f"seeded:{channel}"), self.store.meta("rules_at") or ""
         n = again = 0
         limited = False
+        self.keep_pics(posts)
         for p in reversed(posts):
             cut, old = False, not self.store.is_new(p["id"])
             if old:
@@ -719,26 +747,29 @@ class Engine:
                 yield "微博搜索·找新主催", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
             # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
             fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
-            accounts = [a for a in c["accounts"] if a["role"] == "揭示板" or a.get("uid") not in fed
+            lost = {u for _, s in self.no_pics() if (u := s["url"].split("weibo.com/")[1].split("/")[0]) and not self.store.meta(f"album:{u}")}  # 缺海报的先看一次主页
+            accounts = [a for a in c["accounts"] if a["role"] == "揭示板" or a.get("uid") not in fed or a.get("uid") in lost
                         or round_no - checked.get(a["name"], -99) >= (12 if a.get("uid") in self.prefer else 36)]
             pinned = [a for a in accounts if a["role"] == "揭示板" or not (a.get("auto") or wb.logged_in)]
             rest = sorted((a for a in accounts if a not in pinned),
-                          key=lambda a: checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
+                          key=lambda a: -999 * (a.get("uid") in lost) + checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
             mine, others = [a for a in rest if a.get("uid") in self.prefer], [a for a in rest if a.get("uid") not in self.prefer]
             half = min(len(mine), len(others))
             batch = ([x for pair in zip(mine, others) for x in pair] + mine[half:] + others[half:])[:2 if wb.logged_in else self.batch]
             # 小号看多了会被拦一个小时，所以每轮只看几个：越久没用小号看过的越先，mine 的多看几次。轮不到的走搜索
             wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (3 if a["uid"] in self.prefer else 1)
             self.by_login = {a["uid"] for a in sorted((a for a in pinned + batch if a.get("uid") in self.locked), key=wait, reverse=True)[:self.login_left]}
-            first = len(pinned) + len(batch) // 3
+            first = len(pinned) + min(5, len(batch) // 3)
             for i, a in enumerate([*pinned, *batch, None]):
                 if i == first:  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
                     todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
                     todo.sort(key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))
                     for ev in todo[:2]:
                         yield "补全详情", lambda ev=ev: self.fill_detail(wb, ev)
-                    for ev in self.to_reread()[:6]:
+                    for ev in self.to_reread()[:3]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
+                    for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问
+                        yield "补全详情", lambda u=u: self.ask_pics(wb, u)
                 if not a:
                     break
                 checked[a["name"]] = round_no
@@ -762,7 +793,9 @@ class Engine:
             a["uid"] = uid
             self.save_config()
             time.sleep(self.cfg["weibo"]["gap"])
-        return self._take_posts(wb, self._account_posts(wb, a), f"uid:{a['uid']}", self.role_of)
+        posts = self._account_posts(wb, a)
+        self.store.meta(f"album:{a['uid']}", "1")
+        return self._take_posts(wb, posts, f"uid:{a['uid']}", self.role_of)
 
     def _account_posts(self, wb: sources.Weibo, a: dict) -> list[dict]:
         """先看主页；主页要登录才能看的，改用公开搜索找本人发的帖。锁着的主页每天重试一次。"""

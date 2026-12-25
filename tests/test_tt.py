@@ -8,6 +8,7 @@ from unittest import mock
 from radar import pics, tt
 from radar.pics import Pics
 from radar.store import Store
+from tests.test_engine import engine, post
 
 SIZE = (1000, 1500)
 A, B, C, D = "午前4时", "SeaFoam", "Meltic", "山海誓约"
@@ -184,6 +185,48 @@ class Shelf(unittest.TestCase):
                 self.shelf.read("py", 60)
         self.assertTrue(pics.notes(self.store, self.a) and pics.notes(self.store, self.c))
         self.assertEqual(self.shelf.unread(), [])
+
+
+class OldShows(unittest.TestCase):
+    """改版以前收的场次，海报从哪补。"""
+    def setUp(self):
+        self.e = engine()
+        self.e.store.upsert({**self.show("2099-01-02", "上海")}, self.src("主催", "11/AAA"))
+        self.e.store.upsert({**self.show("2099-01-03", "广州")}, self.src("主催", "22/BBB"))
+        self.e.cfg["push"]["cities"] = ["广州"]
+
+    @staticmethod
+    def show(date, city):
+        return {"title": f"{city}某场", "day": None, "date": date, "city": city, "start": "13:00", "open": None, "venue": None, "prices": [], "lineup": [], "tags": []}
+
+    @staticmethod
+    def src(kind, tail):
+        return {"kind": kind, "author": tail, "url": f"https://weibo.com/{tail}", "at": "", "delay": 0}
+
+    def pics(self):
+        return [s.get("pics") for x in self.e.store.events() for s in x["sources"]]
+
+    def test_seen_posts_still_hand_over_their_pictures(self):
+        old = post(id="wb:9", uid="22", url="https://weibo.com/22/BBB", pics=["p1", "p2"])
+        self.e.store.is_new("wb:9")
+        self.assertEqual([s["url"][-3:] for _, s in self.e.no_pics()], ["BBB", "AAA"])
+        self.e._take_posts(None, [old], "uid:22", self.e.role_of)
+        self.assertEqual(self.pics(), [None, ["p1", "p2"]])
+        self.e.keep_pics([{**old, "pics": []}])  # 列表里没带图，不把已有的抹掉
+        self.assertEqual(self.pics(), [None, ["p1", "p2"]])
+        self.assertEqual(self.e.sent, [])
+
+    def test_ask_once_then_leave_it(self):
+        wb = mock.Mock()
+        wb.original.return_value = None
+        with mock.patch("radar.engine.time.sleep"):
+            self.e.ask_pics(wb, "https://weibo.com/11/AAA")
+            self.assertEqual(self.pics(), [[], None])
+            wb.original.side_effect = OSError("x")
+            for _ in range(3):
+                self.assertRaises(OSError, self.e.ask_pics, wb, "https://weibo.com/22/BBB")
+            self.e.ask_pics(wb, "https://weibo.com/22/BBB")
+        self.assertEqual(self.e.no_pics(), [])
 
 
 if __name__ == "__main__":

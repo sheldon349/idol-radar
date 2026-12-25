@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_status, idol_score, is_goods, is_organizer_bio, is_overground, norm_name, parse_approval, parse_post, parse_roundup, same_event, split_names, venue_city
-from .store import Store, now
+from .store import CST, Store, now
 
 log = logging.getLogger("radar")
 
@@ -92,7 +92,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 2  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 3  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -124,13 +124,14 @@ class Engine:
                 self.store.patch(e["id"], **tidy)
             city = venue_city(e.get("venue")) or (None if e.get("city") else find_city(e.get("venue")))
             if city and e.get("city") != city:
-                e["city"] = city
-                if not e.get("starred") and any(x is not e and same_event(x, e) for x in all_):  # 改对后发现早就有这一场
-                    self.store.delete(e["id"])
+                e["city"], was = city, e.get("city")
+                twin = next((x for x in all_ if x is not e and same_event(x, e)), None)
+                if twin:  # 改对后发现早就有这一场
+                    self.store.absorb(twin, e)
                     e["date"] = ""
                     n += 1
                     continue
-                self.store.patch(e["id"], city=city)
+                self.store.patch(e["id"], city=city, **({"told": False} if was else {}))  # 以前当成别的城市，没推过
             odd = {"prices": []} if any(p["price"] in (1, 2, 3, 4) for p in e["prices"]) else {}  # 「SVIP1权益」曾被认成 1 元
             if re.fullmatch(r"(?:演出|活动)?(?:地址|地点|场地)", e.get("venue") or ""):
                 odd["venue"] = None
@@ -147,6 +148,10 @@ class Engine:
 
     def dedupe(self) -> int:
         """资料补齐、规则改进以后，再对一遍有没有同一场分成两条的。"""
+        with self.store.lock:  # 对的时候别让另一边改
+            return self._dedupe()
+
+    def _dedupe(self) -> int:
         days: dict[str, list[dict]] = {}
         for e in self.store.events():
             days.setdefault(e["date"], []).append(e)
@@ -176,15 +181,18 @@ class Engine:
         time.sleep(random.uniform(0.6, 1.4))
         src = next(s for s in ev["sources"] if s["kind"] != "揭示板")
         p = wb.original(src["url"])
-        if not p:
-            return 0
+        with self.store.lock:  # 取原帖要好几秒，秀动那边可能刚给这一场配上编号，所以重新读一遍
+            ev = next((e for e in self.store.events() if e["id"] == ev["id"]), None)
+            return self._reread(p, ev, src) if p and ev else 0
+
+    def _reread(self, p: dict, ev: dict, src: dict) -> int:
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         found = parse_post(p["text"], p["at"], p.get("city_hint"), p.get("links"), keep_schedule=src["kind"] in ("主催", "手动"))
-        same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (e["day"] != ev.get("day"), e["start"] != ev.get("start")))
+        same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
-            self.store.patch(ev["id"], **({k: e[k] for k in ("start", "open", "venue", "prices", "lineup")} if len(own) == 1 else {}),
+            self.store.patch(ev["id"], **({k: e[k] for k in ("start", "open", "venue", "prices", "lineup", "sale_at", "status")} if len(own) == 1 else {}),
                              **({} if board else {"title": e["title"]}), city=ev.get("city") or e["city"])
         elif len(own) == 1 and not ev.get("starred"):  # 这条帖子里没有这一天的演出，是以前认错的
             if board:
@@ -217,15 +225,17 @@ class Engine:
             # 总表把日期写错了，以主催原帖为准
             twin = next((x for x in self.store.events(found[0]["date"]) if x["id"] != into and same_event(x, found[0])), None)
             if twin:  # 正确的日期上早就有这一场，并过去
+                self.store.absorb(twin, target)
                 self.store.patch(twin["id"], detail_url=target.get("detail_url"), detailed=True, redated=True)
-                self.store.delete(into)
                 target = into = None
             else:
                 self.store.redate(into, found[0]["date"])
                 target["date"] = found[0]["date"]
+        day = [e for e in found if target and e["date"] == target["date"]]
+        mine = next((e for e in day if same_event({**target, "start": None, "detail_url": None}, e)), day[0] if day else None)  # 一条帖子里同一天有两场，只并对得上的那场
         for e in found:
             e["pv"] = PARSER
-            state, changes, ev = self.store.upsert(e, src, into if target and e["date"] == target["date"] else None)
+            state, changes, ev = self.store.upsert(e, src, into if e is mine else None)
             self.store.learn_groups(e["lineup"])
             out.append(ev)
             if not silent and state != "same":
@@ -268,7 +278,7 @@ class Engine:
                "delay": max(0, int((now() - post["at"]).total_seconds()))}
         n = 0
         for e in lines:
-            if e["date"] < now().date().isoformat() or is_overground(e["title"]):
+            if e["date"] < now().date().isoformat() or is_overground(e["title"]) or is_goods(e["title"]):
                 continue
             state, _, ev = self.store.upsert(e, src)
             if state != "new":
@@ -280,7 +290,9 @@ class Engine:
                         self.fill_detail(wb, ev)
                     except Exception as ex:  # 补不到详情也要先把新场次推出去
                         log.warning("没取到原帖，先推总表里的信息：%s", ex)
-                    ev = next(x for x in self.store.events() if x["id"] == ev["id"])
+                    ev = next((x for x in self.store.events() if x["id"] == ev["id"]), None)
+                    if not ev:  # 总表日期写错，已经并进正确的那场，或者其实已经演完了
+                        continue
                 self.notify_event("new", [], ev, src)
         return n
 
@@ -321,19 +333,46 @@ class Engine:
     def _matches_known(self, e: dict) -> bool:
         return any(same_event(x, e) for x in self.store.events(e["date"]) if x["date"] == e["date"])
 
-    def ingest_showstart(self, item: dict, silent: bool) -> dict | None:
-        score, _ = idol_score(item["title"], item["lineup"], self.store.groups(), set())
+    def ingest_showstart(self, item: dict, silent: bool, into: int | None = None) -> dict | None:
         e = {"title": item["title"], "day": None, "date": item["date"], "open": None, "start": item["start"],
-             "city": item["city"], "venue": item["venue"], "status": None, "sale_at": None,
+             "city": item["city"], "venue": clean_venue(item["venue"]), "status": None, "sale_at": None,
              "prices": [{"name": "起售价", "price": item["price"]}] if item["price"] is not None else [],
              "lineup": item["lineup"], "tags": [], "ticket_url": item["url"], "ticket_hint": None, "on_sale": True}
-        if item["date"] < now().date().isoformat() or (score < 2 and not self._matches_known(e)):
+        if item["date"] < now().date().isoformat() or not into and not self._is_idol(item) and not self._matches_known(e):
             return None
         src = {"kind": "秀动", "author": "秀动", "url": item["url"], "at": now().isoformat(), "delay": 0}
-        state, changes, ev = self.store.upsert(e, src)
+        state, changes, ev = self.store.upsert(e, src, into)
         if not silent and state != "same":
             self.notify_event(state, changes, ev, src)
         return ev
+
+    def _is_idol(self, item: dict) -> bool:
+        return not is_goods(item["title"]) and idol_score(item["title"], item["lineup"], self.store.groups(), set())[0] >= 2
+
+    def take_listings(self, items: list[dict], seeded: bool) -> list[tuple[dict, str]]:
+        """秀动上架的演出跟已知场次对一遍：对上的配上购票页和编号，没见过的地偶场收进来。返回新配上或新收的。"""
+        linked: dict[str, list[dict]] = {}
+        for e in self.store.events():
+            for sid in {m for s in [{"url": e.get("ticket_url")}, *e["sources"]] if (m := sources.showstart_id({"sources": [s]}))}:
+                linked.setdefault(sid, []).append({**e, "alone": {s["kind"] for s in e["sources"]} == {"秀动"} and len(e["sources"]) == 1})
+        out = []
+        for i in items:
+            have = linked.get(i["id"][3:], [])
+            e = next((x for x in have if x["date"] == i["date"]), None)
+            if have and not e:
+                if len(have) == 1 and have[0]["alone"]:  # 资料只来自秀动这一页的，它改期就跟着改
+                    e = have[0]
+                    self.store.redate(e["id"], i["date"])
+                    self.notify_event("updated", [f"日期：{e['date']} → {i['date']}"], {**e, "date": i["date"]}, {"kind": "秀动", "url": i["url"]})
+                continue
+            if e and e.get("on_sale") and not (e["alone"] and (e.get("start"), e.get("venue")) != (i["start"], clean_venue(i["venue"]))):
+                continue
+            known = bool(e) or self._matches_known(i)
+            if not known and not (self._is_idol(i) and self.store.is_new("in:" + i["id"])):  # 阵容后来才补上的也认得出；一个编号只收一次
+                continue
+            if ev := self.ingest_showstart(i, silent=not (known or seeded), into=e and e["id"]):
+                out.append((ev, i["url"]))
+        return out
 
     # ------------------------------------------------------------ 推送
 
@@ -408,9 +447,10 @@ class Engine:
             left = (dt.datetime.fromisoformat(ev["sale_at"]) - t).total_seconds()
             if 0 < left <= lead and self.wants(ev)[0] and self.store.is_new(f"remind:{ev['id']}:{ev['sale_at']}"):
                 sid = sources.showstart_id(ev)
-                self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
-                          "\n".join(x for x in (ev.get("ticket_hint") or "点开直达", sid and f"秀动编号 {sid}，长按可复制") if x),
-                          self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True)
+                if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
+                             "\n".join(x for x in (ev.get("ticket_hint") or "点开直达", sid and f"秀动编号 {sid}，长按可复制") if x),
+                             self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True):
+                    self.store.forget(f"remind:{ev['id']}:{ev['sale_at']}")  # 没发出去，下次再提醒
 
     # ------------------------------------------------------------ 轮询
 
@@ -491,7 +531,7 @@ class Engine:
             # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
             fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
             accounts = [a for a in c["accounts"] if a["role"] == "揭示板" or a.get("uid") not in fed
-                        or round_no - checked.get(a["name"], -99) >= 36]
+                        or round_no - checked.get(a["name"], -99) >= (12 if a.get("uid") in self.prefer else 36)]
             pinned = [a for a in accounts if a["role"] == "揭示板" or not (a.get("auto") or wb.logged_in)]
             rest = sorted((a for a in accounts if a not in pinned),
                           key=lambda a: checked.get(a["name"], -99) + (-10 if a.get("uid") in self.prefer else
@@ -575,9 +615,10 @@ class Engine:
         last, self.last["feed"] = self.last.get("feed", 0), time.time()
         raw = self.login.following()
         posts = [p for p in raw if p.get("public", True) and self.role_of(p) != "微博"]
-        self.fed.update({p["uid"]: time.time() for p in posts})
+        self.fed.update({p["uid"]: time.time() for p in posts if not p.get("via")})  # 别人转发的，不代表关注了原作者
         # 一页只有最近的帖：最旧的一条都比上次读的时间新，说明中间漏了一段
-        self.feed_ok = bool(raw) and min(p["at"] for p in raw).timestamp() <= last
+        own = [p["at"] for p in raw if not p.get("via")]  # 转发的旧帖不能说明接得上
+        self.feed_ok = bool(own) and min(own).replace(tzinfo=CST).timestamp() <= last
         return self._take_posts(wb, posts, "following", self.role_of)
 
     def _connect(self, cookie: str) -> sources.Weibo:
@@ -641,27 +682,17 @@ class Engine:
 
     def _poll_showstart(self, word: str) -> int:
         seeded = self.store.meta(f"seeded:ss:{word}")
-        n = 0
-        for i in sources.showstart_search(word):
-            if self.store.is_new(i["id"]) and (ev := self.ingest_showstart(i, silent=not seeded)):
-                n += 1
-                self._check_hosts(ev, i["url"])
+        got = self.take_listings(sources.showstart_search(word), bool(seeded))
         self.store.meta(f"seeded:ss:{word}", "1")
-        return n
+        for ev, url in got:
+            self._check_hosts(ev, url)
+        return len(got)
 
     def _poll_showstart_city(self, city: str) -> int:
-        """拿一个城市在秀动上架的全部演出跟已知场次对一遍，对上的配上购票页和编号；没见过的地偶场也收进来。"""
-        items = sources.showstart_city(city)
-        linked = {m for e in self.store.events() for s in [{"url": e.get("ticket_url")}, *e["sources"]] if (m := sources.showstart_id({"sources": [s]}))}
-        seeded, n = self.store.meta(f"seeded:sscity:{city}"), 0
-        for i in items:
-            if i["id"][3:] in linked:
-                continue
-            known, new = self._matches_known(i), self.store.is_new(i["id"])
-            if (known or new) and self.ingest_showstart(i, silent=not (known or seeded)):
-                n += 1
+        """一个城市在秀动上架的全部演出。"""
+        got = self.take_listings(sources.showstart_city(city), bool(self.store.meta(f"seeded:sscity:{city}")))
         self.store.meta(f"seeded:sscity:{city}", "1")
-        return n
+        return len(got)
 
     def _check_hosts(self, ev: dict, url: str) -> None:
         """秀动写明了主办方。拿它跟名单对一遍，对不上的列进「可能漏掉的主催」。"""

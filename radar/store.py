@@ -31,7 +31,7 @@ WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "开场�
 
 def rank(src: dict) -> int:
     """谁说的更准：主办方自己和秀动，高过转述。"""
-    return 2 if src["kind"] in ("主催", "团体", "秀动") else 1
+    return 2 if src["kind"] in ("主催", "秀动") else 1
 
 
 def fits(e: dict, k: str, v: str) -> bool:
@@ -47,6 +47,7 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
+        self.moved = lambda old, new, told: None  # 场次 old 并进 new（或删掉）时告诉外面
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
 
@@ -81,11 +82,14 @@ class Store:
         """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
         stamp = now().isoformat()
         with self.lock, self.db:
-            for r in self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall():
+            rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall()
+            if all(r["id"] != into for r in rows):
+                into = None  # 那一场刚被并进别的场次了，照常去对
+            for r in rows:
                 old = json.loads(r["data"])
                 # 同一条微博改了时间或场地，仍是同一场
                 edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"])
-                edited = edited or bool(old.get("redated") and old.get("detail_url") == e.get("detail_url"))
+                edited = edited or bool(old.get("redated") and old.get("detail_url") and old["detail_url"] == e.get("detail_url"))
                 if (r["id"] == into) if into else (edited or same_event(old, e)):
                     changes = self._merge(old, e, src)
                     self.db.execute("UPDATE events SET data=?, updated=? WHERE id=?",
@@ -145,16 +149,21 @@ class Store:
 
     def absorb(self, a: dict, b: dict) -> dict:
         """早先分开存的两条其实是同一场：b 并进 a。"""
-        better = max(map(rank, b["sources"])) > max(map(rank, a["sources"]))
+        self.moved(b["id"], a["id"], bool(a.get("told")))
+        if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
+            a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
         for k in ("start", "open", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed"):
-            if b.get(k) and (not a.get(k) or better and k in ("start", "open")) and fits(a, k, b[k]):
+            if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
         for k in ("lineup", "prices"):
             a[k] = max(a[k], b[k], key=len)
         a["tags"] = list(dict.fromkeys([*(a.get("tags") or []), *(b.get("tags") or [])]))
         have = {s["url"] for s in a["sources"]}
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
-        a["starred"] = bool(a.get("starred") or b.get("starred"))
+        if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来
+            a.update(redated=True, detail_url=b.get("detail_url"))
+        a["starred"], a["told"] = bool(a.get("starred") or b.get("starred")), bool(a.get("told") or b.get("told"))
+        a["was"] = [*(a.get("was") or []), *(b.get("was") or []), f"{b['id']}|{b['first_seen']}"]  # 网页上的收藏按这个认
         self.patch(a["id"], **{k: v for k, v in a.items() if k not in ("id", "first_seen", "updated")})
         self.delete(b["id"])
         return a
@@ -190,6 +199,7 @@ class Store:
     def delete(self, eid: int) -> None:
         with self.lock, self.db:
             self.db.execute("DELETE FROM events WHERE id=?", (eid,))
+        self.moved(eid, None, False)
 
     # ---- 团体名册与候选主催：从看到的阵容、转发、@ 里自动积累
     def learn_groups(self, names: list[str]) -> None:

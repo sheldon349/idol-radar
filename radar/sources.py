@@ -225,7 +225,9 @@ def parse_showstart(html: str) -> list[dict]:
     out = []
     for i in p.items:
         t = re.search(r"(20\d\d)[/.-](\d{1,2})[/.-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?", i["time"])
-        if not t:
+        try:
+            dt.date(int(t[1]), int(t[2]), int(t[3]))
+        except (TypeError, ValueError):  # 没写日期，或者没有这一天
             continue
         addr = re.match(r"\[([^\]]+)\]\s*(.*)", i["addr"])
         price = re.search(r"(\d+(?:\.\d+)?)", i["price"])

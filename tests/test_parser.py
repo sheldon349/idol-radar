@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_prices, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_prices, find_sale_time, find_status, find_times, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -25,6 +25,8 @@ OPEN 15:45 | START 16:00
 包含*两轮优先入场*10倍指名权*VIP限定T恤
 
 另外！"""
+
+NOW = dt.datetime(2026, 12, 20, 12, 0)
 
 
 class RealPost(unittest.TestCase):
@@ -58,6 +60,38 @@ class RealPost(unittest.TestCase):
         self.assertEqual([clean_title(t) for t in ("🔥 重磅官宣|@ JAM上海 新年开演!", "GLORY Vol.55-@某某 生日SP", "[MUREBOSHI vol.18]")], ["JAM上海 新年开演!", "GLORY Vol.55", "MUREBOSHI vol.18"])
         e, = parse_post("心动信号Vol.01\n活动时间:12.26\n预售票:58¥\n检票:12:50\nstart:1:00", dt.datetime(2026, 12, 14, 18, 0))
         self.assertEqual(e["start"], "13:00")
+
+    def test_sale_time_as_organizers_write_it(self):
+        ref = dt.datetime(2026, 12, 14, 18, 0)
+        for text, want in (("预售时间2026.12.24 20:00", "2026-12-24T20:00"), ("16号 18:00 开售", "2026-12-16T18:00"), ("开票时间:\n12.23 20:00", "2026-12-23T20:00"),
+                           ("普通票⏰开售:12. 22 20:00", "2026-12-22T20:00"), ("摄影票开售时间:12月25日晚21:00", None)):
+            self.assertEqual(find_sale_time(text, ref), want, text)
+
+    def test_new_year(self):
+        """1 月初看到的 12/31 是刚过去的那天，12 月看到的 1/2 是明年。"""
+        row = "<br />".join(f"{x} <a href='https://weibo.com/1/a{i}'>网页链接</a>" for i, x in enumerate(("12/31 广州 Nemuless IDOL World Day1", "1/1 广州 新春公演", "1/2 广州 Kuria Session", "1/3 上海 冬日公演", "1/4 北京 月见MOTO")))
+        for ref, want in ((dt.date(2027, 1, 1), ["2026-12-31", *(f"2027-01-0{n}" for n in range(1, 5))]), (dt.date(2026, 12, 25), ["2026-12-31", *(f"2027-01-0{n}" for n in range(1, 5))])):
+            self.assertEqual([e["date"] for e in parse_roundup(row, ref)], want)
+        text = "【冬日公演】\n12月31日\n地点:广州MAO\nOPEN 18:00 START 18:30\n预售票:58元"
+        self.assertEqual([e["date"] for e in parse_post(text, dt.datetime(2027, 1, 1, 9))], ["2026-12-31"])
+
+    def test_time_before_label(self):
+        for text, want in (("18:30开场 19:00开演", ("18:30", "19:00")), ("12:30 OPEN / 13:00 START", ("12:30", "13:00")), ("Open Time11:30\nStart Time12:00", ("11:30", "12:00")),
+                           ("10:35(入场) / 10:45(开场)", ("10:35", "10:45")), ("演出时间:16:10-16:30", (None, None))):
+            self.assertEqual(find_times(text), want, text)
+
+    def test_two_days_in_one_line(self):
+        base = "【冬日公演 LIVE】\n📅{}\n地点:广州MAO\nOPEN 18:00 START 18:30\n预售票:58元"
+        for d in ("2027.1.9-1.10", "2027年1月9日&1月10日", "2027.1.9-10"):
+            self.assertEqual([e["date"] for e in parse_post(base.format(d), NOW)], ["2027-01-09", "2027-01-10"], d)
+
+    def test_ticket_notes_are_not_status(self):
+        for text, want in (("如遇不可抗力演出取消,将全额退款", None), ("VIP票:188(已售罄)", None), ("本次公演因故取消", "cancelled")):
+            self.assertEqual(find_status(text), want, text)
+
+    def test_draw_dates_are_not_shows(self):
+        text = "【冬日公演 LIVE】\n2027年1月9日\n地点:广州MAO\nOPEN 18:00 START 18:30\n预售票:58元\n转发抽2位送门票,12月29日公布"
+        self.assertEqual([e["date"] for e in parse_post(text, NOW)], ["2027-01-09"])
 
     def test_price_tiers_and_doors(self):
         text = ("AuNova Festival Vol 03上海\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse\n"

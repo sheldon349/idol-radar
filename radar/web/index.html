@@ -17,7 +17,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 ui-rounded,"S
 .wrap{max-width:820px;margin:auto;padding-inline:max(16px,env(safe-area-inset-left))}
 header{background:linear-gradient(var(--sky1),var(--sky2));padding-top:calc(16px + env(safe-area-inset-top));position:relative;overflow:hidden}
 .hero{display:grid;grid-template-columns:1fr 124px;gap:10px;align-items:end;position:relative}
-h1{font:400 44px/1 var(--cute);margin:0 0 10px}
+h1{white-space:nowrap;font:400 44px/1 var(--cute);margin:0 0 10px}
 .say{background:var(--card);border-radius:20px;padding:10px 14px;font-size:14px;line-height:1.5;position:relative;margin-bottom:46px}
 .say:after{content:"";position:absolute;right:-9px;bottom:16px;border:8px solid transparent;border-left-color:var(--card);border-right:0}
 .say button{margin-top:8px;min-height:44px;font-weight:700;color:var(--pinkt)}.say p{margin:0}.say a{color:var(--pinkt);font-weight:700}.say b{color:var(--pinkt)}
@@ -65,6 +65,7 @@ section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row>div{flex:1}.row small{display:block;color:var(--soft);font-size:13px}.row button{flex:none}
 label{display:block;font-weight:700;margin:16px 0 5px}
 input,textarea,select{width:100%;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:10px 14px;min-height:46px}
+::placeholder{color:var(--soft);opacity:1}
 textarea{min-height:130px;resize:vertical}
 .pair{display:flex;gap:8px}.pair input{flex:1}.pair select{width:104px;flex:none}
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(440px,calc(100% - 28px));background:var(--card);border-radius:34px;display:flex;padding:6px;box-shadow:0 4px 0 var(--line),0 10px 30px rgb(84 40 76/.22);z-index:5}
@@ -131,24 +132,26 @@ const safe=u=>/^https?:\/\//.test(u||'')?esc(u):'';
 const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const CLOUD=document.documentElement.dataset.cloud||'';
 let S=null,view='events',stage='all',city='',open=new Set(),skew=0;
+let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
 const STAGES=[['all','全部'],['fresh','24 小时内发现'],['early','只有批文'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
 const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
 const ago=ms=>{const s=Math.max(0,ms/1000);return s<90?`${Math.round(s)} 秒`:s<5400?`${Math.round(s/60)} 分钟`:s<129600?`${Math.round(s/3600)} 小时`:`${Math.round(s/86400)} 天`};
+const left=ms=>{const m=Math.max(1,Math.ceil(ms/6e4)),h=m/60|0;return m<60?`${m} 分钟`:h<48?`${h} 小时${m%60?` ${m%60} 分钟`:''}`:`${h/24|0} 天${h%24?` ${h%24} 小时`:''}`};
 const kinds=e=>new Set(e.sources.map(s=>s.kind));
 const only=e=>e.sources.every(s=>s.kind==='获批');
-const onSale=e=>e.on_sale||(e.sale_at&&T(e.sale_at)<=nowMs());
+const onSale=e=>e.sale_at?T(e.sale_at)<=nowMs():!!e.on_sale;
 const inStage=(e,k)=>k==='all'||(k==='fresh'&&nowMs()-T(e.first_seen)<864e5)||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
-  if(old!==v)location.replace(location.pathname+'?v='+v+location.hash)}
+  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify({view,stage,city,open:[...open],y:scrollY}))}catch{}location.replace(location.pathname+'?v='+v+location.hash)}}
 async function cloud(p,b){
-  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('还没有数据');const d=await r.json(),star=new Set(mem('star'));renew(d.ver);
-    d.events.forEach(e=>e.starred=star.has(keyOf(e)));return d}
+  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('还没有数据');const d=await r.json(),star=new Set(mem('star'));renew(d.ver);
+    d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
-  b.on?s.add(keyOf(e)):s.delete(keyOf(e));mem('star',[...s].slice(-500));return {ok:true}}
+  b.on?s.add(keyOf(e)):[keyOf(e),...(e.was||[])].forEach(k=>s.delete(k));mem('star',[...s].slice(-500));return {ok:true}}
 async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'出错了');return d}
 let tt;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,3200)}
 async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error('长按这里复制：'+t)}toast('已复制 '+(t.length<20?t:'购票链接'))}
@@ -156,13 +159,14 @@ const run=f=>async ev=>{try{await f(ev)}catch(e){toast(e.message)}};
 
 const HUES=['#ffa9c8','#9be3cd','#c6b2ff','#ffdf7d','#a3d5ff','#ffbf9c','#f3aef0','#bfe59a'],hue=c=>{if(!c)return '#e6d6e4';const l=['上海','广州','北京','成都','武汉','杭州','深圳','重庆'].indexOf(c);if(l>=0)return HUES[l];let h=0;for(const x of c)h=h*31+x.codePointAt(0)>>>0;return HUES[h%8]};
 $('crowd').innerHTML=Array.from({length:42},(_,i)=>{const x=i*20+4,h=20+(i*37%17),r=(i*53%31)-15;return `<g transform="rotate(${r} ${x} 60)"><rect x="${x}" y="${46-h}" width="8" height="${h}" rx="4" fill="${HUES[i*5%8]}" stroke="#fff" stroke-opacity=".7" stroke-width="1.500"/></g>`}).join('');
+function buyOf(e){const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
+  const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod/.test(navigator.userAgent)&&safe(e.app)||/iPhone|iPad|iPod|Android/.test(navigator.userAgent)&&'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss)||ss;return {sid,ss,app}}
 function card(e){
   const fav=new Set(S.config.groups.map(norm)),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
   const fresh=nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
-  const steps=[['官宣',!only(e)],['开票',onSale(e)],['演出',T(e.date+'T23:59:00')<nowMs()]];
+  const steps=[['官宣',!only(e)],['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]];
   const src=e.sources.map(s=>`<li>${s.author===s.kind?'':esc(s.kind)+'：'}${safe(s.url)?`<a href="${safe(s.url)}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)}${s.delay&&s.delay<21600&&s.kind!=='手动'?`，发布后 ${ago(s.delay*1e3)}发现`:''}</li>`).join('');
-  const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
-  const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod/.test(navigator.userAgent)&&safe(e.app)||/iPhone|iPad|iPod|Android/.test(navigator.userAgent)&&'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss)||ss,buy=!sid&&safe(e.ticket_url);
+  const {sid,ss,app}=buyOf(e),buy=!sid&&safe(e.ticket_url);
   return `<article class="tk ${e.status==='cancelled'?'off':''}" style="--c:${hue(e.city)}"><div class="stub"><b>${esc(e.city||'城市待定')}</b><span>${esc(e.start||e.open||'')}</span></div><div class="in">
   <div class="top"><h2>${bad?`<span class="tag bad">${bad}</span>`:fresh?'<span class="tag">新</span>':''}${(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('')}${esc(e.title)}${e.day?' '+esc(e.day):''}</h2>
   <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
@@ -180,7 +184,7 @@ function card(e){
 
 function drawEvents(){
   const cn={};S.events.forEach(e=>e.city&&(cn[e.city]=(cn[e.city]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
-  $('stageChips').innerHTML=STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${S.events.filter(e=>inStage(e,k)).length}</button>`).join('');
+  $('stageChips').innerHTML=STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${S.events.filter(e=>inStage(e,k)&&(!city||e.city===city)).length}</button>`).join('');
   $('cityChips').hidden=cs.length<2;
   $('cityChips').innerHTML=['',...cs].map(c=>`<button data-city="${esc(c)}" aria-pressed="${city===c}" ${c?`style="--c:${hue(c)}"`:''}>${c&&city!==c?'<span class="dot"></span>':''}${esc(c||'所有城市')}</button>`).join('');
   const by={};S.events.filter(e=>inStage(e,stage)&&(!city||e.city===city)).forEach(e=>(by[e.date]??=[]).push(e));
@@ -194,7 +198,7 @@ function drawHead(){
   $('status').textContent=[`本喵盯着 ${S.config.accounts.length} 个账号`,ok?`${ago(nowMs()-T(ok))}前刚巡逻完`:'正要出门巡逻',S.delay!=null&&`新场次一般 ${ago(S.delay*1e3)}就叼回来`,bad&&`有 ${bad} 个地方信号弱弱的，等下再去看看`].filter(Boolean).join('，')+'喵～';
   const n=S.events.filter(e=>e.sale_at&&!onSale(e)&&e.status!=='cancelled').sort((a,b)=>a.sale_at<b.sale_at?-1:1)[0];
   $('next').hidden=!n;
-  if(n){const u=safe(n.ticket_url||n.sources[0].url);$('next').innerHTML=`喵！还有 <b>${ago(T(n.sale_at)-nowMs())}</b>就开票啦：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`}}
+  if(n){const w=buyOf(n),u=w.sid?w.app:safe(n.ticket_url||n.sources[0].url);$('next').innerHTML=`喵！还有 <b>${left(T(n.sale_at)-nowMs())}</b>就开票啦：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`}}
 let orgAll=false;
 function drawOrgs(){
   const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));
@@ -202,8 +206,8 @@ function drawOrgs(){
   $('orgSum').textContent=[`名单里有 ${c.accounts.length} 个账号`,n('search')&&`${n('search')} 个主页锁着，改用搜索看`,n('blind')&&`${n('blind')} 个不登录完全看不到`,(n('search')||n('blind'))&&!c.cookie_set&&'在「设置」里登录微博就能看到，这些排在最前面，点名字可以去关注'].filter(Boolean).join('；')+'。';
   const all=orgAll||f||c.accounts.length<=10;
   const rank=a=>c.cookie_set?2:{blind:0,search:1}[acc[a.uid]]??2;
-  $('orgs').innerHTML=c.accounts.map((a,i)=>[a,i]).sort((x,y)=>rank(x[0])-rank(y[0])).map(([a,i],pos)=>{if(!all&&pos>=6)return '';const h=S.health['微博·'+a.name];return f&&!norm(a.name).includes(f)?'':`<div class="row"><div>${a.uid?`<a href="https://m.weibo.cn/u/${esc(a.uid)}" target="_blank" rel="noreferrer">${esc(a.name)}</a>`:esc(a.name)}<small>${esc(a.role)}${a.uid?(!c.cookie_set&&tip[acc[a.uid]])||'':'，首次扫描时自动查找 uid'}${h&&!h.ok?'，出错：'+esc(h.msg):''}</small></div><button class="lo" data-rm="${i}">移除</button></div>`}).join('')+(all?'':`<p><button data-all="1">显示全部 ${c.accounts.length} 个</button></p>`)||'<p class="hint">名单里没有这个名字，可以在下面添加。</p>';
-  $('cands').innerHTML=S.candidates.filter(x=>!known.has(norm(x.name))).slice(0,20).map(x=>`<div class="row"><div>${esc(x.name)}<small>出现 ${x.n} 次</small></div><button class="lo" data-add="${esc(x.name)}" data-uid="${esc(x.uid||'')}">加入</button></div>`).join('')||'<p class="hint">暂时没有。</p>'}
+  $('orgs').innerHTML=c.accounts.map((a,i)=>[a,i]).sort((x,y)=>rank(x[0])-rank(y[0])).map(([a,i],pos)=>{if(!all&&pos>=6)return '';const h=S.health['微博·'+a.name];return f&&!norm(a.name).includes(f)?'':`<div class="row"><div>${a.uid?`<a href="https://m.weibo.cn/u/${esc(a.uid)}" target="_blank" rel="noreferrer">${esc(a.name)}</a>`:esc(a.name)}<small>${esc(a.role)}${a.uid?(!c.cookie_set&&tip[acc[a.uid]])||'':'，首次扫描时自动查找 uid'}${h&&!h.ok?'，出错：'+esc(h.msg):''}</small></div><button class="lo" data-rm="${i}">移除</button></div>`}).join('')+(all?'':`<p><button data-all="1">显示全部 ${c.accounts.length} 个</button></p>`)||`<p class="hint">名单里没有这个名字，${CLOUD?'点下面的「改名单」就能加':'可以在下面添加'}。</p>`;
+  $('cands').innerHTML=S.candidates.filter(x=>!known.has(norm(x.name))).slice(0,20).map(x=>`<div class="row"><div>${x.uid?`<a href="https://m.weibo.cn/u/${esc(x.uid)}" target="_blank" rel="noreferrer">${esc(x.name)}</a>`:esc(x.name)}<small>出现 ${x.n} 次</small></div><button class="lo" data-add="${esc(x.name)}" data-uid="${esc(x.uid||'')}">加入</button></div>`).join('')||'<p class="hint">暂时没有。</p>'}
 function drawSet(){
   const c=S.config;
   $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置。填新的链接会替换掉原来的。':'在 App Store 装 Bark，把它首页显示的链接粘到这里。';
@@ -211,9 +215,12 @@ function drawSet(){
   $('ics').href=new URL(S.ics,location.href).href.replace(/^https?/,'webcal');$('icsStar').href=$('ics').href+'&starred=1';
   $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'出错：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">还没开始扫描。</p>'}
 function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
+// 自动刷新时上面多了或少了场次，正在看的那张卡片也留在原处
+function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>[a.querySelector('.star').dataset.star,a.getBoundingClientRect()]).filter(([,r])=>r.bottom>70),on=$('list').getBoundingClientRect().top<0;f();
+  if(on)for(const [i,r] of c){const b=document.querySelector(`#list [data-star="${i}"]`);if(b){const d=b.closest('article').getBoundingClientRect().top-r.top;if(d)scrollBy(0,d);break}}}
 function draw(){drawHead();if(view==='events')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
-function go(v){view=v;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');scrollTo(0,0);if(S)draw()}
-async function load(){try{const first=!S;S=await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(first)fillForms();draw();return true}catch(e){$('status').textContent='信号飘走了，本喵正在追回来…'}}
+const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
+async function load(){try{const first=!S;S=await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(first)fillForms();hold(draw);if(first&&back.y)scrollTo(0,back.y);return true}catch(e){if(S)hold(draw);$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 let petting=0;async function pet(){
   if(petting)return;petting=1;const s=$('status'),old=new Set(S?S.events.map(keyOf):[]);s.style.minHeight=s.offsetHeight+'px';
@@ -236,7 +243,7 @@ document.addEventListener('click',run(async ev=>{const b=ev.target.closest('butt
   if(d.rm){const x=S.config.accounts[d.rm],l=await fresh();await save({accounts:l.filter(a=>!(a.name===x.name&&a.uid===x.uid))},'已移除')}
   if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已加入')}));
 document.addEventListener('toggle',ev=>{const i=+ev.target.dataset?.id;if(i)ev.target.open?open.add(i):open.delete(i)},true);
-$('orgFind').oninput=drawOrgs;
+$('orgFind').oninput=()=>S&&drawOrgs();
 $('orgAdd').onclick=run(async()=>{const v=$('orgName').value.trim();if(!v)return;const m=v.match(/(?:weibo\.(?:com|cn)\/(?:u\/|profile\/)?)(\d{6,})/)||v.match(/^(\d{8,})$/);
   await save({accounts:[...await fresh(),{name:m?m[1]:v.replace(/^@/,''),uid:m?m[1]:'',role:$('orgRole').value}]},'已添加');$('orgName').value=''});
 $('compSave').onclick=run(()=>save({companies:$('companies').value.split('\n')}));
@@ -247,9 +254,11 @@ $('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast(
 $('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
 $('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('没认出场次，正文里要有日期，再加上时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`加入了 ${r.events.length} 场`)});
 if(location.hash==='#new')stage='fresh';
+if(back.view){({view,stage,city}=back);back.open.forEach(i=>open.add(i))}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+addEventListener('online',()=>load());
 $('again').onclick=$('pet').onclick=pet;
-go('events');load();setInterval(()=>{if(!document.hidden&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))load()},CLOUD?120000:15000);
+go(view);load();setInterval(()=>{if(!document.hidden&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))load()},CLOUD?120000:15000);
 for(const a of document.querySelectorAll('[data-gh]')){a.href=CLOUD+a.dataset.gh;a.target='_blank';a.rel='noreferrer'}
 }
 </script>

@@ -89,13 +89,16 @@ class CloudEngine(Engine):
         self.scrub = scrubber(cfg)
         self.queue: list[dict] = []  # 等着推送的。存档是公开的，所以存全部、发的时候才按城市筛
         self.queue_lock, self.app_lock = threading.Lock(), threading.Lock()
-        self.page, self.hold, self.no_app = "", False, False
+        self.page, self.bad, self.no_app = "", 0, False
+        store.moved = self._moved
         book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
         self.home = {norm_name(a["name"]): a["city"] for a in book}  # 主催常驻的城市
         self.uid_city = {a["uid"]: a["city"] for a in book}
         for k in KEEP:
             if k in saved:
                 setattr(self, k, saved[k])
+        for q in self.queue:
+            q.pop("held", None)
         self.checked = {n: r for n, r in self.checked.items() if f"微博·{n}" in self.health}  # 没有结果的不算看过
         self._warned = set(saved.get("warned", []))
         self.delays.extend(saved.get("delays", []))
@@ -107,6 +110,9 @@ class CloudEngine(Engine):
         super()._mark(name, ok, self.scrub(msg), n)
 
     def notify_event(self, state, changes, ev, src):
+        if state == "updated" and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
+            state = "new"  # 之前只入了库、还没说过，按新场次说
+        self.store.patch(ev["id"], told=True)
         self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
 
     def _notify_loose_status(self, post, status):
@@ -115,6 +121,25 @@ class CloudEngine(Engine):
     def _add(self, q: dict) -> None:
         with self.queue_lock:
             self.queue.append(q)
+
+    def _moved(self, old: int, new: int | None, told: bool) -> None:
+        """场次合并或删掉了，等着推的跟着改。并进去的那场已经说过，就不再当新场次说一遍。"""
+        with self.queue_lock:
+            self.queue = [q for q in self.queue if q.get("id") != old or new and not (told and q["state"] == "new")]
+            for q in self.queue:
+                if q.get("id") == old:
+                    q["id"] = new
+
+    def catch_up(self, first: bool = False) -> None:
+        """不管从哪条路进来的，每一场都要说过一次。first：刚装好时已有的场次都算说过。"""
+        for e in self.store.events():
+            if e.get("told"):
+                continue
+            if first and not self._unsure(e) or e.get("status") == "cancelled":
+                self.store.patch(e["id"], told=True)
+            else:
+                self.notify_event("new", [], e, e["sources"][0])
+        self.store.meta("told", "1")
 
     def link_apps(self) -> None:
         """给有秀动编号的场次备好直接进 App 的链接，每场只取一次。"""
@@ -131,22 +156,24 @@ class CloudEngine(Engine):
 
     def flush(self) -> None:
         """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
-        if self.hold or not self.cfg["push"]["bark_key"]:
+        if self.bad > 1 or not self.cfg["push"]["bark_key"] or all(q.get("held") for q in self.queue):
             return
-        if not self.queue:
-            return
-        with self.queue_lock:
-            batch, self.queue = self.queue, []
         self.link_apps()
-        events = {e["id"]: e for e in self.store.events()}
+        with self.store.lock, self.queue_lock:  # 取出来的这一刻，场次和队列要对得上
+            batch, self.queue = [q for q in self.queue if not q.get("held")], [q for q in self.queue if q.get("held")]
+            events = {e["id"]: e for e in self.store.events()}
+        batch.sort(key=lambda q: q.get("fails", 0))  # 总发不出去的排后面，不挡别的
         ready = [q for q in batch if not self._unsure(events.get(q.get("id")))]
         waiting = [q for q in batch if self._unsure(events.get(q.get("id")))]
         # 能买票的一场一条，点开就是购票页，长按复制编号；其余的合成一条
         alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
         groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in ready if q.get("id") not in alone]]
         for g in groups:
-            if g and (self.hold or self._send(g, events)):
-                self.hold = True  # 推送服务有问题，这次运行不再反复试，没发出去的留着
+            if g and (self.bad > 1 or self._send(g, events)):
+                if self.bad < 2:  # 一条发不出去接着试下一条，两条都不行就是推送服务有问题；没发出去的留到下次运行
+                    self.bad += 1
+                    for q in g:
+                        q.update(held=True, fails=q.get("fails", 0) + 1)
                 waiting += g
         with self.queue_lock:
             self.queue = waiting + self.queue
@@ -233,7 +260,7 @@ class CloudEngine(Engine):
                 continue
             extra = self._guard(name, fn)
             self.flush()
-            if extra and re.search("HTTP|登录|访客|验证", self.health[name]["msg"]):
+            if extra and re.search(r"HTTP \d|登录|访客|验证", self.health[name]["msg"]):
                 self.last["weibo_pause"] = time.time() + extra
                 return log.warning("微博限流，这次先停")
             self._sleep(self.cfg["weibo"]["gap"])
@@ -282,7 +309,7 @@ def publish(engine: CloudEngine, out: Path, repo: str) -> None:
     cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
     engine.link_apps()
-    events = [{**e, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
+    events = [{**{k: v for k, v in e.items() if k != "told"}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
     (out / "state.json").write_text(json.dumps({
         "now": now().isoformat(), "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics"}, ensure_ascii=False), "utf-8")
@@ -325,6 +352,8 @@ def main() -> None:
     page = f"https://{owner.lower()}.github.io/{name}/"
     engine.page = page + "#new"
     try:
+        if before and not store.meta("told"):
+            engine.catch_up(first=True)
         engine.prune()
         engine.flush()  # 上次没发出去的
         engine.remind_sales(1800)  # 定时不准，提前量放宽到半小时
@@ -332,6 +361,7 @@ def main() -> None:
         side.start()
         engine.scan_weibo(time.time() + a.minutes * 60)
         side.join(300)
+        engine.catch_up(first=not store.meta("told"))
         engine.remind_sales(1800)
         engine.flush()
         if not cfg["push"]["bark_key"]:

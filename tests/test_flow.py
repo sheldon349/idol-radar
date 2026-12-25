@@ -1,0 +1,271 @@
+"""一场演出从发现到推送：不漏推、不重推、不推错。"""
+import datetime as dt
+import json
+import threading
+import time
+import unittest
+import urllib.error
+from unittest import mock
+from radar import cloud, sources
+from radar.engine import now
+from radar.store import Store
+from tests import test_cloud
+from tests.test_engine import post
+D = lambda n: (now() + dt.timedelta(days=n)).date()
+GZ = "广州"
+BLANK = {"title": "x", "day": None, "date": "2099-01-01", "city": GZ, "start": None, "open": None, "venue": None, "prices": [], "lineup": [], "tags": []}
+def src(kind, n=1, author=None): return {"kind": kind, "author": author or f"a{n}", "url": f"https://weibo.com/{n}/R{n}", "at": "", "delay": 0}
+def ss(n, title, date, start="13:00", city=GZ, lineup=()): return {"id": f"ss:{n}", "url": f"https://www.showstart.com/event/{n}", "title": title, "date": date, "start": start, "city": city, "venue": "MAO", "price": 98, "lineup": list(lineup)}
+def eng(saved=None, key="k" * 22):
+    e = cloud.CloudEngine(cloud.build_config({"BARK": key}, saved or {}, "", GZ), Store(":memory:"), saved or {})
+    e.out = []; e.fail = False
+    e.push = lambda t, b="", u="", c="", urgent=False: (["断网"] if e.fail else e.out.append((t, b, u, c)) or [])
+    e.store.meta('told','1'); fl=e.flush
+    def end():
+        e.catch_up(); fl()
+    e.flush=end
+    return e
+def show(title, d, extra="", city="广州市天河区MAO"): return f"【{title}】\n时间:{d:%Y年%m月%d日}\n地点:{city}\n预售票:58元\nOPEN 12:30 START 13:00\n{extra}"
+noapp = mock.patch.object(sources, "app_links", side_effect=lambda ids: {i: f"app/{i}" for i in ids})
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        for p in (noapp, mock.patch("radar.engine.time.sleep")): p.start(); self.addCleanup(p.stop)
+
+    def test_queue_survives_merge(self):
+        e = eng()
+        a = e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3"}, src("主催", 1))[2]
+        with mock.patch("radar.store.same_event", return_value=False):
+            b = e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3", "on_sale": True, "ticket_url": "https://www.showstart.com/event/7"}, {**src("秀动", 2), "url": "https://www.showstart.com/event/7"})[2]
+        e.notify_event("new", [], b, {"kind": "秀动", "url": "u"})
+        e.fail = True; e.flush(); saved = json.loads(json.dumps(e.dump())); self.assertIn(b["id"], [q["id"] for q in saved["queue"]])
+        e.fail = False; e.bad = 0; [q.pop('held',None) for q in e.queue]
+        e.prune(); e.flush()
+        self.assertEqual([x[3] for x in e.out], ["7"])
+
+    def test_other_dates_in_detail_post_are_pushed(self):
+        e = eng(); wb = mock.Mock()
+        text = f"【冬日巡演 LIVE】\n{D(9):%Y.%m.%d}\n地点:上海市育音堂\nOPEN 18:00 START 18:30\n预售票:58元\n{D(12):%Y.%m.%d}\n地点:广州市MAO\nOPEN 18:00 START 18:30\n预售票:58元"
+        p = post(text=text, author="某新主催", uid="555555555", id="wb:9", url="https://weibo.com/5/T")
+        wb.original.return_value = p
+        line = {**BLANK, "title": "冬日巡演 LIVE", "city": "上海", "date": D(9).isoformat(), "detail_url": "https://weibo.com/7716940453/53"}
+        e.ingest_roundup([line], post(author="地下偶像相关揭示板", id="wb:8", url="https://weibo.com/7/B"), False, wb); e.flush()
+        e.store.meta("seeded:uid:5", "1")
+        e._take_posts(wb, [p], "uid:5", e.role_of); e.flush()
+        self.assertIn(GZ, [x["city"] for x in e.store.events()])
+        self.assertTrue([x for x in e.out if GZ in x[0]])
+
+    def test_trace_does_not_swallow_fresh_posts(self):
+        e = eng(); wb = mock.Mock()
+        p = post(text=show("春日公演", D(9)), author="眠梦莉丝IDOLworks", uid="9020801408", id="wb:9", url="https://weibo.com/9/T")
+        e.store.meta("seeded:uid:9020801408", "1")
+        ev = e.store.upsert({**BLANK, "title": "别的秀动演出"}, {**src("秀动"), "url": "https://www.showstart.com/event/1"})[2]
+        wb.search.return_value = [p]
+        e._trace(wb, ev); e.flush()
+        e._take_posts(wb, [p], "uid:9020801408", e.role_of); e.flush()
+        self.assertIn("春日公演", [x["title"] for x in e.store.events()])
+        self.assertTrue(e.out)
+
+    def test_new_account_fresh_post(self):
+        e = eng(); e.store.meta("booted", "1"); wb = mock.Mock()
+        e._take_posts(wb, [post(text=show("春日公演", D(9)), author="新账号", uid="77777777", id="wb:9", url="https://weibo.com/9/T")], "uid:77777777", lambda p: "主催"); e.flush()
+        self.assertTrue(e.out)
+
+    def test_reread_uses_fresh_copy(self):
+        e = eng(); wb = mock.Mock(); day = D(9).isoformat()
+        ev = e.store.upsert({**BLANK, "title": "冬日公演", "date": day}, src("主催"))[2]
+        e.store.meta("seeded:sscity:广州", "1")
+        jobs = e.to_reread()
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "冬日公演", day)]):
+            e._poll_showstart_city(GZ); e.flush()
+            wb.original.return_value = {"text": "已删改", "at": now(), "links": []}
+            for x in jobs: e.reread(wb, x)
+            e._poll_showstart_city(GZ)
+        self.assertEqual([x["title"] for x in e.store.events()], ["冬日公演"])
+
+    def test_reread_keeps_city(self):
+        e = eng(); wb = mock.Mock(); day = D(9).isoformat()
+        e.store.upsert({**BLANK, "title": "冬日公演", "date": day, "city": None}, src("主催"))
+        e.store.meta("seeded:sscity:广州", "1")
+        jobs = e.to_reread()
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "冬日公演", day)]): e._poll_showstart_city(GZ)
+        wb.original.return_value = {"text": show("冬日公演", D(9), city="MAO"), "at": now(), "links": []}
+        for x in jobs: e.reread(wb, x)
+        self.assertEqual(e.store.events()[0]["city"], GZ)
+
+    def test_reread_correction_is_pushed(self):
+        e = eng(); wb = mock.Mock()
+        ev = e.store.upsert({**BLANK, "title": "冬日公演", "date": D(9).isoformat()}, src("主催"))[2]
+        e.notify_event("new", [], ev, {"kind": "主催", "url": "u"}); e.flush()
+        wb.original.return_value = {"text": show("冬日公演", D(10)), "at": now(), "links": []}
+        e.reread(wb, ev); e.flush()
+        x, = e.store.events()
+        self.assertEqual(x["date"], D(10).isoformat())
+        self.assertEqual(len(e.out), 2)
+
+    def test_redated_survives_merge(self):
+        e = eng(); board = "https://weibo.com/7/板"
+        row = {**BLANK, "title": "Kuria Session Vol.5", "date": D(5).isoformat(), "detail_url": "https://weibo.com/1/a"}
+        with mock.patch("radar.store.same_event", return_value=False):
+            e.store.upsert({**BLANK, "title": "Kuria Session Vol.5", "date": D(15).isoformat()}, src("团体", 3))
+            b = e.store.upsert(row, src("揭示板", 4))[2]
+        e.store.redate(b["id"], D(15).isoformat())
+        e.dedupe(); self.assertEqual(len(e.store.events()), 1); e.flush()
+        e.ingest_roundup([row], post(author="地下偶像相关揭示板", id="wb:8", url=board), False); e.flush()
+        self.assertEqual((len(e.store.events()), len(e.out)), (1, 1))
+
+    def test_showstart_show_recognised_later(self):
+        e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "MIDNIGHT PARTY", day)]): e._poll_showstart_city(GZ)
+        self.assertEqual(e.store.events(), [])
+        e.store.learn_groups(["KiraNeko", "Cascade", "StarFairy"])
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "MIDNIGHT PARTY", day, lineup=["KiraNeko", "Cascade", "StarFairy"])]): e._poll_showstart_city(GZ)
+        e.flush(); self.assertTrue(e.out)
+
+    def test_two_numbers(self):
+        e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "地下偶像冬日公演 一部", day, "13:00"), ss(8, "地下偶像冬日公演 二部", day, "14:30")]): e._poll_showstart_city(GZ)
+        e.flush(); self.assertEqual(sorted(x[3] for x in e.out), ["7", "8"])
+
+    def test_reminder_retried(self):
+        e = eng(); e.store.upsert({**BLANK, "sale_at": (now() + dt.timedelta(minutes=20)).isoformat()[:16]}, src("主催"))
+        e.fail = True; e.remind_sales(1800); e.fail = False; e.remind_sales(1800)
+        self.assertEqual(len(e.out), 1)
+
+    def test_group_time_does_not_block_official(self):
+        e = eng(); base = {**BLANK, "title": "冬日公演"}
+        e.store.upsert({**base, "start": "19:40"}, src("团体", 1))
+        e.store.upsert({**base, "open": "17:30", "start": "18:00"}, src("主催", 2))
+        x = e.store.upsert({**base, "start": "18:00"}, src("秀动", 3))[2]
+        self.assertEqual((x["open"], x["start"]), ("17:30", "18:00"))
+
+    def test_feed_retweets(self):
+        e = eng({"last": {"feed": time.time() - 3600}})
+        t = lambda h: (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=h)).strftime("%a %b %d %H:%M:%S +0000 %Y")
+        u = lambda i, n: {"id": i, "screen_name": n}
+        raw = [{"id": 1, "bid": "A", "user": u(7716940453, "地下偶像相关揭示板"), "text": "转", "created_at": t(.1),
+                "retweeted_status": {"id": 2, "bid": "B", "user": u(9005908525, "七韵IdolProductions"), "text": "老帖", "created_at": t(60)}}]
+        e.login = sources.Weibo("SUB=x"); e.store.meta("seeded:following", "1")
+        with mock.patch.object(e.login, "_json", return_value={"statuses": raw}): e._poll_feed(mock.Mock())
+        self.assertNotIn("9005908525", e.fed)
+        self.assertFalse(e.feed_ok)
+
+    def test_one_broken_account_does_not_pause_weibo(self):
+        e = eng(); wb = mock.Mock(logged_in=False); wb.search.return_value = []; wb.original.return_value = None; seen = []
+        def tl(uid):
+            seen.append(uid)
+            if uid == "9020801408": raise urllib.error.HTTPError("u", 500, "Internal Server Error", {}, None)
+            return []
+        wb.timeline.side_effect = tl
+        with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), mock.patch.object(cloud.CloudEngine, "weibo_jobs", test_cloud.Cloud.limited(cloud.CloudEngine.weibo_jobs)):
+            for _ in range(6): e.last.pop("weibo_pause", None); e.scan_weibo(time.time() + 60)
+        self.assertLess(e.last.get("weibo_pause", 0) - time.time(), 100)
+
+    def test_post_older_than_12h(self):
+        e = eng(); e.store.meta("seeded:uid:9", "1"); wb = mock.Mock()
+        p = post(text=show("春日公演", D(9)), author="眠梦莉丝IDOLworks", uid="9020801408", id="wb:9", secs=13 * 3600)
+        e._take_posts(wb, [p], "uid:9", e.role_of); e.flush()
+        self.assertEqual(len(e.store.events()), 1); self.assertTrue(e.out)
+
+    def test_city_learned_later(self):
+        e = eng(); e.store.meta("seeded:uid:9", "1"); wb = mock.Mock()
+        old = post(text=show("春日公演", D(9), city="MAO"), author="某外地团", uid="8", id="wb:8", secs=13 * 3600, url="https://weibo.com/8/a")
+        new = post(text=show("春日公演", D(9)), author="某外地主催", uid="9", id="wb:9", url="https://weibo.com/9/a")
+        e._take_posts(wb, [old], "uid:9", lambda p: "团体"); e._take_posts(wb, [new], "uid:9", lambda p: "主催"); e.flush()
+        self.assertEqual(e.store.events()[0]["city"], GZ); self.assertTrue(e.out)
+
+    def test_dedupe_race(self):
+        e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
+        with mock.patch("radar.store.same_event", return_value=False):
+            for i in (1, 2): e.store.upsert({**BLANK, "title": "冬日公演", "date": day}, src("主催", i))
+        real, once = e.store.absorb, []
+        def absorb(a, b):
+            if not once:
+                once.append(1); t = threading.Thread(target=side); t.start(); t.join(1)
+                self.t = t
+            return real(a, b)
+        def side():
+            with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "冬日公演", day)]): e._poll_showstart_city(GZ)
+        with mock.patch.object(e.store, "absorb", side_effect=absorb): e.dedupe()
+        self.t.join()
+        e.flush(); side(); e.flush(); x, = e.store.events()
+        self.assertEqual([x[3] for x in e.out], ["7"])
+
+    def test_ticket_link_from_weibo_still_announced(self):
+        e = eng(); day = D(9); e.store.meta("seeded:uid:9", "1"); e.store.meta("seeded:sscity:广州", "1"); wb = mock.Mock()
+        me = dict(author="眠梦莉丝IDOLworks", uid="9020801408")
+        e._take_posts(wb, [post(text=show("春日公演", day), id="wb:1", url="https://weibo.com/9/a", **me)], "uid:9", e.role_of); e.flush()
+        e._take_posts(wb, [post(text=show("春日公演", day, "购票戳链接"), id="wb:2", url="https://weibo.com/9/b", links=["https://wap.showstart.com/pages/activity/detail/detail?activityId=319015&ssfrom=user-1"], **me)], "uid:9", e.role_of); e.flush()
+        with mock.patch.object(sources, "showstart_city", return_value=[ss(319015, "春日公演", day.isoformat())]):
+            for _ in range(3): e._poll_showstart_city(GZ); e.flush()
+        self.assertEqual([x[3] for x in e.out], ["", "319015"])
+
+    def test_goods_title_loop(self):
+        e = eng(); row = {**BLANK, "title": "某某写真集发售纪念LIVE", "date": D(9).isoformat(), "detail_url": "https://weibo.com/1/a"}
+        for i in range(3):
+            e.prune(); e.ingest_roundup([row], post(author="地下偶像相关揭示板", id=f"wb:{i}", url="https://weibo.com/7/B"), False); e.flush()
+        self.assertLessEqual(len(e.out), 1)
+
+    def test_showstart_date_change(self):
+        e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
+        for d in (day, D(16).isoformat()):
+            with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "地下偶像冬日公演", d)]): e._poll_showstart_city(GZ); e.flush()
+        self.assertEqual([x["date"] for x in e.store.events()], [D(16).isoformat()])
+
+    def test_better_time_pair(self):
+        e = eng()
+        with mock.patch("radar.store.same_event", return_value=False):
+            e.store.upsert({**BLANK, "title": "冬日公演", "open": "14:00", "start": "14:30"}, src("微博", 1))
+            e.store.upsert({**BLANK, "title": "冬日公演", "open": "15:30", "start": "16:00"}, src("主催", 2))
+        e.dedupe(); x, = e.store.events(); self.assertEqual((x["open"], x["start"]), ("15:30", "16:00"))
+
+    def test_poison_entry(self):
+        e = eng(); sent = []
+        for i, t in enumerate(("坏的公演甲", "好的公演乙", "妙的演出丙")):
+            ev = e.store.upsert({**BLANK, "title": t, "ticket_url": f"https://www.showstart.com/event/{i}"}, src("主催", i))[2]
+            e.notify_event("new", [], ev, {"kind": "主催", "url": "u"})
+        e.push = lambda t, *a, **k: ["HTTP 400"] if "坏" in t else sent.append(t) or []
+        for _ in range(5):
+            e.bad = 0; [q.pop('held', None) for q in e.queue]; e.flush()
+        self.assertEqual(len(sent), 2)
+
+    def test_odd_date(self):
+        html = '<a class="show-item" href="/event/7"><div class="title">地下偶像冬日公演</div><div class="time">时间：2099/13/45 19:00</div><div class="addr">[广州] MAO</div></a>'
+        e = eng(); e.store.meta("seeded:sscity:广州", "1")
+        with mock.patch.object(sources, "showstart_city", return_value=sources.parse_showstart(html)): e._poll_showstart_city(GZ)
+        e.flush()
+        from radar.server import ics
+        ics(e.store.events())
+
+    def test_same_listing_is_quiet(self):
+        """同一页反复看，场地写法被整理过也不会当成改了。"""
+        e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
+        item = {**ss(7, "地下偶像冬日公演", day), "venue": "地址:MAO Livehouse❗️"}
+        for _ in range(4):
+            with mock.patch.object(sources, "showstart_city", return_value=[item]): e._poll_showstart_city(GZ)
+            e.flush(); e.prune()
+        self.assertEqual(len(e.out), 1)
+        with mock.patch.object(sources, "showstart_city", return_value=[{**item, "start": "15:00"}]): e._poll_showstart_city(GZ); e._poll_showstart_city(GZ)
+        e.flush(); self.assertEqual([x[0].split("｜")[0] for x in e.out], ["新场次", "开演时间"])
+
+    def test_known_shows_are_not_told_again(self):
+        """换上这套规则的第一次运行：已有的场次算说过，没写城市的留着等。"""
+        e = eng(); fresh = e.store
+        for i, c in enumerate((GZ, "上海", None)):
+            fresh.upsert({**BLANK, "title": f"公演{'甲乙丙'[i]}", "city": c}, src("微博", i))
+        fresh.db.execute("DELETE FROM meta WHERE k='told'"); e.catch_up(first=True); e.flush()
+        self.assertEqual(e.out, []); self.assertEqual([q["state"] for q in e.queue], ["new"])
+        x = next(x for x in fresh.events() if not x["city"]); fresh.patch(x["id"], city=GZ); e.flush(); e.flush()
+        self.assertEqual([x[0] for x in e.out], ["新场次｜1.1 广州 公演丙"])
+
+    def test_told_once_when_merged(self):
+        """已经推过的那场，后来又冒出一条重复的再合并，不再推一遍。"""
+        e = eng(); e.store.upsert({**BLANK, "title": "冬日公演"}, src("主催", 1)); e.flush()
+        with mock.patch("radar.store.same_event", return_value=False):
+            b = e.store.upsert({**BLANK, "title": "冬日公演"}, src("团体", 2))[2]
+        e.notify_event("new", [], b, {"kind": "团体", "url": "u"}); e.dedupe(); e.flush()
+        self.assertEqual(len(e.out), 1); self.assertEqual(e.queue, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

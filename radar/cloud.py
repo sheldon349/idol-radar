@@ -261,14 +261,15 @@ def publish(engine: CloudEngine, out: Path, repo: str) -> None:
     for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
         shutil.copy(WEB / f, out / f)
     page = (WEB / "index.html").read_text("utf-8")
-    page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}">', 1)
+    ver = hashlib.sha256(page.encode()).hexdigest()[:10]  # 桌面图标打开的旧网页靠它知道有新版
+    page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}" data-ver="{ver}">', 1)
     (out / "index.html").write_text(page.replace("<title>", '<meta name="robots" content="noindex"><title>', 1), "utf-8")
     full = public_config(engine.cfg)
     cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
     events = engine.store.events()
     (out / "state.json").write_text(json.dumps({
-        "now": now().isoformat(), "events": events, "health": health, "delay": engine.median_delay(),
+        "now": now().isoformat(), "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics"}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
 

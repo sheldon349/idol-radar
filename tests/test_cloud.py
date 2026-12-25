@@ -150,6 +150,11 @@ class Cloud(unittest.TestCase):
         self.run_once(ANON)
         self.assertEqual(len(self.pushed), start + 2)  # 只响一次
 
+    def test_page_and_data_carry_the_same_version(self):
+        self.run_once(ANON)
+        ver = json.loads((self.dir / "site/state.json").read_text("utf-8"))["ver"]
+        self.assertIn(f'data-ver="{ver}"', (self.dir / "site/index.html").read_text("utf-8"))
+
     def test_cities_with_more_shows_waiting_are_matched_first(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {"last": {"showstart": 9e9, "approvals": 9e9}})
         for i, c in enumerate(["上海"] * 6 + ["长春", "绍兴", "北京", "北京", "广州"]):

@@ -20,7 +20,7 @@ header{background:linear-gradient(var(--sky1),var(--sky2));padding-top:calc(16px
 h1{font:400 44px/1 var(--cute);margin:0 0 10px}
 .say{background:var(--card);border-radius:20px;padding:10px 14px;font-size:14px;line-height:1.5;position:relative;margin-bottom:46px}
 .say:after{content:"";position:absolute;right:-9px;bottom:16px;border:8px solid transparent;border-left-color:var(--card);border-right:0}
-.say p{margin:0}.say a{color:var(--pinkt);font-weight:700}.say b{color:var(--pinkt)}
+.say button{margin-top:8px;min-height:44px;font-weight:700;color:var(--pinkt)}.say p{margin:0}.say a{color:var(--pinkt);font-weight:700}.say b{color:var(--pinkt)}
 .cat{width:118px;display:block;margin-bottom:26px;overflow:visible}
 .crowd{position:absolute;inset:auto 0 0;width:100%;height:46px;display:block}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -78,7 +78,7 @@ nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:70
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="heart" viewBox="0 0 24 24"><path d="M12 21C5 15.500 2 12 2 8a5.300 5.300 0 0 1 10-2.500A5.300 5.300 0 0 1 22 8c0 4-3 7.500-10 13z"/></symbol></svg>
-<header><div class="wrap hero"><div><h1>地偶雷达</h1><div class="say" role="status"><p id="next" hidden></p><p id="status">正在连接…</p></div></div>
+<header><div class="wrap hero"><div><h1>地偶雷达</h1><div class="say" role="status"><p id="next" hidden></p><p id="status">正在连接…</p><button id="again">刷新</button></div></div>
 <svg class="cat" viewBox="0 0 160 172" aria-hidden="true"><g class="sig" fill="none" stroke="#ff5c98" stroke-width="5" stroke-linecap="round"><path d="M56 34a28 28 0 0 1 0-28M104 34a28 28 0 0 0 0-28"/></g><path d="M80 52V32" stroke="#54284c" stroke-width="5" stroke-linecap="round"/><use href="#heart" x="64" y="4" width="32" height="32" fill="#ff5c98"/>
 <path d="M26 96 31 53c1-7 7-8 12-4l22 18zM134 96l-5-43c-1-7-7-8-12-4L95 67z" fill="#fff"/><path d="M37 80l3-20 13 11zM123 80l-3-20-13 11z" fill="#ffb1cc"/>
 <path d="M80 58c42 0 64 26 64 60s-24 54-64 54-64-20-64-54 22-60 64-60z" fill="#fff"/><path d="M16 118c0 34 24 54 64 54s64-20 64-54c-7 24-31 38-64 38s-57-14-64-38z" fill="#eedcf6"/>
@@ -140,8 +140,11 @@ const inStage=(e,k)=>k==='all'||(k==='fresh'&&nowMs()-T(e.first_seen)<864e5)||(k
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
 const keyOf=e=>`${e.id}|${e.first_seen}`;
+// 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
+function renew(v){if(!v||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
+  if(old!==v)location.replace(location.pathname+'?v='+v+location.hash)}
 async function cloud(p,b){
-  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('还没有数据');const d=await r.json(),star=new Set(mem('star'));
+  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('还没有数据');const d=await r.json(),star=new Set(mem('star'));renew(d.ver);
     d.events.forEach(e=>e.starred=star.has(keyOf(e)));return d}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
   b.on?s.add(keyOf(e)):s.delete(keyOf(e));mem('star',[...s].slice(-500));return {ok:true}}
@@ -234,6 +237,8 @@ $('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast(
 $('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
 $('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('没认出场次，正文里要有日期，再加上时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`加入了 ${r.events.length} 场`)});
 if(location.hash==='#new')stage='fresh';
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+$('again').onclick=run(async()=>{await load();toast('已刷新')});
 go('events');load();setInterval(()=>{if(!document.hidden&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))load()},CLOUD?120000:15000);
 for(const a of document.querySelectorAll('[data-gh]')){a.href=CLOUD+a.dataset.gh;a.target='_blank';a.rel='noreferrer'}
 }

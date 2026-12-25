@@ -399,7 +399,7 @@ class CloudEngine(Engine):
                 self._sleep(3)
 
 
-def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> None:
+def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -> str:
     """生成可以直接放上 GitHub Pages 的网页。"""
     out.mkdir(parents=True, exist_ok=True)
     for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest", "sw.js"):
@@ -420,6 +420,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
     (out / "calendar.ics").write_bytes(ics(events).encode())
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
         (out / "city.ics").write_bytes(ics([e for e in events if e.get("city") in cities]).encode())
+    return ver
 
 
 def fingerprint(engine: CloudEngine) -> str:
@@ -483,11 +484,11 @@ def main() -> None:
         log.info("看完了：%d 场（之前 %d 场），%d 个来源正常，%d 个出错", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         print_ = fingerprint(engine)
-        go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or time.time() - saved.get("published", 0) >= REPUBLISH
+        ver = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt))
+        go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push")
-        publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt))
         if go:
-            saved.update(print=print_, published=time.time())
+            saved.update(print=print_, ver=ver, published=time.time())
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(f"publish={'true' if go else 'false'}\n")
@@ -495,7 +496,7 @@ def main() -> None:
         log.error("扫描中断\n%s", traceback.format_exc())
         raise SystemExit(1) from None
     finally:  # 中途出错也要存：已经推送过的不能下次再推一遍
-        keep = {k: saved[k] for k in ("hello", "print", "published") if k in saved}
+        keep = {k: saved[k] for k in ("hello", "print", "ver", "published") if k in saved}
         path.write_text(json.dumps({**engine.dump(), **keep}, ensure_ascii=False, indent=1), "utf-8")
         store.tidy()
 

@@ -430,6 +430,10 @@ class Cloud(unittest.TestCase):
         self.assertEqual(self.pushed.count("地偶雷达已接通"), 2)  # 手动运行时再报一次平安
         self.assertIn("publish=false", self.run_once({**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch", "AUTO": "1"})[1])
         self.assertEqual(self.pushed.count("地偶雷达已接通"), 2)  # 外部定时每 5 分钟来一次，不能每次都响
+        path = self.dir / "state/state.json"
+        path.write_text(json.dumps({**json.loads(path.read_text("utf-8")), "ver": "旧网页"}), "utf-8")
+        self.assertIn("publish=true", self.run_once()[1])  # 场次没变，网页改过了，也要发布
+        self.assertIn("publish=false", self.run_once()[1])
 
     def test_rate_limit_backs_off_next_run(self):
         self.run_once(timeline=lambda uid: (_ for _ in ()).throw(sources.Blocked("HTTP 432")))

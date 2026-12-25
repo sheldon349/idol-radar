@@ -25,7 +25,7 @@ from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 
 log = logging.getLogger("radar")
-KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "sent", "turn")  # 每次都是新机器，这些要接着用
+KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn")  # 每次都是新机器，这些要接着用
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 3.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快
 REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
@@ -326,7 +326,7 @@ class CloudEngine(Engine):
             return log.info("微博上次限流了，这次先不看")
         c = self.cfg["weibo"]
         c["gap"] = gap = min(8.0, max(GAP, self.last.get("gap", GAP)))
-        self.last["gap"], self.batch, self.login_left = max(GAP, round(gap * 0.8, 1)), 30, 8
+        self.last["gap"], self.batch, self.login_left = max(GAP, round(gap * 0.8, 1)), 30, 5 * (time.time() > self.peeked.get("rest", 0))
         wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
         if self.cfg["weibo"]["cookie"]:
             self.login = sources.Weibo(self.cfg["weibo"]["cookie"])

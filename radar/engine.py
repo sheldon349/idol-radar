@@ -121,7 +121,8 @@ class Engine:
         self.fed: dict[str, float] = {}    # uid → 上次在小号的关注流里见到的时间
         self.feed_ok = False               # 这次读到了关注流，而且跟上次接得上
         self.prefer: set[str] = set()       # 这些账号（uid）看得更勤：每轮名额分一半给它们
-        self.batch, self.login_left = 8, 10 ** 9  # 一轮轮流看几个账号；还能用小号看几个锁着的主页
+        self.batch, self.login_left, self.by_login = 8, 0, set()  # 一轮轮流看几个账号；还能用小号看几个锁着的主页，留给哪几个
+        self.peeked: dict[str, float] = {}  # uid → 上次用小号看它主页的时间；rest → 小号歇到什么时候
         self.round_no = 0
         self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
         self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
@@ -658,17 +659,10 @@ class Engine:
                           key=lambda a: checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
             mine, others = [a for a in rest if a.get("uid") in self.prefer], [a for a in rest if a.get("uid") not in self.prefer]
             half = min(len(mine), len(others))
-            locked = lambda a: self.access.get(a.get("uid") or "") == "login"
-            keep, batch = sum(map(locked, mine)), []
-            for a in [x for pair in zip(mine, others) for x in pair] + mine[half:] + others[half:]:
-                if len(batch) >= (2 if wb.logged_in else self.batch):
-                    break
-                if locked(a):  # 小号省着用，先留够给 mine 的
-                    if self.login_left <= (0 if a in mine else keep):
-                        continue
-                    self.login_left -= 1
-                    keep -= a in mine
-                batch.append(a)
+            batch = ([x for pair in zip(mine, others) for x in pair] + mine[half:] + others[half:])[:2 if wb.logged_in else self.batch]
+            # 小号看多了会被拦一个小时，所以每轮只看几个：越久没用小号看过的越先，mine 的多看几次。轮不到的走搜索
+            wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (3 if a["uid"] in self.prefer else 1)
+            self.by_login = {a["uid"] for a in sorted((a for a in pinned + batch if a.get("uid") in self.locked), key=wait, reverse=True)[:self.login_left]}
             first = len(pinned) + len(batch) // 3
             for i, a in enumerate([*pinned, *batch, None]):
                 if i == first:  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
@@ -715,7 +709,7 @@ class Engine:
             except sources.Locked:
                 self.locked[uid] = time.time()
                 self._sleep(self.cfg["weibo"]["gap"])
-        if self.login and (posts := self._locked_posts(uid)) is not None:
+        if self.login and (uid in self.by_login or self.login_left > len(self.by_login)) and (posts := self._locked_posts(uid)) is not None:
             return posts
         name, posts = a["name"], []
         words = list(dict.fromkeys([name, clean_group(name), name + " 偶像"]))  # 常见词当名字的，加「偶像」才搜得到本人
@@ -732,14 +726,18 @@ class Engine:
 
     def _locked_posts(self, uid: str) -> list[dict] | None:
         """用小号看锁着的主页。小号一出问题，这次运行就不再用它，退回搜索。"""
+        self.by_login.discard(uid)
+        self.login_left, self.peeked[uid] = self.login_left - 1, time.time()
         try:
             posts = self.login.timeline(uid)
         except sources.Locked:
             return None
         except Exception as ex:
             self.login = None
+            if isinstance(ex, sources.Blocked):
+                self.peeked["rest"] = time.time() + 2700
             self._mark("微博小号", False, str(ex) or type(ex).__name__)
-            log.warning("登录没成功：%s", ex)
+            log.warning("小号看主页没成功：%s", ex)
             self._sleep(self.cfg["weibo"]["gap"])
             return None
         self._mark("微博小号", True, n=len(posts))

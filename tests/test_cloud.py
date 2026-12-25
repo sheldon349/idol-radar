@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -338,18 +339,34 @@ class Cloud(unittest.TestCase):
         self.assertGreaterEqual(min(rest), 2)  # 别的城市也没被饿着
 
     def test_alt_account_is_used_sparingly(self):
-        """一次运行里小号最多看 8 个锁着的主页，先看要推送的城市的。"""
+        """锁着的主页，一次运行里小号最多看 5 个，要推送的城市看得更勤，其余走搜索；被拦了就歇着，只读关注流。"""
+        clock, by, blocked = [1e9], [], []
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
         accs = [a for a in e.cfg["weibo"]["accounts"] if a.get("uid") and a.get("auto")]; e.prefer = {u for u, c in e.uid_city.items() if c == "广州"}
-        mine = [a["uid"] for a in accs if a["uid"] in e.prefer][:6]
-        e.access = {u: "login" for u in mine + [a["uid"] for a in accs if a["uid"] not in e.prefer][:40]}; e.batch, e.login_left = 30, 8
-        uid, used = {a["name"]: a["uid"] for a in accs}, []
-        for name, _ in e.weibo_jobs(mock.Mock(logged_in=False)):
-            if e.round_no >= 3:
-                break
-            if name and e.access.get(uid.get(name[3:])) == "login":
-                used.append(uid[name[3:]])
-        self.assertEqual(len(used), 8); self.assertLessEqual(set(mine), set(used))
+        mine = [a["uid"] for a in accs if a["uid"] in e.prefer][:6]; rest = [a["uid"] for a in accs if a["uid"] not in e.prefer][:24]
+        e.cfg["weibo"].update(cookie="SUB=x", accounts=accs); e.locked = {u: 1e9 for u in mine + rest}
+
+        def weibo(cookie=""):
+            wb = mock.Mock(logged_in=bool(cookie)); wb.search.return_value, wb.following.return_value, wb.why_not_logged_in.return_value = [], [], ""
+            wb.timeline.side_effect = lambda uid: (by.append(uid), blocked and (_ for _ in ()).throw(sources.Blocked("HTTP 403")))[1] or [] if cookie else []
+            return wb
+
+        def run():
+            by.clear(); clock[0] += 300
+            with mock.patch.object(sources, "Weibo", side_effect=weibo), mock.patch.object(e, "_sleep", lambda s: clock.__setitem__(0, clock[0] + 0.01)), \
+                    mock.patch("time.time", lambda: clock[0]), mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)):
+                e.scan_weibo(clock[0] + 200)
+            return list(by)
+        runs = [run() for _ in range(24)]
+        n = Counter(u for r in runs for u in r)
+        self.assertEqual({len(r) for r in runs}, {5})
+        self.assertEqual(set(n), set(mine + rest))
+        self.assertGreater(min(n[u] for u in mine), max(n[u] for u in rest))
+        blocked.append(1)
+        self.assertEqual(len(run()), 1)
+        self.assertEqual([len(run()) for _ in range(8)], [0] * 8)  # 歇着的时候一个也不碰
+        blocked.clear()
+        self.assertEqual(len([run() for _ in range(2)][-1]), 5)
 
     def test_blocked_search_does_not_stop_the_rest(self):
         """只有搜索被拦：停一小时搜索，主页照看；某一个主页总要验证，也不耽误别的。"""

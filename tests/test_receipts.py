@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 from radar import cloud
 from radar.store import Store
-from tests.test_flow import D, GZ, show
+from tests.test_flow import D, GZ, noapp, show, ss
 from tests.test_engine import post
 
 
@@ -54,7 +54,7 @@ class Receipts(unittest.TestCase):
                   mock.patch.object(cloud.time, "time", lambda: self.clock)):
             p.start(); self.addCleanup(p.stop)
 
-    def run_once(self, *texts, wait=300):
+    def run_once(self, *texts, wait=300, listed=()):
         """跑一轮：每条帖子之间隔几秒，跑完存档，等下一轮。"""
         e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, self.saved, "", GZ), self.store, self.saved)
         e.no_app = True
@@ -62,6 +62,8 @@ class Receipts(unittest.TestCase):
         for i, text in enumerate(texts):
             e.ingest_post(post(text=text, author="眠梦莉丝IDOLworks", id=f"wb:{self.clock}:{i}", url=f"https://weibo.com/9/{self.clock}{i}"), "主催")
             e.catch_up(); self.clock += 20; e.flush()
+        if listed:
+            e.take_listings(list(listed), True); self.clock += 20; e.flush()
         for _ in range(3):
             self.clock += 65; e.flush()
         self.saved = json.loads(json.dumps(e.dump())); self.clock += wait - 215 if wait > 215 else 0
@@ -102,6 +104,35 @@ class Receipts(unittest.TestCase):
         for _ in range(8):
             self.run_once()
         self.assertEqual([t[:3] for t in self.phone.rang], ["状态｜", "新场次", "状态｜"])
+
+    def test_older_change_never_follows_a_newer_one(self):
+        """开票时间改了两次、上架后又取消：错过的旧消息不会跟在新消息后面。"""
+        a = show("甲号之夜", D(9)); sale = lambda h: f"{a}开票时间：{D(3).month}月{D(3).day}日 {h}:00"
+        self.run_once(sale(12)); self.phone.online = False
+        self.run_once(sale(18)); self.run_once(sale(20)); self.phone.connect()
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual(len(self.phone.rang), 2, self.phone.rang)
+        self.assertIn("20:00", self.phone.rang[-1] + "".join(m["body"] for m in self.phone.screen.values()))
+        b = show("乙号之夜", D(10)); self.run_once(b); self.phone.online = False; n = len(self.phone.rang)
+        with noapp:
+            self.run_once(listed=[ss(400001, "乙号之夜", D(10).isoformat())])
+        self.run_once(b.replace("【乙", "【演出取消】【乙")); self.phone.connect()
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual([x[:2] for x in self.phone.rang[n:]], ["状态"])
+
+    def test_many_missed_tickets_ring_once(self):
+        """断网时错过好几场能买票的，联网后合成一条补上。"""
+        self.phone.online = False
+        with noapp:
+            for i, n in enumerate("甲乙丙丁戊己"):
+                self.run_once(show(f"{n}号之夜", D(9 + i)), listed=[ss(400001 + i, f"{n}号之夜", D(9 + i).isoformat())])
+            self.phone.connect(); n = len(self.phone.rang)
+            for _ in range(10):
+                self.run_once()
+        self.assertEqual(len(self.phone.rang) - n, 1, self.phone.rang)
+        self.assertEqual(set(self.phone.seen()), set("甲乙丙丁戊己"))
 
     def test_lost_receipt_replaces_the_same_notification(self):
         """收到了、回执却丢了：补的那条编号相同，通知中心里还是一条；补两次就停。"""

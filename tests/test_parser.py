@@ -416,5 +416,58 @@ class Organizers(unittest.TestCase):
 
 
 
+class ManyDates(unittest.TestCase):
+    """一条帖子写了好几天、好几个城市。"""
+
+    def rows(self, text, *keys):
+        return [tuple(e[k] for k in keys) for e in parse_post(text, dt.datetime(2026, 12, 25, 12))]
+
+    def test_each_stop_of_a_tour_keeps_its_own_city(self):
+        for text in ("「星光TOUR」官宣!\n\n📅2027年1月9日 上海站\n📍新世界树剧场\nOPEN 18:30 START 19:00\n\n📅2027年1月23日 广州站\n📍MAO Livehouse 中大一号馆\nOPEN 18:30 START 19:00\n\n预售票 88 / 当日票 108",
+                     "「星光TOUR」官宣!\n\n—上海公演—\n📅2027年1月9日\n📍新世界树剧场\nOPEN 18:30 START 19:00\n\n—广州公演—\n📅2027年1月23日\n📍MAO Livehouse\nOPEN 18:30 START 19:00"):
+            self.assertEqual(self.rows(text, "date", "city"), [("2027-01-09", "上海"), ("2027-01-23", "广州")])
+
+    def test_a_hall_is_not_a_show_name(self):
+        self.assertEqual(self.rows("【Shikisai 新春两日】情报公开!\n📅2027年1月9日(六)-1月10日(日)\n📍广州·粤發Live\nOPEN 11:20 START 11:40\n🎫预售票75元 现场票90元", "date", "title"),
+                         [("2027-01-09", "Shikisai 新春两日"), ("2027-01-10", "Shikisai 新春两日")])
+
+    def test_one_line_per_show(self):
+        self.assertEqual(self.rows("1月演出情报🎀\n1.2(六) 广州·音乐唐人馆【Shikisai Vol.6】OPEN 12:00 START 12:20\n1.9(六) 广州·喜邻里【MINERAL IDOL LIVE Vol.30】OPEN 18:50 START 19:00\n票务:秀动", "date", "title", "start"),
+                         [("2027-01-02", "Shikisai Vol.6", "12:20"), ("2027-01-09", "MINERAL IDOL LIVE Vol.30", "19:00")])
+
+    def test_two_shows_on_one_day(self):
+        self.assertEqual(self.rows("【Shikisai Vol.5】\n📅2027年1月1日 OPEN 12:00 START 12:20\n📍广州·粤發Live\n🎫预售票75元\n\n【MINERAL IDOL LIVE Vol.29】\n📅2027年1月1日 OPEN 18:50 START 19:00\n📍喜邻里商业中心5F\n🎫票价38元", "title", "start"),
+                         [("Shikisai Vol.5", "12:20"), ("MINERAL IDOL LIVE Vol.29", "19:00")])
+
+    def test_a_date_with_nothing_else_is_not_another_show(self):
+        first = "【绮丽偶像日GZ Vol.21】\n📅2026年12月30日(三)\n📍广州市海珠区南洲路154号侨建大厦2F SDLivehouse(南馆)\nOPEN 18:30 START 19:00\n🎫普通票58\n\n"
+        for tail in ("📅2027年1月9日(六)\n广州再见!", "——————&——————\n1.9\n暂定"):
+            self.assertEqual(self.rows(first + tail, "date"), [("2026-12-30",)], tail)
+        self.assertEqual(self.rows("这个账号真不是客服号,但看到会回。\n旗下团体:\n@Party2x \n@拡散性Eclipa\n预计举办活动日期:\n\n2026.12.26\n2027.1.9", "date", "title"), [])
+
+
+class Details(unittest.TestCase):
+    def one(self, text):
+        e, = parse_post(text, dt.datetime(2026, 12, 25, 12))
+        return e
+
+    def test_status_that_is_not_about_this_show(self):
+        base = "【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n"
+        for more, want in (("购票须知:除演出取消外,门票一经售出概不退换", None), ("现场票:78元\n预售票已售罄,现场票当日贩售", None), ("预售票已售罄", "soldout"), ("非常抱歉,演出取消", "cancelled")):
+            self.assertEqual(self.one(base + more)["status"], want, more)
+        both = parse_post("【霜降TOUR】\n【重要通知】深圳站因故取消,广州站照常举行\n📅2027年1月9日 广州站\n📍粤發Live\nSTART 19:00\n📅2027年1月16日 深圳站\n📍九序音乐中心\nSTART 19:00\n预售票 88", dt.datetime(2026, 12, 25, 12))
+        self.assertEqual({e["city"]: e["status"] for e in both}, {"广州": None, "深圳": "cancelled"})
+        moved = parse_post("延期公告\n原定于2026年12月30日举办的「霜降之夜」因场地原因,现延期至2027年1月17日举办。\n📍广州·粤發Live", dt.datetime(2026, 12, 25, 12))
+        self.assertEqual({e["date"]: e["status"] for e in moved}.get("2027-01-17"), None)
+
+    def test_doors_and_start_side_by_side(self):
+        for line in ("开场/开演:13:30/14:00", "入场/开演 13:30/14:00", "OP/ST 13:30/14:00", "开场&开演 13:30 & 14:00"):
+            e = self.one(f"【星屑偶像祭 Vol.3】\n📅2027年1月9日(六)\n{line}\n📍广州·喜邻里商业中心5F")
+            self.assertEqual((e["open"], e["start"]), ("13:30", "14:00"), line)
+
+    def test_points_are_not_a_price(self):
+        self.assertEqual([p["price"] for p in self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n预售票125\n普通票2000积分兑换")["prices"]], [125])
+
+
 if __name__ == "__main__":
     unittest.main()

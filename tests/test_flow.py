@@ -201,6 +201,15 @@ class Flow(unittest.TestCase):
             for _ in range(3): e._poll_showstart_city(GZ); e.flush()
         self.assertEqual([x[3] for x in e.out], ["", "319015"])
 
+    def test_second_show_keeps_its_name(self):
+        """同一天同一个场地先后预告了两场：再发一次第一场，第二场的名字不变。"""
+        e = eng(); hall = "广州市天河区MAO"
+        first = show("她吃了那朵花 公演", D(9)); second = f"【再登楼 公演】\n时间:{D(9):%Y年%m月%d日}\n地点:{hall}\n更多情报敬请期待"
+        for i, text in enumerate((first, second, "倒计时!\n" + first)):
+            e.ingest_post(post(text=text, author="眠梦莉丝IDOLworks", id=f"wb:{i}", url=f"https://weibo.com/9/{i}"), "主催"); e.flush()
+        self.assertEqual({x["title"] for x in e.store.events()}, {"她吃了那朵花 公演", "再登楼 公演"})
+        self.assertEqual(len(e.out), 2, e.out)
+
     def test_goods_title_loop(self):
         e = eng(); row = {**BLANK, "title": "某某写真集发售纪念LIVE", "date": D(9).isoformat(), "detail_url": "https://weibo.com/1/a"}
         for i in range(3):

@@ -189,14 +189,24 @@ class CloudEngine(Engine):
             with self.queue_lock, self.sent_lock:
                 for m in self.sent:
                     m["got"] = bool(m.get("got")) or m["slot"] is not None and hits.get(m["slot"], 0) > m["base"]
-                wait, known, seen = [], set(), False
+                wait, known, seen = [], {}, False  # known：场次 → 后来那几条已经说过它的哪些变动
                 for m in reversed(self.sent):
                     if m["got"]:
                         seen = True
-                        known |= {q["id"] for q in m["q"] if "id" in q}
+                        for q in m["q"]:
+                            if "id" in q:
+                                known.setdefault(q["id"], set()).update(c.split("：")[0] for c in q["changes"])
                         continue
-                    if seen and "lost" not in m:  # 后来那条已经说过同一场的，就不用再说一遍「新场次」
-                        m.update(lost=t, q=[q for q in m["q"] if not (q.get("state") == "new" and q["id"] in known)])
+                    left = []
+                    for q in m["q"]:  # 后来那条已经说过同一场的：不再说一遍「新场次」，也不拿旧的变动盖住新的
+                        if (had := known.get(q.get("id"))) is not None:
+                            q = {**q, "changes": [c for c in q["changes"] if "状态" not in had and c.split("：")[0] not in had]}
+                            if not q["changes"]:
+                                continue
+                        left.append(q)
+                    m["q"] = left
+                    if seen:
+                        m.setdefault("lost", t)
                     if "lost" in m and t - m["lost"] >= 60 and t - m["at"] >= 480:  # 隔一会儿再看还是没有，才算丢了
                         back = [{**q, "again": q.get("again", 0) + 1, "mid": m["id"]} for q in m["q"] if q.get("again", 0) < 2]
                         self.queue = back + self.queue
@@ -244,8 +254,9 @@ class CloudEngine(Engine):
         batch.sort(key=lambda q: q.get("fails", 0))  # 总发不出去的排后面，不挡别的
         ready = [q for q in batch if not self._unsure(events.get(q.get("id")))]
         waiting = [q for q in batch if self._unsure(events.get(q.get("id")))]
+        many = len({q["id"] for q in ready if q.get("again") and "id" in q}) > 3  # 补发的多了就合成一条，免得一口气响十几下
         # 能买票的一场一条，点开就是购票页，长按复制编号；其余的合成一条
-        alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
+        alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and not (many and q.get("again")) and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
         groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in ready if q.get("id") not in alone]]
         groups.sort(key=lambda g: bool(g) and min(q.get("fails", 0) for q in g) > 0)  # 总发不出去的排最后，合成的那条也不等它
         self.flying[threading.get_ident()] = [q for g in groups for q in g]
@@ -290,6 +301,8 @@ class CloudEngine(Engine):
         if not items and not loose:
             return []
         self.about.v = [*items.values(), *loose], next((q["mid"] for q in [*items.values(), *loose] if q.get("mid")), None)
+        if not items and len(loose) == 1:  # 只有一条动态：点开看原帖
+            return self.push("1 条变动", loose[0]["text"], loose[0]["url"])
         if len(items) == 1 and not loose:
             q, = items.values()
             ev = events[q["id"]]
@@ -304,7 +317,7 @@ class CloudEngine(Engine):
         by = Counter(e["city"] for e in new if e.get("city")).most_common(3)
         title = head + ("｜" + " ".join(f"{c}{n}" for c, n in by) if by else "")
         more = [f"还有 {len(lines) - 12} 条，点开看全部"] if len(lines) > 12 else []
-        return self.push(title, "\n".join(lines[:12] + more), self.page, urgent=any(self.wants(events[q["id"]])[1] for q in rows))
+        return self.push(title, "\n".join(lines[:12] + more), self.page + "=" + ",".join(str(q["id"]) for q in rows), urgent=any(self.wants(events[q["id"]])[1] for q in rows))
 
     def _line(self, q: dict, ev: dict) -> str:
         d = ev["date"][5:].lstrip("0").replace("-0", ".").replace("-", ".")
@@ -423,14 +436,15 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = ()) -
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
     engine.link_apps()
     at = now().isoformat()
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}")} for e in engine.store.events()]
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "app": engine.store.meta(f"app:{sources.showstart_id(e)}"),
+               "home": None if e.get("city") else next((c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))), None)} for e in engine.store.events()]  # 没写城市的，看主催常驻在哪
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": engine.store.candidates(), "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
-        (out / "city.ics").write_bytes(ics([e for e in events if e.get("city") in cities]).encode())
+        (out / "city.ics").write_bytes(ics([e for e in events if (e.get("city") or e["home"]) in cities]).encode())
     return ver, at
 
 

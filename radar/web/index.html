@@ -137,10 +137,12 @@ const left=ms=>{const m=Math.max(1,Math.ceil(ms/6e4)),h=m/60|0;return m<60?`${m}
 const kinds=e=>new Set(e.sources.map(s=>s.kind));
 const only=e=>e.sources.every(s=>s.kind==='获批');
 const onSale=e=>e.sale_at?T(e.sale_at)<=nowMs():!!e.on_sale||T(e.date+'T00:00')<=nowMs();
-const inStage=(e,k)=>k==='all'||(k==='fresh'&&nowMs()-T(e.first_seen)<864e5)||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
+// 推送链接带着场次编号：#new=12,45。这几场不管哪天发现、在哪个城市，都摆出来
+const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split(',').filter(Boolean).map(Number)),told=e=>asked.has(e.id)||(e.was||[]).some(k=>asked.has(parseInt(k)));
+const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||nowMs()-T(e.first_seen)<864e5))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
-const inCity=(e,k)=>!city||e.city===city||k==='fresh'&&!e.city;  // 刚发现、还没写城市的，选了城市也看得到
+const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!e.city||told(e));  // 刚发现、还没写城市的，选了城市也看得到
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
@@ -186,20 +188,21 @@ function card(e){
   <ul>${src}</ul></details></div></article>`}
 
 // 常看的两个城市位置不动；新选的城市，换掉不是刚才在看的那个
+const put=(id,h)=>{const x=$(id);if(x.now!==h)x.innerHTML=x.now=h};  // 没变就不动它
 let near=[],wide=false;const pin=c=>{const s=[...near];let i=s.indexOf(c);if(i<0){i=mem('near').o??1;s[i]=c}mem('near',{s,o:1-i})};
 function drawEvents(){
   const cn={};S.events.forEach(e=>e.city&&(cn[e.city]=(cn[e.city]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);if(city&&!cn[city])cs.push(city);
-  $('stageChips').innerHTML=STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${S.events.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join('');
+  put('stageChips',STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${S.events.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join(''));
   $('cityChips').hidden=cs.length<2;
   // 第一排：所有城市、常看的两个、更多。点开更多，全部城市一次摊开
   near=[...new Set([...(mem('near').s||[]),...(S.ics_city?S.ics_city.names:[]),...cs])].filter(c=>cs.includes(c)).slice(0,2);if(city&&!near.includes(city))near[1]=city;
   const rest=cs.filter(c=>!near.includes(c)),chip=c=>`<button data-city="${esc(c)}" aria-pressed="${city===c}" ${c?`style="--c:${hue(c)}"`:''}>${esc(c||'所有城市')}</button>`;
-  $('cityChips').innerHTML=['',...near].map(chip).join('')+(rest.length>1?`<button class="more" data-more aria-expanded="${wide}">${wide?'收起':'更多'}</button>`:'')+(wide||rest.length<2?rest.map(chip).join(''):'');
+  put('cityChips',['',...near].map(chip).join('')+(rest.length>1?`<button class="more" data-more aria-expanded="${wide}">${wide?'收起':'更多'}</button>`:'')+(wide||rest.length<2?rest.map(chip).join(''):''));
   const by={};S.events.filter(e=>inStage(e,stage)&&inCity(e,stage)).forEach(e=>(by[e.date]??=[]).push(e));
-  $('list').innerHTML=Object.keys(by).sort().map(d=>{const [y,m,n]=d.split('-').map(Number),w='日一二三四五六'[new Date(y,m-1,n).getDay()];
+  put('list',Object.keys(by).sort().map(d=>{const [y,m,n]=d.split('-').map(Number),w='日一二三四五六'[new Date(y,m-1,n).getDay()];
     const left=Math.round((new Date(y,m-1,n)-new Date(new Date(nowMs()+288e5).toISOString().slice(0,10)+'T00:00'))/864e5);
     return `<div class="day"><h2 class="date">${m}月${n}日<small>周${w}${left<3&&left>=0?'，'+['今天','明天','后天'][left]:''}</small></h2>${by[d].sort((a,b)=>(a.start||a.open||'99').localeCompare(b.start||b.open||'99')).map(card).join('')}</div>`}).join('')
-   ||`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`}
+   ||`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`)}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
@@ -208,9 +211,10 @@ function drawHead(){
   $('status').textContent=nowMs()-got>6e5?'上次叼回来的都在这里，本喵去看看有没有新的喵～':[`本喵盯着 ${S.config.accounts.length} 个账号`,zz||(ok?`${ago(nowMs()-T(ok))}前刚巡逻完`:'正要出门巡逻'),!zz&&S.delay!=null&&`新场次一般 ${ago(S.delay*1e3)}就叼回来`,bad&&`有 ${bad} 个地方信号弱弱的，等下再去看看`].filter(Boolean).join('，')+'喵～';
   drawNext()}
 function drawNext(){
-  const n=S.events.filter(e=>e.sale_at&&!onSale(e)&&e.status!=='cancelled'&&(!city||e.city===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1)[0];
+  const n=S.events.filter(e=>e.sale_at&&T(e.sale_at)>nowMs()-6e5&&e.status!=='cancelled'&&(!city||(e.city||e.home)===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1)[0];
   $('next').hidden=!n;
-  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url));$('next').innerHTML=`喵！还有 <b>${left(T(n.sale_at)-nowMs())}</b>就开票啦：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`}}
+  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=T(n.sale_at)-nowMs(),h=`喵！${wait>0?`还有 <b>${left(wait)}</b>就开票啦`:'<b>已经开票啦</b>'}：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`;put('next',h)}}
+let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(onSale).length;if(k!==sold&&sold!=null)hold(draw);else drawNext();sold=k},5e3);
 let orgAll=false;
 function drawOrgs(){
   const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));
@@ -233,7 +237,8 @@ function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>
   if(on)for(const [i,r] of c){const b=document.querySelector(`#list [data-star="${i}"]`);if(b){const d=b.closest('article').getBoundingClientRect().top-r.top;if(d)scrollBy(0,d);break}}}
 function draw(){drawHead();if(view==='events')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(location.hash==='#new')history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
+let later;
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&performance.now()<6e5&&[...asked].some(i=>!S.events.some(e=>e.id===i||(e.was||[]).some(k=>parseInt(k)===i)))){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 // 一下接一下地拍：第 6 下起闭着嘴不高兴，第 10 下哈气，只有这时张嘴露牙。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
@@ -264,7 +269,8 @@ document.addEventListener('click',run(async ev=>{const b=ev.target.closest('butt
   if('more' in d){wide=!wide;drawEvents();document.querySelector('.more').focus()}
   if(d.star){const e=S.events.find(x=>x.id==d.star);await api('/api/star',{id:e.id,on:!e.starred});e.starred=!e.starred;drawEvents()}
   if(d.rm){const x=S.config.accounts[d.rm],l=await fresh();await save({accounts:l.filter(a=>!(a.name===x.name&&a.uid===x.uid))},'已移除')}
-  if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已加入')}));
+  if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已加入');
+  const k=['stage','city','star'].find(k=>k in d);if(k&&!b.isConnected)document.querySelector(`#v-events [data-${k}="${CSS.escape(d[k])}"]`)?.focus({preventScroll:true})}));
 document.addEventListener('toggle',ev=>{const i=+ev.target.dataset?.id;if(i)ev.target.open?open.add(i):open.delete(i)},true);
 $('orgFind').oninput=()=>S&&drawOrgs();
 $('orgAdd').onclick=run(async()=>{const v=$('orgName').value.trim();if(!v)return;const m=v.match(/(?:weibo\.(?:com|cn)\/(?:u\/|profile\/)?)(\d{6,})/)||v.match(/^(\d{8,})$/);
@@ -278,10 +284,11 @@ $('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
 $('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('没认出场次，正文里要有日期，再加上时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`加入了 ${r.events.length} 场`)});
 if(typeof mem('city')==='string')city=mem('city');  // 记住上次选的城市
 // 点推送进来的那一次先看刚推的；之后再打开，还是自己上次看的城市
-const pushed=location.hash==='#new'&&!back.view&&!navigator.standalone;if(pushed)stage='fresh';
+const pushed=/^#new/.test(location.hash)&&!back.view&&!navigator.standalone;if(pushed)stage='fresh';
 if(back.view){({view,stage,city}=back);back.open.forEach(i=>open.add(i))}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(S&&!petting)hold(draw);load()});
 addEventListener('online',()=>load());
+addEventListener('hashchange',()=>/^#new/.test(location.hash)&&location.reload());  // 网页开着时又点了一条推送
 $('again').onclick=$('pet').onclick=pet;
 go(view);
 // 先摆上次看到的，再去取新的；没信号时也有得看

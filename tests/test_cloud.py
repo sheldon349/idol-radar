@@ -21,6 +21,10 @@ ENV = {"BARK": f"https://api.day.app/{BARK}/", "WEIBO_COOKIE": COOKIE, "CITIES":
 ANON = {k: v for k, v in ENV.items() if k != "WEIBO_COOKIE"}
 
 
+SRC = {"kind": "主催", "author": "a", "url": "https://weibo.com/1/R1", "at": "", "delay": 0}
+BLANK = {"title": "x", "day": None, "date": "2099-01-01", "city": None, "start": None, "open": None, "venue": None, "prices": [], "lineup": [], "tags": []}
+
+
 class Cloud(unittest.TestCase):
     feed: list = []
     listed: list = []
@@ -92,7 +96,9 @@ class Cloud(unittest.TestCase):
         self.assertTrue(self.pushed[1].startswith("2 场新演出"), self.pushed)
         body, url = self.bodies[1]
         self.assertTrue("冬日公演" in body and "春日公演" in body)
-        self.assertEqual(url, "https://someone.github.io/idol-radar/#new")
+        ids = {e["title"]: str(e["id"]) for e in Store(str(self.dir / "state/radar.db")).events()}
+        page, _, asked = url.partition("#new=")
+        self.assertEqual((page, set(asked.split(","))), ("https://someone.github.io/idol-radar/", {ids["冬日公演"], ids["春日公演"]}))  # 点开就是这几场
         self.posts.append(self.other("夏日公演", 13))
         self.errors = ["HTTP 500"]
         self.run_once(ANON)  # 紧接着又有新的，马上推；发失败也不会反复试
@@ -101,6 +107,23 @@ class Cloud(unittest.TestCase):
         self.assertEqual(["夏日公演" in x for x in self.pushed], [False, False, True, True])
         self.run_once(ANON)
         self.assertEqual(len(self.pushed), 4)
+
+    def test_single_notice_opens_its_own_post(self):
+        self.run_once({**ANON, "CITIES": "", "GROUPS": ""})
+        self.posts.append(post(text="非常抱歉，本次演出取消，退票方式稍后公布", id="wb:77", uid="9020801408", url="https://weibo.com/9020801408/RxNotice1"))
+        self.run_once({**ANON, "CITIES": "", "GROUPS": ""})
+        self.assertEqual((self.pushed[-1].split("\n")[0], self.bodies[-1][1]), ("1 条变动", "https://weibo.com/9020801408/RxNotice1"))
+
+    def test_show_without_city_counts_for_its_organizer(self):
+        """帖子没写城市的，网页和日历按主催常驻的城市算。"""
+        name = next(a["name"] for a in json.loads((Path(cloud.__file__).parent / "organizers.json").read_text("utf-8"))["accounts"] if a["city"] == "广州")
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        for n, who in enumerate((name, "某外地主催")):
+            e.store.upsert({**BLANK, "title": f"冬日公演 Vol.{n}", "date": (now() + dt.timedelta(days=9 + n)).date().isoformat(), "city": None}, {**SRC, "author": who})
+        cloud.publish(e, self.dir / "home", "", ["广州"])
+        rows = json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]
+        self.assertEqual({x["title"]: x["home"] for x in rows}, {"冬日公演 Vol.0": "广州", "冬日公演 Vol.1": None})
+        self.assertEqual((self.dir / "home/city.ics").read_text("utf-8").count("BEGIN:VEVENT"), 1)
 
     def test_push_does_not_wait_for_the_scan_to_end(self):
         self.run_once(ANON)
@@ -433,9 +456,13 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("粉丝限定", state)
         self.assertNotRegex(state, "小号|关注流|批文·|cookie")
         self.errors = ["x"]  # 小号失效：不影响别的，连续几次才提醒
-        for _ in range(5):
-            _, _, wb = self.run_once(weibo=weibo)
-        self.assertEqual(sum("雷达掉线：微博小号" in x for x in self.pushed), 1)
+        path = self.dir / "state/state.json"
+        for ago, want in ((0, 0), (3, 1)):  # 断断续续连不上的不吵，两小时都没成功过才说
+            saved = json.loads(path.read_text("utf-8")); saved["health"]["微博小号"]["last_ok"] = (now() - dt.timedelta(hours=ago)).isoformat()
+            path.write_text(json.dumps(saved), "utf-8")
+            for _ in range(6):
+                _, _, wb = self.run_once(weibo=weibo)
+            self.assertEqual(sum("雷达掉线：微博小号" in x for x in self.pushed), want)
         self.assertEqual(mine["login"], [locked])  # 没登录上就不再拿它去试
         self.assertNotIn("weibo_pause", (self.dir / "state/state.json").read_text("utf-8"))
 

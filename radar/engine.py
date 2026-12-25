@@ -104,7 +104,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 7  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 8  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -236,6 +236,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x["price"] < 1000 or x in e["prices"]]) != ev["prices"]:
+                took["prices"] = left  # 「普通票2000积分兑换」曾经认成票价
             if "免费" not in e["tags"] and any(x["price"] and "VIP" not in x["name"] for x in took.get("prices") or ev["prices"]):
                 took["tags"] = [t for t in ev.get("tags") or [] if t != "免费"]
             ours = len(posts) == 1 and norm_name(ev["title"]) in norm_name(p["text"])  # 名字本来就是从这条帖子里读的，按新的读法来
@@ -300,7 +302,7 @@ class Engine:
             edited = re.fullmatch(r"wb:\w+:[1-9]\d*", post.get("id") or "")
             was = [x for x in day if x["title"] != e["title"] and not x.get("plan") and (edited and [s["url"] for s in x["sources"]] == [post["url"]] or {s["author"] for s in x["sources"]} == {post["author"]}
                    and not (x.get("start") or x.get("open")) and e["start"] and x.get("venue") and e["venue"] and (hall(x["venue"]) in hall(e["venue"]) or hall(e["venue"]) in hall(x["venue"])))]
-            if alone and len(was) == 1 and not same_event(was[0], e):  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
+            if alone and len(was) == 1 and not any(same_event(x, e) for x in day):  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
                 self.store.patch(was[0]["id"], title=e["title"])
                 _, changes, ev = self.store.upsert(e, src, was[0]["id"])
                 state, changes = "updated", [f"演出名：{e['title']}", *changes]
@@ -500,6 +502,7 @@ class Engine:
 
     def message(self, state: str, changes: list[str], ev: dict, src: dict) -> tuple[str, str, str, str]:
         """一场演出的推送：标题、正文、点开去哪、长按复制什么（秀动编号）。"""
+        changes = sorted(changes, key=lambda c: not c.startswith("状态"))  # 取消、延期写在最前面
         d = dt.date.fromisoformat(ev["date"])
         head = "已获批" if state == "new" and src["kind"] == "获批" else "新场次" if state == "new" else changes[0].split("：")[0]
         title = f"{head}｜{d.month}.{d.day} {ev.get('city') or ''} {ev['title']}{' ' + ev['day'] if ev.get('day') else ''}"
@@ -572,7 +575,7 @@ class Engine:
             self._warned.discard(name)
         else:
             h["fails"] += 1
-            if h["fails"] >= 5 and name not in self._warned:
+            if h["fails"] >= 5 and name not in self._warned and (not h["last_ok"] or now() - dt.datetime.fromisoformat(h["last_ok"]) > dt.timedelta(hours=2)):
                 self._warned.add(name)
                 self.push(f"雷达掉线：{name}", f"连续 {h['fails']} 次失败：{msg}", urgent=True)
 

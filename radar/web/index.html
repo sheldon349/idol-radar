@@ -59,26 +59,24 @@ details p,details ul{margin:0 0 10px;font-size:15px}details ul{padding-left:1.1e
 .ss{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.ss .buy{margin:0}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 a{color:var(--pinkt);overflow-wrap:anywhere}
 .names{display:flex;flex-wrap:wrap;gap:6px}.names span{background:var(--fill);border-radius:14px;padding:2px 11px;font-size:14px}.names .fav{background:var(--pink);color:#3a0f2a;font-weight:700}
-.wk{margin:0 0 26px}.wk>.date{position:static;margin-inline:0;padding:10px 0 4px}
-.days,.band{display:grid;grid-template-columns:22px var(--cols);gap:0 3px}
-.days{position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg);padding:6px 5px 6px 0;text-align:center;font-size:12px;color:var(--soft)}
-.days b{display:block;font:400 17px/1.35 var(--cute);color:var(--ink)}.days i{font:400 13px/1 var(--cute);align-self:end;padding-bottom:6px}.days .past{opacity:.45}
-.days .now{background:var(--pink);border-radius:14px;color:#3a0f2a}.days .now b{color:inherit}
-.band{background:var(--card);border-radius:18px;padding:5px 5px 5px 0;margin-bottom:6px;box-shadow:0 3px 0 var(--line)}
-.band>i{font:600 12px/1.25 ui-rounded,"PingFang SC",sans-serif;color:var(--soft);width:12px;margin:auto;overflow-wrap:anywhere}
-.cell{display:grid;gap:4px;align-content:start;border-radius:10px;background:var(--bg);min-height:46px}
-.ev{display:block;width:100%;min-height:42px;padding:5px 4px;border-radius:10px;background:var(--c);color:var(--plum);text-align:left;font-size:11px;line-height:1.3;position:relative;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.ev b{display:block;font-size:12px;letter-spacing:-.03em}.ev span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere}
-.ev svg{position:absolute;top:5px;right:4px;width:12px;height:12px;fill:#d02468}.ev.off{opacity:.55}.ev.off span{text-decoration:line-through}
-.bar{display:block;height:5px;margin:3px 0 4px;border-radius:3px;background:rgb(84 40 76/.15);position:relative}.bar:after{content:"";position:absolute;inset:0 auto 0 var(--a);width:var(--w);min-width:5px;border-radius:inherit;background:linear-gradient(90deg,var(--plum) 60%,rgb(84 40 76/.4))}
-.ev.sum{text-align:center;padding:5px 1px}.ev.sum b{font-size:13px}
+.wk{margin:0 0 30px}.wk>.date{position:static;margin-inline:0;padding:10px 0 4px}
+.days,.tt{display:grid;grid-template-columns:var(--cols);gap:0 8px}
+.days{position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg);padding:6px 6px 6px 0;overflow:hidden}
+.days span{background:var(--fill);border-radius:14px;padding:5px 0;text-align:left}.days em{position:sticky;left:42px;display:inline-block;padding:0 9px;font-style:normal;font-size:13px;white-space:nowrap}.days b{font:400 18px/1.3 var(--cute);margin-right:5px}
+.days .now{background:var(--pink);color:#3a0f2a}.all{padding-left:8px}.all span{text-align:center}.all em{position:static;padding:0}.all b{display:block;margin:0;font-size:16px}
+.slide{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;background:var(--card);border-radius:20px;box-shadow:0 3px 0 var(--line);padding:0 6px 0 0}
+.tt i{font:700 14px/1 ui-rounded,"PingFang SC",sans-serif;font-style:normal;position:sticky;left:0;z-index:2;background:var(--card);text-align:center;white-space:nowrap;letter-spacing:-.03em;border-radius:20px}
+.tt i.no{padding-top:15px}.axis span{position:absolute;inset-inline:0;transform:translateY(-50%)}
+.no.cell{display:grid;gap:4px;align-content:start;padding:2px 0 8px}
+.col{position:relative;margin:14px 0 10px;background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 36px)}.col+.col:before{content:"";position:absolute;inset:-14px auto -10px -5px;border-left:2px dotted var(--line)}.axis{margin:14px 0 10px}
+.ev{display:block;width:100%;min-height:42px;padding:5px 4px;border-radius:10px;background:var(--c);color:var(--plum);text-align:left;font-size:12px;line-height:15px;letter-spacing:-.02em;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.col .ev{position:absolute;min-height:0;padding:5px 3px;font-size:11px;line-height:14px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
+.ev b{display:block;font-size:13px;line-height:16px}.ev span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--n,3);overflow:hidden;overflow-wrap:anywhere}
+.ev svg{position:absolute;bottom:4px;right:4px;width:13px;height:13px;fill:#d02468}.ev.off{opacity:.55}.ev.off span{text-decoration:line-through}
+.many{padding:8px 0 8px 8px}.many .cell{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px;align-content:start}
+.ev.sum{text-align:center;padding:5px 1px}
 #sheet{position:fixed;inset:0;z-index:5;display:grid;align-items:end;justify-items:center;background:rgb(40 16 48/.45);padding:40px 10px calc(10px + env(safe-area-inset-bottom))}
 .sh{background:var(--bg);border-radius:28px;width:min(560px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:0 12px}
-.line{background:var(--card);border-radius:22px;box-shadow:0 3px 0 var(--line);padding:14px 14px 10px;margin-bottom:14px}.line h3{font:400 21px/1.2 var(--cute);margin:0 0 8px}.line .hint{font-size:13px;margin:6px 0 0}
-.rail{position:relative;margin:0 14px}.rail>i{position:absolute;inset:32px auto 0;border-left:2px dotted var(--line)}
-.hours{position:sticky;top:66px;z-index:2;height:32px;margin:0 -18px;background:var(--card);font-size:14px;font-weight:700}.hours div{position:relative;margin:0 18px}.hours span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
-.ln{display:block;width:100%;min-height:54px;padding:6px 0;background:none;border-radius:0;text-align:left;font-size:15px;line-height:1.4;position:relative;-webkit-tap-highlight-color:transparent}.ln span{display:flex;gap:8px;align-items:center;margin-left:-14px;width:fit-content;max-width:calc(100% + 28px);background:var(--card)}.ln b{flex:none;font-variant-numeric:tabular-nums}.ln em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ln svg{width:13px;height:13px;flex:none;fill:var(--pink)}
-.ln .bar{height:16px;border-radius:8px;margin:4px 0 2px;background:none}.ln .bar:after{background:linear-gradient(90deg,var(--c) 60%,color-mix(in srgb,var(--c) 45%,transparent))}.ln[aria-current] em{font-weight:700}.ln.off em{text-decoration:line-through}
 .sh .date{top:0;margin:0;padding:12px 6px 10px;align-items:center}.sh .date button{margin-left:auto;font:700 15px/1 ui-rounded,"PingFang SC",sans-serif}
 section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row a,details li a,#v-set a,.hint a{display:inline-block;padding:10px 0}.row a{margin:-10px 0}.hint a{margin:-10px 0}
@@ -96,7 +94,7 @@ nav svg{width:24px;height:24px;fill:currentColor}
 nav [aria-current=page]{background:var(--fill);color:var(--pinkt);font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:6}
 .empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
-@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}.ev{font-size:13px;padding:7px}.ev b{font-size:14px}h1{font-size:54px}.say{font-size:16px}.tk{grid-template-columns:92px 1fr}}
+@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}h1{font-size:54px}.say{font-size:16px}.tk{grid-template-columns:92px 1fr}}
 @media(prefers-reduced-motion:no-preference){.sh{animation:up .22s ease-out}@keyframes up{from{transform:translateY(40px);opacity:0}}.sig{animation:b 1.8s ease-in-out infinite}@keyframes b{50%{opacity:.25}}.eye{transform-box:fill-box;transform-origin:50% 60%;animation:k 4.6s infinite}@keyframes k{0%,94%,to{transform:none}97%{transform:scaleY(.08)}}.haa .cat{animation:h .13s linear 7}@keyframes h{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}.happy .cat{animation:p .36s ease-in-out infinite}@keyframes p{50%{transform:scale(1.07,.92)}}}
 </style>
 </head>
@@ -201,6 +199,7 @@ function card(e){
   <button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button></div>
   ${e.venue?`<p class="meta">${esc(e.venue)}</p>`:''}
   ${e.open&&e.open!==e.start?`<p class="meta">${esc(e.open)} 开场${e.start?`，${esc(e.start)} 开演`:''}</p>`:''}
+  ${span(e)&&e.status!=='cancelled'?`<p class="meta">大约 ${hm(span(e)[1])} 散场</p>`:''}
   ${e.prices.length?`<p class="meta">${e.prices.map(p=>`${esc(p.name)} ${esc(p.price)} 元`).join('，')}</p>`:''}
   ${e.sale_at&&!onSale(e)?`<p class="meta"><b>${esc(e.sale_at.slice(5).replace('-','.').replace('T',' '))} 开票（北京时间）</b></p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}"><svg aria-hidden="true"><use href="#heart"/></svg>${n}</li>`).join('')}</ol>
@@ -217,36 +216,40 @@ const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${
 // 演到几点：主催贴出来的整场时间表，平均每组 20 分钟，最短按 3 小时，凑到半点；同一个场地后面还有一场，那场开门前就散场了
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3),townOf=e=>e.city||e.home;
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
-function span(e){if(!at(e)||e.status==='cancelled')return;const a=mins(at(e));let z=Math.min(Math.round((a+Math.max(180,e.lineup.length*20))/30)*30,Math.max(1440,a+60));
+function span(e){if(!at(e))return;const a=mins(at(e));let z=Math.min(Math.round((a+Math.max(180,e.lineup.length*20))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}
-const ruler=(l,s=60)=>{l=l.filter(Boolean);const lo=Math.floor(Math.min(...l.map(x=>x[0]))/s)*s,hi=Math.ceil(Math.max(...l.map(x=>x[1]))/s)*s,k=x=>(x/(hi-lo)*100).toFixed(1)+'%';return {lo,hi,at:x=>k(x-lo),css:x=>x?`--a:${k(x[0]-lo)};--w:${k(x[1]-x[0])}`:''}};
+const hm=x=>`${x/60|0}:${String(x%60).padStart(2,'0')}`;
 const hostOf=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
-// 票下面的时间轴：同城当天的每一场，每个钟点一根竖线，压在同一根线上的就是同时在演
-function dayLine(e){
-  const l=town(e),sp=l.map(span);if(l.length<2||!sp.some(Boolean))return '';
-  const w=sp.filter(Boolean),k=Math.max(...w.map(x=>x[1]))-Math.min(...w.map(x=>x[0]))>660?180:120,u=ruler(sp,k),hs=[];for(let h=u.lo;h<=u.hi;h+=k)hs.push(h);
-  const hm=x=>`${x/60|0}:${String(x%60).padStart(2,'0')}`;
-  return `<div class="line"><h3>这天${esc(townOf(e))}的场次</h3><div class="rail">${hs.map(h=>`<i style="left:${u.at(h)}"></i>`).join('')}<div class="hours" aria-hidden="true"><div>${hs.map(h=>`<span style="left:${u.at(h)}">${h/60}点</span>`).join('')}</div></div>
-  ${l.map((o,i)=>`<button class="ln ${o.status==='cancelled'?'off':''}" data-pick="${o.id}" ${o===e?'aria-current="true"':''} style="--c:${o===e?'var(--pink)':hue(hostOf(o))}"><span><b>${sp[i]?`${esc(at(o))}–${hm(sp[i][1])}`:esc(at(o)||'待定')}</b><em>${esc(o.title)}</em>${o.starred?'<svg aria-label="已收藏"><use href="#heart"/></svg>':''}</span>${sp[i]?`<i class="bar" style="${u.css(sp[i])}"></i>`:''}</button>`).join('')}</div>
-  <p class="hint">散场时间是本喵按阵容猜的喵～</p></div>`}
-// 课表：一周一张，七列是周一到周日，三排是白天、晚上、时间待定。选了城市，一格一场；看所有城市，一格一座城
+// 时间有重叠的并排放：一场占一道，前面空出来的道接着用。返回这天最多几道
+function lanes(l){
+  let g=[],end=0,most=1;const done=()=>{const k=Math.max(0,...g.map(x=>x.n+1));g.forEach(x=>x.k=k);most=Math.max(most,k);g=[]};
+  for(const x of l){if(x.a>=end)done();const busy=new Set(g.filter(y=>y.z>x.a).map(y=>y.n));x.n=0;while(busy.has(x.n))x.n++;end=g.length?Math.max(end,x.z):x.z;g.push(x)}
+  done();return most}
+// 课表：一周一张。竖着是钟点，一天一列，一场从开演占到散场；一屏放不下就横着滑。看所有城市时，一格一座城
+const HOUR=36,slid={};
 function weeks(by){
-  const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by),now=today();
-  const all=city?ds.flatMap(d=>by[d]).map(span):[],u=all.some(Boolean)&&ruler(all);  // 整张课表共用一把尺，上下能对着看
-  const one=e=>{const t=at(e),x=span(e),bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status];
-    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(hostOf(e))}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),t,bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${t||bad?`<b>${esc(bad||t)}</b>`:''}${u&&x?`<i class="bar" style="${u.css(x)}"></i>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
-  const sum=l=>{const c={};l.forEach(e=>{const k=e.city||e.home||'';(c[k]??=[]).push(e)});return Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>k?`<button class="ev sum" data-city="${esc(k)}" style="--c:${hue(k)}" aria-label="${esc(k)} ${c[k].length} 场"><b>${esc(k)}</b>${c[k].length}</button>`:c[k].map(one).join('')).join('')};
-  const rows=city?[['白天',e=>at(e)&&at(e)<'17:00'],['晚上',e=>at(e)>='17:00'],['待定',e=>!at(e)]]:[['',()=>1]];
-  return [...new Set(ds.map(d=>mon(utc(d))))].sort((a,b)=>a-b).map(w=>{
-    const l=Array.from({length:7},(_,i)=>w+i*DAY),[m,a]=md(w),[m2,b]=md(l[6]),k=(w-mon(now))/DAY/7,cols=l.map(t=>`minmax(0,${by[iso(t)]?1.5:.45}fr)`).join(' ');  // 有演出的日子宽一点
-    return `<section class="wk" data-wk="${w}" style="--cols:${cols}"><h2 class="date">${m}月${a}日到${m2===m?'':m2+'月'}${b}日<small>${[city,['这周','下周'][k]].filter(Boolean).map(esc).join('，')}</small></h2>
-    <div class="days"><i>${m}月</i>${l.map((t,i)=>{const [x,y]=md(t);return `<span class="${t===now?'now':t<now?'past':''}">${'一二三四五六日'[i]}<b>${i&&y===1?x+'.1':y}</b></span>`}).join('')}</div>
-    ${rows.map(([name,f])=>{const c=l.map(t=>(by[iso(t)]||[]).filter(f));return c.some(x=>x.length)?`<div class="band"><i>${name}</i>${c.map(x=>`<div class="cell">${city?x.map(one).join(''):sum(x)}</div>`).join('')}</div>`:''}).join('')}</section>`}).join('')}
+  const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by).sort(),now=today();
+  const one=(e,x)=>{const bad={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'}[e.status],h=x&&(x.z-x.a)/60*HOUR-3;
+    return `<button class="ev ${e.status==='cancelled'?'off':''}" data-pick="${e.id}" style="--c:${hue(hostOf(e))}${x?`;top:${(x.a-x.lo)/60*HOUR}px;height:${h}px;left:${(x.n/x.k*100).toFixed(2)}%;width:calc(${(100/x.k).toFixed(2)}% - 2px);--n:${Math.max(1,(h-(bad?42:26))/14|0)}`:''}" aria-label="${esc([dayName(e.date).replace(/<.*?>/g,' '),x?`${at(e)} 到大约 ${hm(span(e)[1])}`:'时间待定',bad,e.title,e.starred&&'已收藏'].filter(Boolean).join(' '))}">${x?`<b>${esc(at(e))}</b>`:''}${bad?`<b>${bad}</b>`:''}<span>${esc(e.title)}</span>${e.starred?'<svg aria-hidden="true"><use href="#heart"/></svg>':''}</button>`};
+  const sum=l=>{const c={};l.forEach(e=>(c[townOf(e)||'']??=[]).push(e));return Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>k?`<button class="ev sum" data-city="${esc(k)}" style="--c:${hue(k)}" aria-label="${esc(k)} ${c[k].length} 场"><b>${esc(k)}</b>${c[k].length}</button>`:c[k].map(e=>one(e)).join('')).join('')};
+  return [...new Set(ds.map(d=>mon(utc(d))))].map(w=>{
+    const [m,a]=md(w),[m2,b]=md(w+6*DAY),k=(w-mon(now))/DAY/7,l=ds.filter(d=>mon(utc(d))===w).map(d=>{
+      const on=city?by[d].filter(at).map(e=>{const [a,z]=span(e);return {e,a,z:Math.max(z,a+90)}}).sort((x,y)=>x.a-y.a||y.z-x.z):[];return {d,on,no:city?by[d].filter(e=>!at(e)):[],k:lanes(on)}});
+    const all=l.flatMap(x=>x.on),lo=Math.floor(Math.min(...all.map(x=>x.a))/60)*60,hi=Math.ceil(Math.max(...all.map(x=>x.z))/60)*60,hs=[];all.forEach(x=>x.lo=lo);for(let h=lo;h<=hi;h+=60)hs.push(h);
+    const cols=(city?'34px ':'')+l.map(x=>`minmax(${city?Math.max(64,x.k*50):50}px,${Math.max(city?1.5:1,x.k)}fr)`).join(' ');
+    const head=l.map(({d})=>{const t=utc(d),[x,y]=md(t);return `<span class="${t===now?'now':''}"><em><b>${x}.${y}</b>周${'日一二三四五六'[new Date(t).getUTCDay()]}</em></span>`}).join('');
+    return `<section class="wk" data-wk="${w}" style="--cols:${cols}"><h2 class="date">${m}月${a}日到${m2===m?'':m2+'月'}${b}日<small>${[city,['这周','下周'][k]].filter(Boolean).map(esc).join('，')}</small></h2><div class="days ${city?'':'all'}">${city?'<div></div>':''}${head}</div>
+    <div class="slide" data-slide="${w}">${city?`<div class="tt">${all.length?`<i class="axis">${hs.map(h=>`<span style="top:${(h-lo)/60*HOUR}px">${h/60}点</span>`).join('')}</i>${l.map(x=>`<div class="col" style="height:${(hi-lo)/60*HOUR+1}px">${x.on.map(y=>one(y.e,y)).join('')}</div>`).join('')}`:''}
+    ${l.some(x=>x.no.length)?'<i class="no">待定</i>'+l.map(x=>`<div class="cell no">${x.no.map(e=>one(e)).join('')}</div>`).join(''):''}</div>`
+    :`<div class="tt many">${l.map(x=>`<div class="cell">${sum(by[x.d])}</div>`).join('')}</div>`}</div></section>`}).join('')}
+// 横着滑的时候，上面的日期跟着走；重画以后还停在原处
+document.addEventListener('scroll',ev=>{const w=ev.target.dataset?.slide;if(w)slid[w]=ev.target.previousElementSibling.scrollLeft=ev.target.scrollLeft},true);
+const reslide=()=>{for(const x of document.querySelectorAll('[data-slide]'))if(slid[x.dataset.slide])x.scrollLeft=slid[x.dataset.slide]};
 // 点课表里的一格，那张票从下面升上来
 let pick=0;
 function drawSheet(){const e=S.events.find(e=>e.id===pick||(e.was||[]).some(k=>parseInt(k)===pick));if(!e)return shut();
-  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${card(e)}${dayLine(e)}`)}
+  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${card(e)}`)}
 function shade(on){$('sheet').hidden=!on;for(const x of document.querySelectorAll('header,main,nav'))x.inert=on;document.documentElement.style.overflow=on?'hidden':''}
 function shut(){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;shade(false);b?.focus({preventScroll:true})}
 
@@ -264,7 +267,7 @@ function drawEvents(){
   const by={};S.events.filter(e=>inStage(e,stage)&&inCity(e,stage)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${dayName(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
-   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`))}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`));reslide()}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){

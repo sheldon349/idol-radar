@@ -52,7 +52,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .off h2,.off h3{text-decoration:line-through}
 .hero2{display:block;width:100%;padding:0;border-radius:18px;background:var(--fill);min-height:0;overflow:hidden}.hero2 img{display:block;margin:auto;max-width:100%;max-height:min(46vh,420px)}
 .hd{display:flex;gap:6px;align-items:start;justify-content:space-between;margin:14px 4px 6px}.hd h3{font-size:20px}.hd .tag{margin-right:6px;display:inline-block;vertical-align:3px}.hd .star{margin:-8px -6px 0 0}
-.fact{list-style:none;margin:0 4px;padding:0;font-size:15px}.fact li{display:flex;gap:9px;padding:5px 0;align-items:start}.fact svg{flex:none;width:20px;height:24px;fill:none;stroke:var(--pinkt);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fact div{flex:1;overflow-wrap:anywhere}.fact span{display:inline-block;margin-right:14px}.fact a{display:inline-block;padding:10px 0;margin:-10px 0}
+.fact{list-style:none;margin:0 4px;padding:0;font-size:15px}.fact li{display:flex;gap:9px;padding:5px 0;align-items:start}.fact svg{flex:none;width:20px;height:24px;fill:none;stroke:var(--pinkt);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fact div{flex:1;overflow-wrap:anywhere}.fact span{display:inline-block;margin-right:14px}.maps{display:flex;flex-wrap:wrap;gap:8px 6px;margin:6px 0 2px}.maps a{display:flex;align-items:center;min-height:40px;padding:0 13px;border-radius:20px;background:var(--fill);color:var(--pinkt);font-size:14px;text-decoration:none}
 .buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;box-shadow:0 4px 0 #d93b78}
 .ss{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 .tabs{display:flex;gap:4px;margin:18px 0 8px;border-bottom:2px solid var(--line)}.tabs button{background:none;border-radius:0;padding:0 10px;margin-bottom:-2px;border-bottom:3px solid transparent;color:var(--soft);font-weight:700}.tabs [aria-pressed=true]{color:var(--pinkt);border-color:var(--pink)}.tabs [data-zoom]{margin-left:auto;font-weight:400;color:var(--pinkt)}
@@ -226,18 +226,26 @@ function card(e){
   <h2><button data-pick="${e.id}" aria-label="${esc(full(e))}">${esc(e.title)}</button></h2>${place||cost?`<p>${place?`<span class="one">${esc(place)}</span>`:''}${cost}</p>`:''}</div>${star(e)}</article>`}
 const ICON={clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',pin:'<path d="M12 21c-5-5-7-8-7-11a7 7 0 0 1 14 0c0 3-2 6-7 11z"/><circle cx="12" cy="10" r="2.500"/>',cash:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 7v2m0 2v2m0 2v2"/>'};
 const fact=(i,h)=>h?`<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[i]}</svg><div>${h}</div></li>`:'';
+// 地图里搜什么：有门牌号就搜门牌号，一定找得到楼；没写就搜场馆名
+const goal=e=>{const v=String(e.venue).split(' & ')[0],m=v.match(/(?:[^\s(（\/·,，]{1,9}[区县]\s?)?[^\s(（\/·,，区县市]{1,12}?(?:路|街|道|巷)\s?[\d一二三四五六七八九十][\d-]*\s?号/);
+  return m?m[0].replace(new RegExp(`^.*?${e.city||'^'}市?\\s*(?=\\S)`),'').trim():hall({...e,venue:v}).replace(/[(（][^)）]*(?:市|区|厅)[^)）]*[)）]$/,'').trim()};
+// 手机上直接进各家的 App，电脑上开网页版
+const maps=e=>{const k=encodeURIComponent,q=k(goal(e)),all=k([e.city,goal(e)].filter(Boolean).join(' ')),c=e.city?`&region=${k(e.city)}`:'',app=/iPhone|iPad|iPod/.test(navigator.userAgent),out='target="_blank" rel="noreferrer"';
+  return `<div class="maps">${[['苹果',`https://maps.apple.com/?q=${all}`,out],
+   ['高德',...app?[`iosamap://poi?sourceApplication=webapp&keywords=${all}&dev=0`,'']:[`https://uri.amap.com/search?keyword=${all}&src=webapp`,out]],
+   ['百度',...app?[`baidumap://map/place/search?query=${q}${c}&src=webapp`,'']:[`https://api.map.baidu.com/place/search?query=${q}${c}&output=html&src=webapp`,out]],
+   ['腾讯',...app?[`qqmap://map/search?keyword=${q}${c}&referer=webapp`,'']:[`https://apis.map.qq.com/uri/v1/search?keyword=${q}${c}&referer=webapp`,out]]].map(([n,u,o])=>`<a href="${u}" ${o} aria-label="用${n}地图打开">${n}</a>`).join('')}</div>`};
 let tab='tt';
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 function detail(e){
   const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,ss,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
   const perk=e.tt&&Math.max(0,...e.tt.flatMap(t=>t.rows.map(r=>r.pb||0))),place=[e.city,spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
   const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]],on=e.tt&&(tab==='tt'||!e.lineup.length);
-  const map=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)?'https://maps.apple.com/?q=':'https://uri.amap.com/search?keyword=';
   const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}</time><b><span class="${is(r.n)}">${esc(r.n)}</span><em>正在演出</em>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
   return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
   <div class="hd"><h3>${tags(e)}${esc(full(e))}</h3>${star(e)}</div>
   <ul class="fact">${fact('clock',s?`${e.open&&e.start&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'大约 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典到${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
-  ${fact('pin',place?`<span>${esc(place)}</span>${e.venue?`<a href="${map}${encodeURIComponent(place)}" target="_blank" rel="noreferrer">地图</a>`:''}`:'')}
+  ${fact('pin',place?`<span>${esc(place)}</span>${e.venue?maps(e):''}`:'')}
   ${fact('cash',(free&&e.prices.length?'<span>免费入场</span>':'')+e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span><b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
   ${sid||post||buy?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>`:buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="看微博，${esc(post.author)}发的">看微博</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}">${heart}${n}</li>`).join('')}</ol>

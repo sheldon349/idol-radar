@@ -53,7 +53,7 @@ class Cloud(unittest.TestCase):
                 mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
                                         "--cities", f"{self.dir}/cities.txt"]), \
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), \
-                mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c]), \
+                mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
                 mock.patch.object(sources, "app_links", side_effect=self.app_links), mock.patch.object(cloud, "online", return_value=fail.get("online", "")), \
                 mock.patch.object(cloud.CloudEngine, "push", lambda s, t, b="", u="", c="", urgent=False: self.bodies.append((b, u)) or self.copied.append(c) or self.pushed.append(t) or list(self.errors)), \
@@ -61,6 +61,10 @@ class Cloud(unittest.TestCase):
                 mock.patch("radar.engine.time.sleep"), self.assertLogs("radar", logging.INFO) as logs:
             cloud.main()
         return "\n".join(logs.output), out.read_text(), wb
+
+    @staticmethod
+    def plain(city):  # 秀动上总有别的演出，不会是空的
+        return {"id": "ss:1", "url": "https://www.showstart.com/event/1", "title": "民谣之夜", "date": "2099-01-01", "start": None, "city": city, "venue": None, "price": None, "lineup": []}
 
     @staticmethod
     def limited(real):  # 只跑一轮，不等到时间用完
@@ -519,6 +523,30 @@ class Cloud(unittest.TestCase):
         self.assertEqual((acc["新主催"], acc["1234567890"], acc["某团"], acc["自动的"]), ("42", "1234567890", "", "77"))
         self.assertNotIn("MOMENTIA", acc)
         self.assertGreater(len(acc), 90)
+
+    def test_many_failures_are_one_push(self):
+        down = lambda uid: (_ for _ in ()).throw(RuntimeError("HTTP Error 502: Bad Gateway"))
+        for _ in range(9):
+            self.run_once(timeline=down)
+        told = [x for x in self.pushed if "雷达掉线" in x]
+        self.assertTrue(told); self.assertLessEqual(len(told), 2)
+
+    def test_empty_pages_are_noticed(self):
+        with mock.patch.object(Cloud, "plain", staticmethod(lambda c: {**{"id": "ss:1", "url": "", "title": "", "date": "2000-01-01"}, "city": c})), \
+                mock.patch.object(cloud.CloudEngine, "take_listings", return_value=[]):
+            for _ in range(2):
+                self.run_once()
+        self.assertFalse(any("秀动·列表" in x for x in self.pushed))
+        self.posts = []
+        for _ in range(6):
+            self.run_once()
+        self.assertEqual(sum("微博主页" in x for x in self.pushed), 1)
+
+    def test_page_keeps_reading_while_search_rests(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {}); wb = mock.Mock(); wb.search.side_effect = sources.Blocked("HTTP 432")
+        with self.assertRaises(sources.Blocked):
+            e._find(wb, "星屑")
+        self.assertEqual((e._find(wb, "星屑"), e.idle, wb.search.call_count), ([], True, 1))
 
 
 if __name__ == "__main__":

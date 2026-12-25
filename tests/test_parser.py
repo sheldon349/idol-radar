@@ -492,6 +492,32 @@ class Details(unittest.TestCase):
     def test_points_are_not_a_price(self):
         self.assertEqual([p["price"] for p in self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n预售票125\n普通票2000积分兑换")["prices"]], [125])
 
+    def test_date_right_after_the_number(self):
+        at = dt.datetime(2026, 12, 14, 17)
+        e, = parse_post("【SP】\n星屑 同窗会 Vol.2 12.26\n\nTimetable:\n18:00 开场\n19:00-19:20 星屑 Mini Live\nAddress:\n广州市海珠区革新路新民八街36号\n本活动入场免费", at)
+        self.assertEqual((e["date"], e["title"], e["city"]), ("2026-12-26", "星屑 同窗会 Vol.2", "广州"))
+        self.assertEqual(parse_post("【12月行程】\n霜降之夜 Vol.3 12.20\n星屑祭 Vol.8 12.27\n广州见", at), [])
+
+    def test_opening_line_is_not_the_name(self):
+        rest = "\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n预售票:58元"
+        self.assertEqual(self.one("🌌霜降主催活动解禁🎼\n🔭星屑·2027生誕祭🗺️" + rest)["title"], "星屑·2027生誕祭")
+        self.assertIn("霜降之夜", self.one("霜降之夜主催活动解禁!!" + rest)["title"])
+        self.assertEqual(self.one("【星屑偶像祭 Vol.3 明日18:00开票!】" + rest)["title"], "星屑偶像祭 Vol.3")
+
+    def test_timetable_with_bars(self):
+        e = self.one("【星屑偶像祭】\n📅2027年1月9日\n📍广州·粤發Live\n演出排期:\n霜降|18:30-18:50\n月蚀誓|18:50-19:10\nAstra|19:10-19:30\n终电爱丽丝|19:30-19:50")
+        self.assertEqual(e["lineup"], ["霜降", "月蚀誓", "Astra", "终电爱丽丝"])
+
+    def test_lottery_link_is_not_a_group(self):
+        e = self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n📍广州·粤發Live\n参演团体:\n@霜降\n@月蚀誓\n@AuroraWhisper 抽奖详情")
+        self.assertEqual(e["lineup"][-1], "AuroraWhisper")
+
+    def test_price_after_a_bracketed_tier(self):
+        e = self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n📍广州·粤發Live\n【单日预售票】¥118\n【单日全价票】138元")
+        self.assertEqual([p["price"] for p in e["prices"]], [118, 138])
+        e = self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n📍广州·粤發Live\n【入场】3楼\n【参演团体】\n7SENSES")
+        self.assertEqual(e["prices"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

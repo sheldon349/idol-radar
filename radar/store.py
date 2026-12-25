@@ -34,6 +34,11 @@ def hall(v: str) -> str:
     return re.sub(r"livehouse|live|广州市?|号?馆|店", "", norm_name(v))
 
 
+def finer(a: str, b: str) -> bool:
+    """b 说的是同一个地方，还写明了是哪家店、哪个馆。"""
+    return len(x := hall(a)) >= 2 and x in hall(b) and bool(re.search("店(?!区)|馆", b)) and not re.search("店|馆", a)
+
+
 def rank(src: dict) -> int:
     """谁说的更准：主办方自己和秀动，高过转述。"""
     return 2 if src["kind"] in ("主催", "秀动") else 1
@@ -78,6 +83,10 @@ class Store:
     def forget(self, sid: str) -> None:
         with self.lock, self.db:
             self.db.execute("DELETE FROM seen WHERE id=?", (sid,))
+
+    def spare(self, sid: str, n: int) -> bool:
+        """失败了还要不要再试：每件事最多给 n 次。"""
+        return any(self.is_new(f"{sid}#{i}") for i in range(n))
 
     def meta(self, k: str, v: str | None = None) -> str | None:
         with self.lock, self.db:
@@ -135,6 +144,9 @@ class Store:
                 continue
             if k in ("start", "open") and src["kind"] in ("主催", "秀动") and max(map(rank, old["sources"])) < 2:
                 old[k] = b  # 主办方和秀动写的时间，比转述的准
+                continue
+            if k == "venue" and not same_author and finer(a or "", b):
+                old[k] = b
                 continue
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):

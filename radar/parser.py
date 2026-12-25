@@ -59,6 +59,7 @@ def normalize(s: str) -> str:
     s = re.sub(r"(下午|傍晚|晚上?)[ \t]?(?<!\d)(0?[1-9]|1[01])\s?:\s?(\d{2})(?!\d)", lambda m: f"{m[1]} {int(m[2]) + 12}:{m[3]}", s)  # 「晚上7:30」→ 19:30
     # 「2 0 2 6 . 1 2 . 2 9」这种拆开写的日期合回去
     s = re.sub(r"2 0 2 \d(?: ?[./年] ?\d(?: \d)?)+", lambda m: m[0].replace(" ", ""), s)
+    s = re.sub(r"(?m)(?:^|[ \t])抽奖详情[ \t]*$", "", s)  # 微博给抽奖帖自动加在末尾的链接
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
@@ -165,7 +166,13 @@ def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
                 out += [(pos + m.start(), x) for x in [d, *_more_days(line, m.end(), d)]]
         pos += len(line) + 1
         label = line.strip() or label
+    lone = [] if out else [m for m in _VOL_DATE.finditer(text) if not _NOT_EVENT_DATE.search(m[0])]
+    if len(lone) == 1 and (d := _near(int(lone[0][1]), int(lone[0][2]), ref)):
+        out = [(lone[0].start(1), d)]
     return out
+
+
+_VOL_DATE = re.compile(r"^[^\n]*\bvol\.? ?\d+[ \t]+(\d{1,2})[./](\d{1,2})[ \t]*$", re.I | re.M)  # 「Kuria 同窗会 Vol.2 12.26」，全文只有这一个日期时才认
 
 
 def _short_date_ok(line: str, m: re.Match) -> bool:
@@ -260,7 +267,7 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
 
 _TIER = r"(?:SS?R?|S)?VIP|早鸟|预售|全价|[A-E](?=票)|现场|当日|普通|一般|单日|双日|两日|通|学生|女生|前排|指名|优先|无料|入[场場]|团体|双人|单人"
 _PRICE = re.compile(
-    rf"(?P<n>(?:{_TIER})(?:{_TIER})?(?:票|券|礼包)?)[」』]?(?:\([^)\n]{{1,20}}\))?[ \t🎫🎟💰\ufe0f]*[:|]?[\s💰]*(?:¥|￥|RMB)?\s*(?P<p>\d{{1,4}}(?:\.\d{{1,2}})?)(?![ \t]*[\d:倍张名人轮点日月号天寸组期周年份位.]|[ \t]*/[ \t]*\d|/(?=\d)|[ \t]*(?:权益|积分))\s*(?:元|r\b)?",
+    rf"(?P<n>(?:{_TIER})(?:{_TIER})?(?:票|券|礼包)?)(?:[」』]|】(?=[ \t]*(?:[¥￥]|\d+(?:\.\d+)?[ \t]*元)))?(?:\([^)\n]{{1,20}}\))?[ \t🎫🎟💰\ufe0f]*[:|]?[\s💰]*(?:¥|￥|RMB)?\s*(?P<p>\d{{1,4}}(?:\.\d{{1,2}})?)(?![ \t]*[\d:倍张名人轮点日月号天寸组期周年份位.]|[ \t]*/[ \t]*\d|/(?=\d)|[ \t]*(?:权益|积分))\s*(?:元|r\b)?",
     re.I,
 )
 
@@ -356,7 +363,7 @@ _LINEUP_HEAD = re.compile(
 _FIELD_LINE = re.compile(r"(?<![a-z])(?:open|start)(?![a-z])|票|日期|时间|地点|地址|场地|会场|venue|¥|\d{1,2}:\d{2}|https?://|另外|注意|特典", re.I)
 
 
-_SLOT = re.compile(r"^[^\w\n@]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|终演|换场|休息|转场|撤场|彩排|演出|观众))[^\n]{2,30}?)[ \t]+\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*$"
+_SLOT = re.compile(r"^[^\w\n@]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|终演|换场|休息|转场|撤场|彩排|演出|观众))[^\n]{2,30}?)[ \t|]+\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*$"
                    r"|^[^\w\n]*\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*[:|]?[ \t]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|终演|换场|休息|转场|撤场|彩排|演出|观众))[^\n:：]{2,30})$", re.M)
 _NOT_LINEUP = {*CITIES, "关注", "转发", "点赞", "评论", "收藏"}
 
@@ -417,13 +424,13 @@ def clean_group(name: str) -> str:
     n = re.sub(r"^\s*\((?:%s)\)\s*" % "|".join(CITIES), "", name)
     n = re.sub(r"^\W*(?:\d{3,4}|\d{1,2}:\d{2})\s*[-~–]+\s*(?:\d{3,4}|\d{1,2}:\d{2})\s+|^\W*团体?\s*:\s*", "", n)
     n = re.sub(r"^[@\W_]+(?=[\w\u3040-\u9fff])", "", n).split("@")[0].strip()  # 「团名@账号」取前面
-    n = re.sub(r"[\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+$", "", n)
+    n = re.sub(r"(?:\s抽奖详情|[\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f])+$", "", n)
     n = re.sub(r"\s*\((?:%s|初披露|首演|首秀|新体制)\)\s*$|:.*(?:SP|生诞|毕业|卒业).*$" % "|".join(CITIES), "", n, flags=re.I)
     n = re.sub(r"(?<=.)[\s_\-]*(?:official|offical|offcial|info|project|online)[_\-]*$", "", n, flags=re.I)
     return re.sub(r"[\s:_\-]+$", "", n)
 
 
-_NOT_NAME = re.compile(r"^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|[组位](?:地偶|地下偶像|偶像)|嘉宾$")
+_NOT_NAME = re.compile(r"^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板)$")
 
 
 def split_names(s: str) -> list[str]:
@@ -460,8 +467,8 @@ def clean_title(t: str) -> str:
             t = re.sub(r"^[@\s\U0001F000-\U0001FAFF]+", "", m[2])
     if m := re.match(r"^(.{4,}?)[\s\-—~❄\ufe0f]+@", t):
         t = m[1]
-    short = re.sub(r"\s*(?:正式官宣|官宣|[一二三四]宣|(?:参演)?阵容(?:公布|公开|解禁|官宣|发布)|[开開]催[决決]定|(?:活动|演出)?情报(?:公开|解禁))\W*$", "", t)
-    t = short if len(short) >= 4 else t
+    short = re.sub(r"\s*(?:正式官宣|官宣|[一二三四]宣|(?:参演)?阵容(?:公布|公开|解禁|官宣|发布)|[开開]催[决決]定|(?:活动|演出)?情报(?:公开|解禁)|[今明][日天晚]\s*\d{1,2}:\d{2}\s*(?:开票|开售))\W*$", "", t)
+    t = re.sub(r"(\bvol\.? ?\d+)[ \t]+\d{1,2}[./]\d{1,2}$", r"\1", short if len(short) >= 4 else t, flags=re.I)
     if m := re.match(r"^[\[［【「『]([^\[\]［］【】「」『』]+)[\]］】」』]$", t):
         t = m[1]
     return t.strip(" ʚɞ")
@@ -470,6 +477,7 @@ def clean_title(t: str) -> str:
 _NOISE = re.compile(r"^@|^\W*(?:已|全部|门票|预售票?)*(?:售罄|完售|sold\s*out)\W*$|^(?:无料|免费)入场|详情见|转发?[+➕&].{0,3}关|^[\d:.\-~/\s]+$")
 _STOP = re.compile(r"\W*(?:%s)\W*(?:站|场|公演|篇)?\W*" % "|".join(CITIES))  # 「广州站」「广州公演」是巡演的一站，不是演出名
 _DECIDED = re.compile(r"[开開]催[决決]定\W*$")
+_OPENER = re.compile(r"^\W*[^\n]{0,14}(?:活动|演出|主催公演)(?:情报)?解禁\W*$")  # 「某某主催活动解禁」是开场白，演出名在下面
 
 
 def bad_title(t: str) -> bool:
@@ -483,6 +491,9 @@ def find_title(text: str) -> str:
 def _raw_title(text: str) -> str:
     """演出名几乎总在开头几行：先看括号里的，再看第一行像样的文字。"""
     lines = [l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)][:6]
+    if any(_SHOW_WORD.search(l) and not re.search(r"[,，。]", l) and not _FIELD_LINE.search(l) and not _OPENER.match(l)
+           and not re.match(r"\W*[📍📌🏠🚏]", l) and not _HALL.fullmatch(re.sub(r"^\W+", "", l)) for l in lines):
+        lines = [l for l in lines if not _OPENER.match(l)]
     head = "\n".join(lines)
     for pat in (r"【([^】\n]{3,60})】", r"《([^》\n]{3,60})》", r"[「『]([^」』\n]{3,60})[」』]"):
         for m in re.finditer(pat, head):

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, idol_score, is_band, is_goods, is_organizer_bio, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
-from .store import CST, Store, fits, hall, now
+from .store import CST, Store, finer, fits, hall, now
 
 log = logging.getLogger("radar")
 
@@ -104,7 +104,16 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 8  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 9  # 解析规则的版本，改进后加一，旧场次会重读原帖
+
+
+def read_post(p: dict, kind: str) -> list[dict]:
+    """编辑过的帖子照发帖那天来读：「今晚」说的是那天，演完的头几天也还认得。最后只留没过去的。"""
+    made = p.get("made") or p["at"]
+    ref = made if p["at"] - made <= dt.timedelta(days=60) else p["at"]  # 一直置顶、反复改的旧帖除外
+    since = (p["at"].date() - dt.timedelta(days=1)).isoformat()
+    return [e for e in parse_post(p["text"], ref, p.get("city_hint"), p.get("links"), keep_schedule=kind in ("主催", "手动")) if e["date"] >= since]
+
 
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
@@ -126,6 +135,9 @@ class Engine:
         self.round_no = 0
         self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
         self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
+        self.idle = False                   # 搜索歇着，这个账号这次没去看
+        self.pages: deque[int] = deque(maxlen=200)  # 看过的主页各有几条帖子
+        self.listed: list[int] = []         # 秀动上看过的城市各有几场
 
     def prune(self) -> int:
         """规则收紧后，把以前误收的（天偶、48 系、怀旧演唱会、歌手巡演、卖年卡的）清掉，认错的城市改对。收藏过的和主催、揭示板发过的不动。"""
@@ -223,7 +235,7 @@ class Engine:
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
-        found = parse_post(p["text"], p["at"], p.get("city_hint"), p.get("links"), keep_schedule=src["kind"] in ("主催", "手动"))
+        found = read_post(p, src["kind"])
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
@@ -236,6 +248,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            if e["venue"] and finer(ev.get("venue") or "", e["venue"]):
+                took["venue"] = e["venue"]
             if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x in e["prices"] or not re.search(rf"(?<!\d){x['price']}\s*积分", p["text"])]) != ev["prices"]:
                 took["prices"] = left  # 「普通票2000积分兑换」曾被认成 2000 元
             if "免费" not in e["tags"] and any(x["price"] and "VIP" not in x["name"] for x in took.get("prices") or ev["prices"]):
@@ -259,8 +273,7 @@ class Engine:
         """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
         delay = max(0, int((now() - post["at"]).total_seconds()))
         src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay}
-        found = parse_post(post["text"], post["at"], post.get("city_hint"), post.get("links"),
-                           keep_schedule=kind in ("主催", "手动"))
+        found = read_post(post, kind)
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])]
         if kind == "主催" and not found:
@@ -408,7 +421,12 @@ class Engine:
         """顺着总表里的链接取主催原帖，补上时间、场地、票价、阵容。"""
         self.store.patch(ev["id"], detailed=True)  # 先标记，原帖被删也不会反复去取
         time.sleep(random.uniform(1, 2.5))
-        p = wb.original(ev["detail_url"])
+        try:
+            p = wb.original(ev["detail_url"])
+        except Exception as ex:
+            if getattr(ex, "code", 0) not in (400, 404) and "不是数据" not in str(ex) and self.store.spare(f"detail:{ev['detail_url']}", 6):  # 没读到，不是被删了：下次再读
+                self.store.patch(ev["id"], detailed=False)
+            raise
         return len(self.ingest_post(p, self.role_of(p), silent=True, into=ev["id"])) if p else 0
 
     def _notify_loose_status(self, post: dict, status: str) -> None:
@@ -557,7 +575,7 @@ class Engine:
             if not ev.get("sale_at") or ev.get("status") == "cancelled":
                 continue
             left = (dt.datetime.fromisoformat(ev["sale_at"]) - t).total_seconds()
-            if 0 < left <= lead and self.wants(ev)[0] and self.store.is_new(f"remind:{ev['id']}:{ev['sale_at']}"):
+            if 0 < left <= lead and self.store.is_new(f"remind:{ev['id']}:{ev['sale_at']}") and self.wants(ev)[0]:  # 存档是公开的，不推的也记一笔
                 sid = sources.showstart_id(ev)
                 if (key := (norm_name(ev["title"]), ev["sale_at"], sid)) in said:  # 两天的演出一起开票，提醒一次
                     continue
@@ -579,7 +597,10 @@ class Engine:
             h["fails"] += 1
             if h["fails"] >= 5 and name not in self._warned:
                 self._warned.add(name)
-                self.push(f"雷达掉线：{name}", f"连续 {h['fails']} 次失败：{msg}", urgent=True)
+                self._warn(name, h)
+
+    def _warn(self, name: str, h: dict) -> None:
+        self.push(f"雷达掉线：{name}", f"连续 {h['fails']} 次失败：{h['msg']}", urgent=True)
 
     def _guard(self, name: str, fn) -> float:
         """跑一次采集，返回失败后需要额外等多久（指数退避，最多 30 分钟）。"""
@@ -610,9 +631,12 @@ class Engine:
                     if limited:
                         raise sources.Blocked("限流了，下次再取")
                     time.sleep(random.uniform(1, 2.5))
-                    p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "links", "mentions", "raw")}}
+                    if (got := wb.full_text(p)) is p:
+                        raise RuntimeError("回答里没有全文")
+                    p = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}}
                 except Exception as ex:
-                    cut, limited = now() - p["at"] < dt.timedelta(days=3), limited or "HTTP " in str(ex)
+                    cut = limited or now() - p["at"] < dt.timedelta(days=3) or self.store.spare(f"long:{p['id']}", 6)  # 旧帖多试几次就算了
+                    limited = limited or "HTTP " in str(ex)
                     log.warning("取长文失败，先用摘要：%s", ex)
             try:
                 kind = kind_of(p)
@@ -711,6 +735,7 @@ class Engine:
                 posts = wb.timeline(uid)
                 self.locked.pop(uid, None)
                 self.access[uid] = "open"
+                self.pages.append(len(posts))
                 return posts
             except sources.Locked:
                 self.locked[uid] = time.time()
@@ -724,11 +749,17 @@ class Engine:
             if k:
                 self._sleep(self.cfg["weibo"]["gap"])
             i = (first + k) % len(words)
-            if posts := [p for p in wb.search(words[i]) if p["uid"] == uid]:
+            found = self._find(wb, words[i])
+            if self.idle:
+                return []
+            if posts := [p for p in found if p["uid"] == uid]:
                 self.word_no[uid] = i  # 记住管用的搜法，下次先用它
                 break
         self.access[uid] = "search" if posts else "blind"
         return posts
+
+    def _find(self, wb: sources.Weibo, word: str) -> list[dict]:
+        return wb.search(word)
 
     def _locked_posts(self, uid: str) -> list[dict] | None:
         """用小号看锁着的主页。小号一出问题，这次运行就不再用它，退回搜索。"""
@@ -835,7 +866,9 @@ class Engine:
 
     def _poll_showstart_city(self, city: str) -> int:
         """一个城市在秀动上架的全部演出。"""
-        got = self.take_listings(sources.showstart_city(city), bool(self.store.meta(f"seeded:sscity:{city}")))
+        items = sources.showstart_city(city)
+        self.listed.append(len(items))
+        got = self.take_listings(items, bool(self.store.meta(f"seeded:sscity:{city}")))
         self.store.meta(f"seeded:sscity:{city}", "1")
         return len(got)
 

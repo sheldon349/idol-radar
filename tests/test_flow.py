@@ -410,7 +410,7 @@ class Flow(unittest.TestCase):
         for _ in range(3):
             e._take_posts(wb, [dict(p), dict(q)], "uid:9", e.role_of); e.flush()
         self.assertEqual((len(e.out), wb.full_text.call_count), (1, 3))  # 一条被拦，同一页的先不取了
-        wb.full_text.side_effect = lambda x: {**x, "text": full} if x["id"] == "wb:5:0" else x
+        wb.full_text.side_effect = lambda x: {**x, "text": full if x["id"] == "wb:5:0" else x["text"]}
         e._take_posts(wb, [dict(p), dict(q)], "uid:9", e.role_of); e.flush(); e._take_posts(wb, [dict(p), dict(q)], "uid:9", e.role_of)
         self.assertEqual(([x["title"] for x in e.store.events()], len(e.out), wb.full_text.call_count), (["霜降之夜 Vol.3"], 2, 5))
 
@@ -426,6 +426,42 @@ class Flow(unittest.TestCase):
         e.ingest_post(post(text=show("午前主催活动解禁", D(5)), author="午前4時_official", id="wb:8:0", url="https://weibo.com/9/X"), "团体"); e.ingest_roundup([line("霜降之夜", 9, "Y")], p, False); e.flush(); e.out.clear()
         e.ingest_roundup([line("霜降之夜", 16, "Y"), line("ユートピア終電", 5, "X"), line("少女乐队之夜", 6, "Z")], p, False); e.flush()
         self.assertEqual([(x["date"], len(x["sources"])) for x in e.store.events()], [(D(5).isoformat(), 2), (D(16).isoformat(), 1)]); self.assertEqual([t[:3] for t, *_ in e.out], ["日期｜"])
+
+    def test_edit_after_the_first_day(self):
+        text = f"【星屑 1st ONEMAN LIVE】\n日期:{D(-3):%Y/%m/%d}\nOPEN 19:00 START 19:30\n地点:广州·粤發Live\n\n【预告】\n{D(20):%Y/%m/%d} 霜降Uri生诞祭 广州 敬请期待"
+        p = post(text=text, author="某新主催", uid="5", id="wb:9:0", url="https://weibo.com/5/T"); e = eng()
+        e.ingest_post({**p, "at": now() - dt.timedelta(days=15), "made": now() - dt.timedelta(days=15)}, "主催")
+        before = [(x["date"], x["title"], x["start"]) for x in e.store.events() if x["date"] >= D(0).isoformat()]; e.flush(); e.out.clear()
+        e.ingest_post({**p, "id": "wb:9:1", "at": now(), "made": now() - dt.timedelta(days=15)}, "主催"); e.flush()
+        self.assertEqual([(x["date"], x["title"], x["start"]) for x in e.store.events() if x["date"] >= D(0).isoformat()], before)
+        self.assertEqual((len(before), before[0][2], e.out), (1, None, []))
+
+    def test_more_exact_hall_is_filled_in_quietly(self):
+        e = eng(); day = D(9)
+        e.store.upsert({**BLANK, "title": "星屑 LAND", "date": day.isoformat(), "start": "17:00", "venue": "SDlivehouse"}, {**src("秀动"), "url": "https://www.showstart.com/event/9"})
+        p = post(text=f"【星屑 LAND】\n{day:%Y年%m月%d日}\n广州 SD LiveHouse 南馆\nOPEN 16:40 START 17:00\n预售票:50元", author="某新主催", uid="5", id="wb:9:0", url="https://weibo.com/5/T")
+        e.ingest_post(p, "主催"); e.flush(); e.out.clear()
+        x, = e.store.events(); self.assertIn("南馆", x["venue"])
+        e.ingest_post({**p, "id": "wb:9:1"}, "主催"); e.flush()
+        self.assertEqual([o[:2] for o in e.out], [])
+
+    def test_refused_original_is_asked_again(self):
+        for error, tries in ((sources.Blocked("HTTP 432"), 7), (sources.Blocked("返回的不是数据，可能是验证页"), 1)):
+            e = eng(); wb = mock.Mock(); wb.original.side_effect = error; n = 0
+            ev = e.store.upsert({**BLANK, "detail_url": "https://weibo.com/5/T"}, src("揭示板"))[2]
+            while not e.store.events()[0].get("detailed") and n < 20:
+                n += 1
+                with self.assertRaises(sources.Blocked):
+                    e.fill_detail(wb, ev)
+            self.assertEqual(n, tries)
+
+    def test_old_long_post_without_full_text(self):
+        e = eng(); wb = mock.Mock(); wb.full_text.side_effect = lambda p: p; e.store.meta("seeded:uid:9", "1")
+        p = {**post(text="【星屑偶像祭】活动详情 ...全文", author="某新主催", uid="9", id="wb:7:0"), "long": True, "at": now() - dt.timedelta(days=5)}
+        e._take_posts(wb, [p], "uid:9", e.role_of)
+        wb.full_text.side_effect = lambda q: {**q, "text": show("星屑偶像祭", D(9))}
+        e._take_posts(wb, [p], "uid:9", e.role_of)
+        self.assertEqual([x["title"] for x in e.store.events()], ["星屑偶像祭"])
 
 
 if __name__ == "__main__":

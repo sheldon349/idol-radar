@@ -107,6 +107,7 @@ class CloudEngine(Engine):
             q.pop("held", None)
         self.checked = {n: r for n, r in self.checked.items() if f"微博·{n}" in self.health}  # 没有结果的不算看过
         self._warned = set(saved.get("warned", []))
+        self.down: list[str] = []  # 这次运行里新掉线的
         self.delays.extend(saved.get("delays", []))
         self.last: dict[str, float] = saved.get("last", {})
         if saved.get("cookie_set") != bool(cfg["weibo"]["cookie"]):
@@ -114,6 +115,32 @@ class CloudEngine(Engine):
 
     def _mark(self, name, ok, msg="", n=0):
         super()._mark(name, ok, self.scrub(msg), n)
+
+    def _warn(self, name, h):
+        self.down.append(name)
+
+    def tell_down(self) -> None:
+        """一次运行里不管几处掉线，合成一条。这会儿已经好了的不说。"""
+        down, self.down = [n for n in dict.fromkeys(self.down) if self.health[n]["fails"]], []
+        if down:
+            super()._warn(down[0] + (f" 等 {len(down)} 处" if len(down) > 1 else ""), self.health[down[0]])
+
+    def check_blank(self) -> None:
+        """打得开，里面却什么都没有，也是掉线。单个账号、小城市可能真的没有，全都没有才算。"""
+        for name, seen in ("微博主页", self.pages if len(self.pages) >= 8 else []), ("秀动·列表", self.listed):
+            if seen and (name in self.health or not any(seen)):
+                self._mark(name, any(seen), "" if any(seen) else "打得开，但全是空的，可能改版了")
+
+    def _find(self, wb, word):
+        """搜索被拦就歇一小时，这段时间靠搜索看的账号先放着，不算它们出错。"""
+        self.idle = time.time() < self.last.get("no_search", 0)
+        if self.idle:
+            return []
+        try:
+            return super()._find(wb, word)
+        except sources.Blocked:
+            self.last["no_search"] = time.time() + 3600
+            raise
 
     def notify_event(self, state, changes, ev, src):
         if state == "updated" and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
@@ -299,7 +326,12 @@ class CloudEngine(Engine):
                         continue
                 old = items.setdefault(q["id"], {**q, "changes": []})  # 同一场又有变动，并成一行
                 old["changes"] += [c for c in q["changes"] if c not in old["changes"]]
+        def noted():  # 上一条里已经带着这个编号了。存档是公开的，没推的那几场也一样记
+            for i in {q["id"] for q in batch if q.get("id") in events}:
+                if sid := sources.showstart_id(events[i]):
+                    self.store.patch(i, said=sid)
         if not items and not loose:
+            noted()
             return []
         self.about.v = [*items.values(), *loose], next((q["mid"] for q in [*items.values(), *loose] if q.get("mid")), None)
         if not items and len(loose) == 1:  # 只有一条动态：点开看原帖
@@ -308,8 +340,8 @@ class CloudEngine(Engine):
             q, = items.values()
             ev = events[q["id"]]
             err = self.push(*self.message(q["state"], q["changes"], ev, q), urgent=self.wants(ev)[1] or "秀动上架" in q["changes"])
-            if not err and (sid := sources.showstart_id(ev)):
-                self.store.patch(ev["id"], said=sid)
+            if not err:
+                noted()
             return err
         rows = sorted(items.values(), key=lambda q: (not self.wants(events[q["id"]])[1], q["state"] != "new", events[q["id"]]["date"], q["id"]))
         new = [events[q["id"]] for q in rows if q["state"] == "new"]
@@ -336,11 +368,12 @@ class CloudEngine(Engine):
         return time.time() - self.last.get(key, 0) >= every
 
     def scan_weibo(self, deadline: float) -> None:
-        if time.time() < self.last.get("weibo_pause", 0):
-            return log.info("微博上次限流了，这次先不看")
+        paused = time.time() < self.last.get("weibo_pause", 0)
         c = self.cfg["weibo"]
         c["gap"] = gap = min(8.0, max(GAP, self.last.get("gap", GAP)))
-        self.last["gap"], self.batch, self.login_left = max(GAP, round(gap * 0.8, 1)), 30, 5 * (time.time() > self.peeked.get("rest", 0))
+        if not paused:
+            self.last["gap"] = max(GAP, round(gap * 0.8, 1))
+        self.batch, self.login_left = 30, 5 * (time.time() > self.peeked.get("rest", 0))
         wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
         if self.cfg["weibo"]["cookie"]:
             self.login = sources.Weibo(self.cfg["weibo"]["cookie"])
@@ -358,8 +391,10 @@ class CloudEngine(Engine):
                     self.login = None  # 出问题就别再用小号去碰
                 self.flush()
                 self._sleep(self.cfg["weibo"]["gap"])
+        if paused:  # 限流的是访客，小号的关注流上面照看
+            return log.info("微博上次限流了，这次先不看")
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
-        jobs, streak = self.weibo_jobs(wb), 0
+        jobs, streak, down = self.weibo_jobs(wb), 0, set()
         while time.time() < deadline:  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
             job = next(jobs, None)
             if not job:
@@ -368,8 +403,14 @@ class CloudEngine(Engine):
             find = (name or "").startswith(("微博搜索·", "微博反查"))
             if not name or find and time.time() < self.last.get("no_search", 0):
                 continue
+            self.idle = False
             extra = self._guard(name, fn)
             self.flush()
+            if self.idle:
+                continue
+            down = {*down, name} if extra and "找不到" not in self.health[name]["msg"] else set()
+            if len(down) >= 5:
+                return log.warning("微博连着五处打不开，这次先停")
             if not extra or not re.search(r"HTTP \d|登录|访客|验证", self.health[name]["msg"]):
                 streak = 0
             elif find:  # 搜索常常单独被拦：停一小时搜索，主页照看
@@ -500,9 +541,11 @@ def main() -> None:
         side.start()
         engine.scan_weibo(time.time() + a.minutes * 60)
         side.join(300)
+        engine.check_blank()
         engine.catch_up(first=not store.meta("told"))
         engine.remind_sales(1800)
         engine.flush()
+        engine.tell_down()
         if not cfg["push"]["bark_key"]:
             engine.queue = []
         n = len(store.events())

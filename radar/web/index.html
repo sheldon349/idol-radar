@@ -162,16 +162,18 @@ const onSale=e=>e.sale_at?T(e.sale_at)<=nowMs():!!e.on_sale||T(e.date+'T00:00')<
 // 推送链接带着场次编号：#new=12,45。这几场不管哪天发现、在哪个城市，都摆出来
 const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split(',').filter(Boolean).map(Number)),told=e=>asked.has(e.id)||(e.was||[]).some(k=>asked.has(parseInt(k)));
 const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||nowMs()-T(e.first_seen)<864e5))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
+// 编号比网页里最大的还大，才是还没发布的；小的是演完或撤掉了
+const due=()=>{const top=Math.max(0,...S.events.map(e=>e.id));return performance.now()<6e5&&[...asked].some(i=>i>top&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
 const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!e.city||told(e));  // 刚发现、还没写城市的，选了城市也看得到
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
-  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,open:[...open],y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+location.hash)}}
+  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,open:[...open],y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
 const mark=d=>{const star=new Set(mem('star'));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
-  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('还没有数据');const d=await r.json();renew(d.ver);mem('last',d);return mark(d)}
+  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('还没有数据');const d=await r.json();renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
   b.on?s.add(keyOf(e)):[keyOf(e),...(e.was||[])].forEach(k=>s.delete(k));mem('star',[...s].slice(-500));return {ok:true}}
 async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'出错了');return d}
@@ -262,7 +264,7 @@ function drawEvents(){
   const by={};S.events.filter(e=>inStage(e,stage)&&inCity(e,stage)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${dayName(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
-   ||`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`)}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`))}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
@@ -275,7 +277,7 @@ function drawNext(){
   const n=q.find(e=>till(e)>-6e4&&till(e)<3e5)||q.filter(e=>till(e)<=0).pop()||q[0];  // 刚开票的留十分钟，除非下一场五分钟内就开
   $('next').hidden=!n;
   if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=till(n),h=`喵！${wait>0?`还有 <b>${left(wait)}</b>就开票啦`:'<b>已经开票啦</b>'}：${u?`<a href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:esc(n.title)}`;put('next',h)}}
-let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(onSale).length;if(k!==sold&&sold!=null)hold(draw);else drawNext();sold=k},5e3);
+let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(onSale).length;drawNext();if(k!==sold&&sold!=null&&(view==='events'||view==='week'))hold(drawEvents);sold=k},5e3);
 let orgAll=false;
 function drawOrgs(){
   const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));
@@ -299,7 +301,7 @@ function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>
 function draw(){drawHead();if(view==='events'||view==='week')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;if(pick)shut();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
 let later;
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&performance.now()<6e5&&[...asked].some(i=>!S.events.some(e=>e.id===i||(e.was||[]).some(k=>parseInt(k)===i)))){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 // 一下接一下地拍：第 6 下起闭着嘴不高兴（只换表情，字不动），第 10 下哈气，只有这时张嘴露牙。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};

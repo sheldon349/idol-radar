@@ -182,9 +182,13 @@ class Weibo:
             at = at.astimezone(CST).replace(tzinfo=None)
         except (KeyError, ValueError):
             at = dt.datetime.now(CST).replace(tzinfo=None, microsecond=0)
+        try:
+            made = dt.datetime.strptime(b["created_at"], "%a %b %d %H:%M:%S %z %Y").astimezone(CST).replace(tzinfo=None)
+        except (KeyError, ValueError):
+            made = at
         bid, uid = b.get("bid") or str(b.get("id")), str(user.get("id") or "")
         return {"id": f"wb:{b.get('id') or bid}:{edits}", "bid": bid, "uid": uid, "author": user.get("screen_name") or "",
-                "at": at, "text": html_to_text(raw), "links": extract_links(raw), "raw": raw,
+                "at": at, "made": made, "text": html_to_text(raw), "links": extract_links(raw), "raw": raw,
                 "bio": f"{user.get('verified_reason') or ''} {user.get('description') or ''}".strip(),
                 "mentions": re.findall(r">@([^<\s]{2,30})</a>", raw), "long": bool(b.get("isLongText")),
                 "public": not (b.get("visible") or {}).get("type"),

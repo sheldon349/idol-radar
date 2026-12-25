@@ -52,7 +52,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .off h2,.off h3{text-decoration:line-through}
 .hero2{display:block;width:100%;padding:0;border-radius:18px;background:var(--fill);min-height:0;overflow:hidden}.hero2 img{display:block;margin:auto;max-width:100%;max-height:min(46vh,420px)}
 .hd{display:flex;gap:6px;align-items:start;justify-content:space-between;margin:14px 4px 6px}.hd h3{font-size:20px}.hd .tag{margin-right:6px;display:inline-block;vertical-align:3px}.hd .star{margin:-8px -6px 0 0}
-.fact{list-style:none;margin:0 4px;padding:0;font-size:15px}.fact li{display:flex;gap:9px;padding:5px 0;align-items:start}.fact svg{flex:none;width:20px;height:24px;fill:none;stroke:var(--pinkt);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fact div{flex:1;overflow-wrap:anywhere}.fact span{display:inline-block;margin-right:14px}.maps{display:flex;flex-wrap:wrap;gap:8px 6px;margin:6px 0 2px}.maps a{display:flex;align-items:center;min-height:40px;padding:0 13px;border-radius:20px;background:var(--fill);color:var(--pinkt);font-size:14px;text-decoration:none}
+.fact{list-style:none;margin:0 4px;padding:0;font-size:15px}.fact li{display:flex;gap:9px;padding:5px 0;align-items:start}.fact svg{flex:none;width:20px;height:24px;fill:none;stroke:var(--pinkt);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fact div{flex:1;overflow-wrap:anywhere}.fact span{display:inline-block;margin-right:14px}.maps{display:flex;flex-wrap:wrap;gap:8px 6px;margin:6px 0 2px}.maps a,.maps button{display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:20px;background:var(--fill);color:var(--pinkt);font-size:14px;text-decoration:none}.ask{padding:12px 14px 14px;border-radius:22px;background:var(--fill)}.ask p{flex:100%;margin:0;font-weight:700}.ask a{background:var(--card)}.ask .yes{min-width:64px;justify-content:center;background:var(--pink);color:#3a0f2a;font-weight:700}
 .buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;box-shadow:0 4px 0 #d93b78}
 .ss{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}.home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 .tabs{display:flex;gap:4px;margin:18px 0 8px;border-bottom:2px solid var(--line)}.tabs button{background:none;border-radius:0;padding:0 10px;margin-bottom:-2px;border-bottom:3px solid transparent;color:var(--soft);font-weight:700}.tabs [aria-pressed=true]{color:var(--pinkt);border-color:var(--pink)}.tabs [data-zoom]{margin-left:auto;font-weight:400;color:var(--pinkt)}
@@ -132,6 +132,7 @@ nav [aria-current=page]:before,nav [aria-current=page]:after{content:"";position
   </section>
   <section id="v-set" hidden>
     <div class="cl"><h2 class="h">推送城市</h2><div class="row"><div id="pushTo"></div><a class="home" data-gh="/edit/main/cities.txt">改城市</a></div></div>
+    <h2 class="h">地图</h2><div class="cities" id="mapPick" role="group" aria-label="用哪个地图打开"></div>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
     <label for="bark">Bark 链接</label><input id="bark" autocomplete="off" placeholder="https://api.day.app/你的密钥/">
@@ -230,11 +231,16 @@ const fact=(i,h)=>h?`<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[i]}<
 const goal=e=>{const v=String(e.venue).split(' & ')[0],m=v.match(/(?:[^\s(（\/·,，]{1,9}[区县]\s?)?[^\s(（\/·,，区县市]{1,12}?(?:路|街|道|巷)\s?[\d一二三四五六七八九十][\d-]*\s?号/);
   return m?m[0].replace(new RegExp(`^.*?${e.city||'^'}市?\\s*(?=\\S)`),'').trim():hall({...e,venue:v}).replace(/[(（][^)）]*(?:市|区|厅)[^)）]*[)）]$/,'').trim()};
 // 手机上直接进各家的 App，电脑上开网页版
-const maps=e=>{const k=encodeURIComponent,q=k(goal(e)),all=k([e.city,goal(e)].filter(Boolean).join(' ')),c=e.city?`&region=${k(e.city)}`:'',app=/iPhone|iPad|iPod/.test(navigator.userAgent),out='target="_blank" rel="noreferrer"';
-  return `<div class="maps">${[['苹果',`https://maps.apple.com/?q=${all}`,out],
-   ['高德',...app?[`iosamap://poi?sourceApplication=webapp&keywords=${all}&dev=0`,'']:[`https://uri.amap.com/search?keyword=${all}&src=webapp`,out]],
-   ['百度',...app?[`baidumap://map/place/search?query=${q}${c}&src=webapp`,'']:[`https://api.map.baidu.com/place/search?query=${q}${c}&output=html&src=webapp`,out]],
-   ['腾讯',...app?[`qqmap://map/search?keyword=${q}${c}&referer=webapp`,'']:[`https://apis.map.qq.com/uri/v1/search?keyword=${q}${c}&referer=webapp`,out]]].map(([n,u,o])=>`<a href="${u}" ${o} aria-label="用${n}地图打开">${n}</a>`).join('')}</div>`};
+const phone=/iPhone|iPad|iPod|Android/.test(navigator.userAgent),MAPS={
+  amap:['高德',(q,c,all)=>phone?`${/Android/.test(navigator.userAgent)?'androidamap':'iosamap'}://poi?sourceApplication=webapp&keywords=${all}&dev=0`:`https://uri.amap.com/search?keyword=${all}&src=webapp`],
+  baidu:['百度',(q,c)=>phone?`baidumap://map/place/search?query=${q}${c}&src=webapp`:`https://api.map.baidu.com/place/search?query=${q}${c}&output=html&src=webapp`],
+  qq:['腾讯',(q,c)=>phone?`qqmap://map/search?keyword=${q}${c}&referer=webapp`:`https://apis.map.qq.com/uri/v1/search?keyword=${q}${c}&referer=webapp`]};
+// 第一次选一家，问一句以后都用它吗；选了「是」，以后只有一个钮，点了就走
+let ask='';
+const maps=e=>{const k=encodeURIComponent,q=k(goal(e)),city=e.city?`&region=${k(e.city)}`:'',go=(m,word,keep='')=>`<a href="${MAPS[m][1](q,city,k([e.city,goal(e)].filter(Boolean).join(' ')))}" ${phone?'':'target="_blank" rel="noreferrer"'} ${keep}>${word}</a>`,mine=MAPS[mem('map')]?mem('map'):'';
+  return mine?`<div class="maps">${go(mine,MAPS[mine][0]+'地图')}</div>`:ask?`<div class="maps ask"><p>以后都用${MAPS[ask][0]}地图打开吗？</p>${go(ask,'是',`class="yes" data-keep="${ask}"`)}${go(ask,'只用这一次','data-keep=""')}</div>`
+   :`<div class="maps">${Object.keys(MAPS).map(m=>`<button data-map="${m}" aria-label="用${MAPS[m][0]}地图打开">${MAPS[m][0]}</button>`).join('')}</div>`};
+const drawMap=()=>put('mapPick',[...Object.keys(MAPS),''].map(m=>`<button data-usemap="${m}" aria-pressed="${m?mem('map')===m:!MAPS[mem('map')]}">${m?MAPS[m][0]:'每次选'}</button>`).join(''));
 let tab='tt';
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 function detail(e){
@@ -361,7 +367,7 @@ function drawSet(){
   $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置。填新的链接会替换掉原来的。':'在 App Store 装 Bark，把它首页显示的链接粘到这里。';
   $('cookieState').textContent=c.cookie_set?'已登录，正在读你的关注流。':'没登录时逐个账号看，容易被限流。登录后一次请求就能看完你关注的所有主催。';
   $('ics').href=new URL(S.ics,location.href).href.replace(/^https?/,'webcal');$('icsStar').href=$('ics').href+'&starred=1';
-  const m=S.ics_city;$('pushTo').textContent=m?m.names.join('、'):'所有城市';$('icsCity').hidden=!m;if(m){$('icsCity').textContent='只订阅'+m.names.join('、');$('icsCity').href=new URL(m.url,location.href).href.replace(/^https?/,'webcal')}
+  const m=S.ics_city;drawMap();$('pushTo').textContent=m?m.names.join('、'):'所有城市';$('icsCity').hidden=!m;if(m){$('icsCity').textContent='只订阅'+m.names.join('、');$('icsCity').href=new URL(m.url,location.href).href.replace(/^https?/,'webcal')}
   $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'出错：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">还没开始扫描。</p>'}
 function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
 // 自动刷新时上面多了或少了场次，正在看的那张卡片也留在原处
@@ -393,9 +399,12 @@ const fresh=async()=>(S=await api('/api/state')).config.accounts;
 const save=async(d,m='已保存')=>{S.config=(await api('/api/settings',d)).config;fillForms();draw();toast(m)};
 const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，、/\n]+/).map(x=>x.trim()).filter(Boolean);
 
-document.addEventListener('click',run(async ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[data-keep]');if(g){if(g.dataset.keep)mem('map',g.dataset.keep);ask='';setTimeout(()=>{if(pick)drawSheet();drawMap()},400);return}
+  const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.map){ask=d.map;drawSheet();document.querySelector('[data-keep]')?.focus({preventScroll:true})}
+  if('usemap' in d){mem('map',d.usemap);drawMap();document.querySelector(`[data-usemap="${d.usemap}"]`).focus({preventScroll:true})}
   if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
-  if(d.pick){if(!pick)enter();pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
+  if(d.pick){if(!pick)enter();ask='';pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
   if('shut' in d||'unzoom' in d)leave();
   if(d.day)turn(d.day);
   if(d.tab){tab=d.tab;drawSheet();document.querySelector(`#sheet [data-tab=${tab}]`)?.focus({preventScroll:true})}

@@ -594,7 +594,8 @@ class Engine:
         if state == "updated" and changes != ["秀动上架"]:
             bits.append("；".join(changes))
         times = " / ".join(x for x in (ev.get("open") and ev["open"] + " 开场", ev.get("start") and ev["start"] + " 开演") if x)
-        bits += [times, ev.get("venue") or "", " ".join(f"{p['name']}{p['price']}" for p in ev["prices"][:4])]
+        free = ["免费入场"] if "免费" in (ev.get("tags") or []) else []
+        bits += [times, ev.get("venue") or "", " ".join(free + [f"{p['name']}{p['price']}" for p in ev["prices"][:4]])]
         if ev["lineup"]:
             bits.append("、".join(ev["lineup"][:4]) + (f" 等 {len(ev['lineup'])} 组" if len(ev["lineup"]) > 4 else ""))
         if ev.get("sale_at") and state == "new":

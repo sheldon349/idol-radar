@@ -213,6 +213,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     if not o and not s:  # 「【19:50】:入场」
         o = re.search(_TIME + r"\s*】?\s*:?\s*(?:入场|进场|开场|open\b)", text, re.I)
         s = re.search(_TIME + r"[ \t]*(?:开演|start\b)", text, re.I)
+    if o and not s and "开场" in o[0]:  # 只写了「14:15开场」，就是开演
+        o, s = None, o
     if not o and not s:  # 「TIME :13:30 - 21:00」
         s = re.search(r"(?:^|\n)[^\w\n]*(?:time|时间)\s*[:|]\s*" + _TIME + r"\s*[-~–—]+\s*" + _TIME, text, re.I)
         if s and not whole and 0 < (int(s[3]) - int(s[1])) * 60 + int(s[4]) - int(s[2]) <= 45:
@@ -465,7 +467,7 @@ def clean_group(name: str) -> str:
     n = re.sub(r"^\W*(?:\d{3,4}|\d{1,2}:\d{2})\s*[-~–]+\s*(?:\d{3,4}|\d{1,2}:\d{2})\s+|^\W*团体?\s*:\s*", "", n)
     n = re.sub(r"^[@\W_]+(?=[\w\u3040-\u9fff])", "", n).split("@")[0].strip()  # 「团名@账号」取前面
     n = re.sub(r"(?:\s抽奖详情|[\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f])+$", "", n)
-    n = re.sub(r"\s*\((?:%s|初披露|首演|首秀|新体制)\)\s*$|:.*(?:SP|生诞|毕业|卒业).*$" % "|".join(CITIES), "", n, flags=re.I)
+    n = re.sub(r"\s*\((?:%s|初披露|首演|首秀|新体制)\)\s*$|:.*(?:SP|生诞|毕业|卒业).*$|\s[^\s:]*(?:生诞|生日|毕业|卒业)(?:SP|祭)?$" % "|".join(CITIES), "", n, flags=re.I)
     n = re.sub(r"(?<=.)[\s_\-]*(?:official|offical|offcial|info|project|online)[_\-]*$", "", n, flags=re.I)
     return re.sub(r"[\s:_\-]+$", "", n)
 
@@ -481,11 +483,20 @@ def split_names(s: str) -> list[str]:
     parts = re.split(r"\s*[/／、|，,\n]\s*", s)
     if len(parts) == 1:
         parts = re.split(r"\s+[·・]\s+|\s{2,}", s)
-    out = []
+    out, keys = [], []
     for p in map(clean_group, parts):
-        if 1 < len(p) <= 32 and p not in out and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
+        k = norm_name(p)
+        if 1 < len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
             out.append(p)
+            keys.append(k)
     return out
+
+
+def _same_name(a: str, b: str) -> bool:
+    """同一个团的两种写法：只差标点空格，或者一边多了中文日文名（STEP ONE = STEP-ONE第一歩）。"""
+    if len(a) > len(b):
+        a, b = b, a
+    return a == b or len(a) >= 5 and bool(re.fullmatch(r"[a-z]+", a)) and bool(re.fullmatch(rf"{a}[\u3040-\u30ff\u4e00-\u9fff]+|[\u3040-\u30ff\u4e00-\u9fff]+{a}", b))
 
 
 _HEADING = re.compile(

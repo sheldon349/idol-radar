@@ -168,7 +168,9 @@ const only=e=>e.sources.every(s=>s.kind==='获批');
 const onSale=e=>e.sale_at?T(e.sale_at)<=nowMs():!!e.on_sale||T(e.date+'T00:00')<=nowMs();
 // 推送链接带着场次编号：#new=12,45。这几场不管哪天发现、在哪个城市，都摆出来
 const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split(',').filter(Boolean).map(Number)),told=e=>asked.has(e.id)||(e.was||[]).some(k=>asked.has(parseInt(k)));
-const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||nowMs()-T(e.first_seen)<864e5))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
+// 第一轮扫描一口气收进来的，不算新发现
+const fresh1=e=>nowMs()-T(e.first_seen)<864e5&&T(e.first_seen)-S.born>36e5;
+const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||fresh1(e)))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
 // 编号比网页里最大的还大，才是还没发布的；小的是演完或撤掉了
 const due=()=>{const top=Math.max(0,...S.events.map(e=>e.id));return performance.now()<6e5&&[...asked].some(i=>i>top&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
@@ -178,7 +180,7 @@ const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||deep||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
   if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
-const mark=d=>{const star=new Set(mem('star'));d.events=d.events.filter(e=>utc(e.date)>=today()||clock(e)<(e.last||(e.end?mins(e.end):0)));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
+const mark=d=>{const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||clock(e)<(e.last||(e.end?mins(e.end):0)));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
   if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('还没有数据');const d=await r.json();renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
@@ -206,9 +208,8 @@ const hall=e=>{const F=/^(?:负|地下|[A-Za-z]?\d)?\S{0,2}[层楼F]$/;let v=Str
   if(m=v.match(/【(.+?)】/)||v.match(/^(.{2,}?[)）]|.{2,}?(?=[\s（(\/·]))[\s（(\/·]*(?:[^\s（(\/·]{2,3}市)?[^\s（(\/·]{1,6}[区县]\S*?(?:路|街|道|巷|广场|\d)/))return m[1];
   v=v.replace(/^[^\s\d]{1,6}?[区县]\s*(?=.{2})/,'');const w=v.replace(/^\S*?[路街道巷]\s?[\d一二三四五六七八九十-]+\s?号(?!馆)\s*/,'');if(w&&!F.test(w))v=w;
   m=v.match(/(?:[层楼F]|^[bB]\d)(?:\d+\s+|\s*)(\S.*?(?:剧场|[Ll][Ii][Vv][Ee]|馆|空间|俱乐部|公园|小镇|厂|现场).*)$/);return m?m[1]:v};
-const isFree=e=>(e.tags||[]).includes('免费')&&!e.prices.length&&!e.sale_at,full=e=>e.title+(e.day?' '+e.day:'');
-const isNew=e=>nowMs()-T(e.first_seen)<864e5&&S.events.some(x=>nowMs()-T(x.first_seen)>864e5);
-const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:isNew(e)?'<span class="tag">新</span>':'';const tags=e=>mark1(e)+(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('');
+const isFree=e=>(e.tags||[]).includes('免费')&&e.prices.every(p=>/VIP|优先/i.test(p.name))&&(!!e.prices[0]||!e.sale_at),full=e=>e.title+(e.day?' '+e.day:'');
+const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:fresh1(e)?'<span class="tag">新</span>':'';const tags=e=>mark1(e)+(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('');
 const clock=e=>(nowMs()+288e5-utc(e.date))/6e4;
 const over=e=>{const s=span(e);return !!s&&clock(e)>=s[1]+(s[2]?0:90)};  // 散场时间是猜的，多等一个半小时才算演完
 const stage1=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))].join('、');
@@ -220,7 +221,7 @@ function card(e){
   const bad=BAD[e.status],s=span(e),m=clock(e);
   if(over(e))return `<button class="fin" data-pick="${e.id}"><time>${hm(s[0])}</time><span class="one">${esc(full(e))}</span><small>${bad||'已结束'}</small></button>`;
   const fav=new Set(S.config.groups.map(norm)),love=e.lineup.filter(n=>fav.has(norm(n))),on=s&&m>=s[0]&&m<s[1]&&!/^(cancelled|postponed)$/.test(e.status),p=[...e.prices].sort((a,b)=>a.price-b.price)[0],place=[city?'':e.city,hall(e)].filter(Boolean).join(' ');
-  const cost=e.sale_at&&!onSale(e)?`<i class="w">${onDay(e.sale_at)} 开票</i>`:p?`<i>${esc(/VIP|优先/i.test(p.name)?`${p.name} ${p.price}`:`${p.price} 元${e.prices[1]||/起/.test(p.name)?'起':''}`)}</i>`:isFree(e)?'<i>免费</i>':'';
+  const cost=isFree(e)?'<i>免费</i>':e.sale_at&&!onSale(e)?`<i class="w">${onDay(e.sale_at)} 开票</i>`:p?`<i>${esc(/VIP|优先/i.test(p.name)?`${p.name} ${p.price}`:`${p.price} 元${e.prices[1]||/起/.test(p.name)?'起':''}`)}</i>`:'';
   return `<article class="rod ${e.status==='cancelled'?'off':''}" style="${tint(e)}">${ph(e)}<div class="tx"><div class="hh"><time ${s?'':'class="q"'}>${s?hm(s[0]):'时间待定'}</time>${on?`<span class="on one">正在演出 ${esc(stage1(e))}</span>`:love.length?`<span class="tag fav one">${esc(love.join('、'))}</span>`:''}${e.day?`<span class="tag d">${esc(e.day)}</span>`:''}${on?'':mark1(e)}</div>
   <h2><button data-pick="${e.id}" aria-label="${esc(full(e))}">${esc(e.title)}</button></h2>${place||cost?`<p>${place?`<span class="one">${esc(place)}</span>`:''}${cost}</p>`:''}</div>${star(e)}</article>`}
 const ICON={clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',pin:'<path d="M12 21c-5-5-7-8-7-11a7 7 0 0 1 14 0c0 3-2 6-7 11z"/><circle cx="12" cy="10" r="2.500"/>',cash:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 7v2m0 2v2m0 2v2"/>'};
@@ -235,9 +236,9 @@ function detail(e){
   const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}</time><b><span class="${is(r.n)}">${esc(r.n)}</span><em>正在演出</em>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
   return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
   <div class="hd"><h3>${tags(e)}${esc(full(e))}</h3>${star(e)}</div>
-  <ul class="fact">${fact('clock',s?`${e.open&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>开演 <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'大约 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典到${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
+  <ul class="fact">${fact('clock',s?`${e.open&&e.start&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'大约 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典到${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
   ${fact('pin',place?`<span>${esc(place)}</span>${e.venue?`<a href="${map}${encodeURIComponent(place)}" target="_blank" rel="noreferrer">地图</a>`:''}`:'')}
-  ${fact('cash',e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span><b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
+  ${fact('cash',(free&&e.prices.length?'<span>免费入场</span>':'')+e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span><b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
   ${sid||post||buy?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>`:buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="看微博，${esc(post.author)}发的">看微博</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}">${heart}${n}</li>`).join('')}</ol>
   ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="看什么">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}</button>`:''}${e.tt&&!e.tt[1]?`<button data-zoom="p/${e.tt[0].pic}.webp">TT 原图</button>`:''}</div>`:''}
@@ -323,7 +324,7 @@ function drawEvents(){
   const by={},here=e=>inStage(e,stage)&&inCity(e,stage);pool.filter(here).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${day2(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
-   ||(stage==='fresh'&&due()?'<div class="empty"><h2>刚推的场次几分钟内就到</h2></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间一公布就排进来</h2><p class="hint">在「场次」里可以先看看。</p></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`))}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>场次几分钟内就到</h2></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间一公布就来</h2><p class="hint">在「场次」里可以先看看。</p></div>':stage==='star'&&!S.events.some(e=>e.starred)?'<div class="empty"><h2>收藏的场次在这里</h2><p class="hint">点一下场次右边的爱心就收藏。</p></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`))}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
@@ -377,7 +378,7 @@ async function pet(){
   face('happy','咕噜咕噜…');
   const [ok]=await Promise.all([load(),new Promise(r=>setTimeout(r,900))]);
   if(mad){petting=0;return}
-  if(ok){const n=S.events.filter(e=>!old.has(keyOf(e))).length,t=lastOk();s.textContent=old.size&&n?`叼来 ${n} 场新的，快看快看喵！`:slept()?`本喵${slept()}喵…`:`好舒服喵～场次已经是最新的啦${t?`，${ago(nowMs()-T(t))}前刚巡逻完`:''}！`}
+  if(ok){const n=S.events.filter(e=>!old.has(keyOf(e))).length;s.textContent=old.size&&n?`叼来 ${n} 场新的，快看快看喵！`:slept()?`本喵${slept()}喵…`:'好舒服喵～场次都是最新的啦！'}
   if($('pet').classList.contains('happy'))face();petting=0;
   if(ok)setTimeout(()=>{if(!petting&&!mad){s.style.minHeight='';drawHead()}},5000)}
 const fresh=async()=>(S=await api('/api/state')).config.accounts;

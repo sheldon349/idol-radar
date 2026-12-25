@@ -520,7 +520,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
             shutil.copy(f, out / "p" / name)
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
-        "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1], "ics": "calendar.ics",
+        "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来

@@ -19,7 +19,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, norm_name
+from .parser import CITIES, norm_name, split_names
 from .store import now
 from .tt import fit, match, read_tables
 
@@ -294,7 +294,7 @@ class Pics:
             more = {"start": f"{a // 60:02d}:{a % 60:02d}"}
             more.update({"open": None} if (e.get("open") or "") >= more["start"] else {})
         if new := [n for n in dict.fromkeys(r["n"] for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
-            more["lineup"] = [*e["lineup"], *new]
+            more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         return {**more, **({"pic": c} if c else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **({"last": z} if (z := last(tt)) else {})}
 
     def tidy(self) -> None:

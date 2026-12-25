@@ -324,6 +324,18 @@ class Merge(unittest.TestCase):
         self.assertTrue(same_event(a, b) and same_event(b, a))
         self.assertFalse(same_event(a, dict(b, date="2099-01-01")))
 
+    def test_one_group_written_two_ways(self):
+        self.assertEqual(split_names("STEP ONE\nSTEP-ONE第一歩\nMIX UP! 缤纷派\nMIXUP缤纷派\nREVEAL\nREVEAL#"), ["STEP ONE", "MIX UP! 缤纷派", "REVEAL"])
+        self.assertEqual(split_names("初雪\n初雪:小雪生诞SP\nREIDOL\nREIDOL 杏崎毕业SP"), ["初雪", "REIDOL"])
+        self.assertEqual(split_names("閃光Meki / Lace Dream:Meika生诞sp"), ["閃光Meki", "Lace Dream"])
+        self.assertEqual(split_names("Reset\nDream-Reset\nGlitch-Reset\nTwo\nSTARRY\nSTARRY48"), ["Reset", "Dream-Reset", "Glitch-Reset", "Two", "STARRY", "STARRY48"])
+
+    def test_only_kaichang_is_the_start(self):
+        self.assertEqual(find_times("⏰演出时间:2026.12.26(星期六) 14:15开场"), (None, "14:15"))
+        self.assertEqual(find_times("▫️ 开场:12:40"), (None, "12:40"))
+        self.assertEqual(find_times("开场12:30\n开演12:45"), ("12:30", "12:45"))
+        self.assertEqual(find_times("OPEN 18:00"), ("18:00", None))
+
     def test_venue_in_a_sentence(self):
         self.assertEqual(find_venue("将于2026.12.31 20:00-21:30在@萌趣厂 举行"), "萌趣厂")
         self.assertIsNone(find_venue("我们在这里举行了第一次公演"))

@@ -1050,11 +1050,12 @@ class Engine:
             others.sort(key=lambda a: -(round_no - checked.get(a["name"], -99)) * (2 if a["name"] in busy else 1) - 999 * (a.get("uid") in lost))
             batch = (mine + others)[:2 if wb.logged_in else self.batch]
             # 小号看多了会被拦一个小时，所以每轮只看几个：越久没用小号看过的越先，mine 的多看几次。轮不到的走搜索
-            wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (3 if a["uid"] in self.prefer else 1)
+            wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (6 if a["uid"] in self.prefer else 1)
             self.by_login = {a["uid"] for a in sorted((a for a in pinned + batch if a.get("uid") in self.locked), key=wait, reverse=True)[:self.login_left]}
             first = len(pinned) + max(min(5, len(batch) // 3), min(len(mine), len(batch)))
-            # 近一半的帖子定时在整点、半点发：这时候开始的一轮，过一会儿把要推送的城市再看一遍
-            began, twice = time.time(), [a for a in pinned + mine if a.get("uid") in self.prefer - self.locked.keys()] if now().minute % 30 < 5 and now().hour in range(9, 24) else []
+            # 要推送的城市，过一会儿再看一遍：关注流里有的，直接看公开主页，不多用小号；近一半的帖子定时在整点、半点发，这时候全都再看
+            hot = now().minute % 30 < 5
+            began, twice = time.time(), [a for a in c["accounts"] if a.get("uid") in self.prefer - self.locked.keys() and (hot or a["uid"] in fed)] if now().hour in range(9, 24) else []
             for i, a in enumerate([*pinned, *batch, None]):
                 if twice and i > first and (not a or time.time() - began > 90):
                     for b in twice:

@@ -436,7 +436,7 @@ class Cloud(unittest.TestCase):
         self.assertGreaterEqual(min(rest), 2)  # 别的城市也没被饿着
 
     def test_alt_account_is_used_sparingly(self):
-        """锁着的主页，一次运行里小号最多看 5 个，要推送的城市看得更勤，其余走搜索；被拦了就歇着，只读关注流。"""
+        """锁着的主页，一次运行里小号最多看 2 个，要推送的城市看得更勤，其余走搜索；被拦了就歇着，只读关注流。"""
         clock, by, blocked = [1e9], [], []
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
         accs = [a for a in e.cfg["weibo"]["accounts"] if a.get("uid") and a.get("auto")]; e.prefer = {u for u, c in e.uid_city.items() if c == "广州"}
@@ -454,48 +454,47 @@ class Cloud(unittest.TestCase):
                     mock.patch("time.time", lambda: clock[0]), mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)):
                 e.scan_weibo(clock[0] + 200)
             return list(by)
-        runs = [run() for _ in range(24)]
+        runs = [run() for _ in range(48)]
         n = Counter(u for r in runs for u in r)
-        self.assertEqual({len(r) for r in runs}, {5})
+        self.assertEqual({len(r) for r in runs}, {2})
         self.assertEqual(set(n), set(mine + rest))
         self.assertGreater(min(n[u] for u in mine), max(n[u] for u in rest))
         blocked.append(1)
         self.assertEqual(len(run()), 1)
         self.assertEqual([len(run()) for _ in range(8)], [0] * 8)  # 歇着的时候一个也不碰
         blocked.clear()
-        self.assertEqual(len([run() for _ in range(2)][-1]), 5)
+        self.assertEqual(len([run() for _ in range(2)][-1]), 2)
 
-    def test_feed_is_read_again_during_a_run(self):
-        """一次扫描里关注流看好几眼；深夜只看一眼；有新场次就早点收尾；出了问题这一次不再用小号碰。"""
+    def test_followed_groups_are_seen_again_without_the_alt_account(self):
+        """一次扫描小号只读一遍关注流；要推送的城市里关注了的，过一会儿直接看公开主页；有新场次就早点收尾。"""
         day = dt.datetime(2026, 12, 26, 18, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
 
-        def run(at, new=None, bad=False):
+        def run(at, new=None):
             clock, feeds, homes = [at.timestamp()], [], []
             e = cloud.CloudEngine(cloud.build_config({"WEIBO_COOKIE": "SUB=x"}, {}, "", "广州"), Store(":memory:"), {})
+            e.prefer, star = {"7901112897"}, "7901112897"; e.fed = {star: at.timestamp()}; e.last["feed"] = at.timestamp() - 300; e.checked = {"StarHoneyOfficial": 0}
             tick = lambda s: clock.__setitem__(0, clock[0] + s)
 
             def feed():
                 feeds.append(round(clock[0] - at.timestamp()))
-                if bad and len(feeds) > 1:
-                    raise sources.Blocked("HTTP 403")
-                return []
+                return [post(uid=star, author="StarHoneyOfficial", text="早安", at=at.replace(tzinfo=None) - dt.timedelta(days=1))]
 
             def weibo(cookie=""):
                 wb = mock.Mock(logged_in=bool(cookie)); wb.why_not_logged_in.return_value = ""; wb.search.return_value = wb.comments.return_value = wb.users.return_value = []
                 wb.following.side_effect = feed; wb.original.return_value = None
-                wb.timeline.side_effect = lambda u: homes.append(u) or (new and len(homes) == 3 and setattr(e, "found", True)) or []
+                wb.timeline.side_effect = lambda u: homes.append((u, round(clock[0] - at.timestamp()))) or (new and len(homes) == 3 and setattr(e, "found", True)) or []
                 return wb
             fake = lambda: dt.datetime.fromtimestamp(clock[0], day.tzinfo).replace(tzinfo=None, microsecond=0)
             with mock.patch.object(sources, "Weibo", side_effect=weibo), mock.patch.object(e, "_sleep", tick), mock.patch("time.sleep", tick), mock.patch("time.time", lambda: clock[0]), \
                     mock.patch.object(cloud, "now", fake), mock.patch.object(engine, "now", fake), mock.patch.object(e, "flush"):
                 e.scan_weibo(at.timestamp() + 192)
-            return feeds, homes, clock[0] - at.timestamp()
-        feeds, homes, took = run(day)
-        self.assertEqual(len(feeds), 3); self.assertTrue(all(80 <= b - a < 95 for a, b in zip(feeds, feeds[1:])))
-        self.assertGreater(len(homes), 25)
-        self.assertEqual(len(run(day.replace(hour=4))[0]), 1)
-        self.assertLess(run(day, new=True)[2], 80)
-        self.assertEqual(len(run(day, bad=True)[0]), 2)
+            return feeds, [t for u, t in homes if u == star], len(homes), clock[0] - at.timestamp()
+        for minute in (0, 11):
+            feeds, seen, n, _ = run(day.replace(minute=minute))
+            self.assertEqual(len(feeds), 1); self.assertGreater(n, 25)
+            self.assertTrue(seen and 90 <= seen[0] < 130, seen)
+        self.assertEqual(run(day.replace(hour=4))[1], [])
+        self.assertLess(run(day, new=True)[3], 80)
 
     def test_waits_count_from_when_the_request_went_out(self):
         """微博回话要一两秒，这段时间也算在间隔里；很久没请求了就不用等。"""
@@ -593,7 +592,13 @@ class Cloud(unittest.TestCase):
                     raise sources.Locked("要登录")
                 return good if uid == locked else []
             wb.timeline.side_effect = timeline
-            wb.following.side_effect = lambda: self.feed if cookie else self.fail("没登录不该读关注流")
+            def feed():
+                if not cookie:
+                    self.fail("没登录不该读关注流")
+                if self.errors == ["x"]:
+                    raise sources.Blocked("需要登录或登录已失效")
+                return self.feed
+            wb.following.side_effect = feed
             return wb
         self.run_once(weibo=weibo)
         self.assertEqual(mine["login"], [locked])
@@ -603,7 +608,7 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("粉丝限定", state)
         self.assertNotRegex(state, "小号|关注流|批文·|cookie")
         self.errors = ["x"]  # 小号失效：不影响别的，连续几次才提醒
-        for _ in range(5):
+        for _ in range(6):
             _, _, wb = self.run_once(weibo=weibo)
         self.assertEqual(sum("信息源异常：微博小号" in x for x in self.pushed), 1)
         self.assertEqual(mine["login"], [locked])  # 没登录上就不再拿它去试

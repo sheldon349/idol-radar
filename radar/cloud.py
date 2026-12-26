@@ -34,7 +34,6 @@ KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue",
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
-AGAIN = 80  # 一次扫描里，隔多少秒再看一眼关注流
 HURRY = 40  # 要推送的城市有新场次，再过多少秒就收尾
 REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
 
@@ -433,22 +432,25 @@ class CloudEngine(Engine):
         c["gap"] = gap = min(8.0, max(least, self.last.get("gap", least)))
         if not paused:
             self.last["gap"] = max(least, round(gap * 0.8, 1))
-        self.batch, self.login_left = 45, 5 * (time.time() > self.peeked.get("rest", 0))
+        self.batch, self.login_left = 45, 2 * (time.time() > self.peeked.get("rest", 0))
         wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
         if self.cfg["weibo"]["cookie"]:
             self.login = sources.Weibo(self.cfg["weibo"]["cookie"])
-            try:
-                why = self.login.why_not_logged_in()
-            except Exception as ex:
-                why = str(ex) or type(ex).__name__
-            self._mark("微博小号", not why, why)
-            if why:
-                self.login = None
-                log.warning("登录失败：%s", self.scrub(why))
-            self._rest()
+            if not self.health.get("微博关注流", {}).get("ok"):  # 上次读到了关注流，就不用再问有没有登录：小号一小时里请求越少越不会被拦
+                try:
+                    why = self.login.why_not_logged_in()
+                except Exception as ex:
+                    why = str(ex) or type(ex).__name__
+                self._mark("微博小号", not why, why)
+                if why:
+                    self.login = None
+                    log.warning("登录失败：%s", self.scrub(why))
+                self._rest()
             if self.login:
                 if self._guard("微博关注流", lambda: self._poll_feed(wb)):
                     self.login = None  # 出问题就别再用小号去碰
+                else:
+                    self._mark("微博小号", True)
                 self.flush()
                 self._rest()
         if paused:  # 限流的是访客，小号的关注流上面照看
@@ -463,11 +465,6 @@ class CloudEngine(Engine):
             find = (name or "").startswith(("微博搜索·", "微博反查"))
             if not name or find and time.time() < self.last.get("no_search", 0):
                 continue
-            if self.login and time.time() - self.last.get("feed", 0) > AGAIN and now().hour not in range(2, 9):
-                if self._guard("微博关注流", lambda: self._poll_feed(wb)):
-                    self.login = None
-                self.flush()
-                self._rest()
             if self.found:  # 要推送的城市有新场次：早点收尾，让网页先更新，没看完的下一次接着看
                 deadline, self.found = min(deadline, time.time() + HURRY), False
             self.idle = False

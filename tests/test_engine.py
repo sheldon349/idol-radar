@@ -198,6 +198,9 @@ class Pipeline(unittest.TestCase):
         e.dedupe()
         got = {x["id"]: (x["start"], x["end"]) for x in e.store.events()}
         self.assertEqual(got, {own["id"]: ("19:00", "21:00"), fes["id"]: ("13:20", None)})
+        again = e.store.upsert({**row, "title": "ReRa Fes 9.0", "start": "19:00", "end": "21:00"}, src("d"))  # 拼盘几点已经知道了，才看到行程帖
+        self.assertEqual((again[0], again[1]), ("same", []))
+        self.assertEqual({x["id"]: (x["start"], x["end"]) for x in e.store.events()}, got)
 
     def test_organizer_post_corrects_a_wrong_date_in_the_table(self):
         day = now().date() + dt.timedelta(days=40)

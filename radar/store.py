@@ -131,6 +131,8 @@ class Store:
             if all(r["id"] != into for r in rows):
                 into = None  # 那一场刚被并进别的场次了，照常去对
             who = norm_name(src["author"])
+            bare = {**e, "start": None, "open": None, "end": None}
+            mine = {r["id"] for r in rows if src.get("slot") and (o := json.loads(r["data"])).get("start") in (None, src["slot"][0]) and any(s["kind"] == "团体" and s["author"] == src["author"] for s in o["sources"])}
             fit = lambda o: (bool(e.get("start")) and o.get("start") == e["start"], any(norm_name(n) == who for n in o["lineup"]))
             for r in sorted(rows, key=lambda r: fit(json.loads(r["data"])), reverse=True):  # 同名的有几场，先对开演时间一样的、阵容里有自己的
                 old = json.loads(r["data"])
@@ -138,6 +140,8 @@ class Store:
                 edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"]) \
                     and not e.get("plan")  # 日程一条帖子里有很多场
                 edited = edited or bool(old.get("redated") and old.get("detail_url") and old["detail_url"] == e.get("detail_url"))
+                if mine and old.get("start") and _mins(src["slot"][0]) - _mins(old["start"]) >= 120 and r["id"] not in mine and (edited or r["id"] == into or same_event(old, bare)):
+                    e, edited = bare, True  # 写在拼盘名下的几点到几点，说的是当天自己的专场（见 evenings）
                 if (r["id"] == into) if into else (edited or same_event(old, e)):
                     changes = self._merge(old, e, src)
                     self.db.execute("UPDATE events SET data=?, updated=? WHERE id=?",

@@ -317,8 +317,17 @@ class CloudEngine(Engine):
         once = {q["mid"] for q in rest if q.get("mid") and not q.get("again")}  # 上次没发成的，原样再发：说不定已经送到了，编号相同就还是一条
         groups = [[q for q in rest if q.get("mid") == m and not q.get("again")] for m in once]
         rest = [q for q in rest if q.get("again") or q.get("mid") not in once]
-        groups += [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in rest if q.get("again")], [q for q in rest if not q.get("again")]]
+        pairs: dict[tuple, list] = {}  # 连演两天、同一个购票页、说的是同一件事：合成一条
+        for i in alone:
+            pairs.setdefault(tuple(self._same(q, events[i]) for q in ready if q.get("id") == i), []).append(i)
+        groups += [[q for q in ready if q.get("id") in ids] for ids in pairs.values()] + [[q for q in rest if q.get("again")], [q for q in rest if not q.get("again")]]
         groups.sort(key=lambda g: bool(g) and min(q.get("fails", 0) for q in g) > 0)  # 总发不出去的排最后，合成的那条也不等它
+        used: set[str] = set()
+        for g in groups:  # 上次合在一起、这次分开说的，不能还用同一个编号，不然后一条会盖掉前一条
+            mids = {q["mid"] for q in g if q.get("mid")}
+            if mids & used:
+                g[:] = [{k: v for k, v in q.items() if k != "mid"} for q in g]
+            used |= mids
         self.flying[threading.get_ident()] = [q for g in groups for q in g]
         for g in groups:
             if g and (self.bad > 1 or self._send(g, events)):
@@ -368,10 +377,10 @@ class CloudEngine(Engine):
         self.about.v = [*items.values(), *loose], next((q["mid"] for q in [*items.values(), *loose] if q.get("mid")), None)
         if not items and len(loose) == 1:  # 只有一条动态：点开看原帖
             return self.push("1 条变动", loose[0]["text"], loose[0]["url"])
-        if len(items) == 1 and not loose:
-            q, = items.values()
+        if not loose and len({self._same(q, events[q["id"]]) for q in items.values()}) == 1:
+            q = min(items.values(), key=lambda q: events[q["id"]]["date"])
             ev = events[q["id"]]
-            err = self.push(*self.message(q["state"], q["changes"], ev, q), urgent=self.wants(ev)[1] or "秀动上架" in q["changes"])
+            err = self.push(*self.message(q["state"], q["changes"], ev, q, [events[i] for i in items]), urgent=self.wants(ev)[1] or "秀动上架" in q["changes"])
             if not err:
                 noted()
             return err
@@ -383,6 +392,12 @@ class CloudEngine(Engine):
         title = head + ("｜" + " ".join(f"{c}{n}" for c, n in by) if by else "")
         more = [f"还有 {len(lines) - 12} 条，点按查看全部"] if len(lines) > 12 else []
         return self.push(title, "\n".join(lines[:12] + more), self.page + "=" + ",".join(str(q["id"]) for q in rows), urgent=any(self.wants(events[q["id"]])[1] for q in rows))
+
+    @staticmethod
+    def _same(q: dict, ev: dict) -> tuple:
+        """一样的就能合成一条：连演的几天，购票页和要说的话都相同。"""
+        sid = sources.showstart_id(ev)
+        return (norm_name(ev["title"]), sid, q["state"], *sorted(q["changes"])) if sid else (q["id"],)
 
     def _line(self, q: dict, ev: dict) -> str:
         d = ev["date"][5:].lstrip("0").replace("-0", ".").replace("-", ".")

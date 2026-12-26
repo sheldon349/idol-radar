@@ -525,6 +525,17 @@ class Flow(unittest.TestCase):
         e.ingest_post({**p, "id": "wb:9:1"}, "主催"); e.flush()
         self.assertEqual([o[:2] for o in e.out], [])
 
+    def test_two_days_with_one_ticket_page_ring_once(self):
+        e = eng(); link = "https://wap.showstart.com/pages/activity/detail/detail?activityId=319212"
+        two = lambda n, b="13:00": f"【双日航线】\n地点:广州市MAO Livehouse\nDAY1\n时间:{D(9):%Y年%m月%d日}\nOPEN 12:30 START 13:00\nDAY2\n时间:{D(10):%Y年%m月%d日}\nOPEN 12:30 START {b}\n预售票:68元\n"
+        p = post(text=two(0), author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A")
+        e.ingest_post(p, "主催"); e.flush(); self.assertEqual(len(e.out), 1); e.out.clear()
+        e.ingest_post({**p, "id": "wb:1:1", "links": [link]}, "主催"); e.flush()
+        self.assertEqual([o[0] for o in e.out], [f"购票链接｜{D(9).month}.{D(9).day}、{D(10).month}.{D(10).day} 广州 双日航线"])
+        self.assertEqual(e.out[0][1].count("开演"), 1); e.out.clear()
+        e.ingest_post({**p, "id": "wb:1:2", "links": [link], "text": two(0, "14:00")}, "主催"); e.flush()  # 只有第二天改了时间
+        self.assertEqual(len(e.out), 1); self.assertIn("DAY2", e.out[0][0]); self.assertIn("14:00", e.out[0][1])
+
     def test_refused_original_is_asked_again(self):
         for error, tries in ((sources.Blocked("HTTP 432"), 7), (sources.Blocked("返回的不是数据，可能是验证页"), 1)):
             e = eng(); wb = mock.Mock(); wb.original.side_effect = error; n = 0

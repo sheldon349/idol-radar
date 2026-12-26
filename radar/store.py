@@ -159,6 +159,7 @@ class Store:
         same_author = src["author"] in {s["author"] for s in old["sources"]}
         late = any(s["author"] == src["author"] and s["url"] != src["url"] and (s.get("at") or "") > (src.get("at") or "") for s in old["sources"])  # 同一个人更早的帖子，反而后看到
         listed = showstart_id(old)
+        bare = bool(kinds & {"主催", "团体"}) and not late and not old.get("plan") and not any(old.get(k) for k in ("start", "open", "venue"))
         if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
             old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None)
             changes.append("主催已官宣")
@@ -195,6 +196,8 @@ class Store:
             old[k] = b
             shown = {"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else b.replace("T", " ")
             changes.append(f"{label}：{a.replace('T', ' ')} → {shown}" if a and k != "status" else f"{label}：{shown}")
+        if bare and (known := [n for n, ks in (("时间", ("start", "open")), ("地点", ("venue",))) if any(old.get(k) for k in ks)]):
+            changes.append("、".join(known) + "已公布")  # 官宣时两样都还没定的，定下来要说一声
         for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed", "tags"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
                 continue  # 秀动的标题里已经带了 Day1

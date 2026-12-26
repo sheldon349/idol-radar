@@ -895,15 +895,18 @@ class Engine:
         changes = sorted(changes, key=lambda c: not c.startswith("状态"))  # 取消、延期写在最前面
         on = lambda e: "{0.month}.{0.day}".format(dt.date.fromisoformat(e["date"]))
         head = "已获批" if state == "new" and src["kind"] == "获批" else "新场次" if state == "new" else changes[0].split("：")[0]
-        title = f"{head}｜{'、'.join(dict.fromkeys(map(on, days)))} {ev.get('city') or ''} {ev['title']}{' ' + ev['day'] if ev.get('day') and len(days) < 2 else ''}"
+        city = ev.get("city") or next((c for s in ev["sources"] if (c := getattr(self, "home", {}).get(norm_name(s["author"])))), None)  # 帖子没写城市的，按主催常驻的城市
+        title = f"{head}｜{' '.join(x for x in ('、'.join(dict.fromkeys(map(on, days))), city, ev['title'], ev.get('day') if len(days) < 2 else None) if x)}"
         bits = []
-        if state == "updated" and changes != ["秀动上架"]:
-            bits.append("；".join(changes))
+        if state == "updated":
+            bits.append("；".join(c for c in changes if c != head))  # 标题里已经写了的不重复
         clock = [" / ".join(x for x in (e.get("open") and e["open"] + " 入场", e.get("start") and e["start"] + " 开演") if x) for e in days]
         times = clock[0] if len(set(clock)) < 2 else "\n".join(f"{on(e)} {c}" for e, c in zip(days, clock) if c)
         names = list(dict.fromkeys(n for e in days for n in e["lineup"]))
         free = ["免费入场"] if "免费" in (ev.get("tags") or []) else []
         bits += [times, ev.get("venue") or "", " ".join(free + [f"{p['name']}{p['price']}" for p in ev["prices"][:4]])]
+        if state == "new" and not times and not ev.get("venue"):
+            bits.append("时间、地点待公布")
         if names:
             bits.append("、".join(names[:4]) + (f" 等 {len(names)} 组" if len(names) > 4 else ""))
         if ev.get("sale_at") and state == "new":

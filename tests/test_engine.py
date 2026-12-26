@@ -251,6 +251,16 @@ class Pipeline(unittest.TestCase):
         self.assertTrue(e.sent[1][0].startswith("主催已官宣"))
         self.assertEqual((ev["title"], len(ev["lineup"]), ev["approval"]["doc_no"]), ("Nemuless IDOL World~暮れ明けDay&Night~", 22, "0000"))
 
+
+    def test_time_and_place_announced_later(self):
+        """官宣时时间、地点都还没定的，定下来再通知一次；同一条内容不重复写。"""
+        e = engine(); e.cfg["push"]["bark_key"] = "k" * 22
+        day = (dt.date.today() + dt.timedelta(days=40)); on = f"{day.year}.{day.month}.{day.day}"
+        e.ingest_post(post(f"【某某跨年特别演出】\n演出时间:\n{on}|Open&Start&活动地址待公开"), "主催")
+        self.assertEqual(e.sent[-1][1].split("\n")[0], "时间、地点待公布")
+        e.ingest_post(post(f"【某某跨年特别演出】\n日期:{on}\n时间:OPEN 13:00 START 13:30\n地点:广州 粤發Live\n票价:预售69", id="wb:2", url="https://weibo.com/1/later"), "主催")
+        self.assertEqual(len(e.sent), 2)
+        self.assertTrue(e.sent[1][0].startswith("时间、地点已公布｜")); self.assertTrue(e.sent[1][1].startswith("13:00 入场"))
     def test_showstart_first_then_organizer(self):
         e = engine()
         item = {"title": "Nemuless IDOL World Day1", "date": DAY.isoformat(), "start": "16:00", "city": "广州", "venue": "MAO", "price": 98,

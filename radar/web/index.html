@@ -172,7 +172,7 @@ const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/g
 const CLOUD=document.documentElement.dataset.cloud||'';
 let S=null,view='events',stage='all',city='',skew=0;
 let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
-const STAGES=[['all','全部'],['fresh','24 小时内新增'],['early','批文公示'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
+const STAGES=[['all','全部'],['fresh','新增'],['early','批文公示'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
 const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
 const ago=ms=>{const s=Math.max(0,ms/1000);return s<90?`${Math.round(s)} 秒`:s<5400?`${Math.round(s/60)} 分钟`:s<129600?`${Math.round(s/3600)} 小时`:`${Math.round(s/86400)} 天`};
 const left=ms=>{const m=Math.max(1,Math.ceil(ms/6e4)),h=m/60|0;return m<60?`${m} 分钟`:h<48?`${h} 小时${m%60?` ${m%60} 分钟`:''}`:`${h/24|0} 天${h%24?` ${h%24} 小时`:''}`};

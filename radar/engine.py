@@ -19,7 +19,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
+from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .store import CST, Store, finer, fits, hall, now
 from .tt import match, tt_rows
 from .who import Homes
@@ -77,13 +77,30 @@ def same_org(a: str, b: str) -> bool:
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
 
+def same_spot(a: dict, b: dict) -> bool:
+    v, w = (_PLACE.sub("喜邻里", norm_name(e.get("venue"))) for e in (a, b))
+    return bool(v and w) and (v in w or w in v)
+
+
 def covers(x: dict, plan: dict) -> bool:
-    """日程里还没有名字的这一场，是不是已经公布了：同一天同城，是同一家办的，或者场地相同。"""
-    if (x["date"], x.get("city")) != (plan["date"], plan["city"]):
+    """日程里还没有名字的这一场，是不是就是 x：同一天同城，是同一家办的（合办的看旗下团体来了多少），或者场地相同又不像别家的。"""
+    if x.get("plan") or (x["date"], x.get("city")) != (plan["date"], plan["city"]):
         return False
-    v, w = (_PLACE.sub("喜邻里", norm_name(e.get("venue"))) for e in (x, plan))
-    return any(norm_name(clean_group(s["author"])) == plan["plan"][0] for s in x["sources"]) \
-        or any(n in norm_name(x["title"]) for n in plan["plan"][1:]) or not w or bool(v and (v in w or w in v))
+    who, team = plan["plan"][0], [n for n in plan["plan"][1:] if len(n) >= 3]
+    if any(norm_name(clean_group(s["author"])) == who for s in x["sources"]) or any(same_org(h, who) for h in x.get("hosts") or []) or any(n in norm_name(x["title"]) for n in team):
+        return True
+    names = [n for n in map(norm_name, x["lineup"]) if len(n) >= 3]
+    ours = sum(any(n in m or m in n for m in team) for n in names)
+    if same_spot(x, plan):
+        return ours > 0 or not (len(names) >= 3 or x.get("hosts") or any(s["kind"] == "主催" for s in x["sources"]))
+    return ours >= 3 and ours * 10 >= len(names) * 3
+
+
+def told_by(plan: dict, events: list[dict]) -> dict | None:
+    """日程里的这一场后来公布成了哪一场。一天排了几场的，按场地认；全公布了，场地对不上的也算换过了。"""
+    hits = [x for x in events if covers(x, plan)]
+    here = [x for x in hits if same_spot(x, plan)]
+    return here[0] if here else hits[0] if len(hits) >= (plan.get("of") or 1) else None
 
 
 def merge_config(base: dict, over: dict) -> dict:
@@ -188,10 +205,6 @@ class Engine:
                 self.store.patch(e["id"], detailed=False, retried=True, detail_url=e.get("detail_url") or own, **odd)  # 当时没认对原帖的写法，再读一次
             if e.get("pv") != PARSER and e.get("detailed") and e.get("detail_url") and kinds == {"揭示板"}:
                 self.store.patch(e["id"], detailed=False, pv=PARSER)  # 以前没读懂详情帖的，用新规则再读一次
-            if e.get("plan") and not e.get("starred") and any(not x.get("plan") and covers(x, e) for x in all_):
-                self.store.delete(e["id"])  # 正式公布了
-                n += 1
-                continue
             text = " ".join([e["title"], *(e.get("hosts") or [])])
             loose = kinds <= {"秀动"} and (idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2 or not is_hers(text, e["lineup"], groups, self._vetted()))
             own = {s["author"] for s in e["sources"] if s["kind"] not in ("揭示板", "秀动", "获批")}
@@ -200,8 +213,107 @@ class Engine:
                                                                          or "揭示板" not in kinds and bool(own) and all(map(self._band, own))):
                 self.store.delete(e["id"])
                 n += 1
+        n += self.settle_plans()
         self.dedupe()
         return n
+
+    def settle_plans(self) -> int:
+        """日程里先占位的场次，正式公布了就换成正式的那条，收藏跟着过去。"""
+        n = 0
+        with self.store.lock:
+            all_ = self.store.events()
+            for e in all_:
+                if e.get("plan") and (x := told_by(e, [x for x in all_ if x["date"] == e["date"]])):
+                    x["was"] = [*(x.get("was") or []), *(e.get("was") or []), f"{e['id']}|{e['first_seen']}"]
+                    self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}))
+                    self.store.delete(e["id"])
+                    n += 1
+        return n
+
+    def _planned(self, e: dict, post: dict) -> int | None:
+        """主催自己发的正式公告，说的是日程里占着位的哪一场。"""
+        day = [x for x in self.store.events(e["date"]) if x["date"] == e["date"]]
+        mine = [x for x in day if x.get("plan") and x["sources"][0]["author"] == post["author"]]
+        mine = [x for x in mine if x["city"] == e["city"]] if e["city"] else mine if len(mine) == 1 else []
+        if not mine or any(same_event(x, e) for x in day):
+            return None
+        if here := [x for x in mine if same_spot(x, e)]:
+            return here[0]["id"]
+        open_ = [x for x in mine if not x.get("venue")] if max(x.get("of") or 1 for x in mine) > 1 else mine
+        return open_[0]["id"] if open_ else None
+
+    def _shift(self, found: list[dict], post: dict, kind: str, src: dict, silent: bool) -> tuple[list[dict], list[dict]]:
+        """改期：「原定1月16日的演出延期至1月17日」，或者早先只说延期、现在定了新日子。原来那条挪过去，不另起一条。"""
+        out, text, at = [], norm_name(post["text"]), post["at"].isoformat()
+        with self.store.lock:
+            for e in found:  # 改期以前的旧帖又读到一遍，还是按新日子算
+                if y := next((y for y in self.store.events() if e["date"] in (y.get("moved") or ()) and (at < y["moved_at"] or e["status"] == "postponed") and same_event({**y, "date": e["date"], "start": None}, e)), None):
+                    e.update(date=y["date"], start=y.get("start"), open=y.get("open"), venue=y.get("venue"), status=None)
+            ours = lambda x: any(s["author"] == post["author"] for s in x["sources"]) and (kind == "主催" or all(s["kind"] != "主催" for s in x["sources"]))
+            pairs = moved_days(post["text"], post["at"].date())
+            for a, b in pairs:
+                found = [e for e in found if e["date"] != a]
+                new = next((e for e in found if e["date"] == b), None)
+                was = [x for x in self.store.events(a) if x["date"] == a and ours(x) and (not new or None in (new["city"], x["city"]) or new["city"] == x["city"])]
+                named = [x for x in was if len(n := norm_name(x["title"])) >= 4 and n in text or new and same_event({**x, "date": b, "start": None}, new)]
+                was = named or [x for x in was if x.get("plan")] or (was if new is None else [])
+                if len(was) == 1:
+                    out.append(self._move(was[0], b, post, src, silent))
+                if new and new.get("status") == "postponed":
+                    new["status"] = None
+            for e in found if not pairs else ():
+                was = [x for x in self.store.events() if x.get("status") == "postponed" and x["date"] != e["date"] and ours(x) and e["status"] is None and same_event({**x, "date": e["date"], "start": None}, e)]
+                if len(was) == 1 and at > max((s.get("at") or "" for s in was[0]["sources"]), default=""):
+                    out.append(self._move(was[0], e["date"], post, src, silent))
+        return found, out
+
+    def _move(self, x: dict, day: str, post: dict, src: dict, silent: bool) -> dict:
+        self.store.redate(x["id"], day)
+        self.store.patch(x["id"], status=None, moved=[*(x.get("moved") or []), x["date"]], moved_at=post["at"].isoformat())
+        ev = {**x, "date": day, "status": None}
+        if twin := next((y for y in self.store.events(day) if y["date"] == day and y["id"] != x["id"] and same_event(y, ev)), None):  # 新日子上早就有了
+            ev = self.store.absorb(ev, twin)
+        elif all(s["url"] != src["url"] for s in x["sources"]):
+            self.store.patch(x["id"], sources=[*x["sources"], src])
+        if not silent or x.get("told"):
+            self.notify_event("updated", [f"日期：{x['date']} → {day}"], ev, src)
+        return ev
+
+    def _take_plan(self, lines: list[dict], post: dict, src: dict, silent: bool) -> list[dict]:
+        """主催的日程：一行一场。改过或重新发过的，以新的为准，换了日期、场地的跟着改，去掉的行也去掉。"""
+        live, today, out = self.store.events(), now().date().isoformat(), []
+        old = [x for x in live if x.get("plan") and x["plan"][0] == lines[0]["plan"][0]]
+        if any(s["url"] != src["url"] and (s.get("at") or "") > src["at"] for x in old for s in x["sources"]):
+            return []  # 已经有更新的日程了
+        whole = not re.search(r"全文\s*$", post["text"])
+        first, last, cities = min(e["date"] for e in lines), max(e["date"] for e in lines), {e["city"] for e in lines}
+        new = [e for e in lines if e["date"] >= today and not told_by(e, [x for x in live if x["date"] == e["date"]])]
+
+        def put(e: dict, x: dict | None = None) -> None:
+            state, changes, ev = self.store.upsert(e, src, x and x["id"])
+            if x and x["date"] != e["date"]:
+                state, changes = "updated", [f"日期：{x['date']} → {e['date']}", *changes]
+            self.store.patch(ev["id"], plan=e["plan"], of=e["of"], pv=PARSER)
+            out.append(ev)
+            if state != "same" and not silent:
+                self.notify_event(state, changes, ev, src)
+
+        apart = lambda x, e: abs((dt.date.fromisoformat(x["date"]) - dt.date.fromisoformat(e["date"])).days)
+        same = lambda x, e: norm_name(x.get("venue")) == norm_name(e.get("venue"))
+        for fit in (lambda x, e: x["date"] == e["date"] and same(x, e), lambda x, e: x["date"] == e["date"], lambda x, e: same(x, e) and apart(x, e) <= 14):
+            for e in list(new):
+                if x := min((x for x in old if x["city"] == e["city"] and fit(x, e)), key=lambda x: apart(x, e), default=None):
+                    if x["date"] != e["date"]:
+                        self.store.redate(x["id"], e["date"])
+                    put(e, x)
+                    new.remove(e)
+                    old.remove(x)
+        for e in new:
+            put(e)
+        for x in old:  # 新的日程里没有这一行了
+            if first <= x["date"] <= last and x["city"] in cities or whole and x["sources"][0]["url"] == src["url"]:
+                self.store.delete(x["id"])
+        return out
 
     def dedupe(self) -> int:
         """资料补齐、规则改进以后，再对一遍有没有同一场分成两条的。"""
@@ -230,7 +342,7 @@ class Engine:
         for e in self.store.events():
             own = [s for s in e["sources"] if s["kind"] != "揭示板"]
             lack = not (e.get("lineup") and e.get("prices") and e.get("venue") and (e.get("start") or e.get("open")))
-            if e.get("pv") != PARSER and not e.get("plan") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)):
+            if e.get("pv") != PARSER and not e.get("plan") and not e.get("moved") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)):
                 out.append(e)
         return sorted(out, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))
 
@@ -441,13 +553,20 @@ class Engine:
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])
                      and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")]
-        if kind == "主催" and not found:
-            found = [e for e in parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))
-                     if e["date"] >= now().date().isoformat() and not any(covers(x, e) for x in self.store.events(e["date"]))]
+        if kind == "主催" and not found and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
+            with self.store.lock:
+                found = self._take_plan(lines, post, src, silent)
+            if found:
+                self._discover(post, kind, trusted=bool(into) or self._is_board(post.get("via")), titles=[e["title"] for e in found])
+            return found
         if kind in ("微博", "场地") and not into and not self._is_board(post.get("via")):  # 搜索和场地号里混着普通演出
             groups, orgs = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}
             found = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2
                      and (self._matches_known(e) or is_hers(f"{post['author']} {post.get('bio', '')} {post['text']}", e["lineup"], groups, self._vetted()))]
+        if kind in ("主催", "团体"):
+            found, told = self._shift(found, post, kind, src, silent)
+            if told and not found:
+                return told
         out = []
         target = next((e for e in self.store.events("") if e["id"] == into), None) if into else None
         if target and kind in ("主催", "团体") and len(found) == 1 and found[0]["date"] != target["date"] \
@@ -488,7 +607,7 @@ class Engine:
                 _, changes, ev = self.store.upsert(e, src, was[0]["id"])
                 state, changes = "updated", [f"演出名：{e['title']}", *changes]
             else:
-                state, changes, ev = self.store.upsert(e, src, into if e is mine else self._listed(e, post) if alone and kind in ("主催", "团体") else None)
+                state, changes, ev = self.store.upsert(e, src, into if e is mine else self._planned(e, post) or (self._listed(e, post) if alone and kind in ("主催", "团体") else None))
             self.store.learn_groups(e["lineup"])
             out.append(ev)
             if state != "same" and (not silent or ev.get("told") and any(c.startswith("状态") for c in changes)):  # 说过的场次取消了，多晚看到都要说

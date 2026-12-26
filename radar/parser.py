@@ -143,6 +143,20 @@ def _mk_date(m: re.Match, ref: dt.date) -> dt.date | None:
     return _near(month, day, ref)
 
 
+_DAY = r"(?:((?:20)?2\d)\s*[年./-]\s*)?(\d{1,2})\s*[月./-]\s*(\d{1,2})(?!\d|:)\s*[日号]?"
+_SHIFT = re.compile(rf"(?:原定|原本?|由|从|将)[^\n。;!\d]{{0,8}}{_DAY}(?P<x>[^\n。;!]{{0,60}}?)(?:延期|改期|调整|变更|推迟|顺延|提前|改)(?:举[办行]|演出)?(?:至|到|为|在)[^\n。;!\d]{{0,4}}{_DAY}")
+
+
+def moved_days(text: str, ref: dt.date) -> list[tuple[str, str]]:
+    """「原定1月16日的演出延期至1月17日」→ [(原来那天, 新的那天)]。说开票、特典改时间的不算。"""
+    out = []
+    for m in _SHIFT.finditer(normalize(text)):
+        a, b = (dt.date(int(y) % 100 + 2000, int(mo), int(d)) if y and 1 <= int(mo) <= 12 and 1 <= int(d) <= 28 else _near(int(mo), int(d), ref) for y, mo, d in (m.group(1, 2, 3), m.group(5, 6, 7)))
+        if a and b and a != b and not re.search(r"开票|售票|发售|预售|贩售|预约|抽奖|特典|截止|出演|登场", m.string[max(0, m.start() - 8): m.start()] + m["x"]):
+            out.append((a.isoformat(), b.isoformat()))
+    return out
+
+
 def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
     """返回 [(所在位置, 日期)]，跳过开票日、抽奖截止日这类非演出日期。"""
     out = []
@@ -938,6 +952,8 @@ def parse_plan(text: str, posted_at: dt.datetime, author: str, mentions: list[st
         if d:
             where = re.sub(r"[^\w)]+$", "", m[4].split(" ")[0])
             out.append(_blank(title=f"{clean_group(author)} 主催演出（名字待公布）", date=d.isoformat(), city=m[3], venue=where or None, tags=["生诞"] if "🎂" in m[4] else [], plan=ours))
+    for e in out:
+        e["of"] = sum((x["date"], x["city"]) == (e["date"], e["city"]) for x in out)  # 这一天在这个城市排了几场
     return out if len(out) >= 3 else []
 
 
@@ -1190,6 +1206,8 @@ def same_event(a: dict, b: dict) -> bool:
     """不同账号转发、揭示板总表、秀动上架都会提到同一场，合并成一条。"""
     if a["date"] != b["date"] or (a.get("city") and b.get("city") and a["city"] != b["city"]):
         return False
+    if a.get("plan") or b.get("plan"):  # 日程里先占位的：跟正式公布的怎么对，另有规矩（engine.covers）
+        return bool(a.get("plan") and b.get("plan")) and (a["title"], a["city"], norm_name(a.get("venue"))) == (b["title"], b["city"], norm_name(b.get("venue")))
     if a.get("detail_url") and a.get("detail_url") == b.get("detail_url"):
         return True
     (ta, na), (tb, nb) = _title_key(a["title"]), _title_key(b["title"])

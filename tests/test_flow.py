@@ -8,7 +8,7 @@ import urllib.error
 from unittest import mock
 from radar import cloud, sources
 from radar.engine import now
-from radar.parser import same_event
+from radar.parser import moved_days, same_event
 from radar.store import Store
 from tests import test_cloud
 from tests.test_engine import post
@@ -453,6 +453,57 @@ class Flow(unittest.TestCase):
         e.ingest_post(post(text=show("永昼Eternal 新年 LIVE", D(9), city="广州市别处"), author="永昼Eternal", id="wb:3:0", url="https://weibo.com/8/C"), "团体"); e.prune()
         e.ingest_post(plan, "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events() if x["city"] == GZ], ["岁末 LIVE", "VERGE · 永昼Eternal Oneman", "永昼Eternal 新年 LIVE"])
+
+    def _plan(self, lines, *then, n=1, team=("永昼Eternal", "Solstella_Official", "BoopyBite_", "-Purelee-")):
+        """先有一份日程，再依次看到后面的帖子。返回 (推送, 每一天有哪些：(名字, 城市, 场地))。"""
+        l = lambda k: f"{D(k).month}.{D(k).day}"
+        sheet = lambda rows, n=1, edit=0, ago=30: post(text="近期活动预告🎫\n" + "\n".join(f"{l(k)} {w}" for k, w in rows) + "\n" + "\n".join("@" + x for x in team), author="夏至Official", id=f"wb:P{n}:{edit}", url=f"https://weibo.com/9/P{n}", secs=ago * 3600, mentions=list(team))
+        e = eng(); e.ingest_post(sheet(lines), "主催"); e.prune(); e.flush(); e.out.clear()
+        self.ids = {x["id"] for x in e.store.events()}
+        for i, x in enumerate(then):
+            text, who = (x, "夏至Official") if isinstance(x, str) else x if isinstance(x, tuple) else (None, None)
+            e.ingest_post(sheet(x["rows"], x.get("n", 1), 1, 1) if text is None else post(text=text, author=who, id=f"wb:{i}:0", url=f"https://weibo.com/9/F{i}", secs=(9 - i) * 60), "主催"); e.prune(); e.flush()
+        got = {}
+        for x in e.store.events(): got.setdefault(next(k for k in range(60) if D(k).isoformat() == x["date"]), set()).add(("?" if x.get("plan") else x["title"], x["city"], x["venue"]))
+        self.last = e.store.events()
+        return [t.split("｜")[0] for t, *_ in e.out], got
+
+    BASE = [(5, "广州·喜邻里"), (9, "广州·唐人馆🎂"), (9, "成都·?🎂"), (20, "广州·喜邻里")]
+
+    def test_plan_gives_way_to_the_right_show(self):
+        two, fa, mao = [(5, "广州·唐人馆"), (5, "广州·喜邻里"), (9, "广州·唐人馆")], "广州·粤发LIVE", "广州·MAO Livehouse"
+        fes = show("Summer Fes. 冬", D(5), city=fa)
+        self.assertEqual(self._plan(two, fes)[1][5], {("?", GZ, "唐人馆"), ("Summer Fes. 冬", GZ, fa)})  # 同一天两场，按场地认
+        self.assertEqual(self._plan(two, fes, show("永昼 生诞祭", D(5), city="广州·音乐唐人馆")), (["主催已官宣"] * 2, {5: {("Summer Fes. 冬", GZ, fa), ("永昼 生诞祭", GZ, "广州·音乐唐人馆")}, 9: {("?", GZ, "唐人馆")}}))
+        self.assertEqual(len(self._plan(two, show("甲", D(5), city=mao), show("永昼 生诞祭", D(5), city="广州·SD Livehouse"))[1][5]), 2)  # 两场都换了地方
+        for who, d, city in (("流明LUMEN-official", 9, "成都·不歪艺术空间"), ("别家主催", 5, fa)):  # 别家的演出不顶替
+            got = self._plan(self.BASE, (show("别家 FES", D(d), city=city, extra="阵容:甲团 / 乙团 / 丙团"), who))[1]
+            self.assertEqual({x[0] for x in got[d] if x[1] == city[:2]}, {"?", "别家 FES"})
+        for city in (fa, mao):  # 合办的先发，看旗下团体来了多少
+            said, got = self._plan(self.BASE, (show("Shikisai & Summer Fes", D(5), city=city, extra="出演团体:Solstella / 永昼Eternal / Purelee / 青苔法则"), "Kaleido偶像事务所"))
+            self.assertEqual((said, got[5]), (["新场次"], {("Shikisai & Summer Fes", GZ, city)}))
+            self.assertTrue(any(int(w.split("|")[0]) in self.ids for x in self.last for w in x.get("was") or []))  # 收藏跟着过去
+        bare = f"【Summer Fes. 冬】情报公开\n活动日期:{D(5).month}月{D(5).day}日\nOPEN 12:30 START 13:00\n预售票:58元"
+        self.assertEqual(self._plan(self.BASE, bare)[1][5], {("Summer Fes. 冬", GZ, "喜邻里")})  # 没写城市
+
+    def test_plan_is_corrected(self):
+        for n in (1, 2):  # 改了原帖，或者新发一份
+            said, got = self._plan(self.BASE, {"n": n, "rows": [(6, "广州·喜邻里"), (9, "广州·唐人馆🎂"), (9, "成都·MAO🎂"), (20, "广州·喜邻里")]})
+            self.assertEqual((said, sorted(got), ("?", "成都", "MAO") in got[9]), (["日期"], [6, 9, 20], True))
+        self.assertEqual(sorted(self._plan(self.BASE, {"rows": [self.BASE[0], *self.BASE[2:]]})[1][9]), [("?", "成都", None)])  # 去掉一行
+        self.assertEqual(self._plan(self.BASE, {"rows": self.BASE}), ([], {5: {("?", GZ, "喜邻里")}, 9: {("?", GZ, "唐人馆"), ("?", "成都", None)}, 20: {("?", GZ, "喜邻里")}}))
+
+    def test_moved_to_another_day(self):
+        d = lambda n: f"{D(n).month}月{D(n).day}日"
+        fes, move = show("Summer Fes. 冬", D(20), city="广州·粤发LIVE"), f"延期公告\n原定于{d(20)}举办的「Summer Fes. 冬」因场地原因,现延期至{d(22)}举办。"
+        want = {("Summer Fes. 冬", GZ, "广州·粤发LIVE")}
+        full = f"因场地原因,「Summer Fes. 冬」由{d(20)}调整至{d(22)}\n" + show("Summer Fes. 冬", D(22), city="广州·粤发LIVE")
+        for then in ([fes, move], [fes, full], [fes, "【延期通知】\n" + fes, show("Summer Fes. 冬", D(22), city="广州·粤发LIVE")]):
+            said, got = self._plan(self.BASE, *then)
+            self.assertEqual((said[0], said[-1], got.get(20), got[22]), ("主催已官宣", "日期", None, want))
+        said, got = self._plan(self.BASE, move); self.assertEqual((said, got.get(20), got[22]), (["日期"], None, {("?", GZ, "喜邻里")}))
+        said, got = self._plan(self.BASE, fes, (move, "别家主催")); self.assertEqual((got[20], 22 in got), (want, False))  # 别人转述的不算
+        for t in ("开票时间由12月20日改为12月22日", "特典会原定1月3日改到1月4日", "演出推迟至19:10开始", "原定于12月26日举办的「甲」现决定延期举办"): self.assertEqual(moved_days(t, dt.date(2026, 12, 18)), [], t)
 
     def _two(self, first, second, kind="主催", kind2=None, **kw):
         """先看到一条、推过，再看到第二条。返回第二条推了什么，和最后的场次。"""

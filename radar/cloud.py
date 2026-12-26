@@ -662,6 +662,7 @@ def main() -> None:
         engine.scan_weibo(time.time() + a.minutes * 60)
         side.join(300)
         engine.check_blank()
+        engine.settle_plans()
         engine.catch_up(first=not store.meta("told"))
         engine.remind_sales(1800)
         engine.flush()

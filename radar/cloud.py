@@ -31,7 +31,10 @@ from .store import Store, now
 log = logging.getLogger("radar")
 KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn")  # 每次都是新机器，这些要接着用
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
-GAP = 3.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快
+GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
+SAFE = 3.0
+AGAIN = 80  # 一次扫描里，隔多少秒再看一眼关注流
+HURRY = 40  # 要推送的城市有新场次，再过多少秒就收尾
 REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
 
 
@@ -99,6 +102,7 @@ class CloudEngine(Engine):
         self.flying: dict[int, list[dict]] = {}  # 正在发的，每个线程一份；这时候存档也要带上，免得丢
         self.sent: list[dict] = []  # 发出去、还没见到回执的
         self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
+        self.found = False
         self.about, self.sent_lock, self.hits_lock, self.settling = threading.local(), threading.Lock(), threading.Lock(), threading.Lock()
         store.moved = self._moved
         book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
@@ -160,6 +164,7 @@ class CloudEngine(Engine):
         if state == "updated" and not old and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
             state = "new"  # 之前只入了库、还没说过，按新场次说
         self.store.patch(ev["id"], told=True)
+        self.found = self.found or state == "new" and ev.get("city") in self.cfg["push"]["cities"]
         self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
 
     def _notify_loose_status(self, post, status):
@@ -417,10 +422,11 @@ class CloudEngine(Engine):
     def scan_weibo(self, deadline: float) -> None:
         paused = time.time() < self.last.get("weibo_pause", 0)
         c = self.cfg["weibo"]
-        c["gap"] = gap = min(8.0, max(GAP, self.last.get("gap", GAP)))
+        least = SAFE if time.time() - self.last.get("slowed", 0) < 86400 else GAP
+        c["gap"] = gap = min(8.0, max(least, self.last.get("gap", least)))
         if not paused:
-            self.last["gap"] = max(GAP, round(gap * 0.8, 1))
-        self.batch, self.login_left = 30, 5 * (time.time() > self.peeked.get("rest", 0))
+            self.last["gap"] = max(least, round(gap * 0.8, 1))
+        self.batch, self.login_left = 45, 5 * (time.time() > self.peeked.get("rest", 0))
         wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
         if self.cfg["weibo"]["cookie"]:
             self.login = sources.Weibo(self.cfg["weibo"]["cookie"])
@@ -450,6 +456,13 @@ class CloudEngine(Engine):
             find = (name or "").startswith(("微博搜索·", "微博反查"))
             if not name or find and time.time() < self.last.get("no_search", 0):
                 continue
+            if self.login and time.time() - self.last.get("feed", 0) > AGAIN and now().hour not in range(2, 9):
+                if self._guard("微博关注流", lambda: self._poll_feed(wb)):
+                    self.login = None
+                self.flush()
+                self._sleep(self.cfg["weibo"]["gap"])
+            if self.found:  # 要推送的城市有新场次：早点收尾，让网页先更新，没看完的下一次接着看
+                deadline, self.found = min(deadline, time.time() + HURRY), False
             self.idle = False
             extra = self._guard(name, fn)
             self.flush()
@@ -466,7 +479,7 @@ class CloudEngine(Engine):
             else:
                 streak += 1
             if streak > 1:  # 换一个地方也被拦，才是真的限流；只有一处被拦的先看别的
-                self.last.update(weibo_pause=time.time() + extra, gap=min(8.0, round(gap * 1.7, 1)))
+                self.last.update(weibo_pause=time.time() + extra, slowed=time.time(), gap=min(8.0, round(gap * 1.7, 1)))
                 return log.warning("微博触发限流，本次停止")
             self._sleep(self.cfg["weibo"]["gap"])
 

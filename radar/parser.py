@@ -726,6 +726,11 @@ def showstart_id(ev: dict) -> str | None:
     return None
 
 
+def is_sale(text: str) -> bool:
+    """在说门票，不是切奇、周边这些。"""
+    return bool(re.search(r"购票|票务|售票|[买抢]票|开票|出票|门票|预售票|直通车|🎫|🎟", text)) and not re.search(r"[电宿留题寸]切|切奇|拍立得|宿题|特典券|预约券|通[贩販]", text) and not is_goods(text)
+
+
 def buy_page(u: str | None) -> str | None:
     """微博购的链接是一张中转卡片，换成商品页本身。"""
     m = re.search(r"/linkcard/\w+:shop_sc_weibo_(\d+)", u or "")
@@ -973,6 +978,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
 
 
 _PLAN_LINE = re.compile(r"^\W*(\d{1,2})[./](\d{1,2})\s+(" + "|".join(CITIES) + r")\s*[·・]\s*([^\n]*)$", re.M)
+_PLAN_HEAD = re.compile(r"^\W*(?:主催|主办)(?:日程|活动|演出|行程)(?:预告|安排|一览)?\s*:?\s*\n((?:\W*\d{1,2}[./]\d{1,2}\s*(?:\([^)\n]*\))?\s*[^\W\d][^\n]*(?:\n|$)){3,})", re.M)
+_PLAN_NAME = re.compile(r"^\W*(\d{1,2})[./](\d{1,2})\s*(?:\([^)\n]*\))?\s*([^\n]+?)\s*$", re.M)
 
 
 def parse_plan(text: str, posted_at: dt.datetime, author: str, mentions: list[str] = ()) -> list[dict]:
@@ -984,6 +991,11 @@ def parse_plan(text: str, posted_at: dt.datetime, author: str, mentions: list[st
         if d:
             where = re.sub(r"[^\w)]+$", "", m[4].split(" ")[0])
             out.append(_blank(title=f"{clean_group(author)} 主催演出（名字待公布）", date=d.isoformat(), city=m[3], venue=where or None, tags=["生诞"] if "🎂" in m[4] else [], plan=ours))
+    if not out and (m := _PLAN_HEAD.search(normalize(text))):  # 「主催日程预告：」下面一行一场，只有日子和名字，城市按主催常驻的算
+        for x in _PLAN_NAME.finditer(m[1]):
+            name = clean_title(re.sub(r"\s*网页链接.*$", "", x[3]))
+            if len(norm_name(name)) >= 4 and (d := _near(int(x[1]), int(x[2]), posted_at.date())):
+                out.append(_blank(title=name, date=d.isoformat(), tags=["生诞"] if re.search("生诞|生日", name) else [], plan=ours))
     for e in out:
         e["of"] = sum((x["date"], x["city"]) == (e["date"], e["city"]) for x in out)  # 这一天在这个城市排了几场
     return out if len(out) >= 3 else []

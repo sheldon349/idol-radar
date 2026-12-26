@@ -54,6 +54,19 @@ class Steady(unittest.TestCase):
             self.e.take_listings([ss(319119, "甲之夜", D(9).isoformat())] if link == SS else [], True); self.e.flush()
             self.assertEqual(len(self.e.out), 2, how)
 
+    def test_a_short_note_that_tickets_are_out(self):
+        """「某某 Vol.9 开票啦」没写日期，只有名字和链接：配到那一场上，推一次。"""
+        shop = "https://weidian.com/item.html?itemID=7575"
+        for link, say, want in ((SS, "星月协奏曲 Vol.9 开票啦！", 1), (shop, "【星月协奏曲 Vol.9】预售票现已开启", 1), (shop, "星月协奏曲 Vol.9 的门票上架啦", 1), (shop, "星月协奏曲 Vol.90 开票啦！", 0),
+                                (shop, "开票啦！", 0), (shop, "星月协奏曲 Vol.9 当天的电切已上架，购票的朋友看过来", 0), (shop, "星月协奏曲 Vol.9 周边开售", 0), ("https://weibo.com/1/x", "星月协奏曲 Vol.9 开票啦！", 0)):
+            self.e = eng(); self.said(by(show("星月协奏曲 Vol.9", D(9)), 1), by(show("星月协奏曲", D(12)), 5)); got = self.said(by(say, 2, .5, links=[link]))
+            self.assertEqual(got, ["购票链接"] * want, say)
+            x = next(x for x in self.e.store.events() if x["title"].endswith("Vol.9")); self.assertEqual(x.get("ticket_url"), link if want else None, say)
+            self.assertEqual(self.said(by(say, 2, .5, links=[link])), [], say)
+        self.e = eng(); self.said(by(show("星月协奏曲 Vol.9", D(9)), 1)); self.assertEqual(self.said(by("星月协奏曲 Vol.9 开票啦！", 2, 50, links=[shop])), [])  # 前几天的，放上网页就好
+        self.assertEqual(self.e.store.events()[0]["ticket_url"], shop)
+        other = post(text="星月协奏曲 Vol.9 开票啦！", author="别家", id="wb:9:0", url="https://weibo.com/8/B9", links=[shop]); self.e = eng(); self.said(by(show("星月协奏曲 Vol.9", D(9)), 1)); self.assertEqual(self.said(other), [])
+
     def test_an_old_link_is_no_news_when_listed(self):
         self.assertEqual(self.said(by(show("甲之夜", D(9)), 1, 9 * 24, links=[SS]), silent=True), [])
         self.e.take_listings([ss(319119, "甲之夜", D(9).isoformat())], True); self.e.flush()
@@ -453,6 +466,16 @@ class Flow(unittest.TestCase):
         e.ingest_post(post(text=show("永昼Eternal 新年 LIVE", D(9), city="广州市别处"), author="永昼Eternal", id="wb:3:0", url="https://weibo.com/8/C"), "团体"); e.prune()
         e.ingest_post(plan, "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events() if x["city"] == GZ], ["岁末 LIVE", "VERGE · 永昼Eternal Oneman", "永昼Eternal 新年 LIVE"])
+
+    def test_named_schedule_of_an_organizer(self):
+        """「主催日程预告」只有日子和名字：城市按主催常驻的算，先占位；正式公布了换成正式的。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"; rows = {3: "黑塔生诞祭", 5: "四一生诞祭", 9: "过小年包饺子(马年封箱)"}
+        sheet = lambda rows, who="夏至Official", n=1: post(text="资讯合集:\n主催日程预告:\n" + "\n".join(f"{l(k)} {v}" for k, v in rows.items()) + "\n……\n旗下团体:\n@永昼Eternal", author=who, id=f"wb:{n}:0", url=f"https://weibo.com/9/A{n}", mentions=["永昼Eternal"])
+        e = eng(); e.ingest_post(sheet(rows, "没听过的主催"), "主催"); e.ingest_post(sheet({3: "黑塔生诞祭", 5: "四一生诞祭"}, n=2), "主催"); self.assertEqual(e.store.events(), [])
+        e.ingest_post(sheet(rows, n=3), "主催"); e.prune()
+        self.assertEqual([(x["date"], x["title"], x["city"]) for x in e.store.events()], [(D(k).isoformat(), v, GZ) for k, v in rows.items()])
+        e.ingest_post(post(text=show("新春大作战 Vol.81 ~黑塔Rita生诞祭~", D(3)), author="夏至Official", id="wb:4:0", url="https://weibo.com/9/B"), "主催"); e.ingest_post(sheet(rows, n=3), "主催"); e.prune()
+        self.assertEqual([x["title"] for x in e.store.events()], ["新春大作战 Vol.81 ~黑塔Rita生诞祭~", *list(rows.values())[1:]])
 
     def _plan(self, lines, *then, n=1, team=("永昼Eternal", "Solstella_Official", "BoopyBite_", "-Purelee-")):
         """先有一份日程，再依次看到后面的帖子。返回 (推送, 每一天有哪些：(名字, 城市, 场地))。"""

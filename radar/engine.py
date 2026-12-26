@@ -19,7 +19,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
+from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .store import CST, Store, finer, fits, hall, now
 from .tt import match, tt_rows
 from .who import Homes
@@ -124,7 +124,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 14  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 15  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -155,6 +155,7 @@ class Engine:
     def __init__(self, cfg: dict, store: Store, save_config=lambda: None):
         self.cfg, self.store, self.save_config = cfg, store, save_config
         self.homes = Homes(store, cfg["weibo"]["accounts"])
+        self.home: dict[str, str] = {}     # 主催常驻的城市（GitHub 版）
         self.health: dict[str, dict] = {}
         self.delays: deque[float] = deque(maxlen=50)
         self.stop = threading.Event()
@@ -164,7 +165,7 @@ class Engine:
         self.login: sources.Weibo | None = None  # 只拿来看锁着的主页的小号（GitHub 版）
         self.fed: dict[str, float] = {}    # uid → 上次在小号的关注流里见到的时间
         self.feed_ok = False               # 这次读到了关注流，而且跟上次接得上
-        self.prefer: set[str] = set()       # 这些账号（uid）看得更勤：每轮名额分一半给它们
+        self.prefer: set[str] = set()       # 这些账号（uid）看得更勤：每轮都看，排在最前
         self.batch, self.login_left, self.by_login = 8, 0, set()  # 一轮轮流看几个账号；还能用小号看几个锁着的主页，留给哪几个
         self.peeked: dict[str, float] = {}  # uid → 上次用小号看它主页的时间；rest → 小号歇到什么时候
         self.round_no = 0
@@ -285,6 +286,10 @@ class Engine:
 
     def _take_plan(self, lines: list[dict], post: dict, src: dict, silent: bool) -> list[dict]:
         """主催的日程：一行一场。改过或重新发过的，以新的为准，换了日期、场地的跟着改，去掉的行也去掉。"""
+        for e in lines:
+            e["city"] = e["city"] or self.home.get(norm_name(post["author"]))
+        if not all(e["city"] for e in lines):
+            return []
         live, today, out = self.store.events(), now().date().isoformat(), []
         old = [x for x in live if x.get("plan") and x["plan"][0] == lines[0]["plan"][0]]
         if any(s["url"] != src["url"] and (s.get("at") or "") > src["at"] for x in old for s in x["sources"]):
@@ -639,7 +644,22 @@ class Engine:
             self.store.learn_groups([clean_group(n) for n in post["mentions"]])
         elif kind in ("主催", "团体") and (st := find_status(post["text"])):
             self._loose_status(post, src, kind, st, silent)
+        elif kind in ("主催", "团体"):
+            self._on_sale(post, src, silent)
         return out
+
+    def _on_sale(self, post: dict, src: dict, silent: bool) -> None:
+        """「某某 Vol.9 开票啦」这类短帖：没写日期，只有演出名和购票链接，配到自己发过的那一场上。"""
+        links = {u: "" for u in post.get("links") or [] if shop_url(u)}
+        if not links or not is_sale(post["text"]):
+            return
+        text = norm_name(post["text"])
+        rows = [e for e in self.store.events() if any(s["author"] == post["author"] for s in e["sources"]) and len(n := norm_name(e["title"])) >= 4 and re.search(re.escape(n) + r"(?!\d|vol)", text)]
+        if len({norm_name(e["title"]) for e in rows}) > 1:  # 「某某 LIVE」和「某某 LIVE 夜场」都对得上，说的是写得最全的那个
+            most = max(len(norm_name(e["title"])) for e in rows)
+            top = [e for e in rows if len(norm_name(e["title"])) == most]
+            rows = top if all(norm_name(e["title"]) in norm_name(top[0]["title"]) for e in rows) else []
+        self._sell(rows, links, src, set() if silent or now() - post["at"] > dt.timedelta(days=1) else set(links))
 
     def _listed(self, e: dict, post: dict) -> int | None:
         """总表或秀动先收了这一场，帖子第一行写的却是「某某主催活动解禁」：正文里有那个演出名，就是它。"""
@@ -1021,14 +1041,22 @@ class Engine:
             pinned = [a for a in accounts if a["role"] == "揭示板" or not (a.get("auto") or wb.logged_in)]
             rest = sorted((a for a in accounts if a not in pinned),
                           key=lambda a: -999 * (a.get("uid") in lost) + checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
+            # 要推送的城市的主催每轮都看，排在最前；其余的按多久没看排，最近办过演出的多看几次
+            busy = {s["author"] for e in self.store.events() for s in e["sources"]}
             mine, others = [a for a in rest if a.get("uid") in self.prefer], [a for a in rest if a.get("uid") not in self.prefer]
-            half = min(len(mine), len(others))
-            batch = ([x for pair in zip(mine, others) for x in pair] + mine[half:] + others[half:])[:2 if wb.logged_in else self.batch]
+            others.sort(key=lambda a: -(round_no - checked.get(a["name"], -99)) * (2 if a["name"] in busy else 1) - 999 * (a.get("uid") in lost))
+            batch = (mine + others)[:2 if wb.logged_in else self.batch]
             # 小号看多了会被拦一个小时，所以每轮只看几个：越久没用小号看过的越先，mine 的多看几次。轮不到的走搜索
             wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (3 if a["uid"] in self.prefer else 1)
             self.by_login = {a["uid"] for a in sorted((a for a in pinned + batch if a.get("uid") in self.locked), key=wait, reverse=True)[:self.login_left]}
-            first = len(pinned) + min(5, len(batch) // 3)
+            first = len(pinned) + max(min(5, len(batch) // 3), min(len(mine), len(batch)))
+            # 近一半的帖子定时在整点、半点发：这时候开始的一轮，过一会儿把要推送的城市再看一遍
+            began, twice = time.time(), [a for a in pinned + mine if a.get("uid") in self.prefer - self.locked.keys()] if now().minute % 30 < 5 and now().hour in range(9, 24) else []
             for i, a in enumerate([*pinned, *batch, None]):
+                if twice and i > first and (not a or time.time() - began > 90):
+                    for b in twice:
+                        yield f"微博·{b['name']}", lambda b=b: self._poll_account(wb, b)
+                    twice = []
                 if i == first:  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
                     todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
                     todo.sort(key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))

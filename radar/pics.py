@@ -135,6 +135,36 @@ def proof(ev: dict, n: dict) -> tuple | None:
     return wrong, aside, any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], not (named or many)
 
 
+_OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
+_CLOCK = r"((?:[01]?\d|2[0-3]):[0-5]\d)(?![\d:])"
+_BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}\W{{0,6}}(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}", re.I)
+_ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
+
+
+def doors(ev: dict, store) -> tuple[str | None, str | None]:
+    """帖子里没写几点，海报上写了的：(入场, 开演)。图上只有这一天、几张图说法一致才用。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    got = {}  # 图上写着这一场名字或阵容的，跟只有日子对得上的分开
+    for p in of(ev):
+        n = notes(store, p)
+        w = [re.sub(r"(?<![\d.])(\d{1,2})\.([0-5]\d)(?![\d.])", lambda x: x[0] if (int(x[1]), int(x[2])) == (m, d) or int(x[2]) % 5 else f"{x[1]}:{x[2]}", unicodedata.normalize("NFKC", x)) for x in words(n) or []]
+        if not w or find_days(w) != {(m, d)} or not (fit := proof(ev, n)):
+            continue
+        text = "\n".join(w).replace("丨", "|")
+        if both := list(_BOTH.finditer(text)):
+            here = {((x[1] or x[3]).zfill(5), (x[2] or x[4]).zfill(5)) for x in both}
+        else:
+            here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)}
+        got.setdefault(fit[-1], set()).update(here)
+    got = {(o, s) for o, s in got.get(False) or got.get(True) or () if not o or o < s and int(s[:2]) - int(o[:2]) <= 2}
+    s = ev.get("start")
+    if s or ev.get("open"):  # 知道一个，只补对得上的另一个。「入场 14:05 开场 14:15」只记下了 14:15 的，两个都补
+        got = {(o, a) for o, a in got if o and (a == s if s else ev["open"] in (o, a))}
+    starts = {a for _, a in got}
+    opens = {o for o, _ in got if o}
+    return (opens.pop() if len(opens) == 1 else None, starts.pop()) if len(starts) == 1 else (None, None)
+
+
 def cover(ev: dict, store) -> str | None:
     """封面用哪张：图上写着这一场的才用，时间表和横着的排后面，其余按发的顺序。"""
     _, m, d = map(int, ev["date"].split("-"))
@@ -363,6 +393,9 @@ class Pics:
         if acts and (a := min(r["a"] for r in acts)) < 1440 and (not (s := e.get("start")) or a < int(s[:2]) * 60 + int(s[3:])):  # 没写几点开演，或者时间表上更早就有人上台
             more = {"start": f"{a // 60:02d}:{a % 60:02d}"}
             more.update({"open": None} if (e.get("open") or "") >= more["start"] else {})
+        if not all((e | more).get(k) for k in ("open", "start")):
+            o, s = doors(e | more, self.store)
+            more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
         if new := [n for n in dict.fromkeys(r["n"] for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         tint = json.loads(self.store.meta(f"pic-tint:{c}") or "[]") if c else []

@@ -158,6 +158,21 @@ class Shelf(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(pics.find_days([text]), set(days))
 
+    def test_doors_from_the_poster(self):
+        """帖子没写几点，海报上写了的，拿来补上；说法不一致、不是这一天的、已经写了别的时间的，都不动。"""
+        ev = {**self.events[0], "start": None, "open": None}; name = ev["title"]
+        for lines, want in ((("OPEN 10:40 / START 11:00",), ("10:40", "11:00")), (("OPEN", "13:05", "START", "13:20"), ("13:05", "13:20")), (("OPEN / START", "13:05 / 13:20"), ("13:05", "13:20")),
+                            (("检票时间:13.30演出时间:14.00",), ("13:30", "14:00")), (("START 19:00",), (None, "19:00")), (("演出时间:12.26",), (None, None)), (("演出时间 13:00-13:20",), (None, None)),
+                            (("OPEN 10:40 / START 11:00", "OPEN 17:00 / START 17:30"), (None, None))):
+            self.says(self.a, "2026.12.26", name, *lines); self.assertEqual(pics.doors(ev, self.store), want, lines)
+        self.says(self.a, "2026.12.26", name, "OPEN 10:40 / START 11:00")
+        self.assertEqual(pics.doors({**ev, "start": "11:00"}, self.store), ("10:40", "11:00"))
+        self.assertEqual(pics.doors({**ev, "start": "12:00"}, self.store), (None, None))
+        self.says(self.b, "2026.12.26", name, "START 12:00"); self.assertEqual(pics.doors(ev, self.store), (None, None))
+        self.says(self.a, "2026.12.26", *ev["lineup"], "入场14:05丨开场14:15"); self.says(self.b, "2026.12.26", "别的场", "入场10:35丨开场10:45")  # 写着名字的图优先
+        self.assertEqual(pics.doors(ev, self.store), ("14:05", "14:15")); self.assertEqual(pics.doors({**ev, "open": "14:15"}, self.store), ("14:05", "14:15"))
+        self.says(self.b); self.says(self.a, "2026.12.27", name, "OPEN 10:40 / START 11:00"); self.assertEqual(pics.doors(ev, self.store), (None, None))
+
     def test_pictures_read_before_the_words_were_kept(self):
         for p, day in ((self.a, 27), (self.b, 26)):
             self.store.meta(f"pic:{p}", json.dumps({"v": pics.READER, "dates": [[12, day]], "size": [1000, 1500]}))

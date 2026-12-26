@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from radar import cloud, sources
+from radar import cloud, engine, sources
 from radar.engine import now
 from radar.store import Store
 from tests.test_engine import DAY, TEXT, post
@@ -464,6 +464,52 @@ class Cloud(unittest.TestCase):
         self.assertEqual([len(run()) for _ in range(8)], [0] * 8)  # 歇着的时候一个也不碰
         blocked.clear()
         self.assertEqual(len([run() for _ in range(2)][-1]), 5)
+
+    def test_feed_is_read_again_during_a_run(self):
+        """一次扫描里关注流看好几眼；深夜只看一眼；有新场次就早点收尾；出了问题这一次不再用小号碰。"""
+        day = dt.datetime(2026, 12, 26, 18, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+
+        def run(at, new=None, bad=False):
+            clock, feeds, homes = [at.timestamp()], [], []
+            e = cloud.CloudEngine(cloud.build_config({"WEIBO_COOKIE": "SUB=x"}, {}, "", "广州"), Store(":memory:"), {})
+            tick = lambda s: clock.__setitem__(0, clock[0] + s)
+
+            def feed():
+                feeds.append(round(clock[0] - at.timestamp()))
+                if bad and len(feeds) > 1:
+                    raise sources.Blocked("HTTP 403")
+                return []
+
+            def weibo(cookie=""):
+                wb = mock.Mock(logged_in=bool(cookie)); wb.why_not_logged_in.return_value = ""; wb.search.return_value = wb.comments.return_value = wb.users.return_value = []
+                wb.following.side_effect = feed; wb.original.return_value = None
+                wb.timeline.side_effect = lambda u: homes.append(u) or (new and len(homes) == 3 and setattr(e, "found", True)) or []
+                return wb
+            fake = lambda: dt.datetime.fromtimestamp(clock[0], day.tzinfo).replace(tzinfo=None, microsecond=0)
+            with mock.patch.object(sources, "Weibo", side_effect=weibo), mock.patch.object(e, "_sleep", tick), mock.patch("time.sleep", tick), mock.patch("time.time", lambda: clock[0]), \
+                    mock.patch.object(cloud, "now", fake), mock.patch.object(engine, "now", fake), mock.patch.object(e, "flush"):
+                e.scan_weibo(at.timestamp() + 192)
+            return feeds, homes, clock[0] - at.timestamp()
+        feeds, homes, took = run(day)
+        self.assertEqual(len(feeds), 3); self.assertTrue(all(80 <= b - a < 95 for a, b in zip(feeds, feeds[1:])))
+        self.assertGreater(len(homes), 25)
+        self.assertEqual(len(run(day.replace(hour=4))[0]), 1)
+        self.assertLess(run(day, new=True)[2], 80)
+        self.assertEqual(len(run(day, bad=True)[0]), 2)
+
+    def test_chosen_city_is_seen_twice_on_the_hour(self):
+        """近一半的帖子定时在整点、半点发。"""
+        for minute, times in ((1, 2), (31, 2), (11, 1)):
+            e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); clock = [0.0]
+            e.prefer, e.batch = {u for u, c in e.uid_city.items() if c == "广州"}, 45
+            seen, at = Counter(), dt.datetime(2026, 12, 26, 18, minute)
+            with mock.patch("time.time", lambda: clock[0]), mock.patch.object(engine, "now", lambda: at):
+                for name, _ in e.weibo_jobs(mock.Mock(logged_in=False)):
+                    if not name:
+                        break
+                    clock[0] += 3; seen[name[3:]] += name.startswith("微博·")
+            names = [a["name"] for a in e.cfg["weibo"]["accounts"] if a.get("uid") in e.prefer]
+            self.assertEqual({seen[n] for n in names}, {times}, minute)
 
     def test_blocked_search_does_not_stop_the_rest(self):
         """只有搜索被拦：停一小时搜索，主页照看；某一个主页总要验证，也不耽误别的。"""

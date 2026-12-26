@@ -258,6 +258,13 @@ class Shelf(unittest.TestCase):
         d = self.shelf.dress(ev, self.events, [])
         self.assertEqual((d["tt_was"], d["tt_note"]), ({B: 1040, C: 1060}, None))
         self.assertEqual(self.shelf.moved(self.events, []), [])  # 说过一次就好
+        self.learn(self.b, self.later(3))
+        self.assertEqual(self.shelf.moved(self.events, []), [])  # 还是那张图，只是读得更准了
+        self.assertEqual(self.shelf.dress(ev, self.events, [])["tt_was"], {B: 1040, C: 1060})
+        had = json.loads(self.store.meta(f"tt:{ev['id']}"))
+        self.store.meta(f"tt:{ev['id']}", json.dumps({**had, "pics": [self.b] * 3, "from": [self.b]}))
+        self.assertEqual(self.shelf.moved(self.events, []), [])
+        self.assertNotIn("tt_was", self.shelf.dress(ev, self.events, []))
 
     def test_lines_in_the_post_beat_the_picture(self):
         ev = self.events[0]

@@ -19,7 +19,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
+from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .store import CST, Store, finer, fits, hall, now
 from .tt import match, tt_rows
 from .who import Homes
@@ -353,7 +353,8 @@ class Engine:
         for e in self.store.events():
             own = [s for s in e["sources"] if s["kind"] != "揭示板"]
             lack = not (e.get("lineup") and e.get("prices") and e.get("venue") and (e.get("start") or e.get("open")))
-            if e.get("pv") != PARSER and not e.get("plan") and not e.get("moved") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)):
+            if e.get("pv") != PARSER and not e.get("plan") and not e.get("moved") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)
+                    or len({s["author"] for s in own if s["kind"] == "主催"}) > 1):
                 out.append(e)
         return sorted(out, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))
 
@@ -393,9 +394,35 @@ class Engine:
     def reread(self, wb: sources.Weibo, ev: dict) -> int:
         self.store.patch(ev["id"], pv=PARSER)  # 先标记，原帖被删也不会反复去取
         src = self._own_post(ev)
+        self._part_ways(wb, ev, src)
         n = self._read_again(wb, ev, src)
         later = max((s for s in ev["sources"] if (s["kind"], s["author"]) == (src["kind"], src["author"]) and "weibo.com/" in (s["url"] or "")), key=lambda s: s.get("at") or "")
         return n + self._read_again(wb, ev, later) if later["url"] != src["url"] else n  # 票价、时间常常写在后来那条里
+
+    def _part_ways(self, wb: sources.Weibo, ev: dict, src: dict) -> None:
+        """几家主催用同一个名字，同一天各在一个场馆办的，早先并成了一场：各归各的。"""
+        others = [s for s in ev["sources"] if s["kind"] == "主催" and s["author"] != src["author"] and "weibo.com/" in (s["url"] or "")]
+        if src["kind"] != "主催" or not others or len(ev["lineup"]) < 10:
+            return
+        said = []
+        for s in [src, *others]:
+            self._rest(0.6, 1.4)
+            try:
+                p = wb.original(s["url"])
+            except sources.Blocked:
+                self.store.patch(ev["id"], pv=ev.get("pv"))
+                raise
+            said.append([e for e in read_post(p, s["kind"]) if e["date"] == ev["date"]] if p else [])
+        mine, away = said[0], []
+        for s, theirs in zip(others, said[1:]):
+            if mine and theirs and all(apart(a, b) for a in mine for b in theirs):
+                away.append((s, theirs))
+        if away:
+            left = [s for s in ev["sources"] if s["url"] not in {x["url"] for x, _ in away}]
+            self.store.patch(ev["id"], sources=left, **{k: mine[0][k] for k in ("day", "open", "start", "end", "venue", "prices", "lineup")})
+            for s, theirs in away:
+                for e in theirs:
+                    self.store.upsert({**e, "pv": PARSER}, s)
 
     def _read_again(self, wb: sources.Weibo, ev: dict, src: dict) -> int:
         self._rest(0.6, 1.4)

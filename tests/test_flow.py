@@ -8,7 +8,7 @@ import urllib.error
 from unittest import mock
 from radar import cloud, sources
 from radar.engine import now
-from radar.parser import moved_days, same_event
+from radar.parser import moved_days, parse_post, same_event
 from radar.store import Store
 from tests import test_cloud
 from tests.test_engine import post
@@ -647,6 +647,32 @@ class Flow(unittest.TestCase):
         e._take_posts(wb, [p], "uid:9", e.role_of)
         self.assertEqual([x["title"] for x in e.store.events()], ["星屑偶像祭"])
 
+    def test_one_night_in_several_halls(self):
+        """同一个名字、同一晚分在几个场馆办：一条帖子写了两个馆的拆开，早先并成一场的分开，团体的帖子对到自己那个馆。"""
+        day = D(9); names = lambda c, n: [f"{c}团{x}" for x in "甲乙丙丁戊己庚辛"[:n]]
+        at = lambda *n: "\n".join("@" + x for x in n)
+        head = f"2099跨年之夜 in 上海\n📅 {day:%Y.%m.%d}\n"
+        tree = head + f"🕜 OPEN 13:30 / START 14:00\n📍 上海 · 大树剧场 (黄浦区南京西路1号)\n🎫 票价:预售票148\n当日票168\n【出演阵容】\n{at(*names('树', 6))}"
+        both = head + ("🕠\n聚8场: OPEN 14:15 / START 14:30\n聚5场:OPEN 17:10 / START 17:25\n\n📍\n上海 · 星光8号馆 (黄浦区西藏路2号)\n上海 · 星光5号馆 (长宁区长宁路3号)\n\n"
+                       f"🎫 聚8场票价:\n预售118\n当日138\n\n聚5场票价:\n预售68\n当日88\n\n⏰ 开票:{D(3):%m月%d日} 18:00\n\n【出演阵容】\n聚8场:\n{at(*names('八', 6))}\n\n聚5场:\n{at(*names('五', 7))}\n\n⚠️ 特典会另行公布")
+        parts = parse_post(both, now().replace(tzinfo=None))
+        self.assertEqual([(e["day"], e["open"], e["start"], [p["price"] for p in e["prices"]], len(e["lineup"]), "8号馆" in e["venue"], e["sale_at"][-5:]) for e in parts],
+                         [("聚8场", "14:15", "14:30", [118, 138], 6, True, "18:00"), ("聚5场", "17:10", "17:25", [68, 88], 7, False, "18:00")])
+        e = eng(); one = parse_post(tree, now().replace(tzinfo=None))[0]
+        a, b = {**src("主催"), "author": "大树", "url": "https://weibo.com/1/Ra"}, {**src("主催"), "author": "星光", "url": "https://weibo.com/2/Rb"}
+        _, _, ev = e.store.upsert({**one, "lineup": one["lineup"] + parts[0]["lineup"], "venue": parts[0]["venue"], "open": None}, a)
+        e.store.patch(ev["id"], sources=[a, b], pv=None)
+        self.assertEqual([x["id"] for x in e.to_reread()], [ev["id"]])
+        wb = mock.Mock(); wb.original.side_effect = lambda u: post(text=tree if u == a["url"] else both, author="大树" if u == a["url"] else "星光", secs=4 * 86400)
+        with mock.patch.object(e, "_rest"):
+            e.reread(wb, next(x for x in e.store.events() if x["id"] == ev["id"]))
+        e.dedupe()
+        got = sorted((x["start"], len(x["lineup"]), [p["price"] for p in x["prices"]], [s["author"] for s in x["sources"]]) for x in e.store.events())
+        self.assertEqual(got, [("14:00", 6, [148, 168], ["大树"]), ("14:30", 6, [118, 138], ["星光"]), ("17:25", 7, [68, 88], ["星光"])])
+        self.assertEqual(next(x["id"] for x in e.store.events() if x["start"] == "14:00"), ev["id"])
+        said = {**one, "lineup": [], "prices": [], "venue": None, "open": None, "start": None}
+        _, _, hit = e.store.upsert(said, {**src("团体"), "author": "五团丙", "url": "https://weibo.com/3/Rc"})
+        self.assertEqual((hit["start"], len(e.store.events()), e.out), ("17:25", 3, []))
 
 if __name__ == "__main__":
     unittest.main()

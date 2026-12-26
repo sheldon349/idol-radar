@@ -34,6 +34,10 @@ class RealPost(unittest.TestCase):
     def setUp(self):
         self.events = parse_post(NEMULESS, POSTED)
 
+    def test_a_drink_is_not_a_price(self):
+        self.assertEqual(find_prices("🎫现场1D(28R)入场 凭手环无限续杯"), [])
+        self.assertEqual([p["price"] for p in find_prices("预售票68 现场票:88 VIP 188r")], [68, 88, 188])
+
     def test_labels_on_their_own_line(self):
         text = ("🎄『Dramatic 圣诞 OFF会』活动情报解禁!\n🎀 参与团体\n@Angelic_Official \n@Faelune_official \n📅 活动时间\n2026.12.26(SAT)18:00–19:30\n\n"
                 "📍 活动地点\n广州市海珠区南洲路154号侨建大厦1楼\n\n🎫 活动门票\n98元/人\n⏰ 预售时间\n2026.12.18(FRI)19:00")
@@ -211,9 +215,11 @@ class Variants(unittest.TestCase):
 @MetaMates
 
 ⚠️ 特典会安排以后续公告为准"""
-        e, = parse_post(t, dt.datetime(2026, 12, 24, 19, 0))
-        self.assertEqual((e["title"], e["date"], e["start"], e["city"]), ("2026偶像之夜 in 上海", "2026-12-31", "14:30", "上海"))
-        self.assertEqual((e["sale_at"], e["lineup"]), ("2026-12-27T18:00", ["Candycore糖果盒", "KickBoom", "RAIJIN", "YAIX", "MetaMates"]))
+        e, f = parse_post(t, dt.datetime(2026, 12, 24, 19, 0))  # 两个馆各卖各的票，是两场
+        for x in (e, f):
+            self.assertEqual((x["title"], x["date"], x["city"], x["sale_at"]), ("2026偶像之夜 in 上海", "2026-12-31", "上海", "2026-12-27T18:00"))
+        self.assertEqual((e["day"], e["open"], e["start"], [p["price"] for p in e["prices"]], e["lineup"]), ("聚8场", "14:15", "14:30", [118, 138], ["Candycore糖果盒", "KickBoom", "RAIJIN"]))
+        self.assertEqual((f["day"], f["open"], f["start"], f["prices"], f["lineup"], f["venue"]), ("聚5场", "17:10", "17:25", [], ["YAIX", "MetaMates"], None))
         self.assertIn("聚一场8号馆", e["venue"])
 
     def test_real_post_styles(self):

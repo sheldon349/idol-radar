@@ -331,7 +331,7 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
 
 _TIER = r"(?:SS?R?|S)?VIP|早鸟|预售|全价|[A-E](?=票)|现场|当日|普通|一般|单日|双日|两日|通|学生|女生|前排|指名|优先|无料|入[场場]|团体|双人|单人"
 _PRICE = re.compile(
-    rf"(?P<n>(?:{_TIER})(?:{_TIER})?(?:票|券|礼包)?)(?:[」』]|】(?=[ \t]*(?:[¥￥]|\d+(?:\.\d+)?[ \t]*元)))?(?:\([^)\n]{{1,20}}\))?[ \t🎫🎟💰\ufe0f]*[:|]?[\s💰]*(?:¥|￥|RMB)?\s*(?P<p>\d{{1,4}}(?:\.\d{{1,2}})?)(?![ \t]*[\d:倍张名人轮点日月号天寸组期周年份位.]|[ \t]*/[ \t]*\d|/(?=\d)|[ \t]*(?:权益|积分))\s*(?:元|r\b)?",
+    rf"(?P<n>(?:{_TIER})(?:{_TIER})?(?:票|券|礼包)?)(?:[」』]|】(?=[ \t]*(?:[¥￥]|\d+(?:\.\d+)?[ \t]*元)))?(?:\([^)\n]{{1,20}}\))?[ \t🎫🎟💰\ufe0f]*[:|]?[\s💰]*(?:¥|￥|RMB)?\s*(?P<p>\d{{1,4}}(?:\.\d{{1,2}})?)(?![ \t]*[\d:倍张名人轮点日月号天寸组期周年份位.]|[ \t]*(?:D|drinks?)(?![a-z])|[ \t]*/[ \t]*\d|/(?=\d)|[ \t]*(?:权益|积分))\s*(?:元|r\b)?",
     re.I,
 )
 
@@ -832,6 +832,31 @@ _DANCE = re.compile(r"宅舞|随舞|随机舞蹈|cos(?:play)?\s*(?:大赛|比赛
 _LIVE = re.compile(r"地偶|偶像|演出|公演|出演|\blive\b", re.I)
 
 
+_HALL = re.compile(r"^\W*([^\s:@]{1,6}[场厅馆])\s*(票价|票务|时间|地点|阵容)?\s*:[ \t]*(.*)$")
+
+
+def split_halls(text: str) -> list[tuple[str, str]]:
+    """「聚8场: OPEN 14:15」「聚5场: OPEN 17:10」：一条帖子写了同一天几个场馆，各有各的时间、票价和阵容，拆成几份来读。"""
+    lines = text.split("\n")
+    marks = [_HALL.match(l) for l in lines]
+    names = [n for n in dict.fromkeys(m[1] for m in marks if m) if sum(bool(m) and m[1] == n for m in marks) >= 2 and any(m and m[1] == n and re.search(_TIME, m[3]) for m in marks)]
+    if len(names) < 2:
+        return []
+    out = []
+    for n in names:
+        no = lambda x: re.findall(r"(?<!\d)(\d{1,2})(?=\s*号?[场厅馆])", x)
+        keep, now, rivals = [], None, {d for x in names if x != n for d in no(x)}
+        for l, m in zip(lines, marks):
+            if m and m[1] in names:
+                now, l = m[1], (m[2] or "") + ":" * bool(m[2]) + m[3]
+            elif re.match(r"\s*(?:[【#—]|[^\w\s@¥￥(（💰🎫🎟]{1,3}\s*(?:[^\W\d_]|$))", l) and "@" not in l[:4]:  # 换到下一栏了
+                now = None
+            if now in (None, n) and not (now is None and rivals & set(no(l)) and not set(no(n)) & set(no(l))):
+                keep.append(l)
+        out.append((n, "\n".join(keep)))
+    return out
+
+
 def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, links: list[str] | None = None,
                keep_schedule: bool = False) -> list[dict]:
     """一条帖子 → 0..n 个场次。宁可漏报闲聊，也不把返图、招募当成场次。
@@ -843,6 +868,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     if not dates:
         return []
     distinct = sorted({d for _, d in dates})
+    if len(distinct) == 1 and len({m[1] for m in _SESSION.finditer(text)}) < 2 and (halls := split_halls(text)):
+        return [{**e, "day": n} for n, t in halls for e in parse_post(t, posted_at, city_hint, links, keep_schedule)]
     after_date = any(re.search(r"\s" + _TIME, text[p:].split("\n")[0]) for p, _ in dates)
     labelled = any(re.search(r"(?:日期|时间|date|[⏰🗓📅📆🕐-🕧])\ufe0f?\s*[:|]?\s*$", text[:p][-8:], re.I) for p, _ in dates)
     if _signals(text) + (after_date and not any(find_times(text))) + max(_first_word(text), labelled and bool(_SHOW_WORD.search(find_title(text)))) < 2:
@@ -1246,6 +1273,14 @@ def _names_in(e: dict, title: str) -> bool:
     return any(len(n) >= 4 and n in title and not _COMMON.fullmatch(n) for n in map(norm_name, who))
 
 
+def apart(a: dict, b: dict) -> bool:
+    """名字一样，场地、开演时间和阵容全都不同：是同一晚分在几个场馆办的，各卖各的票。"""
+    va, vb = norm_name(a.get("venue")), norm_name(b.get("venue"))
+    la, lb = {norm_name(x) for x in a["lineup"]}, {norm_name(x) for x in b["lineup"]}
+    return bool(a.get("start") and b.get("start") and a["start"] != b["start"] and va and vb and va not in vb and vb not in va
+                and min(len(la), len(lb)) >= 5 and len(la & lb) * 10 <= min(len(la), len(lb)))
+
+
 def same_event(a: dict, b: dict) -> bool:
     """不同账号转发、揭示板总表、秀动上架都会提到同一场，合并成一条。"""
     if a["date"] != b["date"] or (a.get("city") and b.get("city") and a["city"] != b["city"]):
@@ -1268,6 +1303,8 @@ def same_event(a: dict, b: dict) -> bool:
     if a.get("start") and b.get("start"):
         ha, hb = (int(x["start"][:2]) * 60 + int(x["start"][3:]) for x in (a, b))
         if abs(ha - hb) >= 120:  # 昼夜两场
+            return False
+        if apart(a, b):
             return False
         if ta == tb and na & nb and len(ta) >= 6:  # 演出名和期数都一样，只是各家写的时间场地不同
             return True

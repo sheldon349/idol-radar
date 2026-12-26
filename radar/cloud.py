@@ -293,14 +293,38 @@ class CloudEngine(Engine):
                 log.warning("App 直达链接获取失败：%s", type(e).__name__)
 
     def locate(self, seconds: float = 40) -> None:
-        """场地在哪：秀动每一场的页面都写着坐标和门牌，读一次就记住。常去的城市、日子近的先读。"""
-        stop, mine = time.time() + seconds, set(self.cfg["push"]["cities"])
-        todo = [s for e in sorted(self.store.events(), key=lambda e: (e.get("city") not in mine, e["date"])) if (s := sources.showstart_id(e)) and self.store.meta(f"spot:{s}") is None]
-        for sid in dict.fromkeys(todo):
+        """秀动每一场的页面都写着场地坐标、散场时间和各种票的价格。没读过的先读，常去的城市、日子近的在前；读过的每天再看几页。"""
+        stop, mine, today = time.time() + seconds, set(self.cfg["push"]["cities"]), now().date().isoformat()
+        ids = list(dict.fromkeys(s for e in sorted(self.store.events(), key=lambda e: (e.get("city") not in mine, e["date"])) if (s := sources.showstart_id(e))))
+        read = {s: json.loads(self.store.meta(f"sale:{s}") or "{}").get("at") for s in ids}
+        for sid in [s for s in ids if not read[s]] + [s for s in ids if read[s] and read[s] != today][:6]:
             if time.time() > stop:
                 break
-            self.store.meta(f"spot:{sid}", json.dumps(sources.showstart_spot(sid), ensure_ascii=False))
+            spot, sale = sources.showstart_page(sid)
+            if spot or self.store.meta(f"spot:{sid}") is None:
+                self.store.meta(f"spot:{sid}", json.dumps(spot, ensure_ascii=False))
+            self.store.meta(f"sale:{sid}", json.dumps({**sale, "at": today}, ensure_ascii=False))
+            self.price(sid, sale)
             self._sleep(1)
+        self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
+
+    def price(self, sid: str, sale: dict) -> None:
+        """票务页上的票种和散场时间，补到对应的场次。一个链接常常卖午场、晚场或连着两天，所以日期和开演时间对得上才用。"""
+        for e in self.store.events():
+            at = e.get("start") or e.get("open")
+            if sources.showstart_id(e) != sid or sale.get("day") != e["date"][5:] or at and abs(int(at[:2]) * 60 + int(at[3:]) - sale["a"]) > 90:
+                continue
+            new, old, tags = {}, [] if [p["name"] for p in e["prices"]] == ["起售价"] else e["prices"], e.get("tags") or []
+            paid = [{"name": n, "price": p} for n, p in sale["tiers"] if p]
+            if len(paid) > len(old):
+                more = [p for p in paid if p["price"] not in {x["price"] for x in old}]
+                new["prices"] = old + more if {x["price"] for x in old} <= {x["price"] for x in paid} and not {p["name"] for p in more} & {x["name"] for x in old} else paid
+            if "免费" not in tags and any(not p and "VIP" not in n for n, p in sale["tiers"]) and all("VIP" in p["name"] for p in new.get("prices", old)):
+                new["tags"] = [*tags, "免费"]
+            if sale["b"] != e.get("fin", 0):
+                new["fin"] = sale["b"]
+            if new and any(e.get(k) != v for k, v in new.items()):
+                self.store.patch(e["id"], **new)
 
     def flush(self) -> None:
         """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
@@ -621,7 +645,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
 
 def running(e: dict, at: dt.datetime) -> bool:
     """昨晚开始、过了零点还在演的。"""
-    end = e.get("last") or (int(e["end"][:2]) * 60 + int(e["end"][3:]) if e.get("end") else 0)
+    end = e.get("last") or (int(e["end"][:2]) * 60 + int(e["end"][3:]) if e.get("end") else e.get("fin") or 0)
     return dt.datetime.fromisoformat(e["date"]) + dt.timedelta(minutes=end) > at
 
 

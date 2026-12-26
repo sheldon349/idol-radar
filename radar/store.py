@@ -118,7 +118,9 @@ class Store:
             rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall()
             if all(r["id"] != into for r in rows):
                 into = None  # 那一场刚被并进别的场次了，照常去对
-            for r in rows:
+            who = norm_name(src["author"])
+            fit = lambda o: (bool(e.get("start")) and o.get("start") == e["start"], any(norm_name(n) == who for n in o["lineup"]))
+            for r in sorted(rows, key=lambda r: fit(json.loads(r["data"])), reverse=True):  # 同名的有几场，先对开演时间一样的、阵容里有自己的
                 old = json.loads(r["data"])
                 # 同一条微博改了时间或场地，仍是同一场
                 edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"]) \

@@ -266,10 +266,36 @@ class Cloud(unittest.TestCase):
     def test_spots_are_read_once(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
         rows = [{"city": c, "date": "2026-12-26", "ticket_url": f"https://www.showstart.com/event/{i}", "sources": []} for i, c in ((7, "上海"), (8, "广州"), (8, "广州"))]
-        with mock.patch.object(e.store, "events", return_value=rows), mock.patch.object(sources, "showstart_spot", return_value=[]) as ask, mock.patch.object(e, "_sleep"):
+        with mock.patch.object(e.store, "events", return_value=rows), mock.patch.object(sources, "showstart_page", return_value=([], {"tiers": []})) as ask, mock.patch.object(e, "_sleep"):
             e.locate()
             e.locate()
-        self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7"])
+            self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7"])
+            e.store.meta("sale:7", '{"at": "2026-01-01"}'); e.store.meta("sale:6", "{}")
+            e.locate()  # 第二天再看一次；已经没有的场次不留
+        self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7", "7"])
+        self.assertEqual(sorted(e.store.meta_keys("sale:")), ["sale:7", "sale:8"])
+
+    def test_ticket_page_fills_in_tiers_and_closing_time(self):
+        page = lambda when, *tiers: f'<p>演出时间：<!-- -->{when}</p><div class="buy">' + "".join(f"<button><span>￥{t}</span></button>" for t in tiers) + "</div>"
+        sale = sources.parse_showstart_sale(page("12月26日 18:30-12月27日 00:10", "0 普通票（免费预约）", "128 VIP", "0.01 摄影票", "298 SVIP票【严禁未成年人购票】"))
+        self.assertEqual(sale, {"day": "12-26", "a": 1110, "b": 1450, "tiers": [["普通票", 0], ["VIP票", 128], ["SVIP票", 298]]})
+        self.assertEqual(sources.parse_showstart_sale(page("12月26日 10:00-12月28日 22:00", "68 预售票"))["b"], 0)  # 连着几天的，看不出哪天几点散场
+        self.assertEqual(sources.parse_showstart_sale("<p>页面不存在</p>"), {"tiers": []})
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        def add(title, date, start, prices, sid="7"):
+            return e.store.upsert({"title": title, "day": None, "date": date, "city": "广州", "start": start, "open": None, "venue": None, "prices": [{"name": n, "price": p} for n, p in prices],
+                                   "lineup": [], "tags": [], "ticket_url": f"https://www.showstart.com/event/{sid}"}, {"kind": "主催", "author": title, "url": f"u{title}", "at": "", "delay": 0})[2]["id"]
+        noon, night = add("午场公演", "2099-12-26", "13:40", [("预售票", 88)]), add("假面之夜", "2099-12-26", "18:30", [])
+        low, own, far = (add(t, f"2099-12-{d}", "12:00", p, "8") for t, d, p in (("甲祭", 27, [("起售价", 48)]), ("乙祭", 27, [("早鸟", 48), ("预售", 68)]), ("丙祭", 28, [("起售价", 48)])))
+        two = {"day": "12-27", "a": 720, "b": 1080, "tiers": [["早鸟票", 48], ["预售票", 68], ["现场票", 78]]}
+        with mock.patch.object(sources, "showstart_page", side_effect=lambda s: ([], sale if s == "7" else two)), mock.patch.object(e, "_sleep"):
+            e.locate()
+        ev = {x["id"]: x for x in e.store.events()}
+        self.assertEqual((ev[noon]["prices"], ev[noon].get("fin")), ([{"name": "预售票", "price": 88}], None))  # 一个链接卖两场，票务页写的是晚场
+        self.assertEqual(([p["price"] for p in ev[night]["prices"]], ev[night]["tags"], ev[night]["fin"]), ([128, 298], ["免费"], 1450))
+        self.assertEqual([p["price"] for p in ev[low]["prices"]], [48, 68, 78])
+        self.assertEqual([p["name"] for p in ev[own]["prices"]], ["早鸟", "预售", "现场票"])  # 主催写的名字留着，只补缺的
+        self.assertEqual((ev[far]["prices"], ev[far].get("fin")), ([{"name": "起售价", "price": 48}], None))
 
     def test_direct_link_is_the_same_as_the_official_button(self):
         reply = {"res": {"links": [{"targetLink": "https://4v0q.t4m.cn/51299750164820189184"}], "download": "https://itunes.apple.com/cn/app/id923912459?mt=8", "iosScheme": "ssdk12de8ed9d7f0e"}}

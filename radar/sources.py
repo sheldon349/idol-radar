@@ -351,9 +351,26 @@ def parse_showstart_spot(html: str) -> list:
     return [*gcj(float(at[2]), float(at[1])), hall or city, clean(addr), city]
 
 
-def showstart_spot(sid: str) -> list:
+def parse_showstart_sale(html: str) -> dict:
+    """场次页写的时间和各种票：{"day": "12-26", "a": 开演, "b": 散场（都是当天第几分钟）, "tiers": [["预售票", 68], …]}。"""
+    t = re.search(r"演出时间：\s*(\d\d)月(\d\d)日 (\d\d):(\d\d)-(\d\d)月(\d\d)日 (\d\d):(\d\d)", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)))
+    tiers: dict[str, int | float] = {}
+    for price, name in re.findall(r"<span>￥(\d+(?:\.\d+)?)\s*([^<]*)</span>", html):
+        name = re.sub(r"【[^】]*】|[（(][^）)]*[）)]", "", html_lib.unescape(name)).strip() or "票价"
+        if "摄影" not in name:
+            tiers.setdefault(name + "票" * bool(re.search(r"VIP$", name, re.I)), num(price))
+    out = {"tiers": [list(x) for x in tiers.items()]}
+    if t:
+        a, b = int(t[3]) * 60 + int(t[4]), int(t[7]) * 60 + int(t[8]) + 1440 * (t[1] + t[2] != t[5] + t[6])
+        out.update(day=f"{t[1]}-{t[2]}", a=a, b=b if 30 < b - a < 840 else 0)
+    return out
+
+
+def showstart_page(sid: str) -> tuple[list, dict]:
+    """场次页：场地在哪，几点散场，各种票多少钱。"""
     r, body = http(f"https://www.showstart.com/event/{sid}", {"User-Agent": UA_DESKTOP})
-    return parse_showstart_spot(decode(r, body))
+    html = decode(r, body)
+    return parse_showstart_spot(html), parse_showstart_sale(html)
 
 
 def showstart_hosts(url: str) -> list[str]:

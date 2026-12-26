@@ -45,6 +45,7 @@ class Find(unittest.TestCase):
     def test_soon_shows_first_and_known_ones_are_done(self):
         self.assertEqual(list(self.homes.want().values()), ["甲团", "Nova", "远期团"])
         self.assertEqual((self.homes.of("已知团"), self.homes.of("甲团")), ("77", None))
+        self.assertEqual(self.homes.of("已知团_Official"), "77")
 
     def test_a_passing_post_is_enough(self):
         self.homes.learn({"author": "甲团_Official", "uid": "5", "bio": "地下偶像团体", "mentions": ["Nova_Official", "某成员-Nova"]})

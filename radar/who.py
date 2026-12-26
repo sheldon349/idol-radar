@@ -84,8 +84,10 @@ class Homes:
         return json.loads(self.store.meta(f"who:{k}") or "{}")
 
     def of(self, name: str) -> str | None:
-        k = norm_name(_bare(name))
-        return self._note(k).get("uid") or self.known.get(k)
+        for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name))))):  # 阵容里有时写的是「某团_Official」
+            if uid := self._note(k).get("uid") or self.known.get(k):
+                return uid
+        return None
 
     def want(self) -> dict[str, str]:
         """还不知道主页的团，演出近的在前。"""

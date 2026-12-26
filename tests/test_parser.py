@@ -248,9 +248,10 @@ class Variants(unittest.TestCase):
             self.assertEqual(parse_post(t, at), [])
 
     def test_schedule_lines_are_the_lineup(self):
-        t = "绮丽偶像日mini Vol.221\n📅 日期:2026年12月25日\n⏰ 时间:16:45入场|17:00正式开演\n💴 票价:普通58|现场78\n🎤 演出排期:\n糖果盒 17:00-17:15\nNiakoNiako 17:15-17:30\n凌晨 12:00  17:30-17:45\n17:45-18:00 璨SannKa\n特典会 18:00-20:00"
+        t = "绮丽偶像日mini Vol.221\n📅 日期:2026年12月25日\n⏰ 时间:16:45入场|17:00正式开演\n💴 票价:普通58|现场78\n🎤 演出排期:\n糖果盒 17:00-17:15\nNiakoNiako 17:15-17:30\n凌晨12点 17:30-17:45\n17:45-18:00 璨SannKa\n特典会 18:00-20:00"
         e, = parse_post(t, dt.datetime(2026, 12, 23, 20, 0))
-        self.assertEqual((e["open"], e["start"], e["lineup"]), ("16:45", "17:00", ["糖果盒", "NiakoNiako", "凌晨 12:00", "璨SannKa"]))
+        self.assertEqual((e["open"], e["start"], e["lineup"]), ("16:45", "17:00", ["糖果盒", "NiakoNiako", "凌晨12点", "璨SannKa"]))
+        self.assertEqual([normalize(x) for x in ("A/凌晨12点/B", "22:00-凌晨12点", "开票时间:凌晨12点", "凌晨12点开票")], ["A/凌晨12点/B", "22:00-凌晨 12:00", "开票时间:凌晨 12:00", "凌晨 12:00 开票"])
 
     def test_things_that_only_look_right(self):
         for t in ("上海/北京/广州/成都/武汉/深圳", "点赞/关注/转发/评论/收藏", "参与者需提前报名,现场不接受,谢谢"):

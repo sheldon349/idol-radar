@@ -38,9 +38,12 @@ def html_to_text(raw: str) -> str:
     return normalize(html_lib.unescape(s))
 
 
+_MIDNIGHT = re.compile(r"(?<![-~–—至到日号天时间])(?<![-~–—至到日号间][ :])凌晨12点(?![ ]?[开入进检截前整半])")  # 团名「凌晨12点」
+
+
 def _clock(m: re.Match) -> str:
     h = int(m[2])
-    if h > 24 or int(m[3] or 0) > 59:
+    if h > 24 or int(m[3] or 0) > 59 or m[0] == "12点" and _MIDNIGHT.search(m.string, max(0, m.start() - 8)):
         return m[0]
     if m[1] and m[1][0] in "下傍晚" and h < 12:
         h += 12

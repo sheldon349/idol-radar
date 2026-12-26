@@ -27,47 +27,28 @@ def hexed(light: float, chroma: float, hue: float) -> str:
         chroma -= .004
 
 
-def near(a, b):
-    return np.abs((a - b + 180) % 360 - 180)
-
-
-GRID = np.arange(0, 360, 5)
-
-
-def weigh(p: np.ndarray, least: float) -> tuple:
-    """每个色相有多少分量：占地大的、鲜艳的说了算；脸和胳膊的肤色少算一点。"""
+def tints(im: Image.Image) -> list[str]:
+    p = lab(np.asarray(im.convert("RGB").resize((60, 80), Image.BOX), float).reshape(-1, 3))
     c, h = np.hypot(p[:, 1], p[:, 2]), np.degrees(np.arctan2(p[:, 2], p[:, 1])) % 360
     skin = (h > 30) & (h < 75) & (c < .11) & (p[:, 0] > .55)
-    w = np.where((c > least) & (p[:, 0] > .2), c, 0) * np.where(skin, .35, 1)
-    return c, h, w, np.array([(w * np.exp(-(near(h, g) / 16) ** 2)).sum() for g in GRID]) / len(p)
-
-
-def tints(im: Image.Image) -> list[str]:
-    whole = lab(np.asarray(im.convert("RGB").resize((60, 80), Image.BOX), float))
-    for a, b in ((whole[:, :30], whole[:, 30:]), (whole[:40], whole[40:])):  # 左右或上下各是一种颜色的，两边各取一个，浅的那边也算
-        x, y = weigh(a.reshape(-1, 3), .01)[3], weigh(b.reshape(-1, 3), .01)[3]
-        i, j = int(x.argmax()), int(y.argmax())
-        if near(GRID[i], GRID[j]) > 50 and x[i] > max(.004, 3 * y[i]) and y[j] > max(.004, 3 * x[j]):
-            return [*pick(a.reshape(-1, 3), .01, 1), *pick(b.reshape(-1, 3), .01, 1)]
-    return pick(whole.reshape(-1, 3), .03, 2) or ["#d3cbd9"]  # 黑白海报配一点灰紫
-
-
-def pick(p: np.ndarray, least: float, most: int) -> list[str]:
-    c, h, w, force = weigh(p, least)
+    w = np.where((c > .03) & (p[:, 0] > .2), c, 0) * np.where(skin, .35, 1)  # 占地大的、鲜艳的说了算；脸和胳膊的肤色少算一点
+    near = lambda a, b: np.abs((a - b + 180) % 360 - 180)
+    grid = np.arange(0, 360, 5)
+    force = np.array([(w * np.exp(-(near(h, g) / 16) ** 2)).sum() for g in grid]) / len(p)
     out = []
-    for _ in range(most):
+    for _ in range(2):
         i = int(force.argmax())
         if force[i] < (.004 if not out else max(.006, first * .3)):
             break
         first = force[i] if not out else first
-        k = w * (near(h, GRID[i]) < 24)
+        k = w * (near(h, grid[i]) < 24)
         t = np.radians(h)
         hue = float(np.degrees(np.arctan2((k * np.sin(t)).sum(), (k * np.cos(t)).sum())) % 360)
         depth = float((k * c).sum() / k.sum())
         # 亮度跟着色相走：黄的本来就亮，蓝紫本来就深，统一成一样亮会发脏
         out.append(hexed(.8 + .065 * float(np.cos(np.radians(hue - 100))), min(.15, max(.075, .05 + .65 * depth)), hue))
-        force = np.where(near(GRID, hue) < 50, 0, force)
-    return out
+        force = np.where(near(grid, hue) < 50, 0, force)
+    return out or ["#d3cbd9"]  # 黑白海报配一点灰紫
 
 
 if __name__ == "__main__":

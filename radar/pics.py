@@ -28,7 +28,7 @@ CDN = "https://wx1.sinaimg.cn"
 REFERER = {"Referer": "https://weibo.com/"}  # 图床只认从微博打开的
 RANK = {"主催": 0, "团体": 1, "微博": 2, "场地": 3}
 READER = 1  # 读图的办法变了就加一，全部重读
-TINT = 2  # 取色规则改了就加一，已有的海报重新取一次
+TINT = 3  # 取色规则改了就加一，已有的海报重新取一次
 GONE = f"{READER}:3"  # 试过三回都不行的，不再试
 PID = re.compile(r"[0-9A-Za-z]{20,40}")
 

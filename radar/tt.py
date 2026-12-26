@@ -13,11 +13,11 @@ _T = r"(?<![\d:])([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
 _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
 _ONE = re.compile(_T)
 _PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后")
-_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|特点会|物贩|物販|签到|检票|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱", re.I)
+_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
 _SOLO = re.compile(r"生日|生诞|生誕|birthday|毕业|\bsp\b|SP\b|生.{0,4}sp", re.I)
 _DASH = str.maketrans("—–−〜～", "---~~")
-_DATE = re.compile(r"(?<![\d:])(?:20\d\d ?[./年-] ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?:日|(?![\d:]))")
+_DATE = re.compile(r"(?<!\d)(?<!\d:)(?:20\d\d ?[./年:-] ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?:日|(?=\d\d:\d\d)|(?![\d:]))")
 
 
 def _clean(s: str) -> str:
@@ -342,6 +342,11 @@ def _left(rows: list[dict], lineup: list[str], ours: set) -> None:
     if len(used & set(lineup)) < 0.6 * sum(bool(r["n"]) for r in rows):
         return
     for r in rows:
+        k = _key(r["n"])
+        kin = [n for n in left if (y := _key(n)) and min(len(y), len(k)) >= 5 and (k.startswith(y) or y.startswith(k))]
+        if len(kin) == 1 and r["n"] not in lineup and not r.get("rest") and not _SOLO.search(r["n"]):  # 「StarXross」的账号叫「StarX」
+            r["n"] = kin[0]
+            left.remove(kin[0])
         if r["n"] in lineup or r.get("rest") or (k := _key(r["n"])) in hosts or len(k) > 4 and any(h.startswith(k) for h in hosts) or _SOLO.search(r["n"]) or len(_key(r["n"])) < 3 or not left:
             continue
         words = re.findall(r"[^\W\d_a-zA-Z]{2,}", r["n"])

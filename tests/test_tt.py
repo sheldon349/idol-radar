@@ -192,6 +192,7 @@ class Shelf(unittest.TestCase):
     def test_days_on_a_picture(self):
         for text, days in {"2026.12.26": [(12, 26)], "26.12.27": [(12, 27)], "27.01.02": [(1, 2)], "2026 / 12 / 26": [(12, 26)], "20261226": [(12, 26)], "1226(Sat.)": [(12, 26)], "12.2615:00": [(12, 26)],
                            "2026.12.26.": [(12, 26)], "12月26-27日": [(12, 26), (12, 27)], "12.31-1.2": [(12, 31), (1, 2)], "DEC 26": [(12, 26)], "26 DEC": [(12, 26)], "1/2(六)": [(1, 2)],
+                           "2026:12.26": [(12, 26)], "2026/12127": [(12, 27)], "2026712/ 31": [(12, 31)], "2026.12.2614：50-15：50": [(12, 26)], "14:00-14:15": [], "14:10-1:02": [],
                            "11:30-11:50": [], "11.30-11.50": [], "¥9.9": [], "19.9": [], "特典 12.5元": [], "OPEN 18:30": []}.items():
             with self.subTest(text):
                 self.assertEqual(pics.find_days([text]), set(days))
@@ -210,6 +211,36 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "2026.12.26", *ev["lineup"], "入场14:05丨开场14:15"); self.says(self.b, "2026.12.26", "别的场", "入场10:35丨开场10:45")  # 写着名字的图优先
         self.assertEqual(pics.doors(ev, self.store), ("14:05", "14:15")); self.assertEqual(pics.doors({**ev, "open": "14:15"}, self.store), ("14:05", "14:15"))
         self.says(self.b); self.says(self.a, "2026.12.27", name, "OPEN 10:40 / START 11:00"); self.assertEqual(pics.doors(ev, self.store), (None, None))
+
+    def test_the_account_name_is_shorter_than_the_group(self):
+        """账号叫「StarX」，时间表上写「StarXross」：是同一个团，也认得时间表末尾的场外终特。"""
+        rows = [{"a": 840 + 15 * i, "b": 855 + 15 * i, "n": n} for i, n in enumerate((A, B, "StarXross", C))]
+        tt._left(rows, [A, B, C, "StarX"], {"StarXross"})
+        self.assertEqual([r["n"] for r in rows], [A, B, "StarX", C])
+        self.assertTrue(tt.is_rest("全员场外终特")); self.assertFalse(tt.is_rest("特别的她"))
+
+    def test_doors_written_the_other_way_round(self):
+        ev = {**self.events[0], "start": None, "open": None}; name = ev["title"]
+        for lines, want in ((("13:45 open 14:00 start",), ("13:45", "14:00")), (("OPEN", "17:30", "上海·某某5号馆", "START", "17:45"), ("17:30", "17:45")),
+                            (("OPEN 17:30", "17:45 - 18:05", "START 19:00"), (None, "19:00"))):
+            self.says(self.a, "2026.12.26", name, *lines); self.assertEqual(pics.doors(ev, self.store), want, lines)
+
+    def test_the_poster_corrects_the_start(self):
+        """帖子写的开演比第一组上台早，海报写的开演正好是第一组上台的时间：听海报的。"""
+        ev = {**self.events[0], "open": None, "start": "13:45"}; name = ev["title"]
+        table = [cell(100, 10, "2026.12.26"), cell(400, 10, name)]
+        for i, x in enumerate((A, B, C)):
+            table += [cell(100, 200 + 60 * i, f"14:{i * 20:02d}-14:{i * 20 + 20 if i < 2 else 59}"), cell(400, 200 + 60 * i, x)]
+        self.learn(self.a, table + [cell(100, 900, "13:45 open 14:00 start")])
+        d = self.shelf.dress(ev, self.events, [A, B, C]); self.assertEqual((d["open"], d["start"]), ("13:45", "14:00"))
+        self.learn(self.a, table)  # 海报没写，就照帖子的
+        self.assertNotIn("start", self.shelf.dress(ev, self.events, [A, B, C]))
+
+    def test_the_day_is_taken_from_the_whole_picture(self):
+        """日子和几点连在一起写、表旁边没写的，也认得出是别的日子的表。"""
+        for text in ("2026/12/2611:10·周年庆系列演出DAY3", "20261226", "2026:12.26"):
+            n = {"v": pics.READER, "size": [1000, 1500], "rows": [cell(100, 10, text)] + [cell(x, 200 + 60 * i, t) for i, a in enumerate((A, B, C)) for x, t in ((100, f"14:{i * 15:02d}-14:{i * 15 + 15:02d}"), (400, a))]}
+            self.assertEqual([[tuple(x) for x in t["dates"]] for t in pics.tables(n)], [[(12, 26)]], text)
 
     def test_pictures_read_before_the_words_were_kept(self):
         for p, day in ((self.a, 27), (self.b, 26)):

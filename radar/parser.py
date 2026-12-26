@@ -498,6 +498,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
                 if any(chunk) and not (following.startswith("@") or re.fullmatch(r"[^\s:]{1,8}:", following)):
                     break
                 continue
+            if any(chunk) and re.match(r"\W*(?:主办|承办|协办|出品|场地支持|(?:特别)?鸣谢)", nxt):
+                break
             if re.fullmatch(r"[^\s:@]{1,8}:", nxt) and not _FIELD_LINE.search(nxt):
                 continue
             if (h := _LINEUP_HEAD.match(nxt)) and h["rest2"] is None:  # 下一个「地偶阵容:」小标题
@@ -545,7 +547,7 @@ def clean_group(name: str) -> str:
     return re.sub(r"[\s:_\-]+$", "", n)
 
 
-_NOT_NAME = re.compile(r"^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板)$")
+_NOT_NAME = re.compile(r"(?i:^(?:special|guest)s?$)|^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板)$")
 
 
 def split_names(s: str) -> list[str]:
@@ -728,7 +730,7 @@ def ticket_hint(text: str) -> str | None:
 SHOPS = (("秀动", r"秀动|showstart", r"showstart\.com"), ("微博购", r"微博(?:购|小店)", r"shop\.sc\.weibo\.com|apps\.weibo\.com/linkcard/\w+:shop_sc_weibo_"),
          ("微店", r"[微薇v]\W{0,2}店|微\s?🏪|(?<![a-z])v\.d(?![a-z])|weidian", r"weidian\.com|youshop\d*\.com"), ("粗门", r"粗门", r"cumen"),
          ("大麦", r"大麦", r"damai\.cn"), ("猫眼", r"猫眼", r"maoyan\.com"), ("票星球", r"票星球", r"piaoxingqiu\.com"), ("纷玩岛", r"纷玩岛", r"fenwandao\.com"),
-         ("会员购", r"会员购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
+         ("会员购", r"会员购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com"), ("千岛", r"千岛(?!湖)", r"qiandao"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
          ("票牛", r"票牛", r"piaoniu\.com"), ("摩天轮", r"摩天轮票务", r"moretickets\.com"), ("淘宝", r"淘宝", r"taobao\.com|tb\.cn"), ("闲鱼", r"闲鱼", r"goofish\.com"))
 _SELL = re.compile(r"购票|票务|售票|[买抢]票|开票|出票|购买|预售|门票|直通车|🎫|🎟")
 

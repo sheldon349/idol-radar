@@ -604,8 +604,12 @@ class Details(unittest.TestCase):
         self.assertEqual(self.one(head.replace("13:30 START 14:00", "21:30 START 22:00") + "END 00:30")["end"], "24:30")
 
 
+    def test_the_lineup_ends_before_the_organizers(self):
+        self.assertEqual(parser.find_lineup("演出团体\n@甲甲甲_official\n@乙乙乙\n@丙丙丙\n\n主办单位:\n@某某偶像事务所\n\n#地下偶像#"), ["甲甲甲", "乙乙乙", "丙丙丙"])
+        self.assertEqual(parser.find_lineup("出演阵容\n甲甲甲\n乙乙乙\nKawa!!um\n🌙Special🌙\n小猫生日SP"), ["甲甲甲", "乙乙乙", "Kawa!!um"])
+
     def test_which_platform_sells_the_tickets(self):
-        for text, shop in {"🔗 购票:微博购\n⚠️本场为微博独家售票": "微博购", "🎫票务:粗门(🔗稍后见🍎)": "粗门", "🛒 预售平台\n微🏪「某某事务所」": "微店", "🔗购票链接:v.d(二维码见评论区)": "微店",
+        for text, shop in {"🔗 购票:微博购\n⚠️本场为微博独家售票": "微博购", "🎫购票:千岛APP": "千岛", "🎫票务:粗门(🔗稍后见🍎)": "粗门", "🛒 预售平台\n微🏪「某某事务所」": "微店", "🔗购票链接:v.d(二维码见评论区)": "微店",
                            "购票指引 | 秀动【搜索本演出名称即可】": "秀动", "🎫 票务信息\n大麦APP": "大麦", "谨防倒票，请勿在闲鱼购票": None, "关注我们的小红书、b站": None, "预售票98 现场票108": None}.items():
             self.assertEqual(parser.find_shop(text), shop, text)
         card = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110040168282250003911224"

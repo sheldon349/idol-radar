@@ -69,9 +69,9 @@ def words(n: dict | None) -> list[str] | None:
 
 
 _MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
-_DAY = re.compile(r"(?<![\d:.¥¥])(?:(?:20)?\d\d ?[./年-] ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?=\d{1,2}:\d\d|(?![\d:]|\.\d| ?元))[日号]?"
+_DAY = re.compile(r"(?<![\d.¥¥])(?<!\d:)(?:(?:20)?\d\d ?[./年-] ?|20\d\d: ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?=\d{1,2}:\d\d|(?![\d:]|\.\d| ?元))[日号]?"
                   r"(?:\s*([-~–—至到&、/+])\s*(?:(\d{1,2}) ?[./月] ?)?(\d{1,2})(?![\d:]|\.\d))?")
-_SOLID = re.compile(r"(?<!\d)20\d\d(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?!\d)|(?<!\d)(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?=\W{0,2}(?:mon|tue|wed|thu|fri|sat|sun|周|星期))", re.I)
+_SOLID = re.compile(r"(?<!\d)20\d\d[/7]?(1[0-2]|0[1-9])[/17]? ?(3[01]|[12]\d|0[1-9])(?!\d)|(?<!\d)(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?=\W{0,2}(?:mon|tue|wed|thu|fri|sat|sun|周|星期))", re.I)
 _WORD = re.compile(r"\b(%s)[a-z]{0,6}[. ]{0,2}(3[01]|[12]\d|0?[1-9])(?![\d:])|(?<!\d)(3[01]|[12]\d|0?[1-9])(?:st|nd|rd|th)?[. ]{0,2}(%s)" % (("|".join(_MON),) * 2), re.I)
 
 
@@ -101,7 +101,9 @@ def digest(rows: list, size: list) -> dict:
 
 
 def tables(n: dict | None) -> list[dict]:
-    return read_tables(n["rows"], n["size"]) if n and n.get("rows") else []
+    """图上的时间表；表旁边没写日子的，看整张图写的是哪天。"""
+    ts = read_tables(n["rows"], n["size"]) if n and n.get("rows") else []
+    return [t if t["dates"] else {**t, "dates": sorted(find_days(words(n)))} for t in ts]
 
 
 _PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七八九十]+[回场届弹周]年?|周年|生日|生诞祭?|诞生|圣诞|跨年|新年|特别|专场|演出|公演|活动|纪念|偶像|地下|拼盘|主催|待公布|名字|"
@@ -144,7 +146,8 @@ def proof(ev: dict, n: dict) -> tuple | None:
 
 _OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
 _CLOCK = r"((?:[01]?\d|2[0-3]):[0-5]\d)(?![\d:])"
-_BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}\W{{0,6}}(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}", re.I)
+_BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|\n[^\n:]{{2,30}}\n)(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}"
+                   rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」的
 _ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
 
 
@@ -159,7 +162,7 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
             continue
         text = "\n".join(w).replace("丨", "|")
         if both := list(_BOTH.finditer(text)):
-            here = {((x[1] or x[3]).zfill(5), (x[2] or x[4]).zfill(5)) for x in both}
+            here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
             here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)}
         got.setdefault(fit[-1], set()).update(here)
@@ -440,6 +443,8 @@ class Pics:
         if acts and (a := min(r["a"] for r in acts)) < 1440 and (not (s := e.get("start")) or a < int(s[:2]) * 60 + int(s[3:])):  # 没写几点开演，或者时间表上更早就有人上台
             more = {"start": f"{a // 60:02d}:{a % 60:02d}"}
             more.update({"open": None} if (e.get("open") or "") >= more["start"] else {})
+        elif acts and (o := doors({**e, "open": None, "start": f"{a // 60:02d}:{a % 60:02d}"}, self.store))[1] and o[1] != e["start"]:
+            more = dict(zip(("open", "start"), o))  # 图上写的开演就是第一组上台的时间：帖子里写错了，听图的
         if not all((e | more).get(k) for k in ("open", "start")):
             o, s = doors(e | more, self.store)
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})

@@ -365,8 +365,9 @@ function turn(d){
       r.see=r.end||r.k<(r.g.one?5:3);r.say=r.end||r.g.n<2;if(!r.say)off(r.tx);if(!r.see)off(r.ph);
       r.ph.style.zIndex=50-r.k;r.tr.style.zIndex=1+rows.filter(q=>q.W>r.W).length;if(r.g.n>1&&r.see)r.rim=add(r.ph,'rim');
       const u=document.createElement('u');r.in=document.createElement('b');r.in.append(u);if(r.g.n>1)r.in.prepend(r.edge=document.createElement('s'));extra.push(r.in);r.bar.append(r.in);r.bar.style.width=r.W+3+'px';if(r.end||!r.j)r.lane=add(r.tr,'','b')});
-    // 叠着的时候先写这一摞共有几场，展开了再换成各场的名字
-    if(n>1){const t=rows[0].tx,s=t.cloneNode();keep(t.parentNode).style.position='relative';s.style.cssText='position:absolute;inset:0 0 auto';s.innerHTML=`<small>${t.textContent.match(/\d+:\d+/)} 起</small>共 ${n} 场演出`;t.before(s);extra.push(s);sum.push(s)}
+    // 叠着的时候先写这一摞共有几场，展开时往上翻一行，换成第一场的名字；几点原地不动
+    if(n>1){const t=rows[0].tx,[clock,name]=[t.firstChild.textContent,t.innerHTML.slice(t.firstChild.outerHTML.length)],h=clock.match(/\d+:\d+/)[0],gone=x=>`<span style="visibility:hidden">${x}</span>`;keep(t.parentNode).style.position='relative';off(t);rows[0].say=0;
+      for(const x of [`<small>${h}</small>`,`<small>${gone(h)} 起</small>`,`<small>${gone(h)}</small>共 ${n} 场演出`,`<small>${gone(h)+esc(clock.slice(h.length))}</small>`,`<small>${gone(h)}</small>${name}`]){const s=t.cloneNode();s.style.cssText='position:absolute;inset:0 0 auto';s.innerHTML=x;t.before(s);extra.push(s);sum.push(s)}}
     heads.splice(0,99,...heads.filter(([x,,y])=>y<edge||off(x)));p.classList.add('fan')}
   // 上一天的那份：换到别的一周，留在原处往上收；同一周里换，在原处很快淡出
   if(ghost||past){const g=ghost||past,w=document.createElement('div');w.className='ghosts';g.className+=' ghost';if(past){g.style.background='none';g.querySelector('.pt').style.visibility='hidden'}w.style.top=(past?pAt-R(row).top:row.clientHeight)+'px';w.inert=true;w.append(g);row.append(w);extra.push(w)}
@@ -375,18 +376,20 @@ function turn(d){
   // 每一刻的位置先算好，再整段交给系统播放。只用位移和透明度，场次再多、页面再忙也不掉帧
   // 要露出一截的（面板、时间条）套两层：外层移走，里层移回来，看上去就是边缘在走
   const tape=new Map(),note=(x,k,v)=>{const m=tape.get(x)||tape.set(x,{}).get(x);(m[k]??=[]).push(v)},mv=(x,X,Y,deg=0,z=1)=>note(x,'transform',[X,Y,deg,z]),op=(x,v)=>note(x,'opacity',[v]);
-  const high=t=>!p?0:t>=T?H:mix(mix(from,low,slow(t/.62)),tall,n>1?slow((t-go)/1.05):slow(t/.62));
+  const rise=(t,s)=>slow((t-s)/.5,3),high=t=>!p?0:t>=T?H:mix(mix(from,low,slow(t/.62)),tall,n>1?slow((t-go)/1.05):slow(t/.62));
   const frame=t=>{const a=slow(t/.62),q=n>1?slow((t-go)/1.05):a,e=n>1?slow((t-go)/.6):a,sweep=mix(lane[0],lane[1],slow((t-.1)/.95,3));
     // h：面板露出多高；g：上一天的面板还占多高；cut：下面几周要往上收多少；s：整页离最终位置还差多少
     const h=high(t),g=ghost?(h0+8)*(1-a):0,cut=p?H+8-h-8*Math.min(1,h/60):0,own=iB>iG?g:0,s=(n>1?mix(mix(y0,yc,a),y1,q):mix(y0,y1,a))-y1-own,lift=H-h;
     for(const x of page)mv(x,0,s);W.forEach((x,i)=>mv(x,0,(i>iG?g:0)-(i>iP?cut:0)));mv(under,0,calH+g-cut-base);mv(card,0,base-calH-g+cut);mv(wd,0,Math.max(calAt+s,held)-wdAt-s);
     if(p){mv(p,0,-lift);mv(panel,0,lift);mv(fill,0,h-deep);mv(box,0,lift);mv(pt,0,Math.max(pAt+own+s,held2)-ptAt-own-s+lift);op(pt,same?1:a);
-      for(const [x,dy] of heads){mv(x,0,dy*(1-q));op(x,a)}for(const x of rest){mv(x,0,shove*(1-q));op(x,ramp(.3,.75,q))}for(const x of sum)op(x,ramp(.3,.5,t)*(1-ramp(.1,.45,q)));
+      for(const [x,dy] of heads){mv(x,0,dy*(1-q));op(x,a)}for(const x of rest){mv(x,0,shove*(1-q));op(x,ramp(.3,.75,q))}
+      if(sum[0]){const [h,from,all,tail,name]=sum,came=ramp(.24,.5,t),k=slow((t-go)/.55,2);op(h,came);op(from,came*(1-ramp(0,.4,k)));op(tail,ramp(.3,.9,k));op(all,came*(1-ramp(.05,.6,k)));mv(all,0,10*(1-rise(t,.2))-9*k);op(name,ramp(.3,.9,k));mv(name,0,20*(1-k))}
       for(const r of rows){if(r.far)continue;
         const many=r.g.n>1,open=many?spring(t-.05,11):0,[X,Y,z,deg]=r.to.map((v,i)=>mix(mix(r.from[i],i<3?r.pile[i]:r.pile[i]*open,i<3||!r.g.one?a:1),v,i===1?q:e)),w=Math.max(0,Math.min(1,(sweep-r.L)/r.W)),dt=r.dt*(1-q);
         if(r.see){mv(r.ph,X-r.X,Y-r.Y,deg,z);op(r.ph,!r.g.one?a:r.k||!first?ramp(0,.3,a):1);if(r.rim)op(r.rim,a*(1-ramp(.72,.97,q)))}
         mv(r.tr,0,dt);if(r.lane)op(r.lane,r.j?q:a);mv(r.bar,(w-1)*(r.W+3),0);mv(r.in,(1-w)*(r.W+3),0);if(r.end&&many){op(r.bar,mix(.86,1,q));op(r.edge,1-q)}
-        if(r.say){mv(r.tx,0,dt);op(r.tx,many?r.j?ramp(.86,.995,q):ramp(.4,.8,q):ramp(.4,.95,a))}}}
+        // 名字从自己那条时间条后面升上来，从上到下一个接一个
+        if(r.say){const s=many?go+.13+.03*Math.min(r.j,6):.08;mv(r.tx,0,dt+14*(1-rise(t,s)));op(r.tx,ramp(s,s+.34,t))}}}
     if(past){const up=past.offsetHeight-Math.min(h,past.offsetHeight);mv(past.parentNode,0,-up);mv(past,0,up);op(past.parentNode,1-ramp(0,.2,t))}
     if(ghost){const up=ghost.offsetHeight-h0*(1-a);mv(ghost.parentNode,0,-up);mv(ghost,0,up);op(ghost.parentNode,1-a)}};
   const film=[],at=[];for(let x=0;x<T;x+=(x<.3||x>=go&&x<go+.3?1:2)/60)at.push(x);at.push(T);at.forEach(frame);

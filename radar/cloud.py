@@ -183,11 +183,13 @@ class CloudEngine(Engine):
 
     # ------------------------------------------------------------ 回执
 
+    receipts = False
+
     def read_hits(self, age: float = 60) -> dict[int, int]:
         """每个图标被取过几次。手机收到一条推送，就会去取这条的图标，取过就是收到了。"""
         repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN")
         with self.hits_lock:
-            if repo and token and time.time() - self.hits_at > age:
+            if self.receipts and repo and token and time.time() - self.hits_at > age:
                 self.hits_at = time.time()
                 try:
                     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/icon", headers={"Authorization": f"Bearer {token}", "User-Agent": "radar"})

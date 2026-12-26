@@ -71,6 +71,17 @@ jobs:
             sleep $((i * 5))
           done
           exit 1
+      - name: 图标
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          gh release view icon --json name --jq .name || gh release create icon --prerelease --title icon --notes ""
+          have=$(gh release view icon --json assets --jq '.assets[].name')
+          for i in $(seq 0 23); do
+            grep -qx "$i.png" <<<"$have" && continue
+            cp radar/web/icon-180.png "$RUNNER_TEMP/$i.png"
+            gh release upload icon "$RUNNER_TEMP/$i.png"
+          done
       - if: steps.scan.outputs.pics == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6

@@ -51,7 +51,7 @@ class Receipts(unittest.TestCase):
         self.phone, self.clock, self.store, self.saved = Phone(), 1.8e9, Store(":memory:"), {}
         self.store.meta("told", "1")
         for p in (mock.patch("urllib.request.urlopen", lambda *a, **k: self.phone.open(*a, **k)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/idol-radar", "GH_TOKEN": "t"}),
-                  mock.patch.object(cloud.time, "time", lambda: self.clock)):
+                  mock.patch.object(cloud.time, "time", lambda: self.clock), mock.patch.object(cloud.CloudEngine, "receipts", True)):
             p.start(); self.addCleanup(p.stop)
 
     def run_once(self, *texts, wait=300, listed=()):

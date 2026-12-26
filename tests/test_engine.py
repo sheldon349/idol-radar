@@ -22,7 +22,7 @@ TEXT = NEMULESS.replace("2026.12.31", DAY.strftime("%Y.%m.%d"))
 def engine(**over):
     e = Engine(merge_config(json.loads(json.dumps(DEFAULTS)), over), Store(":memory:"))
     e.sent = []
-    e.push = lambda title, body, url="", copy="", urgent=False: e.sent.append((title, body, url, urgent)) or []
+    e.push = lambda title, body, url="", copy="", urgent=False, extra=None: e.sent.append((title, body, url, urgent)) or []
     return e
 
 

@@ -666,6 +666,14 @@ def shop_url(u: str | None) -> str | None:
     return next((name for name, _, host in SHOPS if re.search(rf"^https?://(?:[\w-]+\.)*(?:{host})", u or "")), None)
 
 
+def showstart_id(ev: dict) -> str | None:
+    """场次在秀动上的编号。"""
+    for u in [ev.get("ticket_url"), *(s["url"] for s in ev.get("sources", []))]:
+        if m := re.search(r"showstart\.com/(?:event/|\S*?activityId=)(\d+)", u or ""):
+            return m[1]
+    return None
+
+
 def buy_page(u: str | None) -> str | None:
     """微博购的链接是一张中转卡片，换成商品页本身。"""
     m = re.search(r"/linkcard/\w+:shop_sc_weibo_(\d+)", u or "")

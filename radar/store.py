@@ -7,7 +7,7 @@ import re
 import sqlite3
 import threading
 
-from .parser import is_other, norm_name, same_event
+from .parser import is_other, norm_name, same_event, shop_url, showstart_id
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -57,7 +57,7 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
-        self.moved = lambda old, new, told: None  # 场次 old 并进 new（或删掉）时告诉外面
+        self.moved = lambda old, new, told, was=False: None  # 场次 old 并进 new（或删掉）时告诉外面
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
 
@@ -74,6 +74,12 @@ class Store:
         with self.lock, self.db:
             cur = self.db.execute("INSERT OR IGNORE INTO seen VALUES(?,?)", (sid, now().isoformat()))
             return cur.rowcount == 1
+
+    def met(self, post_id: str) -> bool:
+        """这条帖子以前看过没有，哪一版都算。"""
+        mid = post_id.rpartition(":")[0]
+        with self.lock:
+            return bool(mid) and self.db.execute("SELECT 1 FROM seen WHERE id>=? AND id<? LIMIT 1", (mid + ":", mid + ";")).fetchone() is not None
 
     def again(self, sid: str, since: str) -> bool:
         """看过，但那是 since 以前的事：规则改进后值得再看一遍，每条只给一次机会。"""
@@ -134,6 +140,8 @@ class Store:
         changes = []
         kinds = {s["kind"] for s in old["sources"]}
         same_author = src["author"] in {s["author"] for s in old["sources"]}
+        late = any(s["author"] == src["author"] and s["url"] != src["url"] and (s.get("at") or "") > (src.get("at") or "") for s in old["sources"])  # 同一个人更早的帖子，反而后看到
+        listed = showstart_id(old)
         if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
             old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None)
             changes.append("主催已官宣")
@@ -141,7 +149,7 @@ class Store:
             a, b = old.get(k), new.get(k)
             if k == "venue" and a and re.search(r"^(?:演出|活动)?(?:地址|地点|场地)$|票务|购票|秀动", a):
                 a = old[k] = None  # 不是场地名
-            if not b or a == b:
+            if not b or a == b or late and a is not None:
                 continue
             if a is None and k in ("start", "open", "venue"):
                 if fits(old, k, b):
@@ -173,11 +181,15 @@ class Store:
         for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed", "tags"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
                 continue  # 秀动的标题里已经带了 Day1
-            if new.get(k) and not old.get(k):
+            if new.get(k) and (not old.get(k) or k == "ticket_url" and shop_url(new[k]) and not shop_url(old[k])):
                 old[k] = new[k]
+                if k == "ticket_url" and not new.get("on_sale") and (shop := shop_url(new[k])):
+                    old["shop"] = shop
+                    if same_author or src["kind"] in ("主催", "团体", "场地"):
+                        changes.append(f"购票链接：{shop}")
                 if k == "approval" and "获批" not in kinds:
                     changes.append("已获得演出批文")
-                if k == "on_sale":
+                if k == "on_sale" and not listed:  # 主催早就贴过这个链接的，不算新上架
                     changes.append("秀动上架")
         if any(c.startswith("开") and "→" in c for c in changes):
             old["end"] = None  # 时间改了，散场也要重新看
@@ -200,7 +212,7 @@ class Store:
 
     def absorb(self, a: dict, b: dict) -> dict:
         """早先分开存的两条其实是同一场：b 并进 a。"""
-        self.moved(b["id"], a["id"], bool(a.get("told")))
+        self.moved(b["id"], a["id"], bool(a.get("told")), bool(b.get("told")))
         if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
             a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
         for k in ("start", "open", "end", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):

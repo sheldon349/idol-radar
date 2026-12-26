@@ -14,7 +14,7 @@ import urllib.request
 from html.parser import HTMLParser
 from urllib.parse import quote, urlencode, urljoin
 
-from .parser import buy_page, extract_links, html_to_text, num
+from .parser import buy_page, extract_links, html_to_text, num, showstart_id
 from .store import CST
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
@@ -296,14 +296,6 @@ def showstart_city(city: str) -> list[dict]:
             break
         time.sleep(2)
     return list(out.values())
-
-
-def showstart_id(ev: dict) -> str | None:
-    """场次在秀动上的编号。"""
-    for u in [ev.get("ticket_url"), *(s["url"] for s in ev.get("sources", []))]:
-        if m := re.search(r"showstart\.com/(?:event/|\S*?activityId=)(\d+)", u or ""):
-            return m[1]
-    return None
 
 
 def app_links(sids: list[str]) -> dict[str, str]:

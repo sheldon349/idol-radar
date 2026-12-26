@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import logging
 import random
@@ -369,7 +370,7 @@ class Engine:
             soon = e["date"] <= (t.date() + dt.timedelta(days=1)).isoformat()
             mine = not self.cfg["push"]["cities"] or e.get("city") in self.cfg["push"]["cities"]
             rush = ticket and e.get("sale_at") and -1 < (dt.datetime.fromisoformat(e["sale_at"]) - t).total_seconds() / 3600 < 3
-            every = 8 if rush else (20 if mine else 60) if soon else 360 if ticket else 0  # 隔几分钟看一次
+            every = 8 if rush else (20 if mine else 60) if soon else (30 if mine else 360) if ticket else 0  # 隔几分钟看一次
             own = sorted((s for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "")), key=lambda s: s["kind"] != "主催")
             for s in own[:3] if every else ():
                 last = self.store.meta(f"visit:{s['url'].rpartition('/')[2]}")
@@ -431,7 +432,7 @@ class Engine:
     def ingest_post(self, post: dict, kind: str, silent: bool = False, into: int | None = None) -> list[dict]:
         """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
         delay = max(0, int((now() - post["at"]).total_seconds()))
-        src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay, **pics_of(post)}
+        src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay, **({"born": post["born"].isoformat()} if post.get("born") else {}), **pics_of(post)}
         if kind != "手动" and (self._band(post["author"], post["text"]) or self._other(post)):
             if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，看过原帖才能归类
                 self.store.delete(into)
@@ -738,7 +739,13 @@ class Engine:
         for u, payload in jobs:
             try:
                 req = urllib.request.Request(u, json.dumps(payload).encode(), {"Content-Type": "application/json; charset=utf-8"})
-                urllib.request.urlopen(req, timeout=10).close()
+                try:
+                    urllib.request.urlopen(req, timeout=10).close()
+                except OSError as ex:  # 网络抖一下就再发一次；编号相同，手机上还是一条
+                    if "id" not in payload or getattr(ex, "code", 500) < 500:
+                        raise
+                    time.sleep(2)
+                    urllib.request.urlopen(req, timeout=10).close()
             except Exception as ex:  # 推送失败不能拖垮抓取
                 why = ""
                 if isinstance(ex, urllib.error.HTTPError):  # 服务器会说明原因，例如钥匙不对
@@ -764,7 +771,7 @@ class Engine:
                 said.add(key)
                 if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
                              "\n".join(x for x in (ev.get("ticket_hint") or ("点按直达购票页" if self.ticket_link(ev) else f"购票平台：{ev['shop']}" if ev.get("shop") else "点按查看微博原文"), sid and f"秀动编号 {sid}，长按可复制") if x),
-                             self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True):
+                             self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True, extra={"id": hashlib.sha256(f"开票{key}".encode()).hexdigest()[:16]}):
                     self.store.forget(f"remind:{ev['id']}:{ev['sale_at']}")  # 没发出去，下次再提醒
 
     # ------------------------------------------------------------ 轮询
@@ -805,6 +812,8 @@ class Engine:
         for p in posts:
             self.homes.learn(p)
         for p in reversed(posts):
+            if p.get("made") and p["at"] - p["made"] > dt.timedelta(days=1) and not self.store.met(p["id"]):
+                p = {**p, "born": p["made"]}  # 早就发了、最近才改过的，头一次看到也不算新消息
             cut, old = False, not self.store.is_new(p["id"])
             if old:
                 if again >= 3 or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看三条，免得耽误新帖

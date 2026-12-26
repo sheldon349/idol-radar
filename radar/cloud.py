@@ -149,31 +149,35 @@ class CloudEngine(Engine):
     @staticmethod
     def _stale(ev: dict) -> bool:
         """帖子发出来两天多了才认出来的，不算新场次：放上网页就好，不响。"""
-        at = [s["at"] for s in ev["sources"] if s["kind"] != "揭示板" and s.get("at")]
+        at = [s.get("born") or s["at"] for s in ev["sources"] if s["kind"] != "揭示板" and s.get("at")]
         return bool(at) and max(at) < (now() - dt.timedelta(days=2)).isoformat()
 
     def notify_event(self, state, changes, ev, src):
-        if state == "new" and self._stale(ev):
+        old = self._stale(ev)
+        if state == "new" and old:
             self.store.patch(ev["id"], told=True)
             return
-        if state == "updated" and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
+        if state == "updated" and not old and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
             state = "new"  # 之前只入了库、还没说过，按新场次说
         self.store.patch(ev["id"], told=True)
         self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
 
     def _notify_loose_status(self, post, status):
-        if self.store.is_new(f"say:{post.get('id') or post['url']}"):  # 没取到全文、下轮又看一遍的，原话只说一次
+        if self.store.is_new(f"say:{post['url'].rpartition('/')[2]}:{status}"):  # 没取到全文下轮又看一遍的、改了几个字的，原话只说一次
             self._add({"author": post["author"], "text": f"{post['author']}：{' '.join(post['text'].split())[:60]}", "url": post["url"]})
 
     def _add(self, q: dict) -> None:
         with self.queue_lock:
             self.queue.append(q)
 
-    def _moved(self, old: int, new: int | None, told: bool) -> None:
-        """场次合并或删掉了，等着推的跟着改。并进去的那场已经说过，就不再当新场次说一遍。"""
+    def _moved(self, old: int, new: int | None, told: bool, was: bool = False) -> None:
+        """场次合并或删掉了，等着推的跟着改。两场里有一场已经说过，就不再当新场次说一遍。"""
         with self.queue_lock:
+            fresh = [q["id"] for q in self.queue if q.get("state") == "new"]
+            if was and old not in fresh:  # 并掉的那场已经推过
+                self.queue = [q for q in self.queue if q.get("id") != new or q["state"] != "new"]
             self.queue = [q for q in self.queue if q.get("id") != old or new and not (told and q["state"] == "new")]
-            for q in [*self.queue, *(q for m in self.sent for q in m["q"])]:
+            for q in [*self.queue, *(q for m in self.sent for q in m["q"]), *(q for x in self.flying.values() for q in x if new)]:
                 if q.get("id") == old:
                     q["id"] = new
 
@@ -203,6 +207,7 @@ class CloudEngine(Engine):
             if not mid or mid in self.used:
                 mid = hashlib.sha256(f"{title}\n{body}".encode()).hexdigest()[:16]
             self.used.add(mid)
+            self.about.mid = mid
             if hits:
                 order = sorted(hits, key=lambda s: (s in busy and busy[s]["at"], (s - self.turn) % (max(hits) + 1)))
                 slot = order[0]
@@ -303,20 +308,24 @@ class CloudEngine(Engine):
             events = {e["id"]: e for e in self.store.events()}
         batch.sort(key=lambda q: q.get("fails", 0))  # 总发不出去的排后面，不挡别的
         ready = [q for q in batch if not self._unsure(events.get(q.get("id")))]
-        waiting = [q for q in batch if self._unsure(events.get(q.get("id")))]
+        waiting = [{**q, "wait": 1} for q in batch if self._unsure(events.get(q.get("id")))]
+        ready = [q for q in ready if not (q.get("wait") and q.get("state") == "new" and (e := events.get(q["id"])) and self._stale(e))]  # 等到知道城市，已经不新了
         many = len({q["id"] for q in ready if q.get("again") and "id" in q}) > 3  # 补发的多了就合成一条，免得一口气响十几下
         # 能买票的一场一条，点开就是购票页，长按复制编号；其余的合成一条
         alone = list(dict.fromkeys(q["id"] for q in ready if "id" in q and not (many and q.get("again")) and q["id"] in events and sources.showstart_id(events[q["id"]])))[:10]
         rest = [q for q in ready if q.get("id") not in alone]  # 补发的和刚发现的各合成一条
-        groups = [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in rest if q.get("again")], [q for q in rest if not q.get("again")]]
+        once = {q["mid"] for q in rest if q.get("mid") and not q.get("again")}  # 上次没发成的，原样再发：说不定已经送到了，编号相同就还是一条
+        groups = [[q for q in rest if q.get("mid") == m and not q.get("again")] for m in once]
+        rest = [q for q in rest if q.get("again") or q.get("mid") not in once]
+        groups += [[q for q in ready if q.get("id") == i] for i in alone] + [[q for q in rest if q.get("again")], [q for q in rest if not q.get("again")]]
         groups.sort(key=lambda g: bool(g) and min(q.get("fails", 0) for q in g) > 0)  # 总发不出去的排最后，合成的那条也不等它
         self.flying[threading.get_ident()] = [q for g in groups for q in g]
         for g in groups:
             if g and (self.bad > 1 or self._send(g, events)):
                 if self.bad < 2:  # 一条发不出去接着试下一条，两条都不行就是推送服务有问题；没发出去的留到下次运行
                     self.bad += 1
-                    for q in g:
-                        q.update(held=True, fails=q.get("fails", 0) + 1)
+                    for q in g:  # 编号也留着：其实已经送到、只是没等到答复的，再发一次还是同一条
+                        q.update(held=True, fails=q.get("fails", 0) + 1, **({"mid": self.about.mid} if getattr(self.about, "mid", None) else {}))
                 waiting += g
         with self.queue_lock:
             self.queue = waiting + self.queue
@@ -561,7 +570,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     rows, groups = engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names()) if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     events = [e for e in events if e["date"] >= at[:10] or running(e, now())]
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", [])))} if shelf else ():
         if (f := shelf.dir / name).exists():

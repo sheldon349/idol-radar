@@ -20,7 +20,7 @@ def ss(n, title, date, start="13:00", city=GZ, lineup=("KiraNeko",)): return {"i
 def eng(saved=None, key="k" * 22):
     e = cloud.CloudEngine(cloud.build_config({"BARK": key}, saved or {}, "", GZ), Store(":memory:"), saved or {})
     e.out = []; e.fail = False
-    e.push = lambda t, b="", u="", c="", urgent=False: (["断网"] if e.fail else e.out.append((t, b, u, c)) or [])
+    e.push = lambda t, b="", u="", c="", urgent=False, extra=None: (["断网"] if e.fail else e.out.append((t, b, u, c)) or [])
     e.store.meta('told','1'); e.store.learn_groups(["KiraNeko"]); fl=e.flush
     def end():
         e.catch_up(); fl()
@@ -28,6 +28,85 @@ def eng(saved=None, key="k" * 22):
     return e
 def show(title, d, extra="", city="广州市天河区MAO"): return f"【{title}】\n时间:{d:%Y年%m月%d日}\n地点:{city}\n预售票:58元\nOPEN 12:30 START 13:00\n{extra}"
 noapp = mock.patch.object(sources, "app_links", side_effect=lambda ids: {i: f"app/{i}" for i in ids})
+
+HOST = "眠梦莉丝IDOLworks"
+def by(text, n, ago=1, edit=0, **k): return post(text=text, author=HOST, uid="9020801408", id=f"wb:{n}:{edit}", bid=f"B{n}", url=f"https://weibo.com/9/B{n}", secs=int(ago * 3600), **k)
+SS = "https://www.showstart.com/event/319119"
+
+class Steady(unittest.TestCase):
+    """推送稳不稳：该响的响一次，旧消息不当新消息。"""
+    def setUp(self):
+        for p in (noapp, mock.patch("radar.engine.time.sleep")): p.start(); self.addCleanup(p.stop)
+        self.e = eng()
+
+    def said(self, *posts, silent=False):
+        n = len(self.e.out)
+        for p in posts: self.e.ingest_post(p, "主催", silent=silent)
+        self.e.flush()
+        return [x[0].split("｜")[0] for x in self.e.out[n:]]
+
+    def test_a_link_added_later_is_pushed_once(self):
+        for link, how in ((SS, "改原帖"), ("https://weidian.com/item.html?itemID=7575", "另发一条")):
+            self.e = eng(); a = show("甲之夜", D(9))
+            self.assertEqual(self.said(by(a, 1)), ["新场次"])
+            again = by(a, 1, .5, 1, links=[link]) if how == "改原帖" else by(a + "购票在这里", 2, .5, links=[link])
+            self.assertEqual(self.said(again), ["购票链接"], how)
+            self.e.take_listings([ss(319119, "甲之夜", D(9).isoformat())] if link == SS else [], True); self.e.flush()
+            self.assertEqual(len(self.e.out), 2, how)
+
+    def test_an_old_link_is_no_news_when_listed(self):
+        self.assertEqual(self.said(by(show("甲之夜", D(9)), 1, 9 * 24, links=[SS]), silent=True), [])
+        self.e.take_listings([ss(319119, "甲之夜", D(9).isoformat())], True); self.e.flush()
+        self.assertEqual(self.e.out, [])
+
+    def test_a_change_to_an_old_show_is_not_a_new_show(self):
+        a = show("甲之夜", D(9)); self.e.ingest_post(by(a, 1, 9 * 24), "主催", silent=True)
+        self.assertEqual(self.said(by(f"{a}开票时间：{D(3).month}月{D(3).day}日 20:00", 1, 8.9 * 24, 1)), ["开票时间"])
+
+    def test_an_old_post_edited_today_is_not_a_new_show(self):
+        p = {**by(show("甲之夜", D(9)), 1, 1, 3), "made": now() - dt.timedelta(days=12)}
+        for before, rang in ((False, 0), (True, 1)):  # 以前看过这条、那时还没写这一场，就是新添的
+            self.e = eng(); self.e.store.meta("seeded:uid:9", "1")
+            before and self.e.store.is_new("wb:1:0")
+            self.e._take_posts(mock.Mock(), [p], "uid:9", lambda _: "主催"); self.e.flush()
+            self.assertEqual((len(self.e.store.events()), len(self.e.out)), (1, rang))
+
+    def test_an_older_post_never_undoes_a_newer_one(self):
+        a = show("甲之夜", D(9)); self.said(by(a.replace("12:30", "13:30").replace("13:00", "14:00"), 2, 1))
+        self.assertEqual(self.said(by(a, 1, 10)), [])
+        self.assertEqual((self.e.store.events()[0]["open"], self.e.store.events()[0]["start"]), ("13:30", "14:00"))
+
+    def test_merging_with_a_show_already_told(self):
+        """一场已经推过，另一场还排着队，后来发现是同一场：不再说第二遍。"""
+        a = self.e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3"}, src("主催", 1))[2]
+        self.e.notify_event("new", [], a, {"kind": "主催", "url": "u"}); self.e.flush(); self.e.fail = True
+        with mock.patch("radar.store.same_event", return_value=False): b = self.e.store.upsert({**BLANK, "title": "地下偶像冬日公演 Vol.3", "lineup": ["KiraNeko"]}, src("团体", 2))[2]
+        self.e.notify_event("new", [], b, {"kind": "团体", "url": "u2"}); self.e.flush(); self.assertEqual(len(self.e.queue), 1)
+        self.e.store.absorb(*(x for x in (next(e for e in self.e.store.events() if e["id"] == i) for i in (b["id"], a["id"]))))
+        self.e.fail, self.e.bad = False, 0; [q.pop("held", None) for q in self.e.queue]; self.e.flush()
+        self.assertEqual((len(self.e.out), self.e.queue, len(self.e.store.events())), (1, [], 1))
+
+    def test_a_short_notice_is_said_once(self):
+        self.e.home = {cloud.norm_name(HOST): GZ}
+        got = [self.said(by("公演延期通知，具体时间另行公布" + "。" * k, 9, 1, k)) for k in range(3)]
+        self.assertEqual(got, [["1 条变动"], [], []])
+
+    def test_sent_but_unanswered_keeps_its_number(self):
+        """送到了、没等到答复：马上再发一次，下一轮也原样再发，编号都相同。"""
+        e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, {}, "", GZ), Store(":memory:"), {}); e.store.meta("told", "1"); e.no_app = True
+        got, broken = [], [True]
+        def net(req, timeout=0):
+            if "api.github" in req.full_url: raise OSError("404")
+            got.append(json.loads(req.data)["id"])
+            if broken[0]: raise TimeoutError()
+            return mock.Mock()
+        with mock.patch("urllib.request.urlopen", net):
+            e.ingest_post(by(show("甲之夜", D(9)), 1), "主催"); e.flush(); saved = json.loads(json.dumps(e.dump()))
+            self.assertEqual(len(got), 2)
+            broken[0] = False; f = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, saved, "", GZ), e.store, saved); f.no_app = True
+            f.ingest_post(by(show("乙之夜", D(10)), 2), "主催"); f.flush()
+        self.assertEqual((len(got), got.count(got[0]), len(set(got))), (4, 3, 2), got)
+
 
 class Flow(unittest.TestCase):
     def setUp(self):

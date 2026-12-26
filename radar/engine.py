@@ -408,11 +408,12 @@ class Engine:
                 for e in rows:
                     e.get("shop") or self.store.patch(e["id"], shop=shop)
             links = {u: c["text"] for c in says[::-1] for u in c["links"] if shop_url(u)} | {u: "" for u in p.get("links") or [] if shop_url(u)}
-            self._sell(rows, links, {"kind": kind, "url": url})
+            new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
+            self._sell(rows, links, {"kind": kind, "url": url}, new)
         return len(says)
 
-    def _sell(self, rows: list[dict], links: dict[str, str], src: dict) -> None:
-        """原帖或评论区里的购票链接，配到各场上。一条帖子有几场的，看链接旁边写的日期，或按顺序。"""
+    def _sell(self, rows: list[dict], links: dict[str, str], src: dict, new: set[str]) -> None:
+        """原帖或评论区里的购票链接，配到各场上。一条帖子有几场的，看链接旁边写的日期，或按顺序。new：一天内刚贴的，才推送。"""
         links = {u: t for u, t in links.items() if all(u != e.get("ticket_url") for e in rows)}
         days = {u: {d.isoformat() for d in days_said(t, now().date())} for u, t in links.items()}
         plain = [u for u in links if not days[u]]
@@ -422,7 +423,8 @@ class Engine:
             url = next((u for u in links if e["date"] in days[u]), None) or (plain[0] if len(plain) == 1 or plain and len(rows) == 1 else plain[i] if len(plain) == len(rows) else None)
             if url:
                 self.store.patch(e["id"], ticket_url=url, shop=shop_url(url))
-                self.notify_event("updated", [f"购票链接：{shop_url(url)}"], {**e, "ticket_url": url, "shop": shop_url(url)}, src)
+                if url in new:
+                    self.notify_event("updated", [f"购票链接：{shop_url(url)}"], {**e, "ticket_url": url, "shop": shop_url(url)}, src)
 
     # ------------------------------------------------------------ 入库
 

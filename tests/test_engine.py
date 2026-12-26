@@ -121,8 +121,20 @@ class Pipeline(unittest.TestCase):
         d1, d2 = (now() + dt.timedelta(days=n) for n in (3, 4))
         rows = [{**e.store.upsert({**{k: [] for k in ("prices", "lineup", "tags")}, "title": "双日场", "date": f"{d:%Y-%m-%d}", "day": None, "city": "上海", "venue": None, "start": None, "open": None, "end": None}, {"kind": "主催", "author": "甲", "url": f"u{i}"})[2]} for i, d in enumerate((d1, d2))]
         a, b = "https://k.youshop10.com/a", "https://k.youshop10.com/b"
-        e._sell(rows, {b: f"{d2.month}.{d2.day} 的票", a: f"{d1.month}.{d1.day} 的票"}, {"kind": "主催", "url": "u0"})
+        e._sell(rows, {b: f"{d2.month}.{d2.day} 的票", a: f"{d1.month}.{d1.day} 的票"}, {"kind": "主催", "url": "u0"}, {b})
         self.assertEqual([x["ticket_url"] for x in e.store.events()], [a, b])
+        self.assertEqual([u for _, _, u, _ in e.sent], [b])
+
+    def test_an_old_link_goes_on_the_page_quietly(self):
+        e = engine()
+        ev, day = self.show(e)
+        e.store.patch(ev["id"], ticket_url=None, shop=None)
+        link, wb = "https://wap.showstart.com/pages/activity/detail/detail?activityId=319119", mock.Mock()
+        wb.original.return_value = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3, secs=4 * 86400)
+        wb.comments.return_value = [{"text": "票务链接", "at": now() - dt.timedelta(days=3), "links": [link], "pics": [], "url": "https://weibo.com/1/HOST"}]
+        with mock.patch("radar.engine.time.sleep"):
+            e.visit(wb, "https://weibo.com/1/HOST", "主催")
+        self.assertEqual((e.store.events()[0]["ticket_url"], e.sent), (link, []))
 
     def test_bands_stay_out(self):
         e = engine()

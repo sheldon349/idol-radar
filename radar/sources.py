@@ -75,6 +75,7 @@ class Weibo:
     没有 Cookie：走微博给访客的通行方式，逐个账号看公开主页。"""
 
     BASE = "https://m.weibo.cn"
+    at = 0.0  # 上一次请求是什么时候发出的
 
     def __init__(self, cookie: str = ""):
         self.cookie = cookie.strip()
@@ -98,6 +99,7 @@ class Weibo:
     def _json(self, path: str, retry: bool = True) -> dict:
         if not self.logged_in and not self._visitor:
             self._visitor = self._visitor_cookie()
+        Weibo.at = time.time()
         try:
             _, body = http(self.BASE + path, {"Cookie": self.cookie or self._visitor, "Referer": self.BASE + "/",
                                               "MWeibo-Pwa": "1", "X-Requested-With": "XMLHttpRequest"})

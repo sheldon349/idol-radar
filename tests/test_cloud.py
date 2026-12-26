@@ -497,6 +497,33 @@ class Cloud(unittest.TestCase):
         self.assertLess(run(day, new=True)[2], 80)
         self.assertEqual(len(run(day, bad=True)[0]), 2)
 
+    def test_waits_count_from_when_the_request_went_out(self):
+        """微博回话要一两秒，这段时间也算在间隔里；很久没请求了就不用等。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {}); e.cfg["weibo"]["gap"] = 2.0
+        with mock.patch.object(cloud.time, "time", lambda: 1000.0), mock.patch.object(cloud.time, "sleep") as doze, mock.patch.object(e, "_sleep") as wait:
+            for sent, low, high in ((1000.0, 1.8, 2.2), (998.5, 0.3, 0.7), (990.0, 0, 0)):
+                with mock.patch.object(sources.Weibo, "at", sent):
+                    e._rest(); e._rest(1, 2.5)
+                for got in (wait.call_args[0][0], doze.call_args[0][0]):
+                    self.assertTrue(low <= got <= high, (sent, got))
+
+    def test_old_long_posts_do_not_crowd_out_new_ones(self):
+        """规则改进后要重看旧帖：长文一轮只重取几条，新帖不受影响，剩下的以后接着看。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {}); wb = mock.Mock(logged_in=False); wb.full_text.side_effect = lambda p: {**p, "text": p["text"] + "。"}
+        old = {c: [post(text=f"12月30日 演出 {c}{i}", id=f"wb:{c}{i}:0", url=f"https://weibo.com/9/{c}{i}", secs=9 * 86400) for i in range(3)] for c in "abcd"}
+        with mock.patch.object(e, "_rest"), mock.patch.object(e, "_missed", return_value=True):
+            for c, ps in old.items():
+                e._take_posts(wb, ps, f"uid:{c}", e.role_of)
+            e.store.db.execute("UPDATE seen SET at='2020-01-01T00:00:00'"); e.store.meta("rules_at", "2021-01-01T00:00:00"); left = []
+            for _ in range(3):
+                e.relook, n = engine.RELOOK, wb.full_text.call_count
+                for c, ps in old.items():
+                    e._take_posts(wb, [{**p, "long": True} for p in ps], f"uid:{c}", e.role_of)
+                left.append(wb.full_text.call_count - n)
+            self.assertEqual(left, [6, 6, 0])
+            n = wb.full_text.call_count; e.relook = 0
+            e._take_posts(wb, [post(text="新的长文", id="wb:new:0", url="https://weibo.com/9/new", long=True)], "uid:a", e.role_of); self.assertEqual(wb.full_text.call_count, n + 1)
+
     def test_chosen_city_is_seen_twice_on_the_hour(self):
         """近一半的帖子定时在整点、半点发。"""
         for minute, times in ((1, 2), (31, 2), (11, 1)):

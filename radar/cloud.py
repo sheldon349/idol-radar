@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import tempfile
@@ -419,6 +420,12 @@ class CloudEngine(Engine):
     def due(self, key: str, every: float) -> bool:
         return time.time() - self.last.get(key, 0) >= every
 
+    def _rest(self, low: float = 0, high: float = 0) -> None:
+        """间隔从上一次请求发出时算起：等微博回话就要一两秒，不用回了话再从头等。"""
+        at = getattr(sources.Weibo, "at", None)
+        used = max(0.0, time.time() - at) if isinstance(at, float) else 0.0
+        (time.sleep if high else self._sleep)(max(0.0, self.cfg["weibo"]["gap"] * random.uniform(0.9, 1.1) - used))
+
     def scan_weibo(self, deadline: float) -> None:
         paused = time.time() < self.last.get("weibo_pause", 0)
         c = self.cfg["weibo"]
@@ -438,12 +445,12 @@ class CloudEngine(Engine):
             if why:
                 self.login = None
                 log.warning("登录失败：%s", self.scrub(why))
-            self._sleep(self.cfg["weibo"]["gap"])
+            self._rest()
             if self.login:
                 if self._guard("微博关注流", lambda: self._poll_feed(wb)):
                     self.login = None  # 出问题就别再用小号去碰
                 self.flush()
-                self._sleep(self.cfg["weibo"]["gap"])
+                self._rest()
         if paused:  # 限流的是访客，小号的关注流上面照看
             return log.info("微博上次触发限流，本次跳过")
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
@@ -460,7 +467,7 @@ class CloudEngine(Engine):
                 if self._guard("微博关注流", lambda: self._poll_feed(wb)):
                     self.login = None
                 self.flush()
-                self._sleep(self.cfg["weibo"]["gap"])
+                self._rest()
             if self.found:  # 要推送的城市有新场次：早点收尾，让网页先更新，没看完的下一次接着看
                 deadline, self.found = min(deadline, time.time() + HURRY), False
             self.idle = False
@@ -481,7 +488,7 @@ class CloudEngine(Engine):
             if streak > 1:  # 换一个地方也被拦，才是真的限流；只有一处被拦的先看别的
                 self.last.update(weibo_pause=time.time() + extra, slowed=time.time(), gap=min(8.0, round(gap * 1.7, 1)))
                 return log.warning("微博触发限流，本次停止")
-            self._sleep(self.cfg["weibo"]["gap"])
+            self._rest()
 
     def _side(self, name: str, fn) -> None:
         """跟看微博同时进行的采集：自己有新发现才推，免得把微博那边正要合成一条的拆开。"""

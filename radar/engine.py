@@ -124,6 +124,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
+RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
 PARSER = 15  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
@@ -169,6 +170,7 @@ class Engine:
         self.batch, self.login_left, self.by_login = 8, 0, set()  # 一轮轮流看几个账号；还能用小号看几个锁着的主页，留给哪几个
         self.peeked: dict[str, float] = {}  # uid → 上次用小号看它主页的时间；rest → 小号歇到什么时候
         self.round_no = 0
+        self.relook = RELOOK
         self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
         self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
         self.idle = False                   # 搜索歇着，这个账号这次没去看
@@ -370,7 +372,7 @@ class Engine:
                     self.store.patch(e["id"], sources=new)
 
     def ask_pics(self, wb: sources.Weibo, url: str) -> int:
-        time.sleep(random.uniform(0.6, 1.4))
+        self._rest(0.6, 1.4)
         try:
             p = wb.original(url)
         except sources.Blocked:
@@ -396,7 +398,7 @@ class Engine:
         return n + self._read_again(wb, ev, later) if later["url"] != src["url"] else n  # 票价、时间常常写在后来那条里
 
     def _read_again(self, wb: sources.Weibo, ev: dict, src: dict) -> int:
-        time.sleep(random.uniform(0.6, 1.4))
+        self._rest(0.6, 1.4)
         try:
             p = wb.original(src["url"])
         except sources.Blocked:  # 被限流不算读过，下次再读
@@ -514,7 +516,7 @@ class Engine:
     def visit(self, wb: sources.Weibo, url: str, kind: str) -> int:
         """回头看一条原帖：改过的重读一遍，再看发帖人自己在评论区补了什么。"""
         self.store.meta(f"visit:{url.rpartition('/')[2]}", now().isoformat())
-        time.sleep(random.uniform(0.6, 1.4))
+        self._rest(0.6, 1.4)
         p = wb.original(url)
         if not p:
             return 0
@@ -523,7 +525,7 @@ class Engine:
         self._take_posts(wb, [p], "visit", lambda _: kind)
         says = []
         if p.get("talk") and (self.store.meta("talk_rest") or "") < now().isoformat():
-            time.sleep(random.uniform(0.6, 1.4))
+            self._rest(0.6, 1.4)
             try:
                 says = wb.comments(p)
             except sources.Blocked as ex:  # 只是评论看不了，别的照看
@@ -754,7 +756,7 @@ class Engine:
     def fill_detail(self, wb: sources.Weibo, ev: dict) -> int:
         """顺着总表里的链接取主催原帖，补上时间、场地、票价、阵容。"""
         self.store.patch(ev["id"], detailed=True)  # 先标记，原帖被删也不会反复去取
-        time.sleep(random.uniform(1, 2.5))
+        self._rest(1, 2.5)
         try:
             p = wb.original(ev["detail_url"])
         except Exception as ex:
@@ -974,16 +976,17 @@ class Engine:
                 p = {**p, "born": p["made"]}  # 早就发了、最近才改过的，头一次看到也不算新消息
             cut, old = False, not self.store.is_new(p["id"])
             if old:
-                if again >= 3 or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看三条，免得耽误新帖
+                if again >= 3 or p["long"] and self.relook <= 0 or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看三条，免得耽误新帖
                     continue
                 again += 1
+                self.relook -= bool(p["long"])  # 长文要另外去取，一轮只重取几条
             n += not old
             quiet = old or not seeded or now() - p["at"] > dt.timedelta(hours=12)
             if p["long"]:
                 try:
                     if limited:
                         raise sources.Blocked("触发限流，下次再取")
-                    time.sleep(random.uniform(1, 2.5))
+                    self._rest(1, 2.5)
                     if (got := wb.full_text(p)) is p:
                         raise RuntimeError("返回内容缺少全文")
                     p = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}}
@@ -1022,7 +1025,7 @@ class Engine:
         每轮必看：关注流（登录后）、话题搜索、揭示板、你手动加的账号。自动发现的主催很多，轮流看。"""
         checked = self.checked
         while True:
-            round_no = self.round_no
+            round_no, self.relook = self.round_no, RELOOK
             c = self.cfg["weibo"]
             if wb.logged_in:
                 yield "微博关注流", lambda: self._take_posts(wb, wb.following(), "following", self.role_of)
@@ -1087,7 +1090,7 @@ class Engine:
         """团体的微博主页。找不到不要紧，被拦了就歇一个小时。"""
         if (self.store.meta("home_rest") or "") > now().isoformat():
             return 0
-        time.sleep(random.uniform(0.4, 1))
+        self._rest(0.4, 1)
         try:
             return self.homes.seek(wb, k)
         except Exception as ex:
@@ -1124,7 +1127,7 @@ class Engine:
                 return posts
             except sources.Locked:
                 self.locked[uid] = time.time()
-                self._sleep(self.cfg["weibo"]["gap"])
+                self._rest()
         if self.login and (uid in self.by_login or self.login_left > len(self.by_login)) and (posts := self._locked_posts(uid)) is not None:
             return posts
         name, posts = a["name"], []
@@ -1132,7 +1135,7 @@ class Engine:
         first = self.word_no.get(uid, 0)
         for k in range(len(words)):
             if k:
-                self._sleep(self.cfg["weibo"]["gap"])
+                self._rest()
             i = (first + k) % len(words)
             found = self._find(wb, words[i])
             if self.idle:
@@ -1160,7 +1163,7 @@ class Engine:
                 self.peeked["rest"] = time.time() + 2700
             self._mark("微博小号", False, str(ex) or type(ex).__name__)
             log.warning("小号读取主页失败：%s", ex)
-            self._sleep(self.cfg["weibo"]["gap"])
+            self._rest()
             return None
         self._mark("微博小号", True, n=len(posts))
         self.access[uid] = "login"
@@ -1279,6 +1282,10 @@ class Engine:
 
     def _sleep(self, sec: float) -> None:
         self.stop.wait(sec)
+
+    def _rest(self, low: float = 0, high: float = 0) -> None:
+        """两次微博请求之间歇一会儿。"""
+        time.sleep(random.uniform(low, high)) if high else self._sleep(self.cfg["weibo"]["gap"])
 
     def start(self) -> None:
         for fn in (self.weibo_loop, self.approvals_loop, self.showstart_loop, self.reminder_loop):

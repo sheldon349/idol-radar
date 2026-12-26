@@ -405,6 +405,31 @@ class Shelf(unittest.TestCase):
         self.assertEqual(self.shelf.unread(), [])
         self.assertNotEqual(pics.cover(self.events[0], self.store), self.a)
 
+    def test_a_better_reader_goes_over_the_old_pictures(self):
+        """换了模型：以前读的照用，有空再重读；重读没成、或者反倒没读出时间表的，留着以前的。"""
+        old = lambda p, rows: self.store.meta(f"pic:{p}", json.dumps({k: v for k, v in pics.digest(rows, [1000, 1500]).items() if k != "eye"}))
+        old(self.a, self.table()); old(self.b, self.table()); old(self.c, [cell(10, 10, "2026.12.26")])
+        self.shelf.dir.mkdir(exist_ok=True)
+        for p in (self.a, self.b, self.c): self.shelf.large(p).write_bytes(b"w")
+        self.shelf.rough = lambda: []
+        self.assertEqual((self.shelf.unread(), self.shelf.stale(True), self.shelf.stale(False)), ([], [self.a, self.b], [self.c]))
+        seen = []
+
+        def run(cmd, **kw):
+            fine = cmd[-1] == "fine"; out = []
+            for f in sorted(Path(cmd[-2] if fine else cmd[-1]).glob("*.jpg")):
+                seen.append((f.stem, fine)); f.with_suffix(".webp").write_bytes(b"w")
+                rows = self.later(4) if f.stem == self.a else []
+                out.append(json.dumps({"pid": f.stem, "size": [1000, 1500], "rows": rows, **({"fine": rows} if fine else {})}))
+            return SimpleNamespace(returncode=0, stdout="\n".join(out), stderr="")
+        get = self.shelf._get
+        with mock.patch.object(pics.subprocess, "run", side_effect=run), mock.patch.object(self.shelf, "_get", side_effect=lambda p, size, to: p != self.c and get(p, size, to)):
+            self.shelf.read("py", 60); self.shelf.read("py", 60)
+        self.assertEqual(seen, [(self.a, True), (self.b, True)])
+        second = lambda p: pics.tables(pics.notes(self.store, p))[0]["items"][1][0]
+        self.assertEqual((second(self.a), second(self.b)), (1044, 1040))
+        self.assertEqual((self.shelf.stale(True), self.shelf.stale(False), pics.words(pics.notes(self.store, self.c)), self.store.meta(f"pic-try:{self.c}")), ([], [], ["2026.12.26"], None))
+
     def test_one_picture_that_crashes_the_reader_does_not_block_the_rest(self):
         def run(cmd, **kw):
             files = sorted(Path(cmd[-1]).glob("*.jpg"))

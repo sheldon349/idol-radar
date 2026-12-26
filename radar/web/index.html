@@ -283,7 +283,7 @@ function detail(e){
   ${post||sell?`<p class="ss">${sell}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="微博原文，来自${esc(post.author)}">微博原文</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}">${heart}${n}</li>`).join('')}</ol>
   ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="切换内容">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表${on?'<i></i>':''}</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}${on?'':'<i></i>'}</button>`:''}${e.tt&&!e.tt[1]&&e.tt[0].pic?`<button data-zoom="p/${e.tt[0].pic}.webp">时间表原图</button>`:''}</div>`:''}
-  ${on||!e.tt?said:''}${on?e.tt.map((t,i)=>(e.tt[1]?`<h4 class="stg">舞台 ${i+1}${t.pic?`<button data-zoom="p/${t.pic}.webp">时间表原图</button>`:''}</h4>`:'')+rows(t)).join(''):e.lineup.length?`<p class="names">${e.lineup.map(name).join('')}</p>`:''}
+  ${on||!e.tt?said:''}${on?e.tt.map((t,i)=>(e.tt[1]?`<h4 class="stg">${t.hall?esc(t.hall):`舞台 ${i+1}`}${t.pic?`<button data-zoom="p/${t.pic}.webp">时间表原图</button>`:''}</h4>`:'')+rows(t)).join(''):e.lineup.length?`<p class="names">${e.lineup.map(name).join('')}</p>`:''}
   <p class="from">${e.approval?`批文 ${esc(e.approval.doc_no||'')} ${esc(e.approval.organizer||'')}<br>`:''}来自 ${[...new Map(e.sources.map(s=>[s.author,s])).values()].map(s=>safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)).join('，')}</p></div>`}
 
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样

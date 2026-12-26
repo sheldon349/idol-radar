@@ -564,7 +564,7 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
         shelf.tidy()
-        for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names())):
+        for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
         if left := len(shelf.unread()):
@@ -623,7 +623,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
         at = [c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))]
         return None if e.get("city") or not at else next((c for c in at if c in cities), at[0])
-    rows, groups = engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names()) if shelf else []
+    rows, groups = engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool() if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
@@ -698,6 +698,7 @@ def main() -> None:
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
         shelf, eye = Pics(store, Path(a.pics), near), Path(env.get("RUNNER_TEMP") or tempfile.gettempdir()) / "eye"
+        shelf.pool = engine.pool
         had = {f.name for f in shelf.dir.iterdir()}
         shelf.begin(eye, a.minutes * 60 - 10)
         engine.scan_weibo(time.time() + a.minutes * 60)

@@ -1,18 +1,39 @@
 """读一个文件夹里的图：认出每一行字和位置，顺便压一份放大看的。单独运行，不碰别的东西。
-后面加 fine：再切成三段放大读一遍，小字、花体字能多认出一些，慢一倍多，只给时间表里有漏的图用。"""
+没读到日期的，另一个模型也读一遍，互相补漏。后面加 fine：再切成三段放大读一遍，也两个模型都读，慢两三倍，只给时间表里有漏的图用。"""
 import json
 import os
+import re
 import sys
+
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image
-from rapidocr_onnxruntime import RapidOCR
+from rapidocr import RapidOCR
 
 Image.MAX_IMAGE_PIXELS = 60_000_000
+DAY = re.compile(r"(?<![\d:])\d{1,2} ?[./月] ?\d{1,2}(?![\d:])|20\d\d[01]\d[0-3]\d")
+
+
+def first():
+    """平时用的模型。"""
+    ocr = RapidOCR(params={"Global.log_level": "error"})
+
+    def read(im, use_cls: bool) -> tuple[list, None]:
+        r = ocr(im, use_cls=use_cls)
+        return list(zip(r.boxes.tolist(), r.txts, r.scores)) if r.boxes is not None else [], None
+    return read
+
+
+@lru_cache(1)
+def second():
+    """老一点的模型：总体差一些，但有的花体字、反着写的字母只有它认得出。"""
+    from rapidocr_onnxruntime import RapidOCR as Old
+    return Old()
 
 
 def look(ocr, im, dx: int = 0, dy: int = 0, k: float = 1.0) -> list:
-    found, _ = ocr(np.array(im)[:, :, ::-1])
+    found, _ = ocr(np.array(im)[:, :, ::-1], use_cls=False)  # 不判断字是不是倒着的：海报上没有倒着的字，判断错了整行就没了
     out = []
     for box, text, score in found or []:
         xs, ys = [p[0] for p in box], [p[1] for p in box]
@@ -50,8 +71,21 @@ def blend(rows: list, more: list) -> list:
     return rows
 
 
+def fill(rows: list, more: list) -> list:
+    """另一个模型读到的：没有的添上，原来读得没把握、它有把握得多的才换。"""
+    rows = list(rows)
+    for box, text, score in more:
+        near = [i for i, r in enumerate(rows) if same(r[0], box)]
+        dated = DAY.search(text) and not any(DAY.search(rows[i][1]) for i in near)  # 「12.27」只读出「12」的
+        if not near or dated and len(near) > 1:
+            rows.append([box, text, score])
+        elif dated or len(near) == 1 and rows[near[0]][2] < 0.75 and score > rows[near[0]][2] + 0.15:
+            rows[near[0]] = [box, text, score]
+    return rows
+
+
 def main(folder: str, fine: bool) -> None:
-    ocr = RapidOCR()
+    ocr = first()
     for name in sorted(os.listdir(folder)):
         if not name.endswith(".jpg"):
             continue
@@ -61,9 +95,11 @@ def main(folder: str, fine: bool) -> None:
             im = im.convert("RGB")
             im.thumbnail((1600, 2600))
             size = list(im.size)
-            rows = look(ocr, im)
+            rows, dated = look(ocr, im), lambda: any(DAY.search(r[1]) for r in rows)
+            old = look(second(), im) if fine or not dated() else []
+            rows = rows if dated() else fill(rows, old)
             if fine:
-                more = blend(rows, closer(ocr, im))
+                more = fill(blend(rows, closer(ocr, im)), old)
             im.thumbnail((1080, 2400))
             im.save(os.path.join(folder, pid + ".webp"), quality=68, method=4)
         except Exception as ex:

@@ -14,7 +14,7 @@ _IDOL = re.compile(r"偶像|アイドル|\bidols?\b", re.I)
 _OFFICIAL = re.compile(r"off[ic]{1,3}al|官方|公式", re.I)
 _STAGE = re.compile(r"偶像|地偶|担当|电切|特典|\bidols?\b", re.I)
 _ONE = re.compile(r"(?<!招募)(?<!招)(?<!新)成员(?!招|募)|担当|推し|(?:的|是|团体)研修生|个人账?号")  # 说的是一个人，不是团
-_PLAIN = str.maketrans("螢終藍過夢響絆鏡戀時國緋獸錄雲風際歡樂淚愛緣靈變燈蘿異聲繪無憶極黃銀鐵龍鳳薔貓體團", "萤终蓝过梦响绊镜恋时国绯兽录云风际欢乐泪爱缘灵变灯萝异声绘无忆极黄银铁龙凤蔷猫体团")
+_PLAIN = str.maketrans("宮螢終藍過夢響絆鏡戀時國緋獸錄雲風際歡樂淚愛緣靈變燈蘿異聲繪無憶極黃銀鐵龍鳳薔貓體團録薬藥廃廢記絵霧劇場載劍遙轉灣輝鳴謎線鐘紅純學園詩詞說話語誓約瑠", "宫萤终蓝过梦响绊镜恋时国绯兽录云风际欢乐泪爱缘灵变灯萝异声绘无忆极黄银铁龙凤蔷猫体团录药药废废记绘雾剧场载剑遥转湾辉鸣谜线钟红纯学园诗词说话语誓约琉")
 
 
 def _key(s: str) -> str:
@@ -84,7 +84,7 @@ class Homes:
         return json.loads(self.store.meta(f"who:{k}") or "{}")
 
     def of(self, name: str) -> str | None:
-        for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name))))):  # 阵容里有时写的是「某团_Official」
+        for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name)), f"{_bare(name)}公式"))):  # 阵容里有时写的是「某团_Official」「某团公式」
             if uid := self._note(k).get("uid") or self.known.get(k):
                 return uid
         return self.of(whose(name)) if whose(name) != name else None

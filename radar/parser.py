@@ -373,8 +373,8 @@ def find_prices(text: str) -> list[dict]:
 
 
 _VENUE = re.compile(
-    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆|场所|地址)|add(?:ress)?|venue|place|stage(?=[^\w\n]*[^\W\d])|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,50})"
-    r"|(?:[📍📌🚏🏟]\ufe0f?[ \t]*:?[ \t]*|(?:^|\n)[^\w\n]*[📍📌🚏🏟]\ufe0f?\s*:?\s*)(?P<v2>[^\n|]{2,50})",
+    r"(?:^|\n)\W{0,6}(?:(?:演出|活动|派对)?(?:地点|场地|会场|场馆|场所|地址)|add(?:ress)?|venue|place|stage(?=[^\w\n]*[^\W\d])|live\s*house)(?:\s*[:|】\]]|[^\w\n]*\n)\s*(?P<v>[^\n|]{2,70})"
+    r"|(?:[📍📌🚏🏟]\ufe0f?[ \t]*:?[ \t]*|(?:^|\n)[^\w\n]*[📍📌🚏🏟]\ufe0f?\s*:?\s*)(?P<v2>[^\n|]{2,70})",
     re.I,
 )
 
@@ -387,7 +387,14 @@ def find_venue(text: str) -> str | None:
     if not m:
         m = _ADDRESS.search(text) or _HOUSE.search(text) or _HELD.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」或「某某 Livehouse」
         return clean_venue(m[1]) if m else None
-    return clean_venue(m["v"] or m["v2"])
+    v, after = clean_venue(m["v"] or m["v2"]), text[m.end():].lstrip(" ").split("\n")[1:2]
+    if v and _BARE.search(v) and after and _ROOM.search(after[0].strip()) and not _SENTENCE.search(after[0]):  # 地址写在上面，场地名写在下一行
+        return clean_venue(f"{after[0].strip()}({v})")
+    return v
+
+
+_BARE = re.compile(r"^[^()]{0,8}(?:市|区|县)[^()]*(?:路|街|道|号|广场|中心|城|汇|[\dBF]+[F楼层])[^()]*$", re.I)
+_ROOM = re.compile(r"^(?!.*[:票])\w[^\n]{0,28}(?:空间|剧场|剧院|house|live|stage|space|馆|店\))$", re.I)
 
 
 def venue_later(text: str) -> bool:
@@ -462,7 +469,8 @@ def find_table(text: str) -> list[tuple[int, int, str, bool]]:
         a += 1440 if rows and a < rows[0][0] - 360 else 0  # 过了零点
         rows.append((a, b + 1440 if b < a % 1440 or a >= 1440 else b, name if act else m["n"].strip(), act))
     acts = [i for i, r in enumerate(rows) if r[3]]
-    if len(acts) < 2 or any(not 10 <= rows[i][1] - rows[i][0] <= 60 for i in acts):
+    long = [rows[i][1] - rows[i][0] for i in acts]
+    if len(acts) < 2 or any(not 5 <= x <= 60 for x in long) or 3 * sum(x < 10 for x in long) > len(long):  # 开场的暖场可能只有五分钟
         return []
     first, last = acts[0], acts[-1]
     rest = 30 if len(acts) >= 5 else 0
@@ -547,7 +555,7 @@ def clean_group(name: str) -> str:
     return re.sub(r"[\s:_\-]+$", "", n)
 
 
-_NOT_NAME = re.compile(r"(?i:^(?:special|guest)s?$)|^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板)$")
+_NOT_NAME = re.compile(r"(?i:^(?:special|guest)s?$)|^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|^[待未](?:解锁|解禁|公布|公开|官宣|定$)|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板)$")
 
 
 def split_names(s: str) -> list[str]:
@@ -618,7 +626,7 @@ def _raw_title(text: str) -> str:
     """演出名几乎总在开头几行：先看括号里的，再看第一行像样的文字。"""
     lines = [l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)][:6]
     if any(_SHOW_WORD.search(l) and not re.search(r"[,，。]", l) and not _FIELD_LINE.search(l) and not _OPENER.match(l)
-           and not re.match(r"\W*[📍📌🏠🚏]", l) and not _HALL.fullmatch(re.sub(r"^\W+", "", l)) for l in lines):
+           and not re.match(r"\W*[📍📌🏠🚏]", l) and not _LIVE_HOUSE.fullmatch(re.sub(r"^\W+", "", l)) for l in lines):
         lines = [l for l in lines if not _OPENER.match(l)]
     head = "\n".join(lines)
     for pat in (r"【([^】\n]{3,60})】", r"《([^》\n]{3,60})》", r"[「『]([^」』\n]{3,60})[」』]"):
@@ -664,7 +672,7 @@ def _raw_title(text: str) -> str:
 _SHOW_WORD = re.compile(r"live(?!\s*house)|fes|vol|公演|one\s*man|专场|生诞|祭|party|拼盘|派对|周年|anniversary|bandset|\btour\b|巡演", re.I)
 
 
-_HALL = re.compile(r"(?!.*(?:[诞誕春年祭季夜]|周年|特别|毕业|偶像|主催))(?:(?:%s)\W*)?(?:[\u4e00-\u9fff]{1,6}|we\s*show|mao|sd|vox)\s*live(?:\W*乐游园)?\W*(?:\(.*)?" % "|".join(CITIES), re.I)  # 「粤發Live」「WeShow Live」是场地，不是演出名
+_LIVE_HOUSE = re.compile(r"(?!.*(?:[诞誕春年祭季夜]|周年|特别|毕业|偶像|主催))(?:(?:%s)\W*)?(?:[\u4e00-\u9fff]{1,6}|we\s*show|mao|sd|vox)\s*live(?:\W*乐游园)?\W*(?:\(.*)?" % "|".join(CITIES), re.I)  # 「粤發Live」「WeShow Live」是场地，不是演出名
 
 
 def _block_title(block: str, before: list[str] = []) -> str | None:
@@ -681,14 +689,14 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
         return clean_title(own)  # 「1.9(六) 广州·喜邻里【MINERAL Vol.30】OPEN 18:50」一行一场
     if len(cut := re.sub(r"^(?:%s)\s+|\s*网页链接\s*$" % "|".join(CITIES), "", tail)) >= 4 and _SHOW_WORD.search(cut):
         tail = cut
-    if len(tail) >= 4 and _SHOW_WORD.search(tail) and not _HALL.fullmatch(tail) and not _FIELD_LINE.search(tail) and not re.search(r"阵容|发布|公布|支持|感谢|期待", tail):
+    if len(tail) >= 4 and _SHOW_WORD.search(tail) and not _LIVE_HOUSE.fullmatch(tail) and not _FIELD_LINE.search(tail) and not re.search(r"阵容|发布|公布|支持|感谢|期待", tail):
         return clean_title(tail[:60])
     above = before[::-1]
     for near in (rest.split("\n")[:3], above):  # 写在日期下面；没有再看日期上面几行
         if near is above and m:  # 「12月20日(SUN) 广州」下面一行就是「💫小南2026生诞祭」
             under = next((x for x in rest.split("\n") if re.search(r"\w", x)), "")
             under = "" if re.search(r"[📍📌🚏🏟🏠]|@", under) else re.sub(r"^[^\w【「『《~～]+|[^\w】」』》)!~～]+$", "", under)
-            if 4 <= len(under) <= 50 and not _HALL.fullmatch(under) and _SHOW_WORD.search(under) and not _FIELD_LINE.search(under) and not _is_heading(under) \
+            if 4 <= len(under) <= 50 and not _LIVE_HOUSE.fullmatch(under) and _SHOW_WORD.search(under) and not _FIELD_LINE.search(under) and not _is_heading(under) \
                     and not _NOISE.search(under) and not re.search(r"^\w{2,10}\s*:|[,，。!?【「『@]|阵容|发布|公布|" + _TIME, under):
                 return clean_title(under)
         for line in near:

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
+from .pool import Pool, people_in
 from .store import CST, Store, finer, fits, hall, now, own_words
 from .tt import match, tt_rows, whose
 from .who import Homes
@@ -125,7 +126,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 17  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 18  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -176,6 +177,17 @@ class Engine:
         self.idle = False                   # 搜索歇着，这个账号这次没去看
         self.pages: deque[int] = deque(maxlen=200)  # 看过的主页各有几条帖子
         self.listed: list[int] = []         # 秀动上看过的城市各有几场
+
+    def pool(self) -> Pool:
+        """团名池：每个团一个正确写法。"""
+        return Pool(self.store.counts(), self.homes.of, json.loads(self.store.meta("people") or "[]"))
+
+    def meet(self, posts: list[dict]) -> None:
+        """路过的微博里提到的成员名，记下来，好校正图上读出来的。"""
+        had, pool = json.loads(self.store.meta("people") or "[]"), self.pool()
+        new = {x for p in posts if not self._other(p) for x in people_in(p["text"], [p.get("author") or "", *(p.get("mentions") or ())], pool)} - {*had}
+        if new:
+            self.store.meta("people", json.dumps([*had, *sorted(new)][-3000:], ensure_ascii=False))
 
     def prune(self) -> int:
         """规则收紧后，把以前误收的（天偶、48 系、怀旧演唱会、歌手巡演、卖年卡的）清掉，认错的城市改对。收藏过的和主催、揭示板发过的不动。"""
@@ -1005,6 +1017,7 @@ class Engine:
         self.heed(posts)
         for p in posts:
             self.homes.learn(p)
+        self.meet(posts)
         for p in reversed(posts):
             if p.get("made") and p["at"] - p["made"] > dt.timedelta(days=1) and not self.store.met(p["id"]):
                 p = {**p, "born": p["made"]}  # 早就发了、最近才改过的，头一次看到也不算新消息

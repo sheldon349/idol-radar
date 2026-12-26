@@ -635,6 +635,28 @@ class Details(unittest.TestCase):
             self.assertEqual(parser.days_said(text, d), {d + dt.timedelta(days=day - 25)}, text)
         self.assertEqual(parser.days_said("tt有调整，13:30开场", d), set())
 
+    def test_a_short_opening_act_still_belongs_to_the_timetable(self):
+        rows = "14:00 - 14:05 甲团\n14:05 - 14:25 乙团\n14:25 - 14:45 丙团\n14:45- 15:10 丁团 (初披露)\n15:10 -15:20 戊团\n15:20 -15:45 己团\n15:45 -15:50 大合影\n16:10 -18:00 特典"
+        got = find_table(normalize(rows))
+        self.assertEqual([(a, b) for a, b, *_ in got], [(840, 845), (845, 865), (865, 885), (885, 910), (910, 920), (920, 945), (945, 950), (970, 1080)])
+        self.assertEqual(find_table("14:00-14:05 甲团\n14:05-14:10 乙团\n14:10-14:15 丙团"), [])
+
+    def test_places_not_announced_yet_are_not_groups(self):
+        self.assertEqual(find_lineup("参演团体:\n甲团\n乙团\n丙团\n待解锁......"), ["甲团", "乙团", "丙团"])
+        self.assertIn("未定义X", find_lineup("参演团体:甲团 / 未定义X / 丙团"))
+
+    def test_the_hall_is_named_under_its_address(self):
+        head = "📅活动时间\n1月9日(Sat.)\n\n📍活动地点\n"
+        self.assertEqual(find_venue(head + "长沙市岳麓区保利时光汇5F \n达丰空间(保利店)& RIFF LIVE\n\n🎫票价"), "达丰空间(保利店)& RIFF LIVE(长沙市岳麓区保利时光汇5F)")
+        self.assertEqual(find_venue(head + "长沙市岳麓区保利时光汇5F\n🎫票价:58元"), "长沙市岳麓区保利时光汇5F")
+        long = "郑州·Tonton Stage(管城回族区经济开发区明湖街道经北六路经开第五大街交口176号院-5号)"
+        self.assertEqual(find_venue(head + long + "\n"), long)
+
+    def test_a_live_house_is_not_the_title(self):
+        one = lambda name, day: f"【{name}】\n{day} 粤發Live\nOPEN 12:30 START 13:00\n预售票58元\n\n"
+        found = parse_post("演出预告\n" + one("冬日星光祭", "1月3日(日)") + one("新春祭", "1月9日(六)"), dt.datetime(2026, 12, 26, 12))
+        self.assertEqual([(e["date"], e["title"]) for e in found], [("2027-01-03", "冬日星光祭"), ("2027-01-09", "新春祭")])
+
     def test_when_the_group_itself_goes_on_is_not_another_show(self):
         found = parse_post("KRACK ✖演出情报✖\n➤12月25日 成都 勝义場 2026.12.25 网页链接\n演出地址:天府红7F胜记冰室\nLive时间:21:15-21:35\n\n➤12月26-27日 成都 糖分补充企划VOL.36&37成都特别场网页链接\n"
                            "演出地址:麓湖水上剧场\nLive时间:\n12.26 15:45-16:00\n12.27 16:15-16:30\n特典时间:平特17:00 + 终特\n服装:\n12.26 黑哥特\n12.27 公式服3.0", dt.datetime(2026, 12, 26, 4, 31))

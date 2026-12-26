@@ -1,0 +1,136 @@
+import json
+import unittest
+
+from radar import pics, tt
+from radar.pool import Pool, people_in, turned
+from tests.test_engine import engine, post
+from tests import test_tt
+from tests.test_tt import SIZE, cell, event
+
+COUNTS = {"PANDORA": 9, "idolzoo": 5, "StarFairy": 30, "StarFiary": 2, "Kawa!!um": 6, "惑星VORTEX": 4, "霧響KiriHibiki": 3, "燼骸Nemesis": 4, "StarLight": 8, "StarNight": 9, "PHNX": 7, "Meltic": 7,
+          "SeaFoam": 7, "电波系": 3, "夜明序曲Liora": 5, "YUMELOCK": 3, "某某生日SP": 4, "只见过一次的": 1, "Rolipo公式": 3, "ANNYX": 12}
+HOMES = {"StarFairy": "1", "StarFiary": "1", "SORAYUME": "2"}
+POOL = Pool(COUNTS, HOMES.get, ["宮澤紗良", "小雪"])
+
+
+class Names(unittest.TestCase):
+    def test_close_enough_takes_the_right_spelling(self):
+        for read, want in (("惠星VORTEX", "惑星VORTEX"), ("雾牌KiriHibiki", "霧響KiriHibiki"), ("Nemesis", "燼骸Nemesis"), ("夜明序曲", "夜明序曲Liora"), ("UMELOCK", "YUMELOCK"), ("StarFiary", "StarFairy"),
+                           ("oozjopi", "idolzoo"), ("5TARL1GHT", "StarLight"), ("SORAYUME", "SORAYUME")):
+            self.assertEqual(POOL.near(read, False), want, read)
+        self.assertEqual(turned("oozjopi")[1:], "dolzoo")
+
+    def test_a_different_name_stays(self):
+        for read in ("Wandora", "StarBright", "跨年特别环节", "只见过一次的", "小雪", "DJ"):
+            self.assertIsNone(POOL.near(read, True), read)
+        self.assertNotIn("某某生日SP", POOL)
+
+    def test_the_lineup_comes_first(self):
+        self.assertEqual(tt.who("StarLlght", ["StarLight"], POOL), "StarLight")
+        self.assertEqual(tt.who("StarNight", ["StarLight"], POOL), "StarNight")  # 池子里明明有这个团，不是阵容里那个读错了
+        self.assertEqual(tt.who("Nemesis", ["燼骸Nemesis"], POOL), "燼骸Nemesis")
+        self.assertEqual(tt.spelled({"lineup": ["StarFiary", "Rolipo公式", "新团"]}, POOL)["lineup"], ["StarFairy", "Rolipo", "新团"])
+
+    def test_people_from_the_posts(self):
+        self.assertEqual(people_in("🎂小弥、四白、宮澤紗良生日Special time", ["松弥Matsumi-ANNYX", "ANNYX_official", "路人甲"], POOL), {"小弥", "四白", "宮澤紗良", "松弥Matsumi"})
+        self.assertEqual([POOL.person(n, True) for n in ("宫澤紗長生日SP", "ANNYX+宫澤紗長生日SP", "小夜生日SP", "跨年SP")], ["宮澤紗良生日SP", "ANNYX+宮澤紗良生日SP", "小夜生日SP", "跨年SP"])
+
+    def test_members_are_kept_from_scan_to_scan(self):
+        e = engine()
+        e.meet([post("沐奇的生日SP环节🎂")]); e.meet([post("砂奈&小夜生诞祭")])
+        self.assertEqual(json.loads(e.store.meta("people")), ["沐奇", "小夜", "砂奈"])
+        self.assertIn("沐奇", e.pool().people.values())
+
+
+class Tables(unittest.TestCase):
+    def fit(self, names, lineup, sure=0.95):
+        rows = [cell(100, 200 + 60 * i, f"17:{5 * i:02d}-17:{5 * i + 5:02d}") for i in range(len(names))] + [[*cell(400, 200 + 60 * i, n)[:2], sure if n in lineup else 0.8] for i, n in enumerate(names)]
+        return [r["n"] for r in tt.fit(tt.read_tables(rows, SIZE), event(lineup=lineup), True, POOL)[0]]
+
+    def test_one_missing_between_two_neighbours(self):
+        ours = ["PHNX", "StarLight", "Kawa!!um", "Meltic", "SeaFoam", "YUMELOCK", "ANNYX"]
+        self.assertEqual(self.fit(["PHNX", "StarLight", "Rnma!m", "Meltic", "SeaFoam", "YUMELOCK", "ANNYX&AKANESP"], ours), [*ours[:6], "ANNYX&AKANE SP"])
+        self.assertEqual(self.fit(["PHNX", "StarLight", "跨年特别节目", "Meltic", "SeaFoam", "YUMELOCK", "ANNYX"], ours)[2], "跨年特别节目")
+
+    def test_the_last_one_that_cannot_be_read(self):
+        ours = ["PHNX", "StarLight", "Kawa!!um", "Meltic", "SeaFoam", "YUMELOCK", "ANNYX", "idolzoo"]
+        self.assertEqual(self.fit(["PHNX", "StarLight", "nnzAxN", *ours[3:]], ours), ours)
+
+    def test_an_empty_cell_takes_what_the_second_look_saw(self):
+        ours = ["PHNX", "StarLight", "PANDORA", "Meltic"]; clock = lambda i: cell(100, 200 + 60 * i, f"17:{5 * i:02d}-17:{5 * i + 5:02d}")
+        rows = lambda names: [clock(i) for i in range(4)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate(names) if n]
+        read = lambda one, two, lineup: [r["n"] for r in tt.fit(tt.read_tables(rows(one), SIZE), event(lineup=lineup), True, POOL, tt.read_tables(rows(two), SIZE))[0]]
+        once = [*ours[:2], "", ours[3]]
+        self.assertEqual(read(once, [*ours[:2], "Wandora", ours[3]], [*ours[:2], ours[3], "idolzoo", "ANNYX"]), [*ours[:2], "Wandora", ours[3]])
+        self.assertEqual(read(once, [*ours[:2], "nnz", ours[3]], ours), ours)  # 阵容里正好缺一个，就是它
+
+    def test_the_birthday_girl_as_the_post_spells_her(self):
+        ours = ["伊猫Eneko生日SP", "响生日SP上", "响生日SP下"]
+        self.assertEqual([tt.who(n, ours, POOL) for n in ("伊猫Encko生日SP", "响 生日sp下", "雪猫Eneko生日SP下", "小雪生日SP")], ["伊猫Eneko生日SP", "响生日SP下", None, None])
+
+    def test_the_zone_letter_is_not_part_of_the_time(self):
+        self.assertEqual([[(p["a"], p["b"]) for p in tt._pieces([cell(10, 10, t)]) if "a" in p] for t in ("外614:50-16:2014:00-14:20", "12月27日14:00-14:20")], [[(890, 980), (840, 860)], [(840, 860)]])
+
+    def test_the_second_dj(self):
+        ours = ["PHNX", "Meltic", "SeaFoam", "恒谷guu", "中川星璃"]
+        self.assertEqual(self.fit(["PHNX", "Meltic", "SeaFoam", "恒谷guu", "DJ世U"], ours), ours)
+
+
+class Posters(unittest.TestCase):
+    setUp, http, learn, says, table = (getattr(test_tt.Shelf, x) for x in ("setUp", "http", "learn", "says", "table"))
+
+    def test_the_other_days_table_stays_out(self):
+        """两天的场次，第一天演完了，第一天的时间表不会算到第二天头上。"""
+        ours = self.events[0]["lineup"]; day = lambda d, h, names: [cell(400, 40, d)] + [r for i, n in enumerate(names) for r in (cell(100, 200 + 60 * i, f"{h}:{15 * i:02d}-{h + (i == 3)}:{15 * (i + 1) % 60:02d}"), cell(400, 200 + 60 * i, n))]
+        self.learn(self.a, day("2026.12.26", 17, ours)); self.learn(self.b, day("2026.12.25", 19, ours))
+        self.assertEqual([t["pic"] for t in pics.timetable(self.events[0], self.store, self.events, POOL)], [self.a])
+
+    def test_two_days_side_by_side_are_told_apart_by_the_day_number(self):
+        """「01.01」没读出来，旁边的「DAY2」读出来了；全图写着「12.31/01.01」。"""
+        self.assertEqual(pics.find_days(["12.31/01.01"]), {(12, 31), (1, 1)})
+        one = lambda x, day, h: [cell(x, 100, day)] + [r for i, n in enumerate(("PHNX", "Meltic", "SeaFoam")) for r in (cell(x, 200 + 60 * i, f"{h}:{20 * i:02d}-{h}:{20 * i + 19}"), cell(x + 220, 200 + 60 * i, n))]
+        self.learn(self.a, [cell(600, 20, "12.31/01.01"), *one(50, "DAY1", 16), *one(550, "DAY 2", 17)])
+        self.assertEqual([([tuple(d) for d in t["dates"]], t["items"][0][0]) for t in pics.tables(pics.notes(self.store, self.a)) if not t.get("grid")], [([(12, 31)], 960), ([(1, 1)], 1020)])
+
+    def test_the_date_above_the_table_counts_more_than_the_one_below(self):
+        rows = lambda *more: [cell(400, 100, "1月2日")] + [r for i, n in enumerate(("PHNX", "Meltic", "SeaFoam")) for r in (cell(100, 200 + 60 * i, f"12:{20 * i:02d}-12:{20 * i + 19}"), cell(400, 200 + 60 * i, n))] + list(more)
+        dates = lambda *more: [sorted(map(tuple, t["dates"])) for t in tt.read_tables(rows(*more), SIZE) if not t.get("grid")]
+        self.assertEqual(dates(cell(100, 900, "1.01-01.02某某会展中心")), [[(1, 2)]])
+        self.assertEqual(dates(cell(400, 230, "1月3日")), [[(1, 2), (1, 3)]])  # 夹在表中间的，说不准
+
+    def test_one_meeting_time_for_everybody_is_not_one_groups(self):
+        """三个团一排，最底下只写了一个「全场后特 15:00-17:00」：不挂在正上方那个团下面。"""
+        rows = lambda *more: [r for i, n in enumerate(("PHNX", "Meltic", "SeaFoam", "ANNYX", "idolzoo", "StarLight")) for r in (cell(100 + 300 * (i % 3), 100 + 200 * (i // 3), n), cell(100 + 300 * (i % 3), 150 + 200 * (i // 3), f"13:{10 * i:02d}-13:{10 * i + 9:02d}"))] + list(more)
+        perks = lambda *more: [bool(i[3]) for t in tt.read_tables(rows(*more), SIZE) if t.get("grid") for i in t["items"]]
+        self.assertEqual(perks(cell(400, 440, "15:00-17:00")), [False] * 6)
+        self.assertEqual(perks(*(cell(100 + 300 * (i % 3), 185 + 200 * (i // 3), "15:00-17:00") for i in range(6))), [True] * 6)
+
+    def test_volume_numbers_are_not_days(self):
+        self.assertEqual(pics.find_days(["预售票9.9/现场票28", "12.2H(SUN)", "12.26SAT"]), {(12, 26)})
+        self.assertEqual(pics.find_days(["Shikisai Vo1.4", "VOL.12", "2026.12.27"]), {(12, 27)})
+
+    def test_more_ways_to_write_the_doors(self):
+        ev = {**self.events[0], "start": None, "open": None}; name = ev["title"] = "某某的演出名字"
+        for lines, want in ((("12:45", "OPEN", "2026年12月26日", "13:00", "START"), ("12:45", "13:00")), (("DPEN 17:30", "SIARI 17:45"), ("17:30", "17:45")),
+                            (("12:45", "OPEN", "2026年12月26日", "START 13:00"), ("12:45", "13:00")), (("SOPEN12:00START12:20",), ("12:00", "12:20")),
+                            (("【12月26日】演出13:00~13:30签售14:00~17:00", "【12月27日】演出12:00~12:30"), (None, "13:00"))):
+            self.says(self.a, name, "2026.12.26", *lines); self.assertEqual(pics.doors(ev, self.store), want, lines)
+
+    def test_stages_go_by_their_names(self):
+        ev = {**self.events[0], "venue": "某某空间(mini厅、pro厅)某市某区某路8号"}
+        two = [{"pic": self.a, "rows": []}, {"pic": self.b, "rows": []}]
+        self.says(self.a, "PRO厅", "某某空间"); self.says(self.b, "MINI厅", "某某空间")
+        pics.halls(ev, two, self.store); self.assertEqual([t["hall"] for t in two], ["PRO厅", "MINI厅"])
+        one = [{"pic": self.a}, {"pic": self.b}]; self.says(self.b, "某某空间")
+        pics.halls(ev, one, self.store); self.assertNotIn("hall", one[0])
+
+    def test_the_same_table_posted_twice(self):
+        names = lambda x: [*self.table()[:4], cell(400, 200, "午前4时"), cell(400, 260, x), cell(400, 320, "Meltic")]
+        self.events[0]["lineup"] = ["午前4时", "Meltic"]
+        self.learn(self.a, names("Qzvb")); self.learn(self.b, names("PHNX"))
+        got = pics.timetable(self.events[0], self.store, self.events, POOL)
+        self.assertEqual([[r["n"] for r in t["rows"]] for t in got], [["午前4时", "PHNX", "Meltic"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

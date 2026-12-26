@@ -323,6 +323,11 @@ class Store:
         with self.lock:
             return [r["name"] for r in self.db.execute("SELECT name FROM groups WHERE n>1") if len(r["name"]) >= 3]
 
+    def counts(self) -> dict[str, int]:
+        """每个团名见过几次。"""
+        with self.lock:
+            return {r["name"]: r["n"] for r in self.db.execute("SELECT name, n FROM groups")}
+
     def suggest(self, name: str, uid: str | None) -> None:
         with self.lock, self.db:
             self.db.execute("INSERT INTO candidates VALUES(?,?,?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1, "

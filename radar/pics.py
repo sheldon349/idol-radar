@@ -21,13 +21,15 @@ from pathlib import Path
 from . import sources
 from .parser import CITIES, norm_name, split_names
 from .store import now
-from .tt import fit, match, moves, read_tables, whose
+from .pool import gap, key as plain_key
+from .tt import _SOLO, fit, match, moves, patch, read_tables, spelled, told, whose
 
 log = logging.getLogger("radar")
 CDN = "https://wx1.sinaimg.cn"
 REFERER = {"Referer": "https://weibo.com/"}  # 图床只认从微博打开的
 RANK = {"主催": 0, "团体": 1, "微博": 2, "场地": 3}
 READER = 1  # 读图的办法变了就加一，全部重读
+EYE = 2  # 换了更准的模型就加一：以前读的先用着，有空再一张张重读
 TINT = 3  # 取色规则改了就加一，已有的海报重新取一次
 GONE = f"{READER}:3"  # 试过三回都不行的，不再试
 PID = re.compile(r"[0-9A-Za-z]{20,40}")
@@ -69,7 +71,7 @@ def words(n: dict | None) -> list[str] | None:
 
 
 _MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
-_DAY = re.compile(r"(?<![\d.¥¥])(?<!\d:)(?:(?:20)?\d\d ?[./年-] ?|20\d\d: ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?=\d{1,2}:\d\d|(?![\d:]|\.\d| ?元))[日号]?"
+_DAY = re.compile(r"(?<![\d.¥¥票价])(?<!\d:)(?:(?:20)?\d\d ?[./年-] ?|20\d\d: ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?=\d{1,2}:\d\d|(?![\d:]|\.\d| ?元))[日号]?"
                   r"(?:\s*([-~–—至到&、/+])\s*(?:(\d{1,2}) ?[./月] ?)?(\d{1,2})(?![\d:]|\.\d))?")
 _SOLID = re.compile(r"(?<!\d)20\d\d[/7]?(1[0-2]|0[1-9])[/17]? ?(3[01]|[12]\d|0[1-9])(?!\d)|(?<!\d)(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?=\W{0,2}(?:mon|tue|wed|thu|fri|sat|sun|周|星期))", re.I)
 _WORD = re.compile(r"\b(%s)[a-z]{0,6}[. ]{0,2}(3[01]|[12]\d|0?[1-9])(?![\d:])|(?<!\d)(3[01]|[12]\d|0?[1-9])(?:st|nd|rd|th)?[. ]{0,2}(%s)" % (("|".join(_MON),) * 2), re.I)
@@ -78,12 +80,14 @@ _WORD = re.compile(r"\b(%s)[a-z]{0,6}[. ]{0,2}(3[01]|[12]\d|0?[1-9])(?![\d:])|(?
 def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
     out = set()
-    for s in (unicodedata.normalize("NFKC", x) for x in lines):
+    for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
         for m in _DAY.finditer(s):
             a, b = int(m[1]), int(m[2])
+            if b < 10 and re.match(r"[A-Z](?![A-Za-z])", s[m.end():]):
+                continue  # 「12.2H(SUN)」是 12.27
             if m[3]:
                 c, d = int(m[4] or a), int(m[5])
-                if d > 31 or c > 12 or not 0 < (c - a) % 12 * 30 + d - b <= 12:
+                if d > 31 or c > 12 or not 0 < (c - a) % 12 * 31 + d - b <= 12:
                     if m[3] in "-~–—" and m[4]:
                         continue  # 「11.30-11.50」是几点到几点
                 else:
@@ -97,7 +101,7 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
 def digest(rows: list, size: list) -> dict:
     """有时间表的留下整张图的字和位置，别的只留字。"""
     tables, text = read_tables(rows, size), [r[1] for r in rows]
-    return {"v": READER, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150]})}
+    return {"v": READER, "eye": EYE, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150]})}
 
 
 def tables(n: dict | None) -> list[dict]:
@@ -147,8 +151,15 @@ def proof(ev: dict, n: dict) -> tuple | None:
 _OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
 _CLOCK = r"((?:[01]?\d|2[0-3]):[0-5]\d)(?![\d:])"
 _BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|\n[^\n:]{{2,30}}\n)(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}"
-                   rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」的
+                   rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start|{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n)start\W{{0,4}}{_CLOCK}", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」的
+_OVER = re.compile(rf"{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n){_CLOCK}\W{{0,3}}start(?!\W{{0,4}}\d\d?:)", re.I)  # 时间写在上面、字写在底下
 _ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
+
+
+def _door(m: re.Match) -> str:
+    """「DPEN」「SIARI」是 OPEN、START 读走样了。"""
+    x = m[0].lower()
+    return next((w.upper() for w in ("open", "start") if x != w and (x[1:] == w or gap(x, w) <= 0.17)), m[0])  # 前面的小图标也会读成一个字母：「SOPEN」
 
 
 def doors(ev: dict, store) -> tuple[str | None, str | None]:
@@ -158,10 +169,13 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
     for p in of(ev):
         n = notes(store, p)
         w = [re.sub(r"(?<![\d.])(\d{1,2})\.([0-5]\d)(?![\d.])", lambda x: x[0] if (int(x[1]), int(x[2])) == (m, d) or int(x[2]) % 5 else f"{x[1]}:{x[2]}", unicodedata.normalize("NFKC", x)) for x in words(n) or []]
-        if not w or find_days(w) != {(m, d)} or not (fit := proof(ev, n)):
+        if not w or not (fit := proof(ev, n)):
             continue
-        text = "\n".join(w).replace("丨", "|")
-        if both := list(_BOTH.finditer(text)):
+        if find_days(w) != {(m, d)}:  # 几天写在一张图上：「【1月1日】演出13:00~13:30」
+            got.setdefault(fit[-1], set()).update((None, x[1].zfill(5)) for l in w if find_days([l]) == {(m, d)} and (x := re.search(rf"演出\W{{0,3}}{_CLOCK}", l)))
+            continue
+        text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", x)) for x in w).replace("丨", "|")
+        if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)):
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
             here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)}
@@ -195,7 +209,7 @@ def older(new: set, old: set) -> bool:
 
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
-    out, seen = [], []
+    ev, out, seen = spelled(ev, groups), [], []
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     _, m, d = map(int, ev["date"].split("-"))
     at, host = posted(ev), {p for s in ev["sources"] if s["kind"] == "主催" or s.get("fresh") for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
@@ -209,12 +223,15 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
             n = notes(store, p) or {}
             for rows in fit(ts, ev, p not in others, groups, read_tables(n["fine"], n["size"]) if n.get("fine") else ()):
                 key = {(r["a"], r["n"]) for r in rows}
-                if any(len(key & k) * 2 > min(len(k), len(key)) or older(k, key) for k in seen):
+                if i := next((i for i, k in enumerate(seen) if len(key & k) * 2 > min(len(k), len(key)) or older(k, key)), -1) + 1:
+                    if not older(seen[i - 1], key) or len(key & seen[i - 1]) * 2 > len(key):
+                        patch(out[i - 1]["rows"], rows, {*ev["lineup"], *(r["n"] for r in rows if told(r["n"], groups))} - {r["n"] for r in out[i - 1]["rows"] if not told(r["n"], groups) and r["n"] not in ev["lineup"]})
                     continue  # 同一张表发了两遍，或者是改之前的那一版
                 seen.append(key)
                 out.append({"pic": p, "rows": rows})
     add(dated)
-    add([x for x in mine if x not in dated and (not out or x[0] not in others)])  # 两天合发、没写日期的，前面没对上才用
+    plain = lambda ts: any(not t["dates"] for t in ts)
+    add([x for x in mine if x not in dated and (not out or x[0] not in others and plain(x[1]))])  # 两天合发的、写着别的日子的，前面没对上才用
     lines = sorted((s for s in ev["sources"] if s.get("rows")), key=lambda s: s.get("at") or "", reverse=True)
     for s in sorted(lines, key=lambda s: RANK.get(s["kind"], 4)):
         for rows in fit([{"dates": [(m, d)], "items": [[a, b, n, None, ""] for a, b, n in s["rows"]]}], ev, True, groups):
@@ -234,6 +251,23 @@ def _as_said(rows: list[dict], s: dict, out: list[dict], at: dict, host: set) ->
     return [{"pic": same[0]["pic"] if same else None, "rows": rows, "said": 1}, *(t for t in out if t not in same)]
 
 
+def halls(ev: dict, tt: list[dict], store) -> None:
+    """几个舞台同时演：场地里写着「mini厅、pro厅」的，看每张图上写的是哪个，标在那张时间表上。"""
+    names = [x for p in re.split(r"[&/、,+();]", unicodedata.normalize("NFKC", ev.get("venue") or "")) if re.search(r"(?:厅|馆|剧场|舞台|stage)$", x := p.strip(), re.I) and not re.search(r"市.*区|[路街]", x)]
+    if len(tt) < 2 or len(names) < len(tt):
+        return
+
+    def score(name: str, some: list[str]) -> float:
+        k = plain_key(name)
+        return max((SequenceMatcher(None, k, x).find_longest_match(0, len(k), 0, len(x)).size / len(k) for x in map(plain_key, some)), default=0)
+    read = [words(notes(store, t["pic"])) or [] if t["pic"] else [] for t in tt]
+    got = [[score(n, w) for n in names] for w in read]
+    best = [max(range(len(names)), key=lambda j: got[i][j] - max(g[j] for x, g in enumerate(got) if x != i)) for i in range(len(tt))]
+    if len({*best}) == len(tt) and all(got[i][j] >= 0.6 and got[i][j] > max(g[j] for x, g in enumerate(got) if x != i) for i, j in enumerate(best)):
+        for t, w, j in zip(tt, read, best):
+            t["hall"] = next((x for x in w if plain_key(x) == plain_key(names[j])), names[j])
+
+
 def last(tt: list[dict]) -> int | None:
     """最后一组几点下台。"""
     ends = [r["b"] for t in tt for r in t["rows"] if r["b"] and not r.get("rest")]
@@ -246,7 +280,7 @@ def _hm(x: int) -> str:
 
 class Pics:
     def __init__(self, store, folder: Path, near: list[str] = ()):
-        self.store, self.dir, self.near = store, folder, set(near)
+        self.store, self.dir, self.near, self.pool = store, folder, set(near), lambda: sorted(store.names())
         folder.mkdir(parents=True, exist_ok=True)
 
     def small(self, pid: str) -> Path:
@@ -350,16 +384,22 @@ class Pics:
 
     def rough(self) -> list[str]:
         """时间表里有漏的（阵容里有人没排上，或者中间空了一段），还没放大细读过的图。"""
-        out, events, groups = [], self.order(), sorted(self.store.names())
+        out, events, groups = [], self.order(), self.pool()
         for e in events:
             tt = timetable(e, self.store, events, groups)
             if not tt or any(t.get("said") for t in tt):
                 continue
             there = [r["n"] for t in tt for r in t["rows"]]
             gap = any(x["b"] and 10 <= y["a"] - x["b"] <= 60 for t in tt for x, y in zip(t["rows"], t["rows"][1:]))
-            if gap or any(not match(n, there) for n in e["lineup"]):
+            odd = any(not r.get("rest") and not _SOLO.search(r["n"]) and r["n"] not in e["lineup"] and not told(r["n"], groups) for t in tt for r in t["rows"])  # 没见过的名字，多半是读错了
+            if gap or odd or any(not match(n, there) for n in e["lineup"]):
                 out += [p for t in tt if (p := t["pic"]) and "fine" not in (notes(self.store, p) or {})]
         return [p for p in dict.fromkeys(out) if self.store.meta(f"pic-try:{p}") != GONE]
+
+    def stale(self, table: bool) -> list[str]:
+        """以前的模型读的，用新的再读一遍：先有时间表的（table），再别的。"""
+        got = {p: n for e in self.order() for p in of(e) if (n := notes(self.store, p)) and n.get("eye") != EYE and bool(n.get("rows")) == table}
+        return [p for p in got if self.store.meta(f"pic-try:{p}") != GONE]
 
     def shown(self, e: dict) -> list[str]:
         c = cover(e, self.store)
@@ -368,13 +408,20 @@ class Pics:
     def read(self, python: str, seconds: float) -> int:
         """把没读过的图读一遍。读图在单独的程序里做，不带任何密钥。"""
         stop, done = time.time() + seconds, 0
-        todo, fine = self.unread(), False
+        steps = iter([(self.unread, False, False), (self.rough, True, False), (lambda: self.stale(True), True, True), (lambda: self.stale(False), False, True)])  # 新图都读完了，再把有时间表的放大细读，最后重读旧的
+        todo, fine, again = [], False, False
+
+        def lost(p: str) -> None:
+            if again:  # 重读没读成，以前读的接着用
+                self.store.meta(f"pic:{p}", json.dumps({**notes(self.store, p), "eye": EYE}, ensure_ascii=False))
+            else:
+                self._missed(p)
         while time.time() < stop - (45 if fine else 8):
-            if not todo and not fine:
-                todo, fine = self.rough(), True  # 新图都读完了，再把有时间表的放大细读
-                continue
             if not todo:
-                break
+                if not (step := next(steps, None)):
+                    break
+                todo, fine, again = step[0](), *step[1:]
+                continue
             some, todo = todo[:1 if fine else 6], todo[1 if fine else 6:]
             with tempfile.TemporaryDirectory() as d:
                 box = Path(d)
@@ -382,7 +429,7 @@ class Pics:
                     got = dict(zip(some, pool.map(lambda p: self._get(p, "mw2000", box / f"{p}.jpg"), some)))
                 for p in some:
                     if got[p] is False:
-                        self._missed(p)
+                        lost(p)
                 left = {p for p in some if got[p]}
                 if not left:
                     if None in got.values():
@@ -398,21 +445,24 @@ class Pics:
                     log.warning("读图没跑起来：%s", type(ex).__name__)
                     return done
                 for p in left if fine else ():  # 细读只试一回，没读成就用原来的
-                    self.store.meta(f"pic:{p}", json.dumps({**(notes(self.store, p) or {"v": READER}), "fine": []}, ensure_ascii=False))
+                    self.store.meta(f"pic:{p}", json.dumps({**(had := notes(self.store, p) or {"v": READER}), "fine": had.get("fine") or [], "eye": EYE}, ensure_ascii=False))
                 for line in text.splitlines():
                     try:
                         x = json.loads(line)
                     except ValueError:
                         continue
-                    self.store.meta(f"pic:{x['pid']}", json.dumps({**digest(x["rows"], x["size"]), **({"fine": x["fine"]} if fine else {})}, ensure_ascii=False))
-                    if (big := box / f"{x['pid']}.webp").exists():
+                    new, had = digest(x["rows"], x["size"]), notes(self.store, x["pid"]) or {}
+                    big = box / f"{x['pid']}.webp"
+                    if new.get("rows") or not had.get("rows") and (big.exists() or not had):  # 以前读出过时间表，这回没读出来的，留着以前的
+                        self.store.meta(f"pic:{x['pid']}", json.dumps({**new, **({"fine": x["fine"]} if fine else {})}, ensure_ascii=False))
+                    if big.exists():
                         shutil.copyfile(big, self.large(x["pid"]))
                         done += 1
                     else:
-                        self._missed(x["pid"])
+                        lost(x["pid"])
                     left.discard(x["pid"])
                 for p in sorted(left)[:1 if code else None]:  # 按名字顺序读的，断在哪张就算哪张的
-                    self._missed(p)
+                    lost(p)
                 if code:
                     log.warning("读图出错：%s", why)
         return done
@@ -425,7 +475,7 @@ class Pics:
                 self.covers(min(25, seconds))
                 if py := ready(eye):
                     self.tints(py)
-                    if self.unread() or self.rough():
+                    if self.unread() or self.rough() or self.stale(True) or self.stale(False):
                         self.read(py, stop - time.time())
             except Exception as ex:
                 log.warning("图片这次没弄好：%s", type(ex).__name__)
@@ -437,19 +487,21 @@ class Pics:
 
     def dress(self, e: dict, events: list[dict], groups: list[str]) -> dict:
         """网页上这一场要用的：封面、有没有大图、时间表、最后一组几点下台。"""
+        said, e = e["lineup"], spelled(e, groups)
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
         c = c if c and (self.small(c).exists() or self.large(c).exists()) else None
-        acts, more = [r for t in tt for r in t["rows"] if not r.get("rest")], {}
+        acts, more = [r for t in tt for r in t["rows"] if not r.get("rest")], {"lineup": e["lineup"]} if e["lineup"] != said else {}
         if acts and (a := min(r["a"] for r in acts)) < 1440 and (not (s := e.get("start")) or a < int(s[:2]) * 60 + int(s[3:])):  # 没写几点开演，或者时间表上更早就有人上台
-            more = {"start": f"{a // 60:02d}:{a % 60:02d}"}
+            more["start"] = f"{a // 60:02d}:{a % 60:02d}"
             more.update({"open": None} if (e.get("open") or "") >= more["start"] else {})
         elif acts and (o := doors({**e, "open": None, "start": f"{a // 60:02d}:{a % 60:02d}"}, self.store))[1] and o[1] != e["start"]:
-            more = dict(zip(("open", "start"), o))  # 图上写的开演就是第一组上台的时间：帖子里写错了，听图的
+            more.update(zip(("open", "start"), o))  # 图上写的开演就是第一组上台的时间：帖子里写错了，听图的
         if not all((e | more).get(k) for k in ("open", "start")):
             o, s = doors(e | more, self.store)
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
-        if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
+        if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if told(n, groups) and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
+        halls(e, tt, self.store)
         tint = hues(self.store, c)[1] if c else []
         return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}
 

@@ -32,7 +32,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 :focus-visible{outline:3px solid var(--pinkt);outline-offset:2px}
 .chips{display:flex;gap:8px;overflow-x:auto;margin-inline:calc(-1*max(16px,env(safe-area-inset-left)));padding:14px max(16px,env(safe-area-inset-left)) 4px;scrollbar-width:none}
 .chips{gap:0;margin-left:-9px;padding:2px max(16px,env(safe-area-inset-left)) 0 0}.chips button{flex:none;background:none;padding:0 9px;font-size:14px;color:var(--soft)}.chips [aria-pressed=true]{color:var(--pinkt);font-weight:700}
-.cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 0 0}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--line);white-space:nowrap}#cityChips{grid-template-columns:repeat(6,1fr);gap:8px 6px}#mapPick{display:flex;max-width:480px;gap:6px}#mapPick button{flex:1 1 auto;padding:0 8px}#cityChips p{grid-column:1/-1;margin:6px 4px 0;font-size:14px;color:var(--soft)}#cityChips .l3{font-size:13px}#cityChips .l4{grid-column:span 2}#cityChips [data-cut]{color:var(--soft);border-style:dashed}#cityChips i{font-style:normal;margin-left:2px;color:var(--pinkt);font-weight:700}#cityChips .more{display:grid;place-items:center;color:var(--pinkt)}.more svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.more[aria-expanded=true] svg{transform:rotate(45deg)}.cities [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:700}
+.cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 0 0}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--line);white-space:nowrap}#cityChips{grid-template-columns:repeat(6,1fr);gap:8px 6px}#cityChips.few{grid-template-columns:repeat(5,1fr)}#mapPick{display:flex;max-width:480px;gap:6px}#mapPick button{flex:1 1 auto;padding:0 8px}#cityChips p{grid-column:1/-1;margin:6px 4px 0;font-size:14px;color:var(--soft)}#cityChips .l3{font-size:13px}#cityChips .l4{grid-column:span 2}#cityChips [data-cut]{color:var(--soft);border-style:dashed}#cityChips i{font-style:normal;margin-left:2px;color:var(--pinkt);font-weight:700}#cityChips .more{display:grid;place-items:center;color:var(--pinkt)}.more svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.more[aria-expanded=true] svg{transform:rotate(45deg)}.cities [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:700}
 .date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3;background:var(--bg)}.date small{font-size:17px;color:var(--soft)}
 .day{margin-bottom:18px}.day .date{font-size:27px;gap:9px;margin-top:6px}.day .date small{font:600 14px/1 ui-rounded,"PingFang SC","Noto Sans SC",sans-serif}.day .date .n{margin-left:auto;font-weight:400}
 .rod{--ink:#54284c;--on:#fff;display:flex;align-items:center;gap:12px;position:relative;min-height:99px;margin-bottom:10px;padding-right:4px;border-radius:49px;background:var(--t);color:var(--ink)}
@@ -112,7 +112,7 @@ nav [aria-current=page]{color:var(--pinkt);font-weight:700}
 .small .say{background:none;padding:0;margin:0;font-size:13px;line-height:1.45}.small .say:after{content:none}
 #toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:6}
 .empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
-@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}#cityChips{grid-template-columns:repeat(8,1fr);gap:8px}h1{font-size:54px}.say{font-size:16px}}
+@media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}#cityChips,#cityChips.few{grid-template-columns:repeat(8,1fr);gap:8px}h1{font-size:54px}.say{font-size:16px}}
 @media(max-width:699px){.small .say .one{display:block;margin:-9px 0;white-space:nowrap}}
 @media(min-width:900px){.wrap{max-width:972px}.g{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.g .fin{grid-column:1/-1}}
 main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16 48/.45);pointer-events:none}#zoom .dim{background:#1c0f26}.bye{pointer-events:none}
@@ -489,7 +489,7 @@ s.addEventListener('touchend',end);s.addEventListener('touchcancel',end)}
 // 常看的两个城市位置不动；新选的城市，换掉不是刚才在看的那个
 const put=(id,h)=>{const x=$(id);if(x.now!==h)x.innerHTML=x.now=h};  // 没变就不动它
 // 第一排：全国、北上广深、自己添加的城市和 ＋。点开 ＋ 选一个城市，就留在第一排并直接切换过去
-const BASE=['北京','上海','广州','深圳'],BIG='成都 重庆 杭州 南京 武汉 西安 天津 苏州 长沙 郑州 青岛 厦门 沈阳 昆明 合肥 宁波'.split(' ');
+const BASE=['北京','上海','广州'],BIG='深圳 成都 重庆 杭州 南京 武汉 西安 天津 苏州 长沙 郑州 青岛 厦门 沈阳 昆明 合肥 宁波'.split(' ');
 let wide=false;const mine=()=>[...new Set([...mem('mine'),city])].filter(c=>c&&!BASE.includes(c));
 function drawEvents(){
   const cn={};S.events.forEach(e=>e.city&&(cn[e.city]=(cn[e.city]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
@@ -497,6 +497,7 @@ function drawEvents(){
   put('stageChips',STAGES.map(([k,n])=>`<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${pool.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join(''));
   const own=mine(),l=n=>n>2?` class="l${Math.min(n,4)}"`:'',chip=c=>`<button data-city="${esc(c)}"${l(c.length)} aria-pressed="${city===c}">${esc(c||'全国')}</button>`;
   $('cityChips').hidden=!cs.length;
+  $('cityChips').classList.toggle('few',!own.length);
   put('cityChips',['',...BASE].map(chip).join('')+own.map(c=>wide?`<button data-cut="${esc(c)}"${l(c.length+1)} aria-label="移除${esc(c)}">${esc(c)}<i>×</i></button>`:chip(c)).join('')
     +`<button class="more" data-more aria-expanded="${wide}" aria-label="${wide?'收起':'添加城市'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button>`
     +(wide?'<p>添加城市</p>'+[...new Set([...cs,...BIG])].filter(c=>!BASE.includes(c)&&!own.includes(c)).map(chip).join(''):''));

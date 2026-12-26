@@ -239,6 +239,38 @@ class Cloud(unittest.TestCase):
         self.assertEqual(ask.call_count, 1)
         self.assertIn("/openApp?target=", e.ticket_link(ev))
 
+    def test_venue_spot_is_read_from_the_ticket_page(self):
+        page = ('<p>场地： <a href="/venue/1">广州 广州音乐唐人馆livehouse</a></p><p>地址：广州市荔湾区某某路1号 <span>查看地图</span></p>'
+                'site:{userType:3,name:"x",longitude:113.259313,latitude:23.094799,cityName:"广州"}')
+        lat, lng, *rest = sources.parse_showstart_spot(page)
+        self.assertEqual(rest, ["广州音乐唐人馆livehouse", "广州市荔湾区某某路1号", "广州"])
+        self.assertTrue(abs(lat - 23.0887) < 2e-4 and abs(lng - 113.2528) < 2e-4)  # 百度系换成国内通用的
+        self.assertEqual(sources.parse_showstart_spot("<p>场地： <a>广州 某处</a></p>site:{longitude:a,latitude:b}"), [])
+
+    def test_the_same_venue_shares_one_spot(self):
+        store = Store(":memory:")
+        for sid, spot in {"1": [23.0917, 113.2913, "MAO Livehouse广州中大店（二号馆）", "广州市海珠区新港西路82号中大门", "广州"],
+                          "2": [23.0887, 113.2528, "MAO Livehouse广州（太古仓店）", "广州市海珠区革新路124号", "广州"],
+                          "3": [31.2352, 121.4735, "聚一场", "上海市黄浦区南京西路2-68号", "上海"], "4": [31.2184, 121.4210, "聚一场", "上海市长宁区长宁路823号", "上海"], "5": []}.items():
+            store.meta(f"spot:{sid}", json.dumps(spot))
+        where = cloud.Places(store)
+        of = lambda venue, city="广州", url=None: where.of({"venue": venue, "city": city, "ticket_url": url, "sources": []})
+        self.assertEqual(of("随便", url="https://www.showstart.com/event/2")[:2], [23.0887, 113.2528])
+        self.assertEqual(of("中大Mao LiveHouse(1号馆)")[2], "MAO Livehouse广州中大店（二号馆）")
+        self.assertEqual(of("海珠区新港西路 82 号某层")[2:], ["", "广州市海珠区新港西路82号中大门"])
+        self.assertIsNone(of("MAO Livehouse"))  # 哪家店没写明
+        self.assertIsNone(of("聚一场", "上海"))  # 两家分店，分不清
+        self.assertIsNone(of("中大Mao LiveHouse", "上海"))
+        self.assertIsNone(of(None))
+
+    def test_spots_are_read_once(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        rows = [{"city": c, "date": "2026-12-26", "ticket_url": f"https://www.showstart.com/event/{i}", "sources": []} for i, c in ((7, "上海"), (8, "广州"), (8, "广州"))]
+        with mock.patch.object(e.store, "events", return_value=rows), mock.patch.object(sources, "showstart_spot", return_value=[]) as ask, mock.patch.object(e, "_sleep"):
+            e.locate()
+            e.locate()
+        self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7"])
+
     def test_direct_link_is_the_same_as_the_official_button(self):
         reply = {"res": {"links": [{"targetLink": "https://4v0q.t4m.cn/51299750164820189184"}], "download": "https://itunes.apple.com/cn/app/id923912459?mt=8", "iosScheme": "ssdk12de8ed9d7f0e"}}
         with mock.patch.object(sources, "http", return_value=(None, json.dumps(reply).encode())):

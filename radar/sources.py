@@ -5,6 +5,7 @@ import datetime as dt
 import gzip
 import html as html_lib
 import json
+import math
 import re
 import subprocess
 import time
@@ -312,6 +313,29 @@ def parse_showstart_hosts(html: str) -> list[str]:
     _, _, tail = html.partition("演出主办方</div>")
     return list(dict.fromkeys(html_lib.unescape(n).strip() for n in re.findall(
         r'href="/host/\d+"(?:(?!href=).)*?<div class="name"[^>]*>([^<]+)</div>', tail, re.S)))
+
+
+def gcj(lat: float, lng: float) -> tuple[float, float]:
+    """百度系坐标换成高德、腾讯、苹果在国内用的坐标。"""
+    x, y = lng - 0.0065, lat - 0.006
+    r, a = math.hypot(x, y) - 0.00002 * math.sin(y * math.pi * 3000 / 180), math.atan2(y, x) - 0.000003 * math.cos(x * math.pi * 3000 / 180)
+    return round(r * math.sin(a), 6), round(r * math.cos(a), 6)
+
+
+def parse_showstart_spot(html: str) -> list:
+    """场次页写明的场地：[纬度, 经度, 场地名, 详细地址, 城市]。没有坐标的返回空的。"""
+    at = re.search(r"site:\{.{0,900}?longitude:(\d+\.\d+),latitude:(\d+\.\d+)", html, re.S)
+    name, addr = (re.search(rf"{k}：\s*(?:<a[^>]*>)?([^<]+)", html) for k in ("场地", "地址"))
+    if not at or not name or not (73 < float(at[1]) < 136 and 17 < float(at[2]) < 54):
+        return []
+    clean = lambda m: re.sub(r"\s+", " ", html_lib.unescape(m[1])).strip() if m else ""
+    city, _, hall = clean(name).partition(" ")
+    return [*gcj(float(at[2]), float(at[1])), hall or city, clean(addr), city]
+
+
+def showstart_spot(sid: str) -> list:
+    r, body = http(f"https://www.showstart.com/event/{sid}", {"User-Agent": UA_DESKTOP})
+    return parse_showstart_spot(decode(r, body))
 
 
 def showstart_hosts(url: str) -> list[str]:

@@ -16,13 +16,14 @@ import tempfile
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.request
 from collections import Counter
 from pathlib import Path
 
 from . import sources
 from .engine import DEFAULTS, Engine, add_builtin_accounts
-from .parser import is_band_account, is_other, norm_name
+from .parser import CITIES, is_band_account, is_other, norm_name
 from .pics import Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
@@ -281,6 +282,16 @@ class CloudEngine(Engine):
                 self.no_app = True  # 这次运行先用官方的打开页，下次再取
                 log.warning("App 直达链接获取失败：%s", type(e).__name__)
 
+    def locate(self, seconds: float = 40) -> None:
+        """场地在哪：秀动每一场的页面都写着坐标和门牌，读一次就记住。常去的城市、日子近的先读。"""
+        stop, mine = time.time() + seconds, set(self.cfg["push"]["cities"])
+        todo = [s for e in sorted(self.store.events(), key=lambda e: (e.get("city") not in mine, e["date"])) if (s := sources.showstart_id(e)) and self.store.meta(f"spot:{s}") is None]
+        for sid in dict.fromkeys(todo):
+            if time.time() > stop:
+                break
+            self.store.meta(f"spot:{sid}", json.dumps(sources.showstart_spot(sid), ensure_ascii=False))
+            self._sleep(1)
+
     def flush(self) -> None:
         """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
         self.settle()
@@ -459,6 +470,7 @@ class CloudEngine(Engine):
             for w in self.cfg["showstart"]["keywords"]:  # 不拿关注的团体去搜：搜索词会留在公开的存档里
                 self._side(f"秀动·{w}", lambda w=w: self._poll_showstart(w))
                 self._sleep(5)
+        self._guard("秀动·场地", self.locate)
         if self.due("approvals", self.cfg["approvals"]["interval"]):
             self.last["approvals"] = time.time()
             for src in self.cfg["approvals"]["sources"]:
@@ -484,11 +496,44 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         if not engine.used and shelf.unread() and (py := ready(eye)):
             shelf.read(py, 25)
             shelf.covers(10)
+        if (eye / "bin").exists():
+            shelf.tints(str(eye / "bin" / "python"))
         shelf.tidy()
         if left := len(shelf.unread()):
             log.info("待识别图片 %d 张", left)
     except Exception as ex:
         log.warning("图片处理失败：%s", engine.scrub(f"{type(ex).__name__} {ex}"))
+
+
+class Places:
+    """每一场在地图上的哪个点：[纬度, 经度, 场地名, 详细地址]。没有秀动页面的，借用同一家场地的。"""
+
+    def __init__(self, store):
+        self.own = {k.partition(":")[2]: v for k in store.meta_keys("spot:") if (v := json.loads(store.meta(k)))}
+        self.known = [(v, set(self.key(v[2])), set(self.road(v[3]))) for v in self.own.values()]
+
+    @staticmethod
+    def key(v: str | None) -> list[str]:
+        """「中大Mao LiveHouse(1号馆)」和「MAO Livehouse广州中大店（二号馆）」都是 {中大, mao}。"""
+        v = re.sub(r"live\s*house|(?<![a-z])live(?![a-z])", " ", unicodedata.normalize("NFKC", v or "").lower())
+        v = re.sub("|".join(CITIES) + r"|音乐|[一二三四五六七八九十\d]号|[一二三四五六七八九十](?=店|馆)|[南北]馆|场?馆|店", " ", v)
+        return [norm_name(x) for x in re.findall(r"[a-z\d]+|[\u4e00-\u9fff]+", v)]
+
+    @staticmethod
+    def road(v: str | None) -> list[str]:
+        return [m[1][-3:] + m[2] for m in re.finditer(r"([\u4e00-\u9fff]+?(?:路|街|道|巷))\s*(\d+(?:-\d+)?)\s*号", unicodedata.normalize("NFKC", v or ""))]
+
+    def of(self, e: dict) -> list | None:
+        if v := self.own.get(sources.showstart_id(e) or ""):
+            return v[:4]
+        if not e.get("venue") or not e.get("city"):
+            return None
+        name, road = set(self.key(e["venue"])), set(self.road(e["venue"]))
+        for same in (lambda k, r: bool(road & r), lambda k, r: len("".join(name)) > 1 and name == k):
+            hits = [v for v, k, r in self.known if v[4] == e["city"] and same(k, r)]
+            if hits and all(abs(v[0] - hits[0][0]) + abs(v[1] - hits[0][1]) < .004 for v in hits):  # 几个点离得远，说明是同名的分店，分不清就不猜
+                return [*hits[0][:2], *(("", hits[0][3]) if road else hits[0][2:4])]
+        return None
 
 
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None) -> tuple[str, str]:
@@ -511,7 +556,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         at = [c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))]
         return None if e.get("city") or not at else next((c for c in at if c in cities), at[0])
     rows, groups = engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names()) if shelf else []
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, **(shelf.dress(e, rows, groups) if shelf else {}),
+    where = Places(engine.store)
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k != "pics"} for s in e["sources"]], "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     events = [e for e in events if e["date"] >= at[:10] or running(e, now())]
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", [])))} if shelf else ():

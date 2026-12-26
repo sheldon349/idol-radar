@@ -172,6 +172,20 @@ class Shelf(unittest.TestCase):
         self.assertEqual((self.shelf.covers(), self.shelf.covers()), (1, 0))
         self.assertEqual(self.got, [f"https://wx1.sinaimg.cn/orj360/{self.a}.jpg"])
 
+    def test_the_bar_takes_its_colour_from_the_poster(self):
+        self.says(self.a, "2026.12.26")
+        self.shelf.covers()
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append((cmd[-1], set(kw["env"])))
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"pid": self.a, "tint": ["#ffb0a0"]}), stderr="")
+        with mock.patch.object(pics.subprocess, "run", side_effect=run):
+            self.shelf.tints("py")
+            self.shelf.tints("py")
+        self.assertEqual(seen, [(self.a, {"PATH", "HOME", "PYTHONIOENCODING"})])
+        self.assertEqual(self.shelf.dress(self.events[0], self.events, [])["tint"], ["#ffb0a0"])
+
     def test_dress_and_tidy(self):
         self.says(self.a, "2026.12.26")
         self.shelf.covers()

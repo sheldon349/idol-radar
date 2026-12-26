@@ -1063,7 +1063,7 @@ def idol_score(text: str, names: list[str], known_groups: set[str], organizers: 
 
 # ---------------------------------------------------------------- 判重
 
-_VARIANTS = str.maketrans("則雲軌跡時夢電極緋戀無響綺華樂團閃愛願實蘭羅聲島見異龍藍銀風葉靈絆", "则云轨迹时梦电极绯恋无响绮华乐团闪爱愿实兰罗声岛见异龙蓝银风叶灵绊")
+_VARIANTS = str.maketrans("則雲軌跡時夢電極緋戀無響綺華樂團閃愛願實蘭羅聲島見異龍藍銀風葉靈絆發場號館", "则云轨迹时梦电极绯恋无响绮华乐团闪爱愿实兰罗声岛见异龙蓝银风叶灵绊发场号馆")
 
 
 def norm_name(s: str) -> str:

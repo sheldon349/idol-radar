@@ -210,6 +210,23 @@ class Pics:
         with ThreadPoolExecutor(4) as pool:
             return sum(pool.map(one, todo))
 
+    def tints(self, python: str) -> None:
+        """每张封面取一次主色，网页上那一场的时间条就用它。"""
+        todo = list(dict.fromkeys(p for e in self.order() if (p := cover(e, self.store)) and self.small(p).exists() and self.store.meta(f"pic-tint:{p}") is None))
+        for some in (todo[i:i + 60] for i in range(0, len(todo), 60)):
+            try:
+                r = subprocess.run([python, "-I", str(Path(__file__).with_name("tint.py")), str(self.dir.resolve()), *some], capture_output=True, text=True, encoding="utf-8",
+                                   timeout=40, env={"PATH": os.environ.get("PATH", ""), "HOME": tempfile.gettempdir(), "PYTHONIOENCODING": "utf-8"})
+            except (OSError, subprocess.SubprocessError) as ex:
+                log.warning("取色没跑起来：%s", type(ex).__name__)
+                return
+            got = {x["pid"]: x["tint"] for x in map(json.loads, r.stdout.splitlines())}
+            if not got:
+                log.warning("取色出错：%s", (r.stderr.strip().splitlines() or ["?"])[-1][:200])
+                return
+            for p in some:
+                self.store.meta(f"pic-tint:{p}", json.dumps(got.get(p, [])))
+
     def unread(self) -> list[str]:
         """还没读过的图，和要放大看却还没有大图的。"""
         out, old = [], []
@@ -275,8 +292,10 @@ class Pics:
             stop = time.time() + seconds
             try:
                 self.covers(min(25, seconds))
-                if self.unread() and (py := ready(eye)):
-                    self.read(py, stop - time.time())
+                if py := ready(eye):
+                    self.tints(py)
+                    if self.unread():
+                        self.read(py, stop - time.time())
             except Exception as ex:
                 log.warning("图片这次没弄好：%s", type(ex).__name__)
         self.side = threading.Thread(target=run, daemon=True)
@@ -295,7 +314,8 @@ class Pics:
             more.update({"open": None} if (e.get("open") or "") >= more["start"] else {})
         if new := [n for n in dict.fromkeys(r["n"] for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
-        return {**more, **({"pic": c} if c else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **({"last": z} if (z := last(tt)) else {})}
+        tint = json.loads(self.store.meta(f"pic-tint:{c}") or "[]") if c else []
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **({"last": z} if (z := last(tt)) else {})}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""

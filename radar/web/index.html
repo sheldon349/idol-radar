@@ -85,7 +85,7 @@ a{color:var(--pinkt);overflow-wrap:anywhere}
 .tr{position:relative;height:14px;border-radius:7px;background:var(--card)}.tr i{position:absolute;inset-block:0;border-radius:7px;background:var(--c)}
 .mv{position:relative;isolation:isolate;background:none;box-shadow:none}.mv .wr{position:relative}.bed{position:absolute;top:0;left:0;right:0;z-index:-1;border-radius:22px;overflow:clip;box-shadow:0 3px 0 var(--line)}.bed b{position:absolute;inset:0;border-radius:22px;background:var(--card)}
 .fan{position:relative;isolation:isolate;background:none;overflow:clip;margin:-400px -20px 8px;padding:400px 24px 10px;pointer-events:none}.fan>*{pointer-events:auto}.fan .ln{pointer-events:none}.bed.in{top:400px;left:20px;right:20px;box-shadow:none}.bed.in b{border-radius:0 0 18px 18px;background:var(--fill)}
-.fan .ph{overflow:visible}.fan .ph img{border-radius:8px}.rim{position:absolute;inset:0;border-radius:8px;z-index:-1;box-shadow:0 0 0 1.5px #fff,0 2px 7px rgb(74 37 69/.35)}.fan .tr{background:none}.fan .tr i{overflow:clip;background:none;border-radius:8.5px;margin:-1.5px}.tr :is(b,s,u){position:absolute;inset:0;border-radius:7px}.tr>b,.tr s{background:var(--card)}.tr s{border-radius:8.5px}.tr u{inset:1.5px;background:var(--c)}
+.fan .ph{overflow:visible}.fan .ph img{border-radius:8px}.rim{position:absolute;inset:0;border-radius:8px;z-index:-1;box-shadow:0 0 0 1.5px #fff,0 2px 7px rgb(74 37 69/.35)}.fan .tr{background:none}.fan .tr i{overflow:clip;background:none;border-radius:8.5px;margin:-1.5px}.tr :is(b,s,u){position:absolute;inset:0;border-radius:7px}.tr>b{background:var(--card)}.tr s{border:1.5px solid var(--card);border-radius:8.5px}.tr u{inset:1.5px;background:var(--c)}
 .ghosts{position:absolute;left:0;right:0;border-radius:18px;overflow:clip}.ghost{margin:0}.ghost .pt{position:static}
 .ln.off{opacity:.55}.ln.off p{text-decoration:line-through}
 #sheet{position:fixed;inset:0;z-index:5;display:grid;align-items:end;justify-items:center;padding:40px 10px calc(10px + env(safe-area-inset-bottom))}
@@ -300,8 +300,11 @@ const hm=x=>`${(x/60|0)%24}:${String(x%60).padStart(2,'0')}`,till=x=>(x>1440?'�
 const hostOf=e=>(e.sources.find(s=>s.kind==='主催')||e.sources.find(s=>s.kind==='团体')||{author:e.title}).author;
 // 日历：点哪天，那一周下面就展开当天的节目单。节目单横着是钟点，一场一行，从开演画到散场
 let day='';
+const lined=l=>l.map(e=>[e,...span(e)]).sort((x,y)=>x[1]-y[1]||y[2]-x[2]);
+// 看所有城市时按城市分开，场次多的城市在前
+const towns=all=>{const c={};all.forEach(x=>(c[city?'':townOf(x[0])||'']??=[]).push(x));return Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>[k,c[k]])};
 function program(d,l,col){
-  const all=l.map(e=>[e,...span(e)]).sort((x,y)=>x[1]-y[1]||y[2]-x[2]),end=Math.max(...all.map(x=>x[2]));
+  const all=lined(l),end=Math.max(...all.map(x=>x[2]));
   let lo=Math.floor(all[0][1]/120)*120,hi=Math.max(lo+720,Math.ceil(end/120)*120);if(hi>1440&&end<=1440){hi=1440;lo=Math.min(lo,720)}
   const px=m=>(m/(hi-lo)*100).toFixed(2)+'%',hs=[];for(let h=lo;h<=hi;h+=120)hs.push(h);
   // 时间条用海报的主色；跟同时在演的那几场太像，就换成海报的第二种颜色
@@ -309,49 +312,51 @@ function program(d,l,col){
   all.forEach(([e,a],i)=>{const c=e.tint||[hue(hostOf(e))],by=all.slice(0,i).filter(x=>x[2]>a).map(x=>tone.get(x[0]));tone.set(e,c.find(k=>!by.some(b=>like(b,k)))||c[0])});
   const line=([e,a,z,said])=>{const bad=BAD[e.status];
     return `<button class="ln ${e.status==='cancelled'?'off':''}" data-pick="${e.id}">${ph(e)}<div><p><small>${hm(a)}${said?' – '+till(z):''}${bad?' '+bad:''}</small>${esc(full(e))}${e.starred?'<svg role="img" aria-label="已收藏"><use href="#heart"/></svg>':''}</p><div class="tr"><i style="left:${px(a-lo)};width:${px(z-a)};--c:${blend(tone.get(e),[255,255,255],.68)}"></i></div></div></button>`};
-  const c={};all.forEach(x=>(c[city?'':townOf(x[0])||'']??=[]).push(x));
   return `<div class="pg ${col?col>5?'r':'':'l'}" data-on="${d}"><div class="pt"><h2 class="date">${dayName(d)}</h2><div class="hr" aria-hidden="true">${hs.map(h=>`<i style="left:${px(h-lo)}">${h/60%24}点</i>`).join('')}</div></div>
-  <div>${Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>(city?'':`<h3>${esc(k||'其他')}</h3>`)+c[k].map(line).join('')).join('')}</div></div>`}
+  <div>${towns(all).map(([k,l])=>(city?'':`<h3>${esc(k||'其他')}</h3>`)+l.map(line).join('')).join('')}</div></div>`}
 const warm=new Set();
 function weeks(by){
   const mon=t=>t-(new Date(t).getUTCDay()+6)%7*DAY,ds=Object.keys(by).sort(),now=today();if(!ds.length)return '';
   const from=mon(Math.min(now,utc(ds[0]))),to=mon(utc(ds[ds.length-1]))+6*DAY,rows=[];
   const cell=t=>{const d=iso(t),l=by[d],[m,n]=md(t),no=`<b>${n===1||t===from?`<i>${m}.</i>`:''}${n}</b>`,k=`dd ${t===now?'now':''} ${t<now?'gone':''}`;if(!l)return `<div class="${k} no">${no}</div>`;
-    const top=l.find(e=>e.starred&&e.pic)||l.find(e=>e.pic)||l[0];
+    const top=l.find(e=>e.starred&&e.pic)||[...city?[]:towns(lined(l))[0][1].map(x=>x[0]),...l].find(e=>e.pic)||l[0];
     return `<button class="${k}" data-day="${d}" aria-expanded="${d===day}" aria-label="${esc(dayName(d).replace(/<.*?>/g,' '))} ${l.length} 场">${no}${ph(top,l.length>1?`<em>${l.length}</em>`:'')}</button>`};
   for(let w=from;w<=to;w+=7*DAY){const col=day&&by[day]?(utc(day)-w)/DAY:-1;rows.push(`<div class="wr">${[0,1,2,3,4,5,6].map(i=>cell(w+i*DAY)).join('')}${col>=0&&col<7?program(day,by[day],col):''}</div>`)}
   const [m,a]=md(from),[m2,b]=md(to);setTimeout(()=>{for(const e of ds.flatMap(d=>by[d]).filter(e=>e.pic&&!warm.has(e.pic)).slice(0,12)){warm.add(e.pic);new Image().src=`p/${e.pic}.jpg`}},400);  // 近几天的海报先取好，点开就有
   return `<h2 class="date" style="position:static">${m}月${a}日到${m2===m?'':m2+'月'}${b}日</h2><div class="cal"><div class="wd" aria-hidden="true">${[...'一二三四五六日'].map(x=>`<span>${x}</span>`).join('')}</div>${rows.join('')}</div>`}
 // 点开一天：海报从那一格滑出来叠成一摞，时间条从早扫到晚，再一起展开；换一天、收起也接着动
+// 看所有城市时，叠起来再展开的只有第一个城市，其余的等它展开了再淡入
 // 先一步排好最终的样子、滚到最终的位置，再用平移从旧样子走过来。iPhone 的滚动只有整数像素，途中不滚动才不会抖
 // slow：一上来就快，越靠近终点越慢，稳稳停住
 const slow=(x,k=4)=>x<=0?0:x>=1?1:1-(1-x)**k,spring=(t,w)=>t<=0?0:1-(1+w*t)*Math.exp(-w*t),mix=(a,b,k)=>a+(b-a)*k,ramp=(a,b,t)=>{t=Math.max(0,Math.min(1,(t-a)/(b-a)));return t*t*(3-2*t)};
 let fan;
 function turn(d){
   const cell=k=>document.querySelector(`[data-day="${k}"]`),R=x=>x.getBoundingClientRect(),old=document.querySelector('.pg:not(.ghost)')||document.querySelector('.pg');
-  const y0=R(cell(d)).top,h0=old?fan?fan.h():R(old).height:0;fan?.();settle();
-  let ghost=old&&old.cloneNode(true);day=day===d?'':d;drawEvents();
+  const y0=R(cell(d)).top,seen=innerHeight+40,h0=old?Math.min(fan?fan.h():R(old).height,Math.max(0,seen-R(old).top)):0;fan?.();settle();  // 高度只算到屏幕底，场次再多也不会一下冲下去
+  let ghost=old&&old.cloneNode(true);const had=new Map([...document.querySelectorAll('.dd img')].map(x=>[x.src,x]));day=day===d?'':d;drawEvents();
+  for(const x of document.querySelectorAll('.dd img')){const y=had.get(x.src);if(y&&!y.isConnected){y.decoding='sync';x.replaceWith(y)}}  // 格子里的海报原样搬过来，点下去不会闪
   const b=cell(d),p=document.querySelector('.pg'),H=p?R(p).height:0,gap=p?R(p).top-R(b).top:0,nav=R(document.querySelector('nav')).top,doc=scrollY+R(b).top,max=document.documentElement.scrollHeight-innerHeight;
   const cal=b.closest('.cal'),wd=cal.querySelector('.wd'),stick=x=>parseFloat(getComputedStyle(x).top)||0,lid=stick(wd)+wd.offsetHeight+8;
   // 面板高 h 时，点的那一格该停在屏幕哪里：能不动就不动，露不全才往上带
   const aim=h=>doc-Math.max(0,Math.min(max,doc-y0+Math.max(0,Math.min(h&&gap+h+12+y0-nav,y0-lid))));b.focus({preventScroll:true});
   scrollTo(0,Math.round(doc-aim(H)));if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
-  const y1=R(b).top,W=[...cal.querySelectorAll('.wr')],row=ghost&&cell(ghost.dataset.on)?.closest('.wr'),iB=W.indexOf(b.closest('.wr')),same=p&&row===W[iB],from=same?h0:0;if(same||!row)ghost=null;
-  const iG=ghost?W.indexOf(row):W.length,iP=p?iB:W.length,extra=[],add=(x,cls,tag='i')=>{const i=document.createElement(tag);i.className=cls;extra.push(i);x.prepend(i);return i};
-  const kept=[],rows=[],heads=[],keep=x=>(kept.push([x,x.style.cssText]),x);let n=1,low=H,box;
+  const y1=R(b).top,edge=seen-Math.min(y0,y1)-gap,tall=Math.min(H,edge),W=[...cal.querySelectorAll('.wr')],row=ghost&&cell(ghost.dataset.on)?.closest('.wr'),iB=W.indexOf(b.closest('.wr')),same=p&&row===W[iB],from=same?h0:0,past=same?ghost:null;if(same||!row)ghost=null;
+  const iG=ghost?W.indexOf(row):W.length,iP=p?iB:W.length,extra=[],rest=[],sum=[],add=(x,cls,tag='i')=>{const i=document.createElement(tag);i.className=cls;extra.push(i);x.prepend(i);return i};
+  const kept=[],rows=[],heads=[],keep=x=>(kept.push([x,x.style.cssText]),x);let n=1,low=tall,shove=0,first=1,box;
   const page=[...document.querySelectorAll('header,main')].map(keep),calH=R(cal).height,wdAt=R(wd).top,calAt=R(cal).top,pt=p&&keep(p.querySelector('.pt')),ptAt=p&&R(pt).top,pAt=p&&R(p).top,held=stick(wd),held2=p&&stick(pt);keep(wd);W.forEach(keep);
-  if(p){keep(p);box=keep(p.lastElementChild);const K=[...box.children],pr=R(p),top=R(box).top-pr.top;let y=0,g;
+  if(p){keep(p);box=keep(p.lastElementChild);const K=[...box.children],pr=R(p),top=R(box).top-pr.top,off=x=>{x.style.visibility='hidden'},next=K.findIndex((x,i)=>i&&x.tagName==='H3'),cut=next>2?next:K.length;let y=0,g;
     const size=K.map((x,i)=>(K[i+1]?R(K[i+1]).top:R(box).bottom)-R(x).top);
-    K.forEach((x,i)=>{const at=R(x).top-pr.top-top;
+    K.forEach((x,i)=>{const at=R(x).top-pr.top-top;if(i>=cut){keep(x);return at+top<edge?rest.push(x):off(x)}
       if(x.tagName==='H3'){heads.push([keep(x),y-at,Math.min(y,at)+top]);y+=size[i];g=null;return}
       const [ph,tx,tr]=['.ph','p','.tr'].map(q=>keep(x.querySelector(q))),bar=keep(tr.firstChild),o=R(ph),me=R(x).top,r={x:keep(x),ph,tx,tr,bar,W:bar.offsetWidth,L:bar.offsetLeft,at,w:o.width,p:o.top-me,t:R(tr).top-me,X:o.left-pr.left+o.width/2,Y:o.top-pr.top+o.height/2};
       if(!g){g=r;g.y=y;g.n=0;y+=size[i]}
       r.g=g;r.j=g.n++;n=Math.max(n,g.n);r.dy=g.y+g.p-at-r.p;r.dt=g.y+g.t-at-r.t;rows.push(r)});
-    if(n>1)low=Math.max(H-R(box).height+y,Math.min(from,H));
+    if(rest.length)shove=y+top+pr.top-R(K[cut]).top;
+    if(n>1)low=Math.min(tall,H-R(box).height+y);
     // 从格子里滑出来的那一摞：格子上的那张放最上面，其余的往左右两边错开
-    const c=b.querySelector('.ph'),src=c.querySelector('img')?.src,hit=rows.find(r=>src&&r.ph.querySelector('img')?.src===src)||rows[0],G=rows.filter(r=>r.g===hit.g),k=G.indexOf(hit),c0=R(c);hit.g.one=true;
+    const c=b.querySelector('.ph'),src=c.querySelector('img')?.src,own=rows.find(r=>src&&r.ph.querySelector('img')?.src===src),hit=own||rows[0],G=rows.filter(r=>r.g===hit.g),k=G.indexOf(hit),c0=R(c);hit.g.one=true;
+    first=own?1:0;if(own){own.lead=true;const v=own.ph.querySelector('img');v.loading='eager';v.decoding='sync';keep(own.ph).style.background='none';keep(own.ph.querySelector('svg')).style.visibility='hidden'}  // 起飞的那张和格子里是同一张，解码前先透明
     G.forEach((r,i)=>r.k=i===k?0:i<k?i+1:i);
-    const edge=innerHeight-Math.min(y0,y1)-gap+40,off=x=>{x.style.visibility='hidden'};
     rows.forEach(r=>{r.k??=r.j;const m=Math.min(2,Math.ceil(r.k/2))*(r.k%2?-1:1);
       r.to=[r.X,r.Y,1,0];r.pile=[r.X+m*.07*r.w,r.Y+r.dy+Math.abs(m)*.02*r.w,1,m*5];r.from=r.g.one?[c0.left-pr.left+c0.width/2,c0.top-pr.top+c0.height/2,c0.width/r.w,0]:r.pile;
       // 只动看得见的：展开后在屏幕里的整行都动，只在叠着时露面的动海报和时间条，其余的先收起
@@ -359,26 +364,30 @@ function turn(d){
       r.see=r.end||r.k<(r.g.one?5:3);r.say=r.end||r.g.n<2;if(!r.say)off(r.tx);if(!r.see)off(r.ph);
       r.ph.style.zIndex=50-r.k;r.tr.style.zIndex=1+rows.filter(q=>q.W>r.W).length;if(r.g.n>1&&r.see)r.rim=add(r.ph,'rim');
       const u=document.createElement('u');r.in=document.createElement('b');r.in.append(u);if(r.g.n>1)r.in.prepend(r.edge=document.createElement('s'));extra.push(r.in);r.bar.append(r.in);r.bar.style.width=r.W+3+'px';if(r.end||!r.j)r.lane=add(r.tr,'','b')});
+    // 叠着的时候先写这一摞共有几场，展开了再换成各场的名字
+    if(n>1){const t=rows[0].tx,s=t.cloneNode();keep(t.parentNode).style.position='relative';s.style.cssText='position:absolute;inset:0 0 auto';s.innerHTML=`<small>${t.textContent.match(/\d+:\d+/)} 起</small>共 ${n} 场演出`;t.before(s);extra.push(s);sum.push(s)}
     heads.splice(0,99,...heads.filter(([x,,y])=>y<edge||off(x)));p.classList.add('fan')}
-  if(ghost){const w=document.createElement('div');w.className='ghosts';ghost.className+=' ghost';w.style.top=row.clientHeight+'px';w.inert=true;w.append(ghost);row.append(w);extra.push(w)}
-  cal.classList.add('mv');const base=calH+(ghost?h0+8:0),under=add(cal,'bed'),card=add(under,'','b'),panel=p&&add(p,'bed in'),fill=p&&add(panel,'','b'),yc=aim(low),go=.84,T=n>1?go+1.05:p?1.05:.62,lane=[Math.min(...rows.map(r=>r.L)),Math.max(...rows.map(r=>r.L+r.W))];
-  under.style.height=base+'px';if(p){panel.style.height=H+'px';panel.style.borderRadius=getComputedStyle(pt).borderRadius}
+  // 上一天的那份：换到别的一周，留在原处往上收；同一周里换，在原处很快淡出
+  if(ghost||past){const g=ghost||past,w=document.createElement('div');w.className='ghosts';g.className+=' ghost';if(past){g.style.background='none';g.querySelector('.pt').style.visibility='hidden'}w.style.top=(past?pAt-R(row).top:row.clientHeight)+'px';w.inert=true;w.append(g);row.append(w);extra.push(w)}
+  cal.classList.add('mv');const base=calH+Math.max(ghost?h0+8:0,from-H,0),deep=Math.max(H,from),under=add(cal,'bed'),card=add(under,'','b'),panel=p&&add(p,'bed in'),fill=p&&add(panel,'','b'),yc=aim(low),go=.84,T=n>1?go+1.05:p?1.05:.62,lane=[Math.min(...rows.map(r=>r.L)),Math.max(...rows.map(r=>r.L+r.W))];
+  under.style.height=base+'px';if(p){panel.style.height=deep+'px';panel.style.borderRadius=getComputedStyle(pt).borderRadius}
   // 每一刻的位置先算好，再整段交给系统播放。只用位移和透明度，场次再多、页面再忙也不掉帧
   // 要露出一截的（面板、时间条）套两层：外层移走，里层移回来，看上去就是边缘在走
   const tape=new Map(),note=(x,k,v)=>{const m=tape.get(x)||tape.set(x,{}).get(x);(m[k]??=[]).push(v)},mv=(x,X,Y,deg=0,z=1)=>note(x,'transform',[X,Y,deg,z]),op=(x,v)=>note(x,'opacity',[v]);
-  const high=t=>p?mix(mix(from,low,slow(t/.62)),H,n>1?slow((t-go)/1.05):slow(t/.62)):0;
+  const high=t=>!p?0:t>=T?H:mix(mix(from,low,slow(t/.62)),tall,n>1?slow((t-go)/1.05):slow(t/.62));
   const frame=t=>{const a=slow(t/.62),q=n>1?slow((t-go)/1.05):a,e=n>1?slow((t-go)/.6):a,sweep=mix(lane[0],lane[1],slow((t-.1)/.95,3));
     // h：面板露出多高；g：上一天的面板还占多高；cut：下面几周要往上收多少；s：整页离最终位置还差多少
     const h=high(t),g=ghost?(h0+8)*(1-a):0,cut=p?H+8-h-8*Math.min(1,h/60):0,own=iB>iG?g:0,s=(n>1?mix(mix(y0,yc,a),y1,q):mix(y0,y1,a))-y1-own,lift=H-h;
     for(const x of page)mv(x,0,s);W.forEach((x,i)=>mv(x,0,(i>iG?g:0)-(i>iP?cut:0)));mv(under,0,calH+g-cut-base);mv(card,0,base-calH-g+cut);mv(wd,0,Math.max(calAt+s,held)-wdAt-s);
-    if(p){mv(p,0,-lift);mv(panel,0,lift);mv(fill,0,-lift);mv(box,0,lift);mv(pt,0,Math.max(pAt+own+s,held2)-ptAt-own-s+lift);op(pt,same?1:a);
-      for(const [x,dy] of heads){mv(x,0,dy*(1-q));op(x,a)}
+    if(p){mv(p,0,-lift);mv(panel,0,lift);mv(fill,0,h-deep);mv(box,0,lift);mv(pt,0,Math.max(pAt+own+s,held2)-ptAt-own-s+lift);op(pt,same?1:a);
+      for(const [x,dy] of heads){mv(x,0,dy*(1-q));op(x,a)}for(const x of rest){mv(x,0,shove*(1-q));op(x,ramp(.3,.75,q))}for(const x of sum)op(x,ramp(.3,.5,t)*(1-ramp(.1,.45,q)));
       for(const r of rows){if(r.far)continue;
         const many=r.g.n>1,open=many?spring(t-.05,11):0,[X,Y,z,deg]=r.to.map((v,i)=>mix(mix(r.from[i],i<3?r.pile[i]:r.pile[i]*open,i<3||!r.g.one?a:1),v,i===1?q:e)),w=Math.max(0,Math.min(1,(sweep-r.L)/r.W)),dt=r.dt*(1-q);
-        if(r.see){mv(r.ph,X-r.X,Y-r.Y,deg,z);op(r.ph,r.g.one?1:a);if(r.rim&&(r.end||r.g.one))op(r.rim,a*(1-e))}
+        if(r.see){mv(r.ph,X-r.X,Y-r.Y,deg,z);op(r.ph,!r.g.one?a:r.k||!first?ramp(0,.3,a):1);if(r.rim)op(r.rim,a*(1-ramp(.72,.97,q)))}
         mv(r.tr,0,dt);if(r.lane)op(r.lane,r.j?q:a);mv(r.bar,(w-1)*(r.W+3),0);mv(r.in,(1-w)*(r.W+3),0);if(r.end&&many){op(r.bar,mix(.86,1,q));op(r.edge,1-q)}
-        if(r.say){mv(r.tx,0,dt);op(r.tx,many?ramp(.86,.995,q):ramp(.4,.95,a))}}}
-    if(ghost){mv(ghost.parentNode,0,-h0*a);mv(ghost,0,h0*a);op(ghost.parentNode,1-a)}};
+        if(r.say){mv(r.tx,0,dt);op(r.tx,many?r.j?ramp(.86,.995,q):ramp(.4,.8,q):ramp(.4,.95,a))}}}
+    if(past){const up=past.offsetHeight-Math.min(h,past.offsetHeight);mv(past.parentNode,0,-up);mv(past,0,up);op(past.parentNode,1-ramp(0,.2,t))}
+    if(ghost){const up=ghost.offsetHeight-h0*(1-a);mv(ghost.parentNode,0,-up);mv(ghost,0,up);op(ghost.parentNode,1-a)}};
   const film=[],at=[];for(let x=0;x<T;x+=(x<.3||x>=go&&x<go+.3?1:2)/60)at.push(x);at.push(T);at.forEach(frame);
   const N=at.length-1,css={transform:v=>`translate(${v[0].toFixed(2)}px,${v[1].toFixed(2)}px) rotate(${v[2].toFixed(2)}deg) scale(${v[3].toFixed(4)})`,opacity:v=>v[0].toFixed(3)},unit={transform:[1,1,1,50],opacity:[12]};
   for(const [x,m] of tape)for(const k in m){const l=m[k],u=unit[k],still=[0,0,0,1],pin=[0];
@@ -391,8 +400,8 @@ function turn(d){
   if(!film.length)return stop();
   film.forEach(a=>{a.pause();a.currentTime=0});fan=stop;fan.h=()=>high((film[0].currentTime||0)/1e3);film[0].onfinish=stop;p?.addEventListener('pointerdown',hurry);watch=setInterval(()=>b.isConnected||stop(),120);
   // 海报先解好码再动，免得滑到一半才冒出来
-  const pics=[...rows.filter(r=>r.g.one),...rows].slice(0,5).map(r=>r.ph.querySelector('img')).filter(Boolean);for(const x of pics)x.loading='eager';
-  Promise.race([Promise.all(pics.map(x=>x.decode().catch(()=>0))),new Promise(r=>setTimeout(r,90))]).then(()=>{if(fan!==stop)return;const z=document.timeline.currentTime;film.forEach(a=>a.startTime=z);show=setTimeout(()=>[...rows.filter(r=>r.far).map(r=>r.x),...box?box.children:[]].forEach(x=>x.style.visibility=''),(go+.5)*1e3)})}
+  const pics=[...rows.filter(r=>r.g.one),...rows].slice(0,5).filter(r=>!r.lead).map(r=>r.ph.querySelector('img')).filter(Boolean);for(const x of pics)x.loading='eager';
+  Promise.race([Promise.all(pics.map(x=>x.decode().catch(()=>0))),new Promise(r=>setTimeout(r,90))]).then(()=>{if(fan!==stop)return;const z=document.timeline.currentTime;film.forEach(a=>a.startTime=z);show=setTimeout(()=>[...box?box.children:[]].forEach(x=>x.style.visibility=''),(go+.5)*1e3)})}
 
 // 换内容：先记下屏幕上有什么、在哪，换好、滚到位，再动。前后都有的滑到新位置，新来的淡入，走掉的淡出
 let moving=[];const settle=()=>{for(const a of moving)a.cancel();moving=[]};

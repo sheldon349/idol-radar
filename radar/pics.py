@@ -28,6 +28,7 @@ CDN = "https://wx1.sinaimg.cn"
 REFERER = {"Referer": "https://weibo.com/"}  # 图床只认从微博打开的
 RANK = {"主催": 0, "团体": 1, "微博": 2, "场地": 3}
 READER = 1  # 读图的办法变了就加一，全部重读
+TINT = 2  # 取色规则改了就加一，已有的海报重新取一次
 GONE = f"{READER}:3"  # 试过三回都不行的，不再试
 PID = re.compile(r"[0-9A-Za-z]{20,40}")
 
@@ -45,6 +46,12 @@ def posted(ev: dict) -> dict[str, str]:
         for p, at in [*((p, s.get("pics_at") or s.get("at") or "") for p in s.get("pics") or []), *(s.get("more") or [])]:
             out[p] = max(out.get(p, ""), at)
     return out
+
+
+def hues(store, p: str) -> tuple[int, list[str]]:
+    """这张封面的主色，和它是按第几版规则取的。"""
+    x = json.loads(store.meta(f"pic-tint:{p}") or "[]")
+    return (x["v"], x["tint"]) if isinstance(x, dict) else (0, x)
 
 
 def notes(store, pid: str) -> dict | None:
@@ -282,7 +289,7 @@ class Pics:
 
     def tints(self, python: str) -> None:
         """每张封面取一次主色，网页上那一场的时间条就用它。"""
-        todo = list(dict.fromkeys(p for e in self.order() if (p := cover(e, self.store)) and self.small(p).exists() and self.store.meta(f"pic-tint:{p}") is None))
+        todo = list(dict.fromkeys(p for e in self.order() if (p := cover(e, self.store)) and self.small(p).exists() and hues(self.store, p)[0] != TINT))
         for some in (todo[i:i + 60] for i in range(0, len(todo), 60)):
             try:
                 r = subprocess.run([python, "-I", str(Path(__file__).with_name("tint.py")), str(self.dir.resolve()), *some], capture_output=True, text=True, encoding="utf-8",
@@ -295,7 +302,7 @@ class Pics:
                 log.warning("取色出错：%s", (r.stderr.strip().splitlines() or ["?"])[-1][:200])
                 return
             for p in some:
-                self.store.meta(f"pic-tint:{p}", json.dumps(got.get(p, [])))
+                self.store.meta(f"pic-tint:{p}", json.dumps({"v": TINT, "tint": got.get(p, [])}))
 
     def moved(self, events: list[dict], groups: list[str]) -> list[tuple[dict, str, str]]:
         """时间表换过图的，跟上次放上网页的比一比，记下谁改了时间。返回要通知的：(场次, 怎么变的, 原帖)。"""
@@ -436,7 +443,7 @@ class Pics:
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
         if new := [n for n in dict.fromkeys(r["n"] for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
-        tint = json.loads(self.store.meta(f"pic-tint:{c}") or "[]") if c else []
+        tint = hues(self.store, c)[1] if c else []
         return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}
 
     def tidy(self) -> None:

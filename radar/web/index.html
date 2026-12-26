@@ -50,7 +50,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .star svg{width:24px;fill:none;stroke:var(--soft);stroke-width:2}.star[aria-pressed=true] svg{fill:var(--pink);stroke:var(--pink)}.rod .star svg{stroke:currentColor;stroke-opacity:.5}.rod .star[aria-pressed=true] svg{stroke:var(--pink);stroke-opacity:1}
 .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fav{background:var(--pink)!important;color:#3a0f2a;font-weight:700}
 .off h2,.off h3{text-decoration:line-through}
-.hero2{display:block;width:100%;padding:0;border-radius:18px;background:var(--fill);min-height:0;overflow:hidden}.hero2 img{display:block;margin:auto;max-width:100%;max-height:min(46vh,420px)}
+.hero2{display:block;position:relative;isolation:isolate;width:100%;padding:0;border-radius:18px;background:var(--fill);min-height:0;overflow:hidden}.hero2:before{content:"";position:absolute;inset:-26px;z-index:-1;background:var(--p) center/100% 100%;filter:blur(20px)}.hero2 img{display:block;margin:auto;max-width:100%;max-height:min(46vh,420px)}
 .hd{display:flex;gap:6px;align-items:start;justify-content:space-between;margin:14px 4px 6px}.hd h3{font-size:20px}.hd h3 button{display:block;min-height:0;padding:0;border-radius:8px;background:none;text-align:left;overflow-wrap:anywhere}.hd h3 button:active{opacity:.55}.hd .tag{margin-right:6px;display:inline-block;vertical-align:3px}.hd .star{margin:-8px -6px 0 0}
 .fact{list-style:none;margin:0 4px;padding:0;font-size:15px}.fact li{display:flex;gap:9px;padding:5px 0;align-items:start}.fact svg{flex:none;width:20px;height:24px;fill:none;stroke:var(--pinkt);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fact div{flex:1;overflow-wrap:anywhere}.fact span{display:inline-block;margin-right:14px}.maps{display:flex;flex-wrap:wrap;gap:8px 6px;margin:6px 0 2px}.maps select{position:absolute;inset:0;width:100%;opacity:0;font-size:16px;cursor:pointer}.maps label:focus-within{outline:3px solid var(--pinkt);outline-offset:3px}.maps a,.maps button,.maps label{display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:20px;background:var(--fill);color:var(--pinkt);font-size:14px;text-decoration:none}.maps label{position:relative;margin:0;font-weight:400}.ask{padding:12px 14px 14px;border-radius:22px;background:var(--fill)}.ask p{flex:100%;margin:0;font-weight:700}.ask button{background:var(--card)}.ask .yes{min-width:64px;justify-content:center;background:var(--pink);color:#3a0f2a;font-weight:700}
 .buy{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;box-shadow:0 4px 0 #d93b78}
@@ -233,7 +233,8 @@ const over=e=>{const s=span(e);return !!s&&clock(e)>=s[1]+(s[2]?0:90)};  // 散�
 const stage1=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))].join('、');
 // 列表里一场一行，时间最大，从上往下就是先后。底色是海报的主色，调淡了铺开；没有海报的按主催配一种
 const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),blend=(c,b,k)=>`rgb(${rgb(c).map((x,i)=>Math.round(b[i]+(x-b[i])*k)).join(' ')})`;
-const tint=e=>{const c=(e.tint||[hue(hostOf(e))])[0];return `--t:${blend(c,[255,255,255],.28)};--d:${blend(c,[38,20,52],.29)}`};
+// 卡片底色跟着海报走；海报有两种主色的，从一种过渡到另一种
+const tint=e=>{const c=e.tint||[hue(hostOf(e))],on=(b,k)=>c[1]?`linear-gradient(100deg,${blend(c[0],b,k)} 30%,${blend(c[1],b,k)} 85%)`:blend(c[0],b,k);return `--t:${on([255,255,255],.28)};--d:${on([38,20,52],.29)}`};
 function card(e){
   const bad=BAD[e.status],s=span(e),m=clock(e);
   if(over(e))return `<button class="fin" data-pick="${e.id}"><time>${hm(s[0])}</time><span class="one">${esc(full(e))}</span><small>${bad||'已结束'}</small></button>`;
@@ -274,7 +275,7 @@ function detail(e){
   const shop=e.shop||'',to=(u,n)=>`<a class="buy" href="${u}" target="_blank" rel="noreferrer">${esc(n)}</a>`;
   const sell=sid?to(app,'秀动购票'):e.sell&&buy?to(buy,shop.replace(/购$/,'')+'购票'):shop&&!free?e.sale_at&&!onSale(e)?`<span class="buy wait">${esc(shop)}<small>待开票</small></span>`:`<span class="buy off">${esc(shop)}</span>`:buy?to(buy,'购票'):'';
   const said=e.tt_note?`<a class="said" href="${wbo(safe(e.tt_note.url))}" target="_blank" rel="noreferrer">时间表有调整，点按查看微博原文</a>`:e.tt&&e.tt_at?`<p class="said">时间表已于 ${onDay(e.tt_at)} 更新</p>`:'';
-  return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
+  return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" style="--p:url(p/${e.pic}.jpg)" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
   <div class="hd"><h3><button data-copy="${esc(full(e))}" data-m="已复制演出名" aria-label="${esc(full(e))}，点按复制">${tags(e)}${esc(full(e))}</button></h3>${star(e)}</div>
   <ul class="fact">${fact('clock',s?`${e.open&&e.start&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'预计 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典至${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
   ${fact('pin',place?`<span>${esc(place)}</span>${e.venue?maps(e):''}`:'')}

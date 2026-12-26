@@ -300,6 +300,11 @@ class Shelf(unittest.TestCase):
             self.shelf.tints("py")
         self.assertEqual(seen, [(self.a, {"PATH", "HOME", "PYTHONIOENCODING"})])
         self.assertEqual(self.shelf.dress(self.events[0], self.events, [])["tint"], ["#ffb0a0"])
+        self.store.meta(f"pic-tint:{self.a}", '["#fe99b2"]')  # 老规则取的：先照用，下一轮重新取
+        self.assertEqual(self.shelf.dress(self.events[0], self.events, [])["tint"], ["#fe99b2"])
+        with mock.patch.object(pics.subprocess, "run", side_effect=run):
+            self.shelf.tints("py")
+        self.assertEqual(self.shelf.dress(self.events[0], self.events, [])["tint"], ["#ffb0a0"])
 
     def test_dress_and_tidy(self):
         self.says(self.a, "2026.12.26")

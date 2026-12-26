@@ -74,6 +74,44 @@ class Reader(unittest.TestCase):
         same_group_everywhere = self.grid(-45, names=("META", "META", "META", "META"))
         self.assertEqual(self.fit(same_group_everywhere, groups=["META"]), [])
 
+    def across(self, names, times, at=(100, 420, 740), step=150):
+        """一格里名字在左、时间在右，一行三格，从左往右接着演。"""
+        rows = []
+        for i, (n, t) in enumerate(zip(names, times)):
+            x, y = at[i % 3], 400 + 100 * (i // 3)
+            rows += ([cell(x, y, n, 120)] if n else []) + [cell(x + step, y, t, 140)]
+        return rows
+
+    def test_names_left_of_the_time_row_by_row(self):
+        names = [A, B, C, D, "PHNX", "MoonArc"]
+        times = ["19:30-19:45", "19:45-20:00", "20:00-20:15", "20:15-20:30", "20:35-20:50", "20:50-21:05"]
+        got = self.fit(self.across(names, times), event(start="19:30", lineup=names))
+        self.assertEqual([[r["n"] for r in t] for t in got], [names])  # 一张表，不是三个舞台，也没有错开一格
+        self.assertEqual((got[0][0]["a"], got[0][-1]["b"]), (1170, 1265))
+
+    def test_an_unreadable_name_is_worked_out_from_the_lineup(self):
+        names, times = [A, B, C, D, "PHNX", "MoonArc"], ["17:00-17:20", "17:20-17:40", "17:40-18:00", "18:00-18:20", "18:20-18:40", "18:40-19:00"]
+        for lineup in (names, ["PHNX", D, A, "MoonArc", C, B]):  # 阵容按上台顺序写的；没按顺序、只剩一个没对上的
+            got = self.fit(self.across([A, B, "", D, "PHNX", "MoonArc"], times), event(lineup=lineup))
+            self.assertEqual([r["n"] for r in got[0]], names)
+        two = self.fit(self.across([A, "", "", D, "PHNX", "MoonArc"], times), event(lineup=["PHNX", D, A, "MoonArc", C, B]))
+        self.assertEqual([r["n"] for r in two[0]], [A, D, "PHNX", "MoonArc"])  # 两格都看不清，又没有顺序可依，不乱猜
+
+    def test_reading_twice_keeps_the_better_of_each(self):
+        names, times = [A, B, C, D, "PHNX", "MoonArc"], ["17:00-17:20", "17:20-17:40", "17:40-18:00", "18:00-18:20", "18:20-18:40", "18:40-19:00"]
+        once = self.across([A, "乱码乱", "", D, "PHNX", "MoonArc"], times)
+        again = self.across([A + "x!", B, "nnz", D, "", C], times)
+        got = tt.fit(tt.read_tables(once, [1000, 1000]), event(lineup=names), True, [], tt.read_tables(again, [1000, 1000]))
+        self.assertEqual([r["n"] for r in got[0]], names)
+
+    def test_a_program_item_is_not_the_missing_group(self):
+        rows = [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-17:{20 * i + 19}") for i in range(3)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, B, "跨年特别环节"))]
+        self.assertEqual([r["n"] for r in self.fit(rows, event(lineup=[A, B, "花与心事"]))[0]], [A, B, "跨年特别环节"])
+
+    def test_a_group_named_like_a_countdown(self):
+        rows = [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-17:{20 * i + 19}") for i in range(3)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, "末日倒计时", B))]
+        self.assertFalse(any(r.get("rest") for r in self.fit(rows, event(lineup=[A, "末日倒计时", B]))[0]))
+
     def test_wrong_day_or_wrong_hour(self):
         rows = [cell(400, 40, "2026.12.27")] + [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-17:{20 * i + 15:02d}") for i in range(3)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, "别的团", "又一个团"))]
         self.assertEqual(self.fit(rows, sole=False), [])
@@ -220,6 +258,26 @@ class Shelf(unittest.TestCase):
         d = self.shelf.dress(ev, self.events, [])
         self.assertEqual((d["tt_was"], d["tt_note"]), ({B: 1040, C: 1060}, None))
         self.assertEqual(self.shelf.moved(self.events, []), [])  # 说过一次就好
+
+    def test_lines_in_the_post_beat_the_picture(self):
+        ev = self.events[0]
+        ev["sources"] = [{"kind": "主催", "author": "甲", "url": "u1", "at": "2026-12-20T10:00:00", "pics": [self.a]}]
+        self.learn(self.a, self.table())
+        src = ev["sources"][0]
+        seen = pics.timetable(ev, self.store, self.events, [])
+        self.assertTrue(seen)
+        self.shelf.moved(self.events, [])
+        rows = [[r["a"] + 5, r["b"] + 5, r["n"]] for r in seen[0]["rows"]] + [[1400, 1415, "第一次抽奖:五寸团切"]]
+        src["rows"] = rows
+        got, = pics.timetable(ev, self.store, self.events, [])
+        self.assertEqual([[r["a"], r["b"], r["n"]] for r in got["rows"]], rows)
+        self.assertEqual((got["pic"], got["rows"][-1]["rest"]), (seen[0]["pic"], 1))  # 图还能放大看
+        self.assertEqual(self.shelf.moved(self.events, []), [])  # 从看图换成看正文，不算主催改了时间
+        src["rows"] = [[a + 20, b + 20, n] if i == 0 else [a, b, n] for i, (a, b, n) in enumerate(rows)]
+        self.assertEqual(len(self.shelf.moved(self.events, [])), 1)  # 正文改了时间才算
+        self.assertEqual(self.shelf.rough(), [])  # 有正文就不用再细读图
+        src["pics"] = []
+        self.assertIsNone(pics.timetable(ev, self.store, self.events, [])[0]["pic"])
 
     def test_two_stages_are_not_two_versions(self):
         x, y = [[A, 600, 620], [B, 620, 640], [C, 640, 660]], [["D", 600, 620], ["E", 620, 640]]

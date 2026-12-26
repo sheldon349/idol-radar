@@ -201,6 +201,12 @@ class Weibo:
         return out
 
     @staticmethod
+    def _still(info: dict) -> list[str]:
+        """发的是视频：封面那一帧当图用。"""
+        m = re.search(r"/([0-9A-Za-z]{20,40})\.jpg", str((info.get("page_pic") or {}).get("url") or "")) if info.get("type") == "video" else None
+        return [m[1]] if m else []
+
+    @staticmethod
     def _post(b: dict) -> dict:
         user, raw = b.get("user") or {}, b.get("text") or ""
         edits = int(b.get("edit_count") or 0)  # 总表和官宣帖都会反复编辑，每次编辑当作新内容重读
@@ -218,7 +224,7 @@ class Weibo:
                 "at": at, "made": made, "text": html_to_text(raw), "links": extract_links(raw), "raw": raw,
                 "bio": f"{user.get('verified_reason') or ''} {user.get('description') or ''}".strip(),
                 "mentions": re.findall(r">@([^<\s]{2,30})</a>", raw), "long": bool(b.get("isLongText")),
-                "pics": [str(p.get("pid") or "") for p in b.get("pics") or [] if isinstance(p, dict)] or [str(p) for p in b.get("pic_ids") or []],
+                "pics": [str(p.get("pid") or "") for p in b.get("pics") or [] if isinstance(p, dict)] or [str(p) for p in b.get("pic_ids") or []] or Weibo._still(b.get("page_info") or {}),
                 "public": not (b.get("visible") or {}).get("type"), "talk": int(b.get("comments_count") or 0),
                 "url": f"https://weibo.com/{uid}/{bid}" if uid else f"https://m.weibo.cn/status/{bid}"}
 

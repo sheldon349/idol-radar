@@ -184,7 +184,7 @@ def older(new: set, old: set) -> bool:
 
 
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
-    """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。"""
+    """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
     out, seen = [], []
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     _, m, d = map(int, ev["date"].split("-"))
@@ -196,7 +196,8 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
 
     def add(some: list) -> None:
         for p, ts in some:
-            for rows in fit(ts, ev, p not in others, groups):
+            n = notes(store, p) or {}
+            for rows in fit(ts, ev, p not in others, groups, read_tables(n["fine"], n["size"]) if n.get("fine") else ()):
                 key = {(r["a"], r["n"]) for r in rows}
                 if any(len(key & k) * 2 > min(len(k), len(key)) or older(k, key) for k in seen):
                     continue  # 同一张表发了两遍，或者是改之前的那一版
@@ -204,7 +205,23 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
                 out.append({"pic": p, "rows": rows})
     add(dated)
     add([x for x in mine if x not in dated and (not out or x[0] not in others)])  # 两天合发、没写日期的，前面没对上才用
+    lines = sorted((s for s in ev["sources"] if s.get("rows")), key=lambda s: s.get("at") or "", reverse=True)
+    for s in sorted(lines, key=lambda s: RANK.get(s["kind"], 4)):
+        for rows in fit([{"dates": [(m, d)], "items": [[a, b, n, None, ""] for a, b, n in s["rows"]]}], ev, True, groups):
+            return _as_said(rows, s, out, at, host)
     return out
+
+
+def _as_said(rows: list[dict], s: dict, out: list[dict], at: dict, host: set) -> list[dict]:
+    """正文里的时间表配上图：同一张表的图并过来，别的舞台的图照放。"""
+    who = {r["n"] for r in rows if not r.get("rest")}
+    same = [t for t in out if 2 * len(who & {r["n"] for r in t["rows"]}) >= min(len(who), len(t["rows"]))]
+    for t in same:  # 帖子发出以后，主催又贴了改过时间的新图：听新图的
+        if t["pic"] in host and at.get(t["pic"], "") > (s.get("pics_at") or s.get("at") or "") and len(who & {r["n"] for r in t["rows"]}) >= 0.9 * len(who):
+            return out
+    perks = {r["n"]: r for t in same for r in t["rows"]}
+    rows = [{**{k: v for k, v in perks.get(r["n"], {}).items() if k in ("pa", "pb", "p")}, **r} for r in rows]
+    return [{"pic": same[0]["pic"] if same else None, "rows": rows, "said": 1}, *(t for t in out if t not in same)]
 
 
 def last(tt: list[dict]) -> int | None:
@@ -287,8 +304,9 @@ class Pics:
             tt, had = timetable(e, self.store, events, groups), json.loads(self.store.meta(f"tt:{e['id']}") or "{}")
             if not tt:
                 continue  # 换上的图还没读完，先留着上次的
-            new = {"pics": sorted(t["pic"] for t in tt), "rows": [[r["n"], r["a"], r["b"]] for t in tt for r in t["rows"] if not r.get("rest")], **{k: had[k] for k in ("at", "was") if k in had}}
-            if had and new["pics"] != had["pics"] and (diff := moves(had["rows"], new["rows"])):
+            said = any(t.get("said") for t in tt)
+            new = {"pics": sorted(t["pic"] for t in tt if t["pic"]), **({"said": 1} if said else {}), "rows": [[r["n"], r["a"], r["b"]] for t in tt for r in t["rows"] if not r.get("rest")], **{k: had[k] for k in ("at", "was") if k in had}}
+            if had and (had.get("said") or new["pics"] != had["pics"] and not said) and (diff := moves(had["rows"], new["rows"])):  # 从看图换成看正文，不算主催改了时间
                 new.update(at=now().isoformat(), was={n: a for n, (a, _) in diff.items()})
                 some = "、".join(f"{n} {_hm(a)} → {_hm(b)}" for n, (a, b) in sorted(diff.items(), key=lambda x: x[1][1])[:4])
                 url = next((s["url"] for s in e["sources"] if s["kind"] != "揭示板" and tt[0]["pic"] in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]), e["sources"][0]["url"])
@@ -318,6 +336,19 @@ class Pics:
             old += [p for p in mine if words(notes(self.store, p)) is None]
         return [p for p in dict.fromkeys(out + old) if self.store.meta(f"pic-try:{p}") != GONE]
 
+    def rough(self) -> list[str]:
+        """时间表里有漏的（阵容里有人没排上，或者中间空了一段），还没放大细读过的图。"""
+        out, events, groups = [], self.order(), sorted(self.store.names())
+        for e in events:
+            tt = timetable(e, self.store, events, groups)
+            if not tt or any(t.get("said") for t in tt):
+                continue
+            there = [r["n"] for t in tt for r in t["rows"]]
+            gap = any(x["b"] and 10 <= y["a"] - x["b"] <= 60 for t in tt for x, y in zip(t["rows"], t["rows"][1:]))
+            if gap or any(not match(n, there) for n in e["lineup"]):
+                out += [p for t in tt if (p := t["pic"]) and "fine" not in (notes(self.store, p) or {})]
+        return [p for p in dict.fromkeys(out) if self.store.meta(f"pic-try:{p}") != GONE]
+
     def shown(self, e: dict) -> list[str]:
         c = cover(e, self.store)
         return list(dict.fromkeys(([c] if c else []) + [p for p in of(e) if tables(notes(self.store, p))]))
@@ -325,9 +356,14 @@ class Pics:
     def read(self, python: str, seconds: float) -> int:
         """把没读过的图读一遍。读图在单独的程序里做，不带任何密钥。"""
         stop, done = time.time() + seconds, 0
-        todo = self.unread()
-        while todo and time.time() < stop - 8:
-            some, todo = todo[:6], todo[6:]
+        todo, fine = self.unread(), False
+        while time.time() < stop - (45 if fine else 8):
+            if not todo and not fine:
+                todo, fine = self.rough(), True  # 新图都读完了，再把有时间表的放大细读
+                continue
+            if not todo:
+                break
+            some, todo = todo[:1 if fine else 6], todo[1 if fine else 6:]
             with tempfile.TemporaryDirectory() as d:
                 box = Path(d)
                 with ThreadPoolExecutor(4) as pool:
@@ -341,20 +377,22 @@ class Pics:
                         return done
                     continue
                 try:
-                    r = subprocess.run([python, "-I", str(Path(__file__).with_name("eye.py")), d], capture_output=True, text=True, encoding="utf-8",
-                                       timeout=60, env={"PATH": os.environ.get("PATH", ""), "HOME": d, "PYTHONIOENCODING": "utf-8"})
+                    r = subprocess.run([python, "-I", str(Path(__file__).with_name("eye.py")), d, *(["fine"] if fine else [])], capture_output=True, text=True, encoding="utf-8",
+                                       timeout=90 if fine else 60, env={"PATH": os.environ.get("PATH", ""), "HOME": d, "PYTHONIOENCODING": "utf-8"})
                     text, code, why = r.stdout, r.returncode, (r.stderr.strip().splitlines() or ["?"])[-1][:200]
                 except subprocess.TimeoutExpired as ex:
                     text, code, why = (ex.stdout or b"").decode("utf-8", "replace") if isinstance(ex.stdout, bytes) else ex.stdout or "", 1, "超时"
                 except OSError as ex:
                     log.warning("读图没跑起来：%s", type(ex).__name__)
                     return done
+                for p in left if fine else ():  # 细读只试一回，没读成就用原来的
+                    self.store.meta(f"pic:{p}", json.dumps({**(notes(self.store, p) or {"v": READER}), "fine": []}, ensure_ascii=False))
                 for line in text.splitlines():
                     try:
                         x = json.loads(line)
                     except ValueError:
                         continue
-                    self.store.meta(f"pic:{x['pid']}", json.dumps(digest(x["rows"], x["size"]), ensure_ascii=False))
+                    self.store.meta(f"pic:{x['pid']}", json.dumps({**digest(x["rows"], x["size"]), **({"fine": x["fine"]} if fine else {})}, ensure_ascii=False))
                     if (big := box / f"{x['pid']}.webp").exists():
                         shutil.copyfile(big, self.large(x["pid"]))
                         done += 1
@@ -375,7 +413,7 @@ class Pics:
                 self.covers(min(25, seconds))
                 if py := ready(eye):
                     self.tints(py)
-                    if self.unread():
+                    if self.unread() or self.rough():
                         self.read(py, stop - time.time())
             except Exception as ex:
                 log.warning("图片这次没弄好：%s", type(ex).__name__)

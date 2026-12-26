@@ -52,6 +52,16 @@ def fits(e: dict, k: str, v: str) -> bool:
     return 0 <= int(s[:2]) * 60 + int(s[3:5]) - int(o[:2]) * 60 - int(o[3:5]) <= 60
 
 
+def _mins(t: str) -> int:
+    return int(t[:2]) * 60 + int(t[3:])
+
+
+def own_words(e: dict, src: dict) -> dict:
+    """跟着原帖存的：正文里逐行写的时间表；团体写的自己几点到几点（一小时以上，是专场）。"""
+    long = src["kind"] == "团体" and e.get("start") and e.get("end") and _mins(e["end"]) - _mins(e["start"]) >= 60
+    return {**({"rows": e["table"]} if e.get("table") else {}), **({"slot": [e["start"], e["end"]]} if long else {})}
+
+
 class Store:
     def __init__(self, path: str):
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
@@ -114,6 +124,8 @@ class Store:
     def upsert(self, e: dict, src: dict, into: int | None = None) -> tuple[str, list[str], dict]:
         """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
         stamp = now().isoformat()
+        src = {**src, **own_words(e, src)}
+        e = {k: v for k, v in e.items() if k != "table"}
         with self.lock, self.db:
             rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall()
             if all(r["id"] != into for r in rows):
@@ -210,7 +222,25 @@ class Store:
         for s in old["sources"]:
             if s["url"] == src["url"] and src.get("pics"):
                 s.update({k: src[k] for k in ("pics", "pics_at") if k in src})  # 后来补发了时间表
+            if s["url"] == src["url"]:
+                s.update({k: src[k] for k in ("rows", "slot") if k in src})
         return changes
+
+    def evenings(self) -> None:
+        """团体的行程帖把同一天的拼盘和自己的专场写在一起，几点到几点说的是专场：归到还没有时间的那场专场，不算到下午的拼盘头上。"""
+        events = self.events()
+        for own in events:
+            if own.get("plan"):
+                continue
+            mine = {s["author"] for s in own["sources"] if s["kind"] == "团体"}
+            for fes in events:
+                slot = next((s["slot"] for s in fes["sources"] if s.get("slot") and s["author"] in mine), None)
+                if slot and fes["id"] != own["id"] and fes["date"] == own["date"] and fes.get("start") and (not own.get("city") or own["city"] == fes.get("city")) and _mins(slot[0]) - _mins(fes["start"]) >= 120:
+                    if not own.get("start") and not own.get("open"):
+                        own.update(start=slot[0], end=slot[1])
+                        self.patch(own["id"], start=slot[0], end=slot[1])
+                    if own.get("start") == slot[0] and fes.get("end") == slot[1]:
+                        self.patch(fes["id"], end=None)
 
     def absorb(self, a: dict, b: dict) -> dict:
         """早先分开存的两条其实是同一场：b 并进 a。"""

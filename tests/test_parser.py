@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -529,6 +529,17 @@ class Details(unittest.TestCase):
             e = self.one(head + rows); self.assertEqual((e["start"], e["lineup"]), ("13:30", ["银河Lovely", "Kamizaku", "Uomi"]))
         self.assertEqual(find_rows("演出时间:19:20~19:40\n特典:20:00~21:30"), [])
         self.assertEqual(find_rows("20:30-21:00 山葵 潼\n21:00-21:25 木木 江眠\n21:50-22:20 星瞳"), [])
+
+    def test_timetable_in_the_post(self):
+        text = "19:30-19:45 甲乙团\n19:45-20:00 Neo♡Pop\n20:00-20:05 第一次抽奖:任选团无签5寸团切x3\n20:05-20:20 丙丁团\n23:55-00:00 跨年倒计时环节\n演出时间:2026年12月31日\n演出地点:汉神购物广场\n无料"
+        self.assertEqual(find_rows(text), [(1170, "甲乙团"), (1185, "Neo♡Pop"), (1205, "丙丁团")])
+        e, = parse_post("【西安跨年专场】\n" + text, dt.datetime(2026, 12, 26))
+        self.assertEqual((e["date"], e["start"], len(e["table"])), ("2026-12-31", "19:30", 4))
+        self.assertEqual(find_table("23:20-23:40 甲乙团\n23:40-00:00 丙丁团\n00:00-00:20 戊己团\n00:20-02:00 特典会")[-2:], [(1440, 1460, "戊己团", True), (1460, 1560, "特典会", False)])
+
+    def test_one_oclock_means_the_afternoon(self):
+        e, = parse_post("【心动信号 Vol.01】\n时间:2026.12.26\nopen 12:50 start 1:00\n地点:Tonton Stage\n1:00-1:15 甲乙团\n1:15-1:35 丙丁团", dt.datetime(2026, 12, 20))
+        self.assertEqual((e["start"], e["table"][0]), ("13:00", [780, 795, "甲乙团"]))
 
     def test_notes_after_a_name(self):
         self.assertEqual(split_names("爱恋契约Lovel Covenant(解散场)\n宇宙之心-杨宇歆Nekomi (Day2生日)\n甲团(毕业公演)\nRe:Comi!\nG(I-DOL)"), ["爱恋契约Lovel Covenant", "宇宙之心-杨宇歆Nekomi", "甲团", "Re:Comi!", "G(I-DOL)"])

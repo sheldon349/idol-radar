@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
-from .store import CST, Store, finer, fits, hall, now
+from .store import CST, Store, finer, fits, hall, now, own_words
 from .tt import match, tt_rows
 from .who import Homes
 
@@ -125,7 +125,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 15  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 16  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -329,7 +329,9 @@ class Engine:
     def dedupe(self) -> int:
         """资料补齐、规则改进以后，再对一遍有没有同一场分成两条的。"""
         with self.store.lock:  # 对的时候别让另一边改
-            return self._dedupe()
+            n = self._dedupe()
+            self.store.evenings()
+            return n
 
     def _dedupe(self) -> int:
         days: dict[str, list[dict]] = {}
@@ -448,6 +450,8 @@ class Engine:
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
+            if said := own_words(e, src):
+                self.store.patch(ev["id"], sources=[{**s, **said} if s["url"] == src["url"] else s for s in ev["sources"]])
             took = {k: e[k] for k in ("start", "open", "end", "venue", "prices", "lineup", "sale_at", "status")}
             if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
                 keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())

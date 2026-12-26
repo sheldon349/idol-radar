@@ -444,21 +444,41 @@ _SLOT = re.compile(r"^[^\w\n@]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|�
                    r"|^[^\w\n]*\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*[:|]?[ \t]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|终演|换场|休息|转场|撤场|彩排|演出|观众))[^\n:：]{2,30})$", re.M)
 _ROW = re.compile(r"^[^\w\n@]*(?:\d{1,2}[ \t]*\((?P<n1>[^()\n]{2,30})\)|@?(?P<n2>[^\n|]{2,30}?)[ \t|]+)[ \t]*(?P<a>\d{1,2}:\d{2})[ \t]*[-~–—]+[ \t]*(?P<b>\d{1,2}:\d{2})[ \t]*$"
                   r"|^[^\w\n]*(?P<a2>\d{1,2}:\d{2})[ \t]*[-~–—]+[ \t]*(?P<b2>\d{1,2}:\d{2})[ \t]*】?[ \t]*[:|]?[ \t]*@?(?P<n3>[^\n:|]{2,30})$", re.M)
-_NOT_ACT = re.compile(r"特典|物[贩販]|[入开進进]场|终演|换场|休息|转场|撤场|彩排|演出|出演|观众|时间|环节|见面|合影|拍摄|宅舞|大赛|抽奖|签售|\d:\d")
+_BREAK = re.compile(r"^[^\w\n]*(?P<a>\d{1,2}:\d{2})[ \t]*[-~–—]+[ \t]*(?P<b>\d{1,2}:\d{2})[ \t]*】?[ \t]*[:|]?[ \t]*(?P<n>[^\n]{2,40})$")
+_NOT_ACT = re.compile(r"特典|[平终終前后後]特|物[贩販]|[入开進进]场|终演|换场|休息|转场|撤场|彩排|演出|出演|观众|时间|环节|见面|合影|拍摄|宅舞|大赛|抽奖|签售|\d:\d")
+
+
+def find_table(text: str) -> list[tuple[int, int, str, bool]]:
+    """正文里一行一组、一组接一组的排期：「1(甲) 21:30-21:50」「【20:30-20:50】:乙」→ [(几点上, 几点下, 团名, 是不是团)]。
+    抽奖、倒计时这些环节也留着，前后才接得上。中间断开的不算，那是自己的行程；五组以上的，歇一会儿不要紧。"""
+    rows, mins = [], lambda t: int(t.split(":")[0]) * 60 + int(t.split(":")[1])
+    for line in text.split("\n"):
+        m = _ROW.match(line)
+        name = (m["n1"] or m["n2"] or m["n3"]).strip() if m else ""
+        act = bool(name) and not _NOT_ACT.search(name)
+        if not act and not (m := _BREAK.match(line)):
+            continue
+        a, b = (mins(m["a"] or m["a2"]), mins(m["b"] or m["b2"])) if act else (mins(m["a"]), mins(m["b"]))
+        a += 1440 if rows and a < rows[0][0] - 360 else 0  # 过了零点
+        rows.append((a, b + 1440 if b < a % 1440 or a >= 1440 else b, name if act else m["n"].strip(), act))
+    acts = [i for i, r in enumerate(rows) if r[3]]
+    if len(acts) < 2 or any(not 10 <= rows[i][1] - rows[i][0] <= 60 for i in acts):
+        return []
+    first, last = acts[0], acts[-1]
+    rest = 30 if len(acts) >= 5 else 0
+    if any(not 0 <= y[0] - x[1] <= rest for x, y in zip(rows[first:last], rows[first + 1:last + 1])):
+        return []
+    while last + 1 < len(rows) and 0 <= rows[last + 1][0] - rows[last][1] <= 60:
+        last += 1
+    return rows[first:last + 1]
 
 
 def find_rows(text: str) -> list[tuple[int, str]]:
-    """正文里一行一组、一组接一组的排期：「1(甲) 21:30-21:50」「【20:30-20:50】:乙」→ [(几点上台, 团名)]。中间断开的不算，那是自己的行程。"""
-    rows, mins = [], lambda t: int(t.split(":")[0]) * 60 + int(t.split(":")[1])
-    for m in _ROW.finditer(text):
-        name = (m["n1"] or m["n2"] or m["n3"]).strip()
-        if not _NOT_ACT.search(name):
-            rows.append((mins(m["a"] or m["a2"]), mins(m["b"] or m["b2"]), name))
-    good = len(rows) >= 2 and all(10 <= b - a <= 60 for a, b, _ in rows) and all(x[1] == y[0] for x, y in zip(rows, rows[1:]))
-    return [(a, n) for a, _, n in rows] if good else []
+    """上面那张表里的团：[(几点上台, 团名)]。"""
+    return [(a, n) for a, _, n, act in find_table(text) if act]
 
 
-_NOT_LINEUP = {*CITIES, "关注", "转发", "点赞", "评论", "收藏"}
+_NOT_LINEUP = {*CITIES, "Special", "SPECIAL", "关注", "转发", "点赞", "评论", "收藏"}
 
 
 def find_lineup(text: str, loose: bool = False) -> list[str]:
@@ -955,12 +975,15 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             elif t:
                 s = _hm(t[1], t[2])
         o, s = o or (None if s else go), s or (None if o else gs)
-        if o and not s and (rows := find_rows(block)) and 0 < rows[0][0] - int(o[:2]) * 60 - int(o[3:]) <= 60:
-            s = f"{rows[0][0] // 60:02d}:{rows[0][0] % 60:02d}"  # 只写了入场，第一组几点上台就是开演
+        table = find_table(block)
+        if table and not s and (0 < table[0][0] - int(o[:2]) * 60 - int(o[3:]) <= 60 if o else table[0][0] >= 540):
+            s = f"{table[0][0] // 60:02d}:{table[0][0] % 60:02d}"  # 只写了入场，或者只写了排期，第一组几点上台就是开演
         if o and s and o >= "20" and s < "06":
             s = f"{int(s[:2]) + 24}{s[2:]}"  # 「OPEN 23:00 START 00:00」是当晚零点
         if o and s and s < o and int(s[:2]) + 12 < 24 and f"{int(s[:2]) + 12:02d}{s[2:]}" > o:
             s = f"{int(s[:2]) + 12:02d}{s[2:]}"  # 「检票 12:50，start 1:00」是下午一点
+        if table and s and abs(table[0][0] + 720 - int(s[:2]) * 60 - int(s[3:])) <= 60:
+            table = [(a + 720, b + 720, *x) for a, b, *x in table]
         before = [l for l in text[: text.find(block)].split("\n") if re.search(r"\w", l)][-3:]
         name = names.get(text.find(block)) or (_block_title(block, before) if len(blocks) > 1 and not day else None)
         venue = None if venue_later(block) and not find_venue(block) else own(find_venue, block)  # 「地点:待通知」就是还没定
@@ -993,6 +1016,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         elif len(blocks) > 1 and not day and not name and not find_venue(block) and not o and clear.get(e["date"]):
             continue  # 「Live时间: 12.26 15:45-16:00」是上面那场里自己几点上台，不是又一场
         e["end"] = find_end(block if len(blocks) > 1 else text, s or o)
+        if table:
+            e["table"] = [[a, b, n] for a, b, n, _ in table]
         out.setdefault(key, e)
     timed = {(e["date"], e["day"], e["title"]) for e in out.values() if e["start"] or e["open"]}
     done = [e for e in out.values() if e["start"] or e["open"] or (e["date"], e["day"], e["title"]) not in timed]

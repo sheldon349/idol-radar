@@ -187,6 +187,18 @@ class Pipeline(unittest.TestCase):
                      ({"start": "11:00", "lineup": list("abcdefghij")}, 200), ({"start": "22:00", "end": "24:30", "lineup": []}, 150)):
             self.assertEqual(lasts(e), n)
 
+    def test_evening_show_of_ones_own_after_the_afternoon_fes(self):
+        e, day = engine(), (now().date() + dt.timedelta(days=5)).isoformat()
+        row = {"day": None, "date": day, "open": None, "start": None, "end": None, "city": "上海", "venue": "鼎植偶像公园", "status": None, "sale_at": None, "prices": [], "lineup": [], "tags": [],
+               "ticket_url": None, "ticket_hint": None, "detail_url": None}
+        src = lambda u: {"kind": "团体", "author": "ReRa_official-", "url": f"https://weibo.com/1/{u}", "at": now().isoformat(), "delay": 0}
+        _, _, own = e.store.upsert({**row, "title": "幽婚 1st Anniversary ONEMAN LIVE"}, src("a"))
+        _, _, fes = e.store.upsert({**row, "title": "ReRa Fes 9.0", "start": "19:00", "end": "21:00"}, {**src("c"), "at": (now() - dt.timedelta(days=2)).isoformat()})  # 行程帖把晚上的专场写在拼盘名下
+        self.assertEqual(e.store.upsert({**row, "title": "ReRa Fes 9.0", "open": "13:05", "start": "13:20", "venue": "鼎植偶像公园"}, src("c"))[2]["id"], fes["id"])  # 后来写清了拼盘几点
+        e.dedupe()
+        got = {x["id"]: (x["start"], x["end"]) for x in e.store.events()}
+        self.assertEqual(got, {own["id"]: ("19:00", "21:00"), fes["id"]: ("13:20", None)})
+
     def test_organizer_post_corrects_a_wrong_date_in_the_table(self):
         day = now().date() + dt.timedelta(days=40)
         wrong, d = day - dt.timedelta(days=10), dt.date.isoformat

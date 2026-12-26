@@ -230,7 +230,7 @@ const over=e=>{const s=span(e);return !!s&&clock(e)>=s[1]+(s[2]?0:90)};  // 散�
 const stage1=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))].join('、');
 // 列表里一场一行，时间最大，从上往下就是先后。底色是海报的主色，调淡了铺开；没有海报的按主催配一种
 const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),blend=(c,b,k)=>`rgb(${rgb(c).map((x,i)=>Math.round(b[i]+(x-b[i])*k)).join(' ')})`;
-const tint=e=>{const c=(e.tint||[hue(hostOf(e))])[0];return `--t:${blend(c,[255,255,255],.46)};--d:${blend(c,[38,20,52],.29)}`};
+const tint=e=>{const c=(e.tint||[hue(hostOf(e))])[0];return `--t:${blend(c,[255,255,255],.28)};--d:${blend(c,[38,20,52],.29)}`};
 function card(e){
   const bad=BAD[e.status],s=span(e),m=clock(e);
   if(over(e))return `<button class="fin" data-pick="${e.id}"><time>${hm(s[0])}</time><span class="one">${esc(full(e))}</span><small>${bad||'已结束'}</small></button>`;
@@ -305,7 +305,7 @@ function program(d,l,col){
   const tone=new Map(),like=(a,b)=>rgb(a).reduce((s,x,i)=>s+Math.abs(x-rgb(b)[i]),0)<48;
   all.forEach(([e,a],i)=>{const c=e.tint||[hue(hostOf(e))],by=all.slice(0,i).filter(x=>x[2]>a).map(x=>tone.get(x[0]));tone.set(e,c.find(k=>!by.some(b=>like(b,k)))||c[0])});
   const line=([e,a,z,said])=>{const bad=BAD[e.status];
-    return `<button class="ln ${e.status==='cancelled'?'off':''}" data-pick="${e.id}">${ph(e)}<div><p><small>${hm(a)}${said?' – '+till(z):''}${bad?' '+bad:''}</small>${esc(full(e))}${e.starred?'<svg role="img" aria-label="已收藏"><use href="#heart"/></svg>':''}</p><div class="tr"><i style="left:${px(a-lo)};width:${px(z-a)};--c:${tone.get(e)}"></i></div></div></button>`};
+    return `<button class="ln ${e.status==='cancelled'?'off':''}" data-pick="${e.id}">${ph(e)}<div><p><small>${hm(a)}${said?' – '+till(z):''}${bad?' '+bad:''}</small>${esc(full(e))}${e.starred?'<svg role="img" aria-label="已收藏"><use href="#heart"/></svg>':''}</p><div class="tr"><i style="left:${px(a-lo)};width:${px(z-a)};--c:${blend(tone.get(e),[255,255,255],.68)}"></i></div></div></button>`};
   const c={};all.forEach(x=>(c[city?'':townOf(x[0])||'']??=[]).push(x));
   return `<div class="pg ${col?col>5?'r':'':'l'}" data-on="${d}"><div class="pt"><h2 class="date">${dayName(d)}</h2><div class="hr" aria-hidden="true">${hs.map(h=>`<i style="left:${px(h-lo)}">${h/60%24}点</i>`).join('')}</div></div>
   <div>${Object.keys(c).sort((a,b)=>!a-!b||c[b].length-c[a].length).map(k=>(city?'':`<h3>${esc(k||'其他')}</h3>`)+c[k].map(line).join('')).join('')}</div></div>`}

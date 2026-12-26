@@ -21,6 +21,7 @@ from . import sources
 from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .store import CST, Store, finer, fits, hall, now
 from .tt import match, tt_rows
+from .who import Homes
 
 log = logging.getLogger("radar")
 
@@ -135,6 +136,7 @@ class Engine:
 
     def __init__(self, cfg: dict, store: Store, save_config=lambda: None):
         self.cfg, self.store, self.save_config = cfg, store, save_config
+        self.homes = Homes(store, cfg["weibo"]["accounts"])
         self.health: dict[str, dict] = {}
         self.delays: deque[float] = deque(maxlen=50)
         self.stop = threading.Event()
@@ -798,6 +800,8 @@ class Engine:
         limited = False
         self.keep_pics(posts)
         self.heed(posts)
+        for p in posts:
+            self.homes.learn(p)
         for p in reversed(posts):
             cut, old = False, not self.store.is_new(p["id"])
             if old:
@@ -885,6 +889,9 @@ class Engine:
                     first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
                     for _, url, kind in [*first3, *(x for x in look if x[0][0])][:5]:
                         yield "补全详情", lambda url=url, kind=kind: self.visit(wb, url, kind)
+                    self.homes.lack = None  # 这一轮又多了几场
+                    for k in self.homes.due()[:3]:
+                        yield "补全详情", lambda k=k: self.find_home(wb, k)
                     for ev in self.to_reread()[:3]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
                     for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问
@@ -898,6 +905,18 @@ class Engine:
                 yield "微博反查主办", lambda ev=ev: self._trace(wb, ev)
             self.round_no += 1
             yield None, None
+
+    def find_home(self, wb: sources.Weibo, k: str) -> int:
+        """团体的微博主页。找不到不要紧，被拦了就歇一个小时。"""
+        if (self.store.meta("home_rest") or "") > now().isoformat():
+            return 0
+        time.sleep(random.uniform(0.4, 1))
+        try:
+            return self.homes.seek(wb, k)
+        except Exception as ex:
+            log.info("团体主页下次再找：%s", ex)
+            self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
+            return 0
 
     def _trace(self, wb: sources.Weibo, ev: dict) -> int:
         self.store.patch(ev["id"], traced=True)

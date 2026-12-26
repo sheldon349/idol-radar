@@ -567,8 +567,9 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
+    names = {n for e in events for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]}
     (out / "state.json").write_text(json.dumps({
-        "now": at, "ver": ver, "events": events, "health": health, "delay": engine.median_delay(),
+        "now": at, "ver": ver, "events": events, "homes": {n: u for n in sorted(names) if (u := engine.homes.of(n))}, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
@@ -586,7 +587,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [sorted(f.name for f in shelf.dir.iterdir()), sorted(engine.store.meta_keys("pic:"))]
+        rows += [sorted(f.name for f in shelf.dir.iterdir()), sorted(engine.store.meta_keys("pic:")), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

@@ -143,6 +143,19 @@ class Weibo:
         flat = [c for card in cards for c in [card, *(card.get("card_group") or [])]]
         return self._posts([c["mblog"] for c in flat if c.get("mblog")])
 
+    def users(self, name: str) -> list[dict]:
+        """按名字搜账号。"""
+        cid = quote(f"100103type=3&q={name}&t=0", safe="")
+        cards = self._json(f"/api/container/getIndex?containerid={cid}&page_type=searchall").get("cards") or []
+        return [self._user(u) for c in cards for g in [c, *(c.get("card_group") or [])] if (u := g.get("user")) and u.get("id")]
+
+    def profile(self, uid: str) -> dict:
+        return self._user(self._json(f"/api/container/getIndex?type=uid&value={uid}").get("userInfo") or {})
+
+    @staticmethod
+    def _user(u: dict) -> dict:
+        return {"uid": str(u.get("id") or ""), "name": u.get("screen_name") or "", "fans": u.get("followers_count"), "why": u.get("verified_reason") or "", "bio": u.get("description") or ""}
+
     def resolve(self, name: str) -> str | None:
         """用户名 → uid。/n/用户名 会跳到 /u/uid。"""
         r, _ = http(f"{self.BASE}/n/{quote(name)}", {"Cookie": self.cookie or self._visitor})

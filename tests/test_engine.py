@@ -106,6 +106,16 @@ class Pipeline(unittest.TestCase):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         self.assertEqual(wb.comments.call_count, 2)  # 评论被拦就歇一小时，原帖照看
 
+    def test_homepages_can_wait(self):
+        e = engine()
+        self.show(e)
+        wb = mock.Mock()
+        wb.users.side_effect = sources.Blocked("HTTP 432")
+        k = e.homes.due()[0]
+        with mock.patch("radar.engine.time.sleep"):
+            self.assertEqual([e.find_home(wb, k), e.find_home(wb, k)], [0, 0])
+        self.assertEqual((wb.users.call_count, e.sent, k in e.homes.due()), (1, [], True))
+
     def test_links_for_several_days(self):
         e = engine()
         d1, d2 = (now() + dt.timedelta(days=n) for n in (3, 4))

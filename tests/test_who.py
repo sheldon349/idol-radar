@@ -1,0 +1,83 @@
+import datetime as dt
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from radar import sources
+from radar.store import Store, now
+from radar.who import Homes, pick
+
+
+def user(uid, name, bio="", fans="2000", why=""):
+    return {"uid": str(uid), "name": name, "fans": fans, "why": why, "bio": bio}
+
+
+class Pick(unittest.TestCase):
+    def test_the_groups_own_account(self):
+        crowd = [user(1, "陽花Ruru-ReHeart", why="ReHeart偶像团体成员", fans="9818"), user(2, "ReHeart_Official", why="ReHeart偶像团体"), user(3, "PureHeart丶3")]
+        self.assertEqual(pick("ReHeart", crowd), "2")
+        self.assertEqual(pick("Kawa!!um", [user(4, "Kawaiium_Official", "电子王道偶像团体")]), "4")
+        self.assertEqual(pick("SORAYUME", [user(5, "空夢SORAYUME", why="SORAYUME少女偶像团体")]), "5")
+        self.assertEqual(pick("StarXross", [user(6, "申夜Shinya_StarXross", why="偶像团体StarXross成员"), user(7, "StarX_Official", why="偶像团体StarXross")]), "7")
+        self.assertEqual(pick("心率研究所", [user(8, "橹穆_心率研究所", "@心率研究所DOKISPEED", "77.6万", "娱乐博主"), user(9, "心率研究所DOKISPEED", why="偶像团体心率研究所DOKISPEED")]), "9")
+        self.assertEqual(pick("青隙透过", [user(10, "青隙透過_official", why="AzureRift偶像团体")]), "10")
+        self.assertEqual(pick("冽序RASiN", [user(11, "二丿Nino_冽序RASiN"), user(13, "冽序RASiN_", "合作请私信", "850")]), "13")
+
+    def test_strangers_with_the_same_name(self):
+        self.assertIsNone(pick("GLACIER", [user(1, "glacier", "软件作者", "2.9万"), user(2, "Glacier李")]))
+        self.assertIsNone(pick("今日晴", [user(1, "今日晴", fans="8"), user(2, "盐盐Shio_今日晴", why="偶像团体今日晴成员")]))
+        self.assertIsNone(pick("SIRIUS", [user(1, "sirius", fans="559"), user(2, "糖纸-SIRIUS", why="SIRIUS偶像团体成员"), user(3, "苋苋-SIRIUS", why="SIRIUS偶像团体成员")]))
+        self.assertIsNone(pick("星華魔法hanabana", [user(1, "小雨Serena_星華魔法hanabana", "星華魔法hanabana地下偶像团体的研修生")]))
+        self.assertIsNone(pick("Zero", [user(1, "ZERO-G男团", why="中国大型男子偶像团体ZERO-G"), user(2, "zero", fans="6")]))
+        self.assertIsNone(pick("yabai", [user(1, "yabai", "无痛搔痒", "314"), user(2, "桜月_yabai", "动漫博主")]))
+        self.assertIsNone(pick("星", [user(1, "星_Official", why="偶像团体")]))
+
+
+class Find(unittest.TestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+        blank = {k: [] for k in ("prices", "tags")} | {k: None for k in ("day", "venue", "start", "open", "end")}
+        for i, (d, names) in enumerate((((now() + dt.timedelta(days=9)), ["远期团"]), ((now() + dt.timedelta(days=1)), ["甲团", "Nova (仅1.2日)", "合影", "已知团"]))):
+            self.store.upsert({**blank, "title": f"第{i}场", "date": f"{d:%Y-%m-%d}", "city": "广州", "lineup": names}, {"kind": "主催", "author": "某主催", "url": f"u{i}"})
+        self.homes = Homes(self.store, [{"name": "已知团_Official", "uid": "77", "role": "团体"}], Path("没有这个文件"))
+
+    def test_soon_shows_first_and_known_ones_are_done(self):
+        self.assertEqual(list(self.homes.want().values()), ["甲团", "Nova", "远期团"])
+        self.assertEqual((self.homes.of("已知团"), self.homes.of("甲团")), ("77", None))
+
+    def test_a_passing_post_is_enough(self):
+        self.homes.learn({"author": "甲团_Official", "uid": "5", "bio": "地下偶像团体", "mentions": ["Nova_Official", "某成员-Nova"]})
+        self.assertEqual(self.homes.of("甲团"), "5")
+        self.assertEqual([self.homes.want()[k] for k in self.homes.due()], ["Nova", "远期团"])
+        wb = mock.Mock()
+        wb.resolve.return_value = "6"
+        self.assertEqual(self.homes.seek(wb, self.homes.due()[0]), 1)
+        wb.resolve.assert_called_once_with("Nova_Official")
+        wb.users.assert_not_called()
+        self.assertEqual(self.homes.of("Nova (仅1.2日)"), "6")
+
+    def test_search_then_guess_then_rest(self):
+        wb = mock.Mock()
+        wb.users.return_value, wb.resolve.return_value = [], "8"
+        wb.profile.return_value = user(8, "甲团_official", "北京地下偶像团体")
+        k = self.homes.due()[0]
+        self.assertEqual((self.homes.seek(wb, k), self.homes.of("甲团")), (1, "8"))
+        wb.profile.return_value = user(9, "NOVA_official", "想要幸福", "6")
+        k = self.homes.due()[0]
+        self.assertEqual((self.homes.seek(wb, k), self.homes.of("Nova")), (0, None))
+        self.assertNotIn(k, self.homes.due())  # 半个月后再找
+
+    def test_users_from_a_search_page(self):
+        wb = sources.Weibo("")
+        page = {"cards": [{"card_group": [{"card_type": 10, "user": {"id": 7057598265, "screen_name": "ReHeart_Official", "followers_count": "2081", "verified_reason": "ReHeart偶像团体"}}, {"card_type": 42}]}]}
+        with mock.patch.object(wb, "_json", return_value=page):
+            self.assertEqual(wb.users("ReHeart"), [user("7057598265", "ReHeart_Official", fans="2081", why="ReHeart偶像团体")])
+
+    def test_the_book_is_well_formed(self):
+        book = json.loads(Path(sources.__file__).with_name("homes.json").read_text("utf-8"))
+        self.assertTrue(len(book) > 300 and all(u.isdigit() and k for k, u in book.items()))
+
+
+if __name__ == "__main__":
+    unittest.main()

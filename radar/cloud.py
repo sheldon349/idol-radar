@@ -183,13 +183,11 @@ class CloudEngine(Engine):
 
     # ------------------------------------------------------------ 回执
 
-    receipts = False
-
     def read_hits(self, age: float = 60) -> dict[int, int]:
-        """每个图标被取过几次。手机收到一条推送，就会去取这条的图标，取过就是收到了。"""
+        """每个图标被取过几次。手机收到一条推送，就会去取这条的图标，取过就是收到了。GitHub 的次数固定晚十分钟。"""
         repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN")
         with self.hits_lock:
-            if self.receipts and repo and token and time.time() - self.hits_at > age:
+            if repo and token and time.time() - self.hits_at > age:
                 self.hits_at = time.time()
                 try:
                     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/icon", headers={"Authorization": f"Bearer {token}", "User-Agent": "radar"})
@@ -254,8 +252,8 @@ class CloudEngine(Engine):
                     m["q"] = left
                     if seen:
                         m.setdefault("lost", t)
-                    if "lost" in m and t - m["lost"] >= 60 and t - m["at"] >= 480:  # 隔一会儿再看还是没有，才算丢了
-                        back = [{**q, "again": q.get("again", 0) + 1, "mid": m["id"]} for q in m["q"] if q.get("again", 0) < 2]
+                    if "lost" in m and t - m["lost"] >= 120 and t - m["at"] >= 780:  # 过了那十分钟，隔一会儿再看还是没有，才算丢了
+                        back = [{**q, "again": q.get("again", 0) + 1, "mid": m["id"]} for q in m["q"] if q.get("again", 0) < 4]  # 补的时候可能又断网了
                         self.queue = back + self.queue
                         if back:
                             log.info("补推 %d 条", len(back))

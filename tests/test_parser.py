@@ -155,6 +155,19 @@ class Variants(unittest.TestCase):
                   "4.5分的一顿饭，人均98元"):
             self.assertEqual(parse_post(t, POSTED), [], t)
 
+    def test_notices_are_not_shows(self):
+        at = dt.datetime(2026, 12, 20, 20, 0)
+        text = ("【2027.01.02 小葵 生日特典会安排公告】\n\n📅 1.2 场次安排:\n\n⏰16:20–16:40|全员五寸拍摄\n\n📅 1.3 场次说明:\n1.3 加班请于 1.2 现场确认\n\n"
+                "📌 如需在1.2/1.3单次使用特典券20张及以上,请于2026.12.27 24:00前联系官方客服并告知以下两点:")
+        self.assertEqual(parse_post(text, at), []); self.assertEqual(find_venue(text), None)
+        self.assertEqual(find_event_dates("请于2026.12.27 24:00前联系客服\n12月28日之前可退", at.date()), [])
+        for line in ("2026年12月31日 前夜祭", "2026年12月31日 前売 80", "2026.12.31 18:00 前排票 128"):
+            self.assertEqual([d for _, d in find_event_dates(line, at.date())], [dt.date(2026, 12, 31)], line)
+        self.assertEqual(find_venue("📌 如需退票请于12.30前联系客服\n📍 广州MAO Livehouse"), "广州MAO Livehouse")
+        e = parse_post("『🎄LUMEN FES🎄偶像日 』开催决定!!\n\n⏰2026.12.26-27\n🗺️地点:待解禁\n\n🎂小弥生日Special time🎂", at)
+        self.assertEqual([(x["date"], x["venue"]) for x in e], [("2026-12-26", None), ("2026-12-27", None)])
+        self.assertEqual((clean_venue("待解禁"), clean_title("下次见 甲&乙 跨年twoman live")), (None, "甲&乙 跨年twoman live"))
+
     def test_roundup(self):
         def line(t, i): return f'{t} <a  href="https://weibo.com/7716940453/{i}" data-hide=""><span>网页链接</span></a>'
         raw = "<br />".join(["‼️活动整理‼️", "おすすめライブ", line("1/2 上海 🎂 ULTIMATUM GAME", 1), "", "12月", line("12/25 呼和浩特 生长计划15", 2),

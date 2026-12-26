@@ -187,7 +187,7 @@ const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||fresh1(e)))||(k==='early
 const due=()=>{const top=Math.max(0,...S.events.map(e=>e.id));return performance.now()<6e5&&[...asked].some(i=>i>top&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
-const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!e.city||told(e));  // 刚发现、还没写城市的，选了城市也看得到
+const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!(e.city||e.home)||told(e));  // 刚发现、还不知道城市的，选了城市也看得到
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||deep||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}

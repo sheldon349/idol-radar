@@ -12,16 +12,18 @@ from tests.test_engine import post
 
 
 class Phone:
-    """一部手机、替它收信的苹果，和数下载次数的 GitHub。断网时苹果只留最后一条。"""
-    def __init__(self, icons=24):
-        self.online, self.kept, self.count = True, None, {i: 0 for i in range(icons)}
+    """一部手机、替它收信的苹果，和数下载次数的 GitHub。断网时苹果只留最后一条，下载次数晚十分钟才加上。"""
+    LAG = 616
+
+    def __init__(self, icons=24, clock=lambda: 0):
+        self.online, self.kept, self.count, self.clock = True, None, {i: [] for i in range(icons)}, clock
         self.rang, self.screen, self.broken = [], {}, False  # 响过的每一条；通知中心里现在有的（按编号）
 
     def arrive(self, m):
         self.rang.append(m["title"])
         self.screen[m["id"]] = m
         if m.get("icon") and not self.broken:
-            self.count[int(m["icon"].split("/")[-1].split(".")[0])] += 1
+            self.count[int(m["icon"].split("/")[-1].split(".")[0])].append(self.clock())
 
     def connect(self):
         self.online = True
@@ -33,7 +35,7 @@ class Phone:
         if "api.github.com" in req.full_url:
             if not self.count:
                 raise OSError("404")
-            return io.BytesIO(json.dumps({"assets": [{"name": f"{i}.png", "download_count": n} for i, n in self.count.items()]}).encode())
+            return io.BytesIO(json.dumps({"assets": [{"name": f"{i}.png", "download_count": sum(self.clock() - x >= self.LAG for x in n)} for i, n in self.count.items()]}).encode())
         m = json.loads(req.data)
         if self.online:
             self.arrive(m)
@@ -49,10 +51,11 @@ class Phone:
 
 class Receipts(unittest.TestCase):
     def setUp(self):
-        self.phone, self.clock, self.store, self.saved = Phone(), 1.8e9, Store(":memory:"), {}
+        self.clock = 1.8e9
+        self.phone, self.store, self.saved = Phone(clock=lambda: self.clock), Store(":memory:"), {}
         self.store.meta("told", "1")
         for p in (mock.patch("urllib.request.urlopen", lambda *a, **k: self.phone.open(*a, **k)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/idol-radar", "GH_TOKEN": "t"}),
-                  mock.patch.object(cloud.time, "time", lambda: self.clock), mock.patch.object(cloud.CloudEngine, "receipts", True)):
+                  mock.patch.object(cloud.time, "time", lambda: self.clock)):
             p.start(); self.addCleanup(p.stop)
 
     def run_once(self, *texts, wait=300, listed=()):
@@ -145,8 +148,21 @@ class Receipts(unittest.TestCase):
         self.assertEqual(len(self.phone.rang) - n, 1, self.phone.rang)
         self.assertEqual(set(self.phone.seen()), set("甲乙丙丁戊己"))
 
+    def test_offline_again_while_catching_up(self):
+        """刚联网要补，手机又断网，来回三次，最后还是都收到。"""
+        self.phone.online = False
+        self.run_once(show("甲号之夜", D(9)))
+        for i, n in enumerate("乙丙丁"):
+            self.run_once(show(f"{n}号之夜", D(10 + i))); self.phone.connect(); self.run_once(); self.phone.online = False
+            for _ in range(8):
+                self.run_once()
+        self.phone.connect(); self.run_once(show("戊号之夜", D(14)))
+        for _ in range(12):
+            self.run_once()
+        self.assertEqual((self.phone.seen(), self.saved["sent"]), (dict.fromkeys("甲乙丙丁戊", 1), []))
+
     def test_lost_receipt_replaces_the_same_notification(self):
-        """收到了、回执却丢了：补的那条编号相同，通知中心里还是一条；补两次就停。"""
+        """收到了、回执却丢了：补的那条编号相同，通知中心里还是一条。"""
         self.phone.broken = True; self.run_once(show("甲号之夜", D(9))); self.phone.broken = False
         self.run_once(show("乙号之夜", D(10)))
         for _ in range(8):
@@ -156,7 +172,7 @@ class Receipts(unittest.TestCase):
     def test_without_icons_or_receipts(self):
         """图标还没放上去，或手机从不取图标：照常一条一次。"""
         for icons, broken in ((0, False), (24, True)):
-            self.phone, self.saved, self.store = Phone(icons), {}, Store(":memory:"); self.store.meta("told", "1"); self.phone.broken = broken
+            self.phone, self.saved, self.store = Phone(icons, lambda: self.clock), {}, Store(":memory:"); self.store.meta("told", "1"); self.phone.broken = broken
             for i, n in enumerate("甲乙丙"):
                 self.run_once(show(f"{n}号之夜", D(9 + i)))
             for _ in range(8):

@@ -101,6 +101,7 @@ _NOT_EVENT_DATE = re.compile(_SALE_WORD + r"|截止|截至|抽奖|开奖|报名|
 
 
 _MORE_DAYS = re.compile(r"[日号]?\s*(?:\([^)\n]{1,8}\)\s*)?[-~–—&+/、和至到]\s*(?:(\d{1,2})\s*[月./]\s*)?(\d{1,2})\s*[日号]?(?![\d:.%/]|\s*[元点月场名张位团组人个折])")
+_DUE = re.compile(r"\s*(?:\([^)\n]{1,8}\)\s*)?(?:[早中晚]上?\s*)?(?:\d{1,2}(?::\d{2}|点半?)\s*)?(?:之|以)?前(?![夜排台往后奏置売卖售贩票半场方面卫])")  # 「12.27 24:00前联系客服」是截止时间
 _WINDOW = re.compile(r"[日号]?\s*(?:\([^)\n]{1,8}\)\s*)?(\d{1,2}):\d{2}\s*[-~–—至到]+\s*")
 
 
@@ -157,6 +158,8 @@ def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
             if re.search(r"仅\s*$", line[: m.start()]) or re.match(r"\s*(?:\d{1,2}:\d{2}\s*)?开(?=\s*$|[)）】,，。!])", line[m.end():]) \
                     or re.search(r"抽.{0,40}$", line[: m.start()]) and re.match(r"\s*(?:\d{1,2}:\d{2}|晚)?\s*(?:开|公布|揭晓|截)", line[m.end():]):
                 continue  # 「(仅1.2日)」是某一组的出演日，「抽1位…12月21日开」是开奖
+            if _DUE.match(line, m.end()):
+                continue
             if len(label) <= 14 and re.search(r"(?:售卖|贩售|申请|报名|开票|预售|售票|抽奖|开奖)(?:时间|期间|日期)?\W*$", label) and not re.search(r"\w", line[: m.start()]):
                 continue  # 「预售时间」单独一行，日期写在下一行
             around = line[max(0, m.start() - 14): m.end() + 16]
@@ -353,18 +356,26 @@ _VENUE = re.compile(
 )
 
 
+_SENTENCE = re.compile(r"如需|如有|请[于在勿提联务关您到留注]|[前后]联系|告知|20\d\d[./年]\d|\d{1,2}:\d{2}")
+
+
 def find_venue(text: str) -> str | None:
-    m = _VENUE.search(text)
+    m = next((m for m in _VENUE.finditer(text) if not _SENTENCE.search(m["v"] or m["v2"])), None)  # 📌 后面也常常是一句提醒
     if not m:
         m = _ADDRESS.search(text) or _HOUSE.search(text) or _HELD.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」或「某某 Livehouse」
         return clean_venue(m[1]) if m else None
     return clean_venue(m["v"] or m["v2"])
 
 
+def venue_later(text: str) -> bool:
+    """「地点:待解禁」：有这一栏，只是还没公布。"""
+    return any(not _SENTENCE.search(v) and not clean_venue(v) for m in _VENUE.finditer(text) if (v := m["v"] or m["v2"]))
+
+
 def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"^(?:(?:演出|活动)?(?:地点|场地|会场|场馆|地址|venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
     v = re.sub(r"^[@\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
-    return None if re.match(r"(?:待|未)(?:通知|定|公开|公布)|TB[AD]\b", v, re.I) else v or None
+    return None if re.match(r"(?:待|未)(?:通知|定|公开|公布|解禁|官宣)|TB[AD]\b", v, re.I) or _SENTENCE.search(v) else v or None
 
 
 _FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费", re.I)
@@ -513,7 +524,7 @@ def _is_heading(t: str) -> bool:
 
 def clean_title(t: str) -> str:
     """去掉演出名前后的套话：「重磅官宣|」「正式官宣!」「-@某某 生日SP」、多出来的括号。"""
-    t = t.strip()
+    t = re.sub(r"^\W*下次(?:再?见|见面)\W+(?=.{4})", "", t.strip())  # 「下次见 某某 跨年 twoman live」
     if m := re.match(r"^\W*(\w{2,8})\s*[\]】|:]+\s*(.*\w.*)$", t):
         if _is_heading(m[1]):
             t = re.sub(r"^[@\s\U0001F000-\U0001FAFF]+", "", m[2])
@@ -724,7 +735,7 @@ def days_said(text: str, at: dt.date) -> set[dt.date]:
 
 def _signals(text: str) -> int:
     o, s = find_times(text)
-    return sum((bool(o or s or re.search(r"演出时间\s*:?\s*" + _TIME, text)), bool(find_prices(text) or _FREE.search(text)), bool(find_lineup(text)), bool(find_venue(text)),
+    return sum((bool(o or s or re.search(r"演出时间\s*:?\s*" + _TIME, text)), bool(find_prices(text) or _FREE.search(text)), bool(find_lineup(text)), bool(find_venue(text) or venue_later(text)),
                 bool(ticket_hint(text) or re.search(r"购票|售票|票务", text))))
 
 
@@ -871,7 +882,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             s = f"{int(s[:2]) + 12:02d}{s[2:]}"  # 「检票 12:50，start 1:00」是下午一点
         before = [l for l in text[: text.find(block)].split("\n") if re.search(r"\w", l)][-3:]
         name = names.get(text.find(block)) or (_block_title(block, before) if len(blocks) > 1 and not day else None)
-        venue = None if _VENUE.search(block) and not find_venue(block) else own(find_venue, block)  # 「地点:待通知」就是还没定
+        venue = None if venue_later(block) and not find_venue(block) else own(find_venue, block)  # 「地点:待通知」就是还没定
         city = len(blocks) > 1 and _own_city(block, before) or find_city(venue, title, re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=\S)[ \t]*[(【](?:%s)[)】]" % "|".join(CITIES), "", text))  # 「团名(上海)」说的是团从哪来
         e = _blank(**common)
         e.update(day=day, date=ds[0].isoformat(), open=o, start=s, title=name or title,
@@ -1031,7 +1042,8 @@ def is_organizer_bio(bio: str) -> bool:
     return bool(_ORG_BIO.search(bio)) and not _NOT_ORG_BIO.search(bio) and not is_overground(bio)
 
 
-_GOODS = re.compile(r"团T|T恤|周边|通贩|贩售|物贩|写真集|应援物|[年季月]卡|Official Goods", re.I)  # 卖周边、卖年卡的帖子，不是演出
+_GOODS = re.compile(r"团T|T恤|周边|通贩|贩售|物贩|写真集|应援物|[年季月]卡|Official Goods|"
+                    r"(?:特典|切奇|拍立得|合影|入场|购票|观演)\S{0,6}\s*(?:安排|公告|须知|说明|规则|规定|流程|预约|提醒|通知|价目|一览)", re.I)  # 卖周边、卖年卡、讲特典会怎么排的帖子，不是演出
 
 
 def is_goods(title: str) -> bool:

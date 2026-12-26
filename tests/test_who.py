@@ -110,9 +110,9 @@ class Find(unittest.TestCase):
 
     def test_users_from_a_search_page(self):
         wb = sources.Weibo("")
-        page = {"cards": [{"card_group": [{"card_type": 10, "user": {"id": 7057598265, "screen_name": "ReHeart_Official", "followers_count": "2081", "verified_reason": "ReHeart偶像团体"}}, {"card_type": 42}]}]}
+        page = {"cards": [{"card_group": [{"card_type": 10, "user": {"id": 7057598265, "screen_name": "ReHeart_Official", "followers_count": "2081", "verified_reason": "ReHeart偶像团体", "gender": "f", "avatar_hd": "https://wx1.sinaimg.cn/orj480/008yIF1Dly8igpluife8hj30ku0kugn4.jpg"}}, {"card_type": 42}]}]}
         with mock.patch.object(wb, "_json", return_value=page):
-            self.assertEqual(wb.users("ReHeart"), [user("7057598265", "ReHeart_Official", fans="2081", why="ReHeart偶像团体")])
+            self.assertEqual(wb.users("ReHeart"), [{**user("7057598265", "ReHeart_Official", fans="2081", why="ReHeart偶像团体"), "sex": "f", "face": "008yIF1Dly8igpluife8hj30ku0kugn4"}])
 
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("homes.json").read_text("utf-8"))

@@ -161,6 +161,20 @@ class Cloud(unittest.TestCase):
         homes = json.loads((self.dir / "home/state.json").read_text("utf-8"))["homes"]
         self.assertEqual(homes, {"初雪": "11", "初雪:小雪生诞SP": "11"})
 
+    def test_members_are_published_with_the_page(self):
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        e.homes.of = {"甲团Alpha": "7"}.get
+        e.store.upsert({**BLANK, "title": "冬日公演", "date": (now() + dt.timedelta(days=3)).date().isoformat(), "city": "广州", "lineup": ["甲团Alpha"]}, {**SRC, "url": "https://weibo.com/1/R1"})
+        e.cast.keep("7", [{"u": "1", "a": "莫莫_甲团", "n": "莫莫", "r": "Momo", "c": "红", "p": "one"}, {"u": "2", "a": "琉璃_甲团", "n": "琉璃", "r": "", "c": "", "p": "two"}])
+        e.cast.plan(e.store.events(), {"广州"})
+        self.assertEqual(e.cast.faces(), ["one", "two"])
+        shelf = cloud.Pics(e.store, self.dir / "pp")
+        shelf.face("one").write_bytes(b"jpg")
+        cloud.publish(e, self.dir / "home", "", [], shelf)
+        self.assertEqual(json.loads((self.dir / "home/cast.json").read_text("utf-8")), {"7": {"m": [["1", "莫莫", "Momo", "红", "one"], ["2", "琉璃", "", "", 0]]}})
+        self.assertTrue((self.dir / "home/p/a_one.jpg").exists())
+        self.assertEqual(len(json.loads((self.dir / "home/state.json").read_text("utf-8"))["cast"]), 10)
+
     def test_push_does_not_wait_for_the_scan_to_end(self):
         self.run_once(ANON)
         self.posts.append(self.other("冬日公演", 11))

@@ -564,6 +564,8 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
         shelf.tidy()
+        engine.cast.plan(engine.store.events(), set(engine.near))
+        shelf.faces(engine.cast.faces(), 12 if engine.used else 20)
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
@@ -640,8 +642,17 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
                 for x in {n, *(g for g in e["lineup"] if g not in homes and n.startswith(g + ":"))}:  # 时间表写「初雪:小雪生诞SP」，阵容里只写「初雪」
                     solo.setdefault(x, set()).add(u)
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
+    have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
+    cast = engine.cast.tell(homes, have)
+    for x in cast.values():
+        for m in [*x["m"], *(m for s in x.get("s", {}).values() for m in [*s.get("g", ()), *s.get("p", ())])]:
+            if m[4]:
+                (out / "p").mkdir(exist_ok=True)
+                shutil.copy(shelf.face(m[4]), out / "p")
+    who = json.dumps(cast, ensure_ascii=False, separators=(",", ":"))
+    (out / "cast.json").write_text(who, "utf-8")
     (out / "state.json").write_text(json.dumps({
-        "now": at, "ver": ver, "events": events, "homes": homes, "health": health, "delay": engine.median_delay(),
+        "now": at, "ver": ver, "events": events, "homes": homes, "cast": hashlib.sha256(who.encode()).hexdigest()[:10], "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
@@ -659,7 +670,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [sorted(f.name for f in shelf.dir.iterdir()), sorted(engine.store.meta_keys("pic:")), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "face:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -682,6 +693,7 @@ def main() -> None:
     engine = CloudEngine(cfg, store, saved)
     near = read_cities(cities_txt)  # Secrets 里的城市不用来排顺序，存档会露出来
     here = {norm_name(s["author"]) for e in store.events() if e.get("city") in near for s in e["sources"] if s["kind"] in ("主催", "团体")}
+    engine.near = near
     engine.prefer = {u for u, c in engine.uid_city.items() if c in near} | {a["uid"] for a in cfg["weibo"]["accounts"] if a.get("uid") and norm_name(a["name"]) in here}
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

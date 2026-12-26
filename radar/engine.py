@@ -19,6 +19,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
+from .cast import Cast
 from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, Store, finer, fits, hall, now, own_words
@@ -157,6 +158,7 @@ class Engine:
     def __init__(self, cfg: dict, store: Store, save_config=lambda: None):
         self.cfg, self.store, self.save_config = cfg, store, save_config
         self.homes = Homes(store, cfg["weibo"]["accounts"])
+        self.cast = Cast(store, self.homes)
         self.home: dict[str, str] = {}     # 主催常驻的城市（GitHub 版）
         self.health: dict[str, dict] = {}
         self.delays: deque[float] = deque(maxlen=50)
@@ -167,6 +169,7 @@ class Engine:
         self.login: sources.Weibo | None = None  # 只拿来看锁着的主页的小号（GitHub 版）
         self.fed: dict[str, float] = {}    # uid → 上次在小号的关注流里见到的时间
         self.feed_ok = False               # 这次读到了关注流，而且跟上次接得上
+        self.near: list[str] = []           # 成员资料先补哪些城市（GitHub 版）
         self.prefer: set[str] = set()       # 这些账号（uid）看得更勤：每轮都看，排在最前
         self.batch, self.login_left, self.by_login = 8, 0, set()  # 一轮轮流看几个账号；还能用小号看几个锁着的主页，留给哪几个
         self.peeked: dict[str, float] = {}  # uid → 上次用小号看它主页的时间；rest → 小号歇到什么时候
@@ -1017,6 +1020,7 @@ class Engine:
         self.heed(posts)
         for p in posts:
             self.homes.learn(p)
+            self.cast.learn(p)
         self.meet(posts)
         for p in reversed(posts):
             if p.get("made") and p["at"] - p["made"] > dt.timedelta(days=1) and not self.store.met(p["id"]):
@@ -1043,6 +1047,8 @@ class Engine:
                     limited = limited or "HTTP " in str(ex)
                     log.warning("取长文失败，先用摘要：%s", ex)
             try:
+                if not cut:
+                    self.cast.hear(p)
                 kind = kind_of(p)
                 if kind == "揭示板" and (lines := parse_roundup(p.get("raw", ""), now().date())):
                     self.ingest_roundup(lines, p, quiet, wb)
@@ -1121,6 +1127,8 @@ class Engine:
                     self.homes.lack = None  # 这一轮又多了几场
                     for k in self.homes.due()[:3]:
                         yield "补全详情", lambda k=k: self.find_home(wb, k)
+                    for what, x in self.cast_due():
+                        yield "补全详情", lambda what=what, x=x: self.find_cast(wb, what, x)
                     for ev in self.to_reread()[:5]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
                     for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问
@@ -1145,6 +1153,24 @@ class Engine:
         except Exception as ex:
             log.info("团体主页下次再找：%s", ex)
             self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
+            return 0
+
+    def cast_due(self) -> list[tuple[str, str]]:
+        """最近要演的团，还差哪些资料。"""
+        self.cast.plan(self.store.events(), set(self.near if self.public else self.cfg["push"]["cities"]))
+        return self.cast.due() if (self.store.meta("cast_rest") or "") < now().isoformat() else []
+
+    def find_cast(self, wb: sources.Weibo, what: str, x: str) -> int:
+        """团里有谁、哪天谁来。找不到不要紧，被拦了就歇一个小时。"""
+        if (self.store.meta("cast_rest") or "") > now().isoformat():
+            return 0
+        self._rest(0.4, 1)
+        try:
+            return self.cast.do(wb, what, x, lambda: self._rest(0.4, 1))
+        except Exception as ex:
+            log.info("成员资料下次再找：%s", ex)
+            if not isinstance(ex, sources.Locked):
+                self.store.meta("cast_rest", (now() + dt.timedelta(hours=1)).isoformat())
             return 0
 
     def _trace(self, wb: sources.Weibo, ev: dict) -> int:

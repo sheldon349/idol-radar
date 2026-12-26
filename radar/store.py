@@ -194,9 +194,10 @@ class Store:
             old["end"] = None  # 时间改了，散场也要重新看
         if new.get("end") and (not old.get("end") or same_author or src["kind"] == "主催"):
             old["end"] = new["end"]
-        if len(new["lineup"]) > len(old["lineup"]):
+        sole = not late and src["kind"] in ("主催", "团体", "场地") and any(s["url"] == src["url"] for s in old["sources"]) and all(s["url"] == src["url"] or s["kind"] in ("揭示板", "秀动", "获批") for s in old["sources"])  # 只有这一条原帖，现在改过了
+        if len(new["lineup"]) > len(old["lineup"]) or sole and len(new["lineup"]) >= max(2, 0.6 * len(old["lineup"])):
             old["lineup"] = new["lineup"]
-        if len(new["prices"]) > len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
+        if len(new["prices"]) > len(old["prices"]) or sole and new["prices"] and len(new["prices"]) == len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
             old["prices"] = new["prices"]
         # 批文标题常是报批用名，官宣后换成官宣标题
         if kinds == {"获批"} and src["kind"] in ("主催", "团体", "揭示板", "微博"):

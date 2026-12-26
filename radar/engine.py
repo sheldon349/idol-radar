@@ -124,7 +124,7 @@ def add_builtin_accounts(cfg: dict) -> int:
     return len(new)
 
 
-PARSER = 13  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 14  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -183,6 +183,10 @@ class Engine:
         groups, orgs, n = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}, 0
         for e in (all_ := self.store.events()):
             kinds = {s["kind"] for s in e["sources"]}
+            if lent := {s["url"] for s in e["sources"] if s.get("fresh")} & {s["url"] for x in all_ if x is not e and x["date"] == e["date"] for s in x["sources"] if not s.get("fresh")}:
+                e["sources"] = [s for s in e["sources"] if s["url"] not in lent]  # 同一天另一场的时间表，早先贴错了地方
+                self.store.patch(e["id"], sources=e["sources"], tt_note=None)
+                self.store.drop_meta([f"tt:{e['id']}"])
             tidy = {"title": clean_title(e["title"]), "venue": clean_venue(e.get("venue")), "lineup": split_names("\n".join(e["lineup"]))}
             if any(e.get(k) != v for k, v in tidy.items()):
                 e.update(tidy)
@@ -381,8 +385,13 @@ class Engine:
 
     def reread(self, wb: sources.Weibo, ev: dict) -> int:
         self.store.patch(ev["id"], pv=PARSER)  # 先标记，原帖被删也不会反复去取
-        time.sleep(random.uniform(0.6, 1.4))
         src = self._own_post(ev)
+        n = self._read_again(wb, ev, src)
+        later = max((s for s in ev["sources"] if (s["kind"], s["author"]) == (src["kind"], src["author"]) and "weibo.com/" in (s["url"] or "")), key=lambda s: s.get("at") or "")
+        return n + self._read_again(wb, ev, later) if later["url"] != src["url"] else n  # 票价、时间常常写在后来那条里
+
+    def _read_again(self, wb: sources.Weibo, ev: dict, src: dict) -> int:
+        time.sleep(random.uniform(0.6, 1.4))
         try:
             p = wb.original(src["url"])
         except sources.Blocked:  # 被限流不算读过，下次再读
@@ -414,6 +423,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            if len(own) == 1 and not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and "网页链接" in p["text"]:
+                took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的
             if e["end"]:
                 took["end"] = e["end"]
             if e["venue"] and finer(ev.get("venue") or "", e["venue"]):
@@ -462,7 +473,11 @@ class Engine:
             if not hit or not self.store.is_new(f"tt:{said['url'].rpartition('/')[2]}:{norm_name(name)}"):
                 return
             self.store.drop_meta([f"visit:{s['url'].rpartition('/')[2]}" for e in hit for s in e["sources"] if s.get("url")])
+            says = parse_post(p["text"], p["at"], links=p.get("links")) if not p.get("said") and p.get("pics") else []
             for e in hit:
+                about = [x for x in says if x["date"] == e["date"] and not bad_title(x["title"])]
+                if about and not any(same_event(e, x) for x in about):
+                    continue  # 说的是同一天的另一场
                 if not p.get("said") and p.get("pics") and all(s["url"] != p["url"] for s in e["sources"]):  # 自己贴了新的时间表
                     self.store.patch(e["id"], sources=[*e["sources"], {"kind": "团体", "author": p["author"], "url": p["url"], "at": p["at"].isoformat(), "delay": 0, "fresh": True, **pics_of(p)}])
                 done = json.loads(self.store.meta(f"tt:{e['id']}") or "{}").get("at") or ""  # 新表已经对比过、通知过了
@@ -527,11 +542,12 @@ class Engine:
 
     def _sell(self, rows: list[dict], links: dict[str, str], src: dict, new: set[str]) -> None:
         """原帖或评论区里的购票链接，配到各场上。一条帖子有几场的，看链接旁边写的日期，或按顺序。new：一天内刚贴的，才推送。"""
-        links = {u: t for u, t in links.items() if all(u != e.get("ticket_url") for e in rows)}
+        ids = {i for e in rows if (i := sources.showstart_id(e))}
+        links = {u: t for u, t in links.items() if all(u != e.get("ticket_url") for e in rows) and sources.showstart_id({"ticket_url": u, "sources": []}) not in ids}
         days = {u: {d.isoformat() for d in days_said(t, now().date())} for u, t in links.items()}
         plain = [u for u in links if not days[u]]
         for i, e in enumerate(rows):
-            if sources.showstart_id(e) or shop_url(e.get("ticket_url")):
+            if sources.showstart_id(e) or shop_url(e.get("ticket_url")) or len(rows) > 1 and "免费" in (e.get("tags") or []):
                 continue
             url = next((u for u in links if e["date"] in days[u]), None) or (plain[0] if len(plain) == 1 or plain and len(rows) == 1 else plain[i] if len(plain) == len(rows) else None)
             if url:

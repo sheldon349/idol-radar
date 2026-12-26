@@ -240,6 +240,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
         s = re.search(r"(?:^|\n)[^\w\n]*(?:time|时间)\s*[:|]\s*" + _TIME + r"\s*[-~–—]+\s*" + _TIME, text, re.I)
         if s and not whole and 0 < (int(s[3]) - int(s[1])) * 60 + int(s[4]) - int(s[2]) <= 45:
             s = None
+    if not o and not s:  # 「18:00-19:00地偶演出」
+        s = re.search(_TIME + r"\s*[-~–—]+\s*" + _TIME + r"[ \t]*(?:地下偶像|地偶|偶像)(?:演出|公演|live)", text, re.I)
     return (_hm(o[1], o[2]) if o else None), (_hm(s[1], s[2]) if s else None)
 
 
@@ -339,7 +341,7 @@ def num(s: str) -> int | float:
 
 
 def find_prices(text: str) -> list[dict]:
-    out, seen = [], set()
+    out, seen, hall = [], set(), {}
     text = re.sub(r"([\u4e00-\u9fff]) ([\u4e00-\u9fff]) 票", r"\1\2票", text)  # 「普 通 票」
     text = re.sub(r"\bnormal(?:\s*ticket)?(?=\s*:?\s*[¥￥]?\s*\d)", "普通票", text, flags=re.I)  # 「Normal:44|VIP:298」
     for m in _PRICE.finditer(text):
@@ -350,9 +352,13 @@ def find_prices(text: str) -> list[dict]:
         name = re.sub("礼包$", "", name).replace("場", "场")
         name = name if name.endswith(("票", "券")) else name + "票"
         name = name.replace("vip", "VIP")
+        if stage := re.search(r"[【「『]([\w ]{1,8}(?:舞台|厅|馆|场))$", text[: m.start()]):  # 「【甲舞台单日预售票】118元」「【乙舞台单日预售票】98元」
+            hall.setdefault(name, {}).setdefault(stage[1].strip(), num(m["p"]))
         if name not in seen:
             seen.add(name)
             out.append({"name": name, "price": num(m["p"])})
+    if any(len(v) > 1 for v in hall.values()):  # 几个舞台各卖各的票
+        out = [q for p in out for q in ([{"name": k + p["name"], "price": v} for k, v in hall[p["name"]].items()] if p["name"] in hall else [p])]
     if not out:  # 自己起名的票种，写了 ¥ 才认：「未雨票 ￥77 / 现世票 ￥97」
         out = [{"name": m[1], "price": num(m[2])} for m in re.finditer(r"([\u4e00-\u9fff]{1,6}票)\s*[:|]?\s*[¥￥]\s*(\d{1,4}(?:\.\d{1,2})?)(?!\d)", text) if m[1] != "摄影票"]
     if not out:
@@ -436,6 +442,22 @@ _FIELD_LINE = re.compile(r"(?<![a-z])(?:open|start)(?![a-z])|票|日期|时间|�
 
 _SLOT = re.compile(r"^[^\w\n@]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|终演|换场|休息|转场|撤场|彩排|演出|观众))[^\n]{2,30}?)[ \t|]+\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*$"
                    r"|^[^\w\n]*\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*[:|]?[ \t]*@?((?![^\n]{0,8}(?:特典|物贩|入场|开场|终演|换场|休息|转场|撤场|彩排|演出|观众))[^\n:：]{2,30})$", re.M)
+_ROW = re.compile(r"^[^\w\n@]*(?:\d{1,2}[ \t]*\((?P<n1>[^()\n]{2,30})\)|@?(?P<n2>[^\n|]{2,30}?)[ \t|]+)[ \t]*(?P<a>\d{1,2}:\d{2})[ \t]*[-~–—]+[ \t]*(?P<b>\d{1,2}:\d{2})[ \t]*$"
+                  r"|^[^\w\n]*(?P<a2>\d{1,2}:\d{2})[ \t]*[-~–—]+[ \t]*(?P<b2>\d{1,2}:\d{2})[ \t]*】?[ \t]*[:|]?[ \t]*@?(?P<n3>[^\n:|]{2,30})$", re.M)
+_NOT_ACT = re.compile(r"特典|物[贩販]|[入开進进]场|终演|换场|休息|转场|撤场|彩排|演出|出演|观众|时间|环节|见面|合影|拍摄|宅舞|大赛|抽奖|签售|\d:\d")
+
+
+def find_rows(text: str) -> list[tuple[int, str]]:
+    """正文里一行一组、一组接一组的排期：「1(甲) 21:30-21:50」「【20:30-20:50】:乙」→ [(几点上台, 团名)]。中间断开的不算，那是自己的行程。"""
+    rows, mins = [], lambda t: int(t.split(":")[0]) * 60 + int(t.split(":")[1])
+    for m in _ROW.finditer(text):
+        name = (m["n1"] or m["n2"] or m["n3"]).strip()
+        if not _NOT_ACT.search(name):
+            rows.append((mins(m["a"] or m["a2"]), mins(m["b"] or m["b2"]), name))
+    good = len(rows) >= 2 and all(10 <= b - a <= 60 for a, b, _ in rows) and all(x[1] == y[0] for x, y in zip(rows, rows[1:]))
+    return [(a, n) for a, _, n in rows] if good else []
+
+
 _NOT_LINEUP = {*CITIES, "关注", "转发", "点赞", "评论", "收藏"}
 
 
@@ -478,6 +500,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
     slots = [a or b for a, b in _SLOT.findall(text)]  # 「团名 17:00-17:15」一行一个的演出排期
     if not names and len(slots) >= 4:
         names = split_names("\n".join(slots))
+    if not names:
+        names = split_names("\n".join(n for _, n in find_rows(text)))
     teams = re.findall(r"^[^\n:]{0,6}[A-Fa-f一二三四]组\s*:\s*([^\n]+[、/][^\n]+)$", text, re.M)  # 「A组:甲、乙」「B组:丙、丁」
     if not names and len(teams) >= 2:
         names = split_names("\n".join(teams))
@@ -799,6 +823,10 @@ def _same_day(text: str, dates: list[tuple[int, dt.date]]) -> dict[int, str]:
     return out
 
 
+_DANCE = re.compile(r"宅舞|随舞|随机舞蹈|cos(?:play)?\s*(?:大赛|比赛|走秀)", re.I)
+_LIVE = re.compile(r"地偶|偶像|演出|公演|出演|\blive\b", re.I)
+
+
 def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, links: list[str] | None = None,
                keep_schedule: bool = False) -> list[dict]:
     """一条帖子 → 0..n 个场次。宁可漏报闲聊，也不把返图、招募当成场次。
@@ -870,15 +898,17 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return fn(block) or fn(head) or (fn(last.partition("\n")[2]) if last else None)
 
     pages, spots = [u for u in links or [] if "showstart" in u], [m.start() for m in re.finditer("网页链接", text)]
-    spots = list(zip(spots, links or [])) if len(spots) == len(links or []) else []  # 正文里第几个「网页链接」就是第几个外链
+    outs = links or []
+    outs = outs if len(outs) == len(spots) else [u for u in outs if "weibo.com" not in u]  # 微博小店的链接显示的是商品名，不是「网页链接」
+    spots = list(zip(spots, outs)) if len(spots) == len(outs) else []  # 正文里第几个「网页链接」就是第几个外链
     out: dict[tuple, dict] = {}
     clear: dict[str, set] = {}  # 哪天的哪一段，自己写了演出名和场地
     mini = keep_schedule and len(distinct) == 1 and not _SCHEDULE.search(title)
     whole_first = len(blocks) > 1 and blocks[0][2] and find_venue(blocks[0][1]) and re.search(_TIME, blocks[0][1])
     for day, block, on in blocks:
         ds = [on] if on else [d for _, d in find_event_dates(block, ref) if d >= ref - dt.timedelta(days=1)]
-        if not ds:
-            continue
+        if not ds or len(blocks) > 1 and _DANCE.search(block) and not _LIVE.search(block) and any(_LIVE.search(b) for _, b, _ in blocks):
+            continue  # 几天的活动里，这一天只有宅舞比赛，演出在别的日子
         o, s = find_times(block, mini)
         whole = text if len(blocks) == 1 or day else text[max(0, text.find(block)):]  # 前一天的时间不能套到后一天
         if tbd := re.search(r"(?m)^\W*(?:演出|公演|活动|开演)?时间\s*[:|]?\s*(?:待定|待公布|待通知|未定|tb[ac])", block, re.I):
@@ -893,6 +923,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             elif t:
                 s = _hm(t[1], t[2])
         o, s = o or (None if s else go), s or (None if o else gs)
+        if o and not s and (rows := find_rows(block)) and 0 < rows[0][0] - int(o[:2]) * 60 - int(o[3:]) <= 60:
+            s = f"{rows[0][0] // 60:02d}:{rows[0][0] % 60:02d}"  # 只写了入场，第一组几点上台就是开演
         if o and s and o >= "20" and s < "06":
             s = f"{int(s[:2]) + 24}{s[2:]}"  # 「OPEN 23:00 START 00:00」是当晚零点
         if o and s and s < o and int(s[:2]) + 12 < 24 and f"{int(s[:2]) + 12:02d}{s[2:]}" > o:

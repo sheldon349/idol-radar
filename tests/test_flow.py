@@ -505,6 +505,25 @@ class Flow(unittest.TestCase):
         said, got = self._plan(self.BASE, fes, (move, "别家主催")); self.assertEqual((got[20], 22 in got), (want, False))  # 别人转述的不算
         for t in ("开票时间由12月20日改为12月22日", "特典会原定1月3日改到1月4日", "演出推迟至19:10开始", "原定于12月26日举办的「甲」现决定延期举办"): self.assertEqual(moved_days(t, dt.date(2026, 12, 18)), [], t)
 
+    def test_edited_post_wins(self):
+        """主催改了原帖里的票价、阵容，页面跟着改。"""
+        a = show("LUMEN FES", D(9), extra="出演阵容:甲团 / 乙团 / 丙团 / 丁团")
+        for b, names, price in ((a.replace(" / 丁团", ""), 3, 58), (a.replace("58", "98"), 4, 98)):
+            e = eng(); [e.ingest_post(post(text=t, author=HOST, id=f"wb:1:{i}", url="https://weibo.com/9/A", secs=600), "主催") for i, t in enumerate((a, b))]
+            x, = e.store.events(); self.assertEqual((len(x["lineup"]), x["prices"][0]["price"]), (names, price))
+
+    def test_timetable_of_another_show_that_day(self):
+        """同一天先拼盘、后专场：拼盘的时间表不贴到专场上，早先贴错的摘下来。"""
+        d = f"{D(1).month}.{D(1).day}"
+        solo = f"†ReRa 1st Anniversary ONEMAN LIVE「幽婚」情报公开†\n📍上海·鼎植偶像公园\n⏰{d}\n喜堂已备,静候赴宴。"
+        fes = f"ReRa Fes 9.0 一年の軌跡、ここから\nLive演出信息公布&Timetable更新\n⏰演出时间:\n{D(1):%Y.%m.%d}|Open 13:05& Start 13:20\n📍演出地址:\n上海市长宁区愚园路1398号b1鼎植偶像公园\n👤Guest:\n@ERROZ_Official\n@NiiCORE_Official\n@Token_Official\n🎫票务信息:\n无料观演"
+        e = eng(); mk = lambda t, n, **k: post(text=t, author="ReRa_official-", id=f"wb:{n}:0", url=f"https://weibo.com/9/{n}", secs=600, **k)
+        e.ingest_post(mk(solo, 1), "团体"); p = mk(fes, 2, pics=["x"]); e.heed([p]); e.ingest_post(p, "团体")
+        one, two = sorted(e.store.events(), key=lambda x: "Fes" in x["title"])
+        self.assertEqual([[s["url"][-1] for s in x["sources"]] for x in (one, two)], [["1"], ["2"]])
+        e.store.patch(one["id"], sources=[*one["sources"], {**two["sources"][0], "fresh": True}]); e.prune()
+        self.assertEqual([len(x["sources"]) for x in e.store.events()], [1, 1])
+
     def _two(self, first, second, kind="主催", kind2=None, **kw):
         """先看到一条、推过，再看到第二条。返回第二条推了什么，和最后的场次。"""
         e = eng(); a = dict(author="眠梦莉丝IDOLworks", id="wb:1:0", url="https://weibo.com/9/A")

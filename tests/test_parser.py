@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_sale_time, find_status, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -516,6 +516,23 @@ class Details(unittest.TestCase):
         self.assertEqual({e["city"]: e["status"] for e in both}, {"广州": None, "深圳": "cancelled"})
         moved = parse_post("延期公告\n原定于2026年12月30日举办的「霜降之夜」因场地原因,现延期至2027年1月17日举办。\n📍广州·粤發Live", dt.datetime(2026, 12, 25, 12))
         self.assertEqual({e["date"]: e["status"] for e in moved}.get("2027-01-17"), None)
+
+    def test_running_order_in_the_text(self):
+        head = "霜降mini Vol.12\n日期:2027.1.9 星期六\n地点:郑州市某商场1F舞台处\n"
+        for rows in ("活动开始 :13:30\n1(银河Lovely) 13:30-13:50\n2(Kamizaku) 13:50-14:10\n3(Uomi)14:10-14:30\n特典会开始 14:40", "【13:20】:入场\n【13:30-13:50】:银河Lovely\n【13:50-14:10】:Kamizaku\n【14:10-14:30】:Uomi\n【14:30】:SP环节"):
+            e = self.one(head + rows); self.assertEqual((e["start"], e["lineup"]), ("13:30", ["银河Lovely", "Kamizaku", "Uomi"]))
+        self.assertEqual(find_rows("演出时间:19:20~19:40\n特典:20:00~21:30"), [])
+        self.assertEqual(find_rows("20:30-21:00 山葵 潼\n21:00-21:25 木木 江眠\n21:50-22:20 星瞳"), [])
+
+    def test_days_without_a_show(self):
+        got = parse_post("「霜降 冬日主题派对」\n⏱️时间:\n1月8日 18:30-20:30 随机宅舞\n1月9日 15:30-18:30宅舞大赛\n1月10日\n18:00-19:00地偶演出\n19:00-21:00 随机宅舞\n📍活动地址:太原市某商场1F中庭", dt.datetime(2026, 12, 25, 12))
+        self.assertEqual([(e["date"], e["start"]) for e in got], [("2027-01-10", "18:00")])
+
+    def test_links_and_prices_by_stage(self):
+        ss, shop = "https://www.showstart.com/event/318858", "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_1"
+        a, b = parse_post("「霜降之花」\n📍演出地点:北京·某剧场\n⏰演出时间:2027.1.9(星期六) 10:35(入场) / 10:45(开场)\n🎫:未雨票 ￥77\n早鸟票:北京·「霜降之花」早鸟票\n秀动:网页链接\n🌺出演阵容:\n甲团 / 乙团 / 丙团\n「登楼之夜」\n📍演出地点:北京·某剧场\n⏰演出时间:2027.1.9(星期六) 14:15开场\n🎫:无料入场\n🌺出演阵容:丁团 / 戊团", dt.datetime(2026, 12, 25, 12), links=[shop, ss], keep_schedule=True)
+        self.assertEqual((a["ticket_url"], b["ticket_url"], b["start"], b["tags"]), (ss, None, "14:15", ["免费"]))
+        self.assertEqual([(p["name"], p["price"]) for p in find_prices("【甲舞台单日预售票】118元\n【乙舞台单日预售票】98元\n【乙舞台单日全价票】118元")], [("甲舞台单日预售票", 118), ("乙舞台单日预售票", 98), ("乙舞台单日全价票", 118)])
 
     def test_doors_and_start_side_by_side(self):
         for line in ("开场/开演:13:30/14:00", "入场/开演 13:30/14:00", "OP/ST 13:30/14:00", "开场&开演 13:30 & 14:00"):

@@ -6,7 +6,7 @@ import time
 import unittest
 import urllib.error
 from unittest import mock
-from radar import cloud, sources
+from radar import cloud, engine, sources
 from radar.engine import now
 from radar.parser import moved_days, parse_post, same_event
 from radar.store import Store
@@ -476,6 +476,18 @@ class Flow(unittest.TestCase):
         self.assertEqual([(x["date"], x["title"], x["city"]) for x in e.store.events()], [(D(k).isoformat(), v, GZ) for k, v in rows.items()])
         e.ingest_post(post(text=show("新春大作战 Vol.81 ~黑塔Rita生诞祭~", D(3)), author="夏至Official", id="wb:4:0", url="https://weibo.com/9/B"), "主催"); e.ingest_post(sheet(rows, n=3), "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events()], ["新春大作战 Vol.81 ~黑塔Rita生诞祭~", *list(rows.values())[1:]])
+
+    def test_schedule_is_read_again_when_rules_improve(self):
+        """规则改进后，日程帖没改过也重读一次：补上场地，不推送。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        p = post(text=f"主催日程预告:\n{l(3)} 黑塔生诞祭\n{l(5)} 四一生诞祭\n{l(9)} 过小年包饺子(梓驿马年封箱)", author="夏至Official", id="wb:3:0", url="https://weibo.com/9/A3", secs=9 * 86400)
+        e = eng(); e.store.meta("seeded:a", "1"); wb = mock.Mock(); take = lambda: e._take_posts(wb, [p], "a", lambda p: "主催"); take()
+        last = lambda: [(x["title"], x["venue"], x["pv"]) for x in e.store.events()][-1]
+        for x in e.store.events(): e.store.patch(x["id"], venue=None, pv=1)
+        take(); self.assertEqual(last(), ("过小年包饺子(梓驿马年封箱)", None, 1))
+        e.store.meta("rules", "1"); e.prune(); e.out.clear()
+        with e.store.db: e.store.db.execute("UPDATE seen SET at='2020-01-01T00:00:00'")
+        take(); e.flush(); self.assertEqual((last(), e.out), (("过小年包饺子(梓驿马年封箱)", "梓驿", engine.PARSER), []))
 
     def _plan(self, lines, *then, n=1, team=("永昼Eternal", "Solstella_Official", "BoopyBite_", "-Purelee-")):
         """先有一份日程，再依次看到后面的帖子。返回 (推送, 每一天有哪些：(名字, 城市, 场地))。"""

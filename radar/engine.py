@@ -126,7 +126,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 19  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 20  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -1058,8 +1058,8 @@ class Engine:
         return n
 
     def _missed(self, p: dict) -> bool:
-        """以前看过、没认出演出，但里面提到了日期或演出。"""
-        return maybe_show(p["text"]) and now() - p["at"] < dt.timedelta(days=60) and all(s["url"] != p["url"] for e in self.store.events("") for s in e["sources"])
+        """以前看过、没认出演出，但里面提到了日期或演出；或者是一份日程，规则改进后还没重读过。"""
+        return maybe_show(p["text"]) and now() - p["at"] < dt.timedelta(days=60) and all(e.get("plan") and e.get("pv") != PARSER for e in self.store.events("") if any(s["url"] == p["url"] for s in e["sources"]))
 
     def role_of(self, post: dict) -> str:
         for a in self.cfg["weibo"]["accounts"]:

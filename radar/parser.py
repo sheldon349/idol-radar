@@ -391,8 +391,8 @@ def find_venue(text: str) -> str | None:
 
 
 def venue_later(text: str) -> bool:
-    """「地点:待解禁」：有这一栏，只是还没公布。"""
-    return any(not _SENTENCE.search(v) and not clean_venue(v) for m in _VENUE.finditer(text) if (v := m["v"] or m["v2"]))
+    """「地点:待解禁」「活动地址待公开」：有这一栏，只是还没公布。"""
+    return bool(re.search(r"(?:地点|场地|会场|地址)[ \t]*[待未](?:定|公开|公布|解禁|官宣)", text)) or any(not _SENTENCE.search(v) and not clean_venue(v) for m in _VENUE.finditer(text) if (v := m["v"] or m["v2"]))
 
 
 def clean_venue(v: str | None) -> str | None:
@@ -401,7 +401,7 @@ def clean_venue(v: str | None) -> str | None:
     return None if re.match(r"(?:待|未)(?:通知|定|公开|公布|解禁|官宣)|TB[AD]\b", v, re.I) or _SENTENCE.search(v) else v or None
 
 
-_FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费", re.I)
+_FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费|^\W*(?:无料|無料|免费)\W{0,4}【", re.I)
 _HELD = re.compile(r"\d{1,2}:\d\d\s*在\s*@?([^\s,。!?@:]{2,20}?)\s*(?:举行|举办|开演)")  # 「20:00-21:30在@某某 举行」
 _HOUSE = re.compile(r"(?:^|\n)\W{0,6}(?!票|购票|周边)([^\n:,。!?@]{0,20}\blive\s*house\b[^\n:,。!?@]{0,16})(?=\n|$)", re.I)
 _ADDRESS = re.compile(r"(?:^|\n)\W{0,4}((?![^\n(]*(?:票|秀动))[^\n(]{2,30}\([^)\n]*(?:市|(?<!评论)(?<!摄影)(?<!🍎)区)[^)\n]*\))")
@@ -894,7 +894,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return [{**e, "day": n} for n, t in halls for e in parse_post(t, posted_at, city_hint, links, keep_schedule)]
     after_date = any(re.search(r"\s" + _TIME, text[p:].split("\n")[0]) for p, _ in dates)
     labelled = any(re.search(r"(?:日期|时间|date|[⏰🗓📅📆🕐-🕧])\ufe0f?\s*[:|]?\s*$", text[:p][-8:], re.I) for p, _ in dates)
-    if _signals(text) + (after_date and not any(find_times(text))) + max(_first_word(text), labelled and bool(_SHOW_WORD.search(find_title(text)))) < 2:
+    if _signals(text) + (after_date and not any(find_times(text))) + max(_first_word(text), labelled and bool(_SHOW_WORD.search(t := find_title(text)) or venue_later(text) and re.search("跨年|演出|特别", t))) < 2:
         return []
     if _REPORT.search(text) and _signals(text) < 3 or not keep_schedule and re.search(r"个人应援|无料领取|行程记录", text):
         return []  # 返图、粉丝发的应援帖，里面的时间不是演出时间

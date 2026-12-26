@@ -604,6 +604,12 @@ class Details(unittest.TestCase):
         self.assertEqual(self.one(head.replace("13:30 START 14:00", "21:30 START 22:00") + "END 00:30")["end"], "24:30")
 
 
+    def test_a_show_whose_place_is_still_to_come(self):
+        got = parser.parse_post("无料❗️【7.in 跨年特别活动】\n⏰演出时间：\n2026.12.31｜Open&Start&活动地址待公开\n\n🎉我们也将在12.31举办跨年活动。\n👇具体安排如图👇", dt.datetime(2026, 12, 24, 19, 30))
+        self.assertEqual([(e["title"], e["date"], e["venue"], e["start"]) for e in got], [("7.in 跨年特别活动", "2026-12-31", None, None)])
+        self.assertIn("免费", got[0]["tags"])
+        self.assertEqual(parser.parse_post("【会员招募活动】\n时间：2026.12.31\n地址待公开", dt.datetime(2026, 12, 24, 19, 30)), [])
+
     def test_the_lineup_ends_before_the_organizers(self):
         self.assertEqual(parser.find_lineup("演出团体\n@甲甲甲_official\n@乙乙乙\n@丙丙丙\n\n主办单位:\n@某某偶像事务所\n\n#地下偶像#"), ["甲甲甲", "乙乙乙", "丙丙丙"])
         self.assertEqual(parser.find_lineup("出演阵容\n甲甲甲\n乙乙乙\nKawa!!um\n🌙Special🌙\n小猫生日SP"), ["甲甲甲", "乙乙乙", "Kawa!!um"])

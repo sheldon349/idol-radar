@@ -1003,7 +1003,8 @@ class Engine:
                 p = {**p, "born": p["made"]}  # 早就发了、最近才改过的，头一次看到也不算新消息
             cut, old = False, not self.store.is_new(p["id"])
             if old:
-                if again >= 8 or p["long"] and self.relook <= 0 or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看八条，免得耽误新帖
+                plans = re.search(r"(?:日程|活动|演出)(?:预告|安排|一览)", p["text"])  # 一条里写了好多场的，不用排队
+                if again >= 8 or p["long"] and self.relook <= 0 and not plans or not self.store.again(p["id"], since) or not self._missed(p):  # 一次最多重看八条，免得耽误新帖
                     continue
                 again += 1
                 self.relook -= bool(p["long"])  # 长文要另外去取，一轮只重取几条

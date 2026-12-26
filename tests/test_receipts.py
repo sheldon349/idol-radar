@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import unittest
 from unittest import mock
 from radar import cloud
@@ -60,7 +61,7 @@ class Receipts(unittest.TestCase):
         e.no_app = True
         e.flush()
         for i, text in enumerate(texts):
-            e.ingest_post(post(text=text, author="眠梦莉丝IDOLworks", id=f"wb:{self.clock}:{i}", url=f"https://weibo.com/9/{self.clock}{i}"), "主催")
+            e.ingest_post(post(text=text, links=re.findall(r"https://wap\S+", text), author="眠梦莉丝IDOLworks", id=f"wb:{self.clock}:{i}", url=f"https://weibo.com/9/{self.clock}{i}"), "主催")
             e.catch_up(); self.clock += 20; e.flush()
         if listed:
             e.take_listings(list(listed), True); self.clock += 20; e.flush()
@@ -75,6 +76,16 @@ class Receipts(unittest.TestCase):
         for _ in range(6):
             self.run_once()
         self.assertEqual((len(self.phone.rang), self.phone.seen(), self.saved["sent"]), (4, dict.fromkeys("甲乙丙丁", 1), []))
+
+    def test_two_days_come_back_as_one(self):
+        text = lambda n, a, b: f"【{n}号之夜】\n地点:广州市MAO\nDAY1\n时间:{D(a):%Y年%m月%d日}\nOPEN 12:30 START 13:00\nDAY2\n时间:{D(b):%Y年%m月%d日}\nOPEN 12:30 START 13:00\n预售票:58元\nhttps://wap.showstart.com/pages/activity/detail/detail?activityId=319212"
+        self.run_once(show("丙号之夜", D(5))); self.phone.online = False
+        self.run_once(text("甲", 9, 10)); self.run_once(show("乙号之夜", D(12)))
+        self.phone.connect()
+        for _ in range(8):
+            self.run_once()
+        self.assertEqual(self.phone.seen(), dict.fromkeys("甲乙丙", 1))
+        self.assertEqual(sum("甲号" in x for x in self.phone.rang), 1); self.assertEqual(self.saved["sent"], [])
 
     def test_offline_all_night(self):
         """断网时来了五条，只有最后一条自己到；其余的联网后补上，每场正好一次。"""

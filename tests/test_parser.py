@@ -559,6 +559,8 @@ class Details(unittest.TestCase):
             self.assertEqual(parser.find_shop(text), shop, text)
         card = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110040168282250003911224"
         self.assertEqual([parser.shop_url(u) for u in (card, "https://k.youshop10.com/bn0XqeEr", "https://wap.showstart.com/x", "https://weibo.com/1/a", "https://x.com/?u=showstart.com", None)], ["微博购", "微店", "秀动", None, None, None])
+        self.assertEqual([parser.buy_page(u) for u in (card, "https://k.youshop10.com/a", None)], ["https://shop.sc.weibo.com/h5/goods/index?iid=110040168282250003911224", "https://k.youshop10.com/a", None])
+        self.assertEqual(parser.shop_url(parser.buy_page(card)), "微博购")
         self.assertEqual(parser.extract_links(f'<a href="{card}">票</a><a href="https://weibo.com/1/a">原帖</a>'), [card])
 
     def test_talk_about_a_changed_timetable(self):

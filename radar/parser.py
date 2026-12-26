@@ -666,6 +666,12 @@ def shop_url(u: str | None) -> str | None:
     return next((name for name, _, host in SHOPS if re.search(rf"^https?://(?:[\w-]+\.)*(?:{host})", u or "")), None)
 
 
+def buy_page(u: str | None) -> str | None:
+    """微博购的链接是一张中转卡片，换成商品页本身。"""
+    m = re.search(r"/linkcard/\w+:shop_sc_weibo_(\d+)", u or "")
+    return f"https://shop.sc.weibo.com/h5/goods/index?iid={m[1]}" if m else u
+
+
 def find_shop(text: str) -> str | None:
     """帖子里写的购票平台。平台名单独写在下一行的也算；「禁止闲鱼倒票」不算。"""
     before = ""

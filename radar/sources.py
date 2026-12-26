@@ -14,7 +14,7 @@ import urllib.request
 from html.parser import HTMLParser
 from urllib.parse import quote, urlencode, urljoin
 
-from .parser import extract_links, html_to_text, num
+from .parser import buy_page, extract_links, html_to_text, num
 from .store import CST
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
@@ -328,7 +328,7 @@ def ticket_link(ev: dict) -> str | None:
     """手机上点开买票的链接：秀动官方的「打开秀动APP」页。直达链接还没取到时用它。"""
     sid = showstart_id(ev)
     if not sid:
-        return ev.get("ticket_url")
+        return buy_page(ev.get("ticket_url"))
     return "https://wap.showstart.com/pages/special/openApp?target=" + quote(f"https://wap.showstart.com/pages/activity/detail/detail?activityId={sid}", safe="")
 
 

@@ -98,7 +98,7 @@ class Pipeline(unittest.TestCase):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         x, = e.store.events()
         self.assertEqual((x["ticket_url"], x["shop"], [m[0] for m in x["sources"][0]["more"]]), (card, "微博购", ["q1"]))
-        self.assertEqual([(t.split("｜")[0], u) for t, _, u, _ in e.sent], [("购票链接", card)])
+        self.assertEqual([(t.split("｜")[0], u) for t, _, u, _ in e.sent], [("购票链接", "https://shop.sc.weibo.com/h5/goods/index?iid=110040168282250003911224")])
         self.assertEqual(e.to_visit(), [])  # 刚看过
         wb.comments.side_effect = sources.Blocked("HTTP 432")
         with mock.patch("radar.engine.time.sleep"), self.assertLogs("radar"):

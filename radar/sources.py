@@ -85,13 +85,13 @@ class Weibo:
         page = body.decode("utf-8", "replace")
         ver, rid = re.search(r"&ver=(\d+)", page), re.search(r'request_id = "(\w+)"', page)
         if not (ver and rid):
-            raise Blocked("访客通行页结构变了，请改用登录 Cookie")
+            raise Blocked("访客通行页结构已变化，请改用登录 Cookie")
         form = urlencode({"cb": "visitor_gray_callback", "ver": ver[1], "request_id": rid[1], "tid": "", "from": "weibo",
                           "webdriver": "false", "rid": str(int(time.time() * 1000)), "return_url": self.BASE + "/"}).encode()
         r, _ = http("https://visitor.passport.weibo.cn/visitor/genvisitor2", data=form)
         jar = "; ".join(c.split(";", 1)[0] for c in r.headers.get_all("Set-Cookie") or [])
         if not jar:
-            raise Blocked("没拿到访客通行证，请改用登录 Cookie")
+            raise Blocked("未取得访客通行证，请改用登录 Cookie")
         return jar
 
     def _json(self, path: str, retry: bool = True) -> dict:
@@ -116,14 +116,14 @@ class Weibo:
         """登录有效返回空字符串，否则说明卡在哪。只说结论，不带出 Cookie 内容。"""
         jar = dict(p.partition("=")[::2] for p in self.cookie.split("; "))
         if not jar.get("SUB"):
-            return "Cookie 不完整：里面没有 SUB"
+            return "Cookie 不完整：缺少 SUB"
         if self._json("/api/config").get("login"):
             return ""
         if jar.get("MLOGIN") == "0":
-            return "复制 Cookie 时还没登录"
+            return "复制 Cookie 时尚未登录"
         if "MLOGIN" not in jar:
-            return "微博不认这个 Cookie，可能不是从 m.weibo.cn 复制的"
-        return "Cookie 是登录后复制的，但微博已经不认了（可能退出过登录，或者不接受从国外登录）"
+            return "微博未接受此 Cookie，请确认是从 m.weibo.cn 复制"
+        return "Cookie 已失效（可能已退出登录，或微博限制境外登录）"
 
     def following(self) -> list[dict]:
         return self._posts(self._json("/feed/friends").get("statuses") or [])
@@ -133,7 +133,7 @@ class Weibo:
         cards = d.get("cards") or []
         posts = self._posts([c["mblog"] for c in cards if c.get("mblog")])
         if not posts and "登录" in json.dumps(cards, ensure_ascii=False):  # 返回成功，但只有一张「登录后查看更多」的卡片
-            raise Locked("主页要登录才能看")
+            raise Locked("主页需登录查看")
         return posts
 
     def search(self, word: str) -> list[dict]:
@@ -290,7 +290,7 @@ def app_links(sids: list[str]) -> dict[str, str]:
                    dump({"links": [{"path": "/openapp", "params": dump(p)} for p in params], "title": "秀动"}).encode(), timeout=8)
     res, out = json.loads(body)["res"], {}
     if len(res["links"]) != len(sids):
-        raise ValueError("数量对不上")
+        raise ValueError("数量不一致")
     for sid, p, link in zip(sids, params, res["links"]):
         raw = dump({"params": p, "path": "/openapp"}).encode()
         enc = subprocess.run(["openssl", "enc", "-aes-128-ecb", "-K", b"moblink.sdk.link".hex(), "-nopad", "-a", "-A"],

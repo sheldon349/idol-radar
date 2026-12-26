@@ -57,7 +57,7 @@ jobs:
           AUTO: ${{ inputs.auto }}
         run: |
           if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then export PAGES_ON=1
-          else echo "::notice::网页还没开：Settings → Pages → Source 选 GitHub Actions"; fi
+          else echo "::notice::网页尚未开启：Settings → Pages → Source 选择 GitHub Actions"; fi
           python3 -m radar.cloud
       - name: 存档
         if: ${{ !cancelled() && steps.load.outcome == 'success' }}

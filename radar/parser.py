@@ -982,7 +982,7 @@ def is_band_account(author: str, text: str = "") -> bool:
 _SCHEDULE = re.compile(r"(?:本|这|下)(?:周末?|月)(?![一二三四五六日天]).{0,16}(?:活动|演出|行程|安排|情报|日程|公告|预告|计划)|^(?:本|这|下)周\W*$|程安排\W*$|电切预约")
 
 
-# 不要 48 系、坂道系和天偶：不管哪个来源，标题或发帖人命中就不收
+# 48 系、坂道系和天偶的识别词，标题和发帖人都看
 _OVERGROUND = re.compile(
     r"(?<![a-z])(?:snh|gnz|bej|ckg|shy|cgt|akb|ske|nmb|hkt|ngt|stu|jkt|bnk|cgm|mnl|klp)[\s\-]*48|48\s*系|丝芭|"
     r"(?:乃木|[樱桜櫻]|日向|[榉欅])坂|坂道系|天偶|天上偶像|时代少年团|tf\s*家族|tfboys", re.I)
@@ -992,7 +992,7 @@ def is_overground(*texts: str | None) -> bool:
     return any(_OVERGROUND.search(unicodedata.normalize("NFKC", t or "")) for t in texts)
 
 
-# 只收女地偶。others.json 是核实过的另一个圈子：a 账号全名，n 团名，t 场次系列
+# others.json 是核实过的另一个圈子的名录：a 账号全名，n 团名，t 场次系列
 _BOOK = {k: set(v) for k, v in json.loads((Path(__file__).parent / "others.json").read_text("utf-8")).items()}
 _HE = re.compile(r"(?<!女)男(?:子|性)?(?:地下|地偶|偶像|爱豆)|(?:地下|偶像|地偶|组合)\s*男(?:子|团|偶像)|男(?:子|性)(?:组合|团)|男アイドル|メンズ(?:地下|アイドル)|メン地下", re.I)
 _SHE = re.compile(r"女(?:子|性)?(?:地下|地偶|偶像|爱豆|团|组合)|少女|女仆|女アイドル|ガールズ")

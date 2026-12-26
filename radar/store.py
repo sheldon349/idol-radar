@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS candidates(key TEXT PRIMARY KEY, name TEXT, uid TEXT,
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 """
 
-WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "开场时间", "venue": "场地", "status": "状态"}
+WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "入场时间", "venue": "场地", "status": "状态"}
 
 
 def hall(v: str) -> str:
@@ -176,7 +176,7 @@ class Store:
             if new.get(k) and not old.get(k):
                 old[k] = new[k]
                 if k == "approval" and "获批" not in kinds:
-                    changes.append("已拿到演出批文")
+                    changes.append("已获得演出批文")
                 if k == "on_sale":
                     changes.append("秀动上架")
         if any(c.startswith("开") and "→" in c for c in changes):

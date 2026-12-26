@@ -78,7 +78,7 @@ class Cloud(unittest.TestCase):
 
     def test_state_carries_over_between_machines(self):
         self.run_once(ANON)
-        self.assertEqual(self.pushed, ["地偶雷达已接通"])  # 第一次只建档，不拿旧帖刷屏
+        self.assertEqual(self.pushed, ["地偶雷达推送已开启"])  # 第一次只建档，不拿旧帖刷屏
         self.posts.append(self.other("另一场冬日公演", 2))
         self.run_once(ANON)
         self.assertEqual(len(self.pushed), 2)
@@ -161,7 +161,7 @@ class Cloud(unittest.TestCase):
         self.run_once(env)
         self.posts += [self.other("冬日公演", 11, city_hint="上海"), self.other("春日公演", 12, city_hint="广州")]
         self.run_once(env)
-        self.assertEqual(self.pushed, ["地偶雷达已接通"])
+        self.assertEqual(self.pushed, ["地偶雷达推送已开启"])
         self.posts += [self.other("夏日公演", 13, city_hint="哈尔滨"), self.other("秋日公演", 14, city_hint="上海")]
         self.run_once(env)
         self.assertEqual(len(self.pushed), 2)
@@ -480,7 +480,7 @@ class Cloud(unittest.TestCase):
             who = "login" if cookie else "visitor"
             wb = mock.Mock(logged_in=bool(cookie))
             wb.search.return_value, wb.original.return_value = [], None
-            wb.why_not_logged_in.return_value = "复制 Cookie 时还没登录" if self.errors == ["x"] else ""
+            wb.why_not_logged_in.return_value = "复制 Cookie 时尚未登录" if self.errors == ["x"] else ""
 
             def timeline(uid):
                 mine[who].append(uid)
@@ -500,7 +500,7 @@ class Cloud(unittest.TestCase):
         self.errors = ["x"]  # 小号失效：不影响别的，连续几次才提醒
         for _ in range(5):
             _, _, wb = self.run_once(weibo=weibo)
-        self.assertEqual(sum("雷达掉线：微博小号" in x for x in self.pushed), 1)
+        self.assertEqual(sum("信息源异常：微博小号" in x for x in self.pushed), 1)
         self.assertEqual(mine["login"], [locked])  # 没登录上就不再拿它去试
         self.assertNotIn("weibo_pause", (self.dir / "state/state.json").read_text("utf-8"))
 
@@ -509,9 +509,9 @@ class Cloud(unittest.TestCase):
         self.assertIn("publish=false", self.run_once()[1])
         self.assertIn("publish=true", self.run_once({**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch"})[1])
         self.assertIn("publish=false", self.run_once({**ENV, "PAGES_ON": ""})[1])
-        self.assertEqual(self.pushed.count("地偶雷达已接通"), 2)  # 手动运行时再报一次平安
+        self.assertEqual(self.pushed.count("地偶雷达推送已开启"), 2)  # 手动运行时再报一次平安
         self.assertIn("publish=false", self.run_once({**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch", "AUTO": "1"})[1])
-        self.assertEqual(self.pushed.count("地偶雷达已接通"), 2)  # 外部定时每 5 分钟来一次，不能每次都响
+        self.assertEqual(self.pushed.count("地偶雷达推送已开启"), 2)  # 外部定时每 5 分钟来一次，不能每次都响
         path = self.dir / "state/state.json"
         path.write_text(json.dumps({**json.loads(path.read_text("utf-8")), "ver": "旧网页"}), "utf-8")
         self.assertIn("publish=true", self.run_once()[1])  # 场次没变，网页改过了，也要发布
@@ -546,10 +546,10 @@ class Cloud(unittest.TestCase):
             with mock.patch.object(w, "_json", return_value={"login": login}):
                 return w.why_not_logged_in()
         self.assertEqual(check("SUB=a; MLOGIN=1", True), "")
-        self.assertIn("没有 SUB", check("_T_WM=1; MLOGIN=1"))
-        self.assertIn("还没登录", check("SUB=a; MLOGIN=0"))
+        self.assertIn("缺少 SUB", check("_T_WM=1; MLOGIN=1"))
+        self.assertIn("尚未登录", check("SUB=a; MLOGIN=0"))
         self.assertIn("m.weibo.cn", check("SUB=a; SCF=b"))
-        self.assertIn("已经不认了", check("SUB=a; MLOGIN=1"))
+        self.assertIn("已失效", check("SUB=a; MLOGIN=1"))
 
     def test_accounts_file(self):
         (self.dir / "accounts.txt").write_text("# 说明\n新主催 # 备注\nhttps://weibo.com/u/1234567890\n@某团\n-MOMENTIA\n", "utf-8")
@@ -564,7 +564,7 @@ class Cloud(unittest.TestCase):
         down = lambda uid: (_ for _ in ()).throw(RuntimeError("HTTP Error 502: Bad Gateway"))
         for _ in range(9):
             self.run_once(timeline=down)
-        told = [x for x in self.pushed if "雷达掉线" in x]
+        told = [x for x in self.pushed if "信息源异常" in x]
         self.assertTrue(told); self.assertLessEqual(len(told), 2)
 
     def test_empty_pages_are_noticed(self):

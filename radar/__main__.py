@@ -37,9 +37,9 @@ def lan_ips() -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python3 -m radar", description="地偶雷达")
     ap.add_argument("--data", default=os.environ.get("RADAR_DATA", "data"), help="配置和数据库所在目录")
-    ap.add_argument("--host", help="0.0.0.0 = 同一 Wi-Fi 下的手机也能打开")
+    ap.add_argument("--host", help="0.0.0.0 = 同一 Wi-Fi 下的手机均可访问")
     ap.add_argument("--port", type=int)
-    ap.add_argument("--no-poll", action="store_true", help="只开网页，不抓取")
+    ap.add_argument("--no-poll", action="store_true", help="仅启动网页服务")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -65,14 +65,14 @@ def main() -> None:
         cfg["port"] = a.port
     engine = Engine(cfg, Store(str(data / "radar.db")), save)
     if n := engine.prune():
-        logging.info("按新规则清掉 %d 个误收的场次", n)
+        logging.info("按新规则整理了 %d 个场次", n)
     server = make_server(engine, save)
     if not a.no_poll:
         engine.start()
     urls = [f"http://{h}:{cfg['port']}/?key={cfg['access_key']}" for h in
             ((lan_ips() or ["这台电脑的局域网 IP"]) if cfg["host"] == "0.0.0.0" else [cfg["host"]])]
-    print("\n地偶雷达已启动。" + ("手机连同一个 Wi-Fi，用 Safari 打开：" if cfg["host"] == "0.0.0.0" else "打开："))
-    print("\n".join("  " + u for u in urls) + ("\n  （有多个就挨个试）" if len(urls) > 1 else "") + "\n", flush=True)
+    print("\n地偶雷达已启动。" + ("手机连接同一 Wi-Fi 后，用 Safari 打开：" if cfg["host"] == "0.0.0.0" else "打开："))
+    print("\n".join("  " + u for u in urls) + ("\n  （如有多个地址，请依次尝试）" if len(urls) > 1 else "") + "\n", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

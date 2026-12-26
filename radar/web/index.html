@@ -116,42 +116,42 @@ nav [aria-current=page]:before,nav [aria-current=page]:after{content:"";position
 <main class="wrap">
   <section id="v-events"><div class="cities" id="cityChips" role="group" aria-label="城市"></div><div class="chips" id="stageChips" role="group" aria-label="阶段"></div><div id="list"></div></section>
   <section id="v-orgs" hidden>
-    <h2 class="h">正在盯的主催</h2><p class="lo hint">揭示板和你手动加的每一轮都看，内置的和自动发现的轮流看。</p><p class="hint" id="orgSum" role="status"></p><input id="orgFind" type="search" placeholder="搜名单" aria-label="搜名单"><div id="orgs" style="margin-top:12px"></div>
-    <p class="cl hint">想多看或者不看哪个账号，<a data-gh="/edit/main/accounts.txt">改名单</a>。</p>
+    <h2 class="h">关注的主催</h2><p class="lo hint">揭示板和手动添加的账号每轮扫描，其余账号轮流扫描。</p><p class="hint" id="orgSum" role="status"></p><input id="orgFind" type="search" placeholder="搜索账号" aria-label="搜索账号"><div id="orgs" style="margin-top:12px"></div>
+    <p class="cl hint">可在<a data-gh="/edit/main/accounts.txt">账号名单</a>中增减账号。</p>
     <div class="lo"><label for="orgName">添加账号</label>
-    <div class="pair"><input id="orgName" placeholder="微博名，或主页链接"><select id="orgRole" aria-label="类型"></select></div>
+    <div class="pair"><input id="orgName" placeholder="微博昵称或主页链接"><select id="orgRole" aria-label="类型"></select></div>
     <p><button class="go" id="orgAdd">添加</button></p></div>
-    <h2 class="h" id="candH">可能漏掉的主催</h2><p class="lo hint">在搜索里发过场次，或者秀动写着是主办方，但不在名单里的账号。</p><div id="cands"></div>
-    <div class="lo"><label for="companies">主催的公司全称</label><p class="hint">批文上写的是公司名，不是微博名。每行一个，命中就算地偶场。</p>
+    <h2 class="h" id="candH">新发现的主催</h2><p class="lo hint">来自微博搜索和秀动主办方，可添加到名单。</p><div id="cands"></div>
+    <div class="lo"><label for="companies">主催所属公司</label><p class="hint">填写批文上的公司全称，每行一个，用于识别地偶场次。</p>
     <textarea id="companies"></textarea><p><button class="go" id="compSave">保存</button></p></div>
   </section>
   <section id="v-paste" hidden>
-    <h2 class="h">粘贴一条微博</h2><p class="hint">群里看到、还没盯上的场次，复制正文贴进来就会变成场次。</p>
+    <h2 class="h">导入微博</h2><p class="hint">粘贴微博正文，即可添加场次。</p>
     <label for="pText">微博正文</label><textarea id="pText" style="min-height:240px"></textarea>
-    <label for="pCity">城市（正文没写时填）</label><input id="pCity" placeholder="例如 广州">
-    <p><button class="go" id="pGo">解析并加入</button></p>
+    <label for="pCity">城市（选填）</label><input id="pCity" placeholder="例如：广州">
+    <p><button class="go" id="pGo">识别并添加</button></p>
   </section>
   <section id="v-set" hidden>
-    <div class="cl"><h2 class="h">推送城市</h2><div class="row"><div id="pushTo"></div><a class="home" data-gh="/edit/main/cities.txt">改城市</a></div></div>
-    <h2 class="h">地图</h2><div class="cities" id="mapPick" role="group" aria-label="用哪个地图打开"></div>
+    <div class="cl"><h2 class="h">推送城市</h2><div class="row"><div id="pushTo"></div><a class="home" data-gh="/edit/main/cities.txt">修改</a></div></div>
+    <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
     <label for="bark">Bark 链接</label><input id="bark" autocomplete="off" placeholder="https://api.day.app/你的密钥/">
-    <p style="display:flex;gap:8px"><button class="go" id="barkSave">保存</button><button id="barkTest">发一条试试</button></p>
-    <label for="cities">只推这些城市（空着就全推）</label><input id="cities" placeholder="上海 杭州">
-    <label for="groups">关注的团体（不受城市限制，优先提醒）</label><input id="groups" placeholder="KiraNeko，山海誓约">
+    <p style="display:flex;gap:8px"><button class="go" id="barkSave">保存</button><button id="barkTest">发送测试</button></p>
+    <label for="cities">推送城市（留空为全部）</label><input id="cities" placeholder="上海 杭州">
+    <label for="groups">关注的团体（所有城市均提醒）</label><input id="groups" placeholder="KiraNeko，山海誓约">
     <p><button class="go" id="filterSave">保存</button></p></div>
     <div class="lo"><h2 class="h">微博登录</h2><p class="hint" id="cookieState"></p>
     <label for="cookie">Cookie</label><input id="cookie" type="password" autocomplete="off">
     <p style="display:flex;gap:8px"><button class="go" id="cookieSave">保存</button><button id="cookieClear">清除</button></p></div>
-    <h2 class="h">系统日历</h2><p class="hint">在 iPhone 上点开并订阅，场次会出现在自带日历里。</p>
-    <p class="ss"><a class="home" id="icsCity" hidden></a><a class="home" id="ics">订阅全部场次</a><a class="home lo" id="icsStar">只订阅收藏</a></p>
+    <h2 class="h">系统日历</h2><p class="hint">订阅后，场次会自动显示在 iPhone 日历中。</p>
+    <p class="ss"><a class="home" id="icsCity" hidden></a><a class="home" id="ics">订阅全部场次</a><a class="home lo" id="icsStar">订阅收藏场次</a></p>
     <div class="lo"><h2 class="h">信息源状态</h2><div id="health"></div></div>
   </section>
 </main>
-<nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="week"><svg viewBox="0 0 24 24"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 0 1 2 0v1h1a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1zM4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9zm2 2h4v3H6zm6 0h2v6h-2zm4 0h2v3h-2zM6 16.500h4V18H6z" fill-rule="evenodd"/></svg>日历</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>粘贴</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
+<nav aria-label="主导航"><button data-v="events"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2zm8 11c4-3 5-4.500 5-6a2.500 2.500 0 0 0-5-1 2.500 2.500 0 0 0-5 1c0 1.500 1 3 5 6z" fill-rule="evenodd"/></svg>场次</button><button data-v="week"><svg viewBox="0 0 24 24"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 0 1 2 0v1h1a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1zM4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9zm2 2h4v3H6zm6 0h2v6h-2zm4 0h2v3h-2zM6 16.500h4V18H6z" fill-rule="evenodd"/></svg>日历</button><button data-v="orgs"><svg viewBox="0 0 24 24"><path d="M3 10a2 2 0 0 1 2-2h4l9-5v16l-9-5v5a2 2 0 0 1-4 0v-5a2 2 0 0 1-2-2zm17-2a4 4 0 0 1 0 6z"/></svg>主催</button><button class="lo" data-v="paste"><svg viewBox="0 0 24 24"><path d="M9 2h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm2 8v3H8v2h3v3h2v-3h3v-2h-3v-3z" fill-rule="evenodd"/></svg>导入</button><button data-v="set"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 2.500 3 3 0 0 1 4.600 2.700 3 3 0 0 1 .4 5 3 3 0 0 1-2.500 4.600 3 3 0 0 1-5.500 2.700 3 3 0 0 1-5.500-2.700A3 3 0 0 1 4 12.200a3 3 0 0 1 .4-5A3 3 0 0 1 9 4.500 3 3 0 0 1 12 2zm0 6a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill-rule="evenodd"/></svg>设置</button></nav>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shDay" hidden><div class="sh" id="ticket"></div></div>
-<div id="zoom" role="dialog" aria-modal="true" aria-label="看大图" hidden></div>
+<div id="zoom" role="dialog" aria-modal="true" aria-label="查看大图" hidden></div>
 <div id="toast" role="alert" hidden></div>
 <script>
 {
@@ -162,7 +162,7 @@ const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/g
 const CLOUD=document.documentElement.dataset.cloud||'';
 let S=null,view='events',stage='all',city='',skew=0;
 let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
-const STAGES=[['all','全部'],['fresh','24 小时内发现'],['early','只有批文'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
+const STAGES=[['all','全部'],['fresh','24 小时内新增'],['early','批文公示'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
 const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
 const ago=ms=>{const s=Math.max(0,ms/1000);return s<90?`${Math.round(s)} 秒`:s<5400?`${Math.round(s/60)} 分钟`:s<129600?`${Math.round(s/3600)} 小时`:`${Math.round(s/86400)} 天`};
 const left=ms=>{const m=Math.max(1,Math.ceil(ms/6e4)),h=m/60|0;return m<60?`${m} 分钟`:h<48?`${h} 小时${m%60?` ${m%60} 分钟`:''}`:`${h/24|0} 天${h%24?` ${h%24} 小时`:''}`};
@@ -184,12 +184,12 @@ function renew(v){if(!v||deep||v===document.documentElement.dataset.ver)return;l
   if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
 const mark=d=>{const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||clock(e)<(e.last||(e.end?mins(e.end):0)));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
-  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('还没有数据');const d=await r.json();renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
+  if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('暂无数据');const d=await r.json();renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
   b.on?s.add(keyOf(e)):[keyOf(e),...(e.was||[])].forEach(k=>s.delete(k));mem('star',[...s].slice(-500));return {ok:true}}
-async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'出错了');return d}
+async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'操作失败，请重试');return d}
 let tt;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,3200)}
-async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error('长按这里复制：'+t)}toast('已复制购票链接')}
+async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error('长按复制：'+t)}toast('已复制购票链接')}
 const run=f=>async ev=>{try{await f(ev)}catch(e){toast(e.message)}};
 
 const HUES=['#ffa9c8','#9be3cd','#c6b2ff','#ffdf7d','#a3d5ff','#ffbf9c','#f3aef0','#bfe59a'],hue=c=>{if(!c)return '#e6d6e4';const l=['上海','广州','北京','成都','武汉','杭州','深圳','重庆'].indexOf(c);if(l>=0)return HUES[l];let h=0;for(const x of c)h=h*31+x.codePointAt(0)>>>0;return HUES[h%8]};
@@ -239,9 +239,9 @@ const phone=/iPhone|iPad|iPod|Android/.test(navigator.userAgent),MAPS={
 // 第一次选一家，问一句以后都用它吗；选了「是」，以后只有一个钮，点了就走
 let ask='';
 const maps=e=>{const k=encodeURIComponent,q=k(goal(e)),city=e.city?`&region=${k(e.city)}`:'',go=(m,word,keep='')=>`<a href="${MAPS[m][1](q,city,k([e.city,goal(e)].filter(Boolean).join(' ')))}" ${phone?'':'target="_blank" rel="noreferrer"'} ${keep}>${word}</a>`,mine=MAPS[mem('map')]?mem('map'):'';
-  return mine?`<div class="maps">${go(mine,MAPS[mine][0]+'地图')}</div>`:ask?`<div class="maps ask"><p>以后都用${MAPS[ask][0]}地图打开吗？</p>${go(ask,'是',`class="yes" data-keep="${ask}"`)}${go(ask,'只用这一次','data-keep=""')}</div>`
+  return mine?`<div class="maps">${go(mine,MAPS[mine][0]+'地图')}</div>`:ask?`<div class="maps ask"><p>以后默认使用${MAPS[ask][0]}地图？</p>${go(ask,'是',`class="yes" data-keep="${ask}"`)}${go(ask,'仅此一次','data-keep=""')}</div>`
    :`<div class="maps">${Object.keys(MAPS).map(m=>`<button data-map="${m}" aria-label="用${MAPS[m][0]}地图打开">${MAPS[m][0]}</button>`).join('')}</div>`};
-const drawMap=()=>put('mapPick',[...Object.keys(MAPS),''].map(m=>`<button data-usemap="${m}" aria-pressed="${m?mem('map')===m:!MAPS[mem('map')]}">${m?MAPS[m][0]:'每次选'}</button>`).join(''));
+const drawMap=()=>put('mapPick',[...Object.keys(MAPS),''].map(m=>`<button data-usemap="${m}" aria-pressed="${m?mem('map')===m:!MAPS[mem('map')]}">${m?MAPS[m][0]:'每次询问'}</button>`).join(''));
 let tab='tt';
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 function detail(e){
@@ -251,13 +251,13 @@ function detail(e){
   const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}</time><b><span class="${is(r.n)}">${esc(r.n)}</span><em>正在演出</em>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
   return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
   <div class="hd"><h3>${tags(e)}${esc(full(e))}</h3>${star(e)}</div>
-  <ul class="fact">${fact('clock',s?`${e.open&&e.start&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'大约 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典到${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
+  <ul class="fact">${fact('clock',s?`${e.open&&e.start&&e.open!==e.start?`<span>入场 ${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} <b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'预计 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典至${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
   ${fact('pin',place?`<span>${esc(place)}</span>${e.venue?maps(e):''}`:'')}
   ${fact('cash',(free&&e.prices.length?'<span>免费入场</span>':'')+e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span><b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
-  ${sid||post||buy?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">去秀动买票</a>`:buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">去购票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="看微博，${esc(post.author)}发的">看微博</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
+  ${sid||post||buy?`<p class="ss">${sid?`<a class="buy" href="${app}" target="_blank" rel="noreferrer">秀动购票</a>`:buy?`<a class="buy" href="${buy}" target="_blank" rel="noreferrer">购票</a>`:''}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="微博原文，来自${esc(post.author)}">微博原文</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}">${heart}${n}</li>`).join('')}</ol>
-  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="看什么">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}</button>`:''}${e.tt&&!e.tt[1]?`<button data-zoom="p/${e.tt[0].pic}.webp">TT 原图</button>`:''}</div>`:''}
-  ${on?e.tt.map((t,i)=>(e.tt[1]?`<h4 class="stg">舞台 ${i+1}<button data-zoom="p/${t.pic}.webp">TT 原图</button></h4>`:'')+rows(t)).join(''):e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${is(n)}">${esc(n)}</span>`).join('')}</p>`:''}
+  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="切换内容">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}</button>`:''}${e.tt&&!e.tt[1]?`<button data-zoom="p/${e.tt[0].pic}.webp">时间表原图</button>`:''}</div>`:''}
+  ${on?e.tt.map((t,i)=>(e.tt[1]?`<h4 class="stg">舞台 ${i+1}<button data-zoom="p/${t.pic}.webp">时间表原图</button></h4>`:'')+rows(t)).join(''):e.lineup.length?`<p class="names">${e.lineup.map(n=>`<span class="${is(n)}">${esc(n)}</span>`).join('')}</p>`:''}
   <p class="from">${e.approval?`批文 ${esc(e.approval.doc_no||'')} ${esc(e.approval.organizer||'')}<br>`:''}来自 ${[...new Map(e.sources.map(s=>[s.author,s])).values()].map(s=>safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)).join('，')}</p></div>`}
 
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样
@@ -356,7 +356,7 @@ function drawEvents(){
   const by={},here=e=>inStage(e,stage)&&inCity(e,stage);pool.filter(here).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${day2(d)}</h2>${by[d].map(card).join('')}</div>`}).join(''))
-   ||(stage==='fresh'&&due()?'<div class="empty"><h2>场次几分钟内就到</h2></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间一公布就来</h2><p class="hint">在「场次」里可以先看看。</p></div>':stage==='star'&&!S.events.some(e=>e.starred)?'<div class="empty"><h2>收藏的场次在这里</h2><p class="hint">点一下场次右边的爱心就收藏。</p></div>':`<div class="empty"><h2>${S.events.length?'这个筛选下没有场次':'还没有场次'}</h2><p class="hint">${S.events.length?'换个阶段或城市看看。':CLOUD?'第一次扫描要几分钟，过会儿再打开看看。':'第一轮扫描通常要几分钟。也可以先到「粘贴」贴一条微博试试。'}</p></div>`))}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>场次正在同步</h2><p class="hint">预计几分钟内显示。</p></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>时间待公布</h2><p class="hint">场次详情请在「场次」中查看。</p></div>':stage==='star'&&!S.events.some(e=>e.starred)?'<div class="empty"><h2>收藏的场次会显示在这里</h2><p class="hint">点按场次右侧的爱心即可收藏。</p></div>':`<div class="empty"><h2>暂无场次</h2><p class="hint">${S.events.length?'请选择其他城市或阶段。':CLOUD?'首次扫描约需几分钟，请稍后查看。':'首次扫描约需几分钟，也可在「导入」中添加场次。'}</p></div>`))}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
@@ -373,20 +373,20 @@ let sold;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.
 let orgAll=false;
 function drawOrgs(){
   const c=S.config,known=new Set(c.accounts.map(a=>norm(a.name)));
-  const f=norm($('orgFind').value),acc=S.access||{},n=k=>c.accounts.filter(a=>acc[a.uid]===k).length,tip={search:'，主页要登录才能看，现在靠搜索',blind:'，不登录看不到，只能等揭示板和秀动'};
-  $('orgSum').textContent=[`名单里有 ${c.accounts.length} 个账号`,n('search')&&`${n('search')} 个主页锁着，改用搜索看`,n('blind')&&`${n('blind')} 个不登录完全看不到`,(n('search')||n('blind'))&&!c.cookie_set&&'在「设置」里登录微博就能看到，这些排在最前面，点名字可以去关注'].filter(Boolean).join('；')+'。';
+  const f=norm($('orgFind').value),acc=S.access||{},n=k=>c.accounts.filter(a=>acc[a.uid]===k).length,tip={search:'，主页需登录查看，目前通过搜索获取',blind:'，需登录查看，目前来自揭示板和秀动'};
+  $('orgSum').textContent=[`共 ${c.accounts.length} 个账号`,n('search')&&`${n('search')} 个通过搜索获取`,n('blind')&&`${n('blind')} 个需登录查看`,(n('search')||n('blind'))&&!c.cookie_set&&'在「设置」中登录微博后即可查看，相关账号已排在最前'].filter(Boolean).join('；')+'。';
   const all=orgAll||f||c.accounts.length<=10;
   const rank=a=>c.cookie_set?2:{blind:0,search:1}[acc[a.uid]]??2;
-  $('orgs').innerHTML=c.accounts.map((a,i)=>[a,i]).sort((x,y)=>rank(x[0])-rank(y[0])).map(([a,i],pos)=>{if(!all&&pos>=6)return '';const h=S.health['微博·'+a.name];return f&&!norm(a.name).includes(f)?'':`<div class="row"><div>${a.uid?`<a href="https://m.weibo.cn/u/${esc(a.uid)}" target="_blank" rel="noreferrer">${esc(a.name)}</a>`:esc(a.name)}<small>${esc(a.role)}${a.uid?(!c.cookie_set&&tip[acc[a.uid]])||'':'，首次扫描时自动查找 uid'}${h&&!h.ok?'，出错：'+esc(h.msg):''}</small></div><button class="lo" data-rm="${i}">移除</button></div>`}).join('')+(all?'':`<p><button data-all="1">显示全部 ${c.accounts.length} 个</button></p>`)||`<p class="hint">名单里没有这个名字，${CLOUD?'点下面的「改名单」就能加':'可以在下面添加'}。</p>`;
+  $('orgs').innerHTML=c.accounts.map((a,i)=>[a,i]).sort((x,y)=>rank(x[0])-rank(y[0])).map(([a,i],pos)=>{if(!all&&pos>=6)return '';const h=S.health['微博·'+a.name];return f&&!norm(a.name).includes(f)?'':`<div class="row"><div>${a.uid?`<a href="https://m.weibo.cn/u/${esc(a.uid)}" target="_blank" rel="noreferrer">${esc(a.name)}</a>`:esc(a.name)}<small>${esc(a.role)}${a.uid?(!c.cookie_set&&tip[acc[a.uid]])||'':'，首次扫描时自动查找 uid'}${h&&!h.ok?'，异常：'+esc(h.msg):''}</small></div><button class="lo" data-rm="${i}">移除</button></div>`}).join('')+(all?'':`<p><button data-all="1">显示全部 ${c.accounts.length} 个</button></p>`)||`<p class="hint">未找到该账号，可在下方${CLOUD?'的账号名单中':''}添加。</p>`;
   const more=S.candidates.filter(x=>!known.has(norm(x.name)));$('candH').hidden=CLOUD&&!more.length;
-  $('cands').innerHTML=more.slice(0,20).map(x=>`<div class="row"><div>${x.uid?`<a href="https://m.weibo.cn/u/${esc(x.uid)}" target="_blank" rel="noreferrer">${esc(x.name)}</a>`:esc(x.name)}<small>出现 ${x.n} 次</small></div><button class="lo" data-add="${esc(x.name)}" data-uid="${esc(x.uid||'')}">加入</button></div>`).join('')||(CLOUD?'':'<p class="hint">暂时没有。</p>')}
+  $('cands').innerHTML=more.slice(0,20).map(x=>`<div class="row"><div>${x.uid?`<a href="https://m.weibo.cn/u/${esc(x.uid)}" target="_blank" rel="noreferrer">${esc(x.name)}</a>`:esc(x.name)}<small>出现 ${x.n} 次</small></div><button class="lo" data-add="${esc(x.name)}" data-uid="${esc(x.uid||'')}">添加</button></div>`).join('')||(CLOUD?'':'<p class="hint">暂无新发现的主催。</p>')}
 function drawSet(){
   const c=S.config;
-  $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置。填新的链接会替换掉原来的。':'在 App Store 装 Bark，把它首页显示的链接粘到这里。';
-  $('cookieState').textContent=c.cookie_set?'已登录，正在读你的关注流。':'没登录时逐个账号看，容易被限流。登录后一次请求就能看完你关注的所有主催。';
+  $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置，填写新链接即可替换。':'请在 App Store 安装 Bark，并将其首页的链接粘贴到此处。';
+  $('cookieState').textContent=c.cookie_set?'已登录，正在读取关注流。':'登录后可一次读取所有已关注主催的微博。';
   $('ics').href=new URL(S.ics,location.href).href.replace(/^https?/,'webcal');$('icsStar').href=$('ics').href+'&starred=1';
-  const m=S.ics_city;drawMap();$('pushTo').textContent=m?m.names.join('、'):'所有城市';$('icsCity').hidden=!m;if(m){$('icsCity').textContent='只订阅'+m.names.join('、');$('icsCity').href=new URL(m.url,location.href).href.replace(/^https?/,'webcal')}
-  $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'出错：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">还没开始扫描。</p>'}
+  const m=S.ics_city;drawMap();$('pushTo').textContent=m?m.names.join('、'):'所有城市';$('icsCity').hidden=!m;if(m){$('icsCity').textContent=`订阅${m.names.join('、')}场次`;$('icsCity').href=new URL(m.url,location.href).href.replace(/^https?/,'webcal')}
+  $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'异常：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">等待首次扫描。</p>'}
 function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
 // 自动刷新时上面多了或少了场次，正在看的那张卡片也留在原处
 function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>[a.querySelector('.star').dataset.star,a.getBoundingClientRect()]).filter(([,r])=>r.bottom>70),on=$('list').getBoundingClientRect().top<0,k=on&&document.querySelector('[aria-expanded=true][data-day]'),y=k&&k.getBoundingClientRect().top;f();
@@ -395,7 +395,7 @@ function hold(f){const c=[...document.querySelectorAll('#list article')].map(a=>
 function draw(){drawHead();if(view==='events'||view==='week')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={};function go(v){const same=v===view;pos[view]=scrollY;view=v;document.documentElement.classList.toggle('small',v==='events'||v==='week');if(pick)leave();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(S)draw();scrollTo(0,same?0:pos[v]||0)}
 let later;
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('刚推的场次几分钟内就到');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#new/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}hold(draw);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('新场次将在几分钟内显示');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 // 一下接一下地拍：第 6 下起闭着嘴不高兴（只换表情，字不动），第 10 下哈气，只有这时张嘴露牙。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
@@ -434,18 +434,18 @@ document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[dat
   if('more' in d){wide=!wide;drawEvents();document.querySelector('.more').focus()}
   if(d.star){const e=S.events.find(x=>x.id==d.star);await api('/api/star',{id:e.id,on:!e.starred});e.starred=!e.starred;drawEvents()}
   if(d.rm){const x=S.config.accounts[d.rm],l=await fresh();await save({accounts:l.filter(a=>!(a.name===x.name&&a.uid===x.uid))},'已移除')}
-  if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已加入');
+  if(d.add)await save({accounts:[...await fresh(),{name:d.add,uid:d.uid,role:'主催'}]},'已添加');
   const k=['stage','city','star'].find(k=>k in d);if(k&&!b.isConnected)document.querySelector(`#v-events [data-${k}="${CSS.escape(d[k])}"],#sheet [data-${k}="${CSS.escape(d[k])}"]`)?.focus({preventScroll:true})}));
 $('orgFind').oninput=()=>S&&drawOrgs();
 $('orgAdd').onclick=run(async()=>{const v=$('orgName').value.trim();if(!v)return;const m=v.match(/(?:weibo\.(?:com|cn)\/(?:u\/|profile\/)?)(\d{6,})/)||v.match(/^(\d{8,})$/);
   await save({accounts:[...await fresh(),{name:m?m[1]:v.replace(/^@/,''),uid:m?m[1]:'',role:$('orgRole').value}]},'已添加');$('orgName').value=''});
 $('compSave').onclick=run(()=>save({companies:$('companies').value.split('\n')}));
 $('filterSave').onclick=run(()=>save({cities:words($('cities').value),groups:names($('groups').value)}));
-$('barkSave').onclick=run(async()=>{if(!$('bark').value.trim())return toast('先粘贴 Bark 链接');await save({bark:$('bark').value});$('bark').value=''});
-$('barkTest').onclick=run(async()=>{const r=await api('/api/test-push',{});toast(r.ok?'已发送，看看手机':r.error)});
-$('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast('先粘贴 Cookie');await save({cookie:$('cookie').value});$('cookie').value=''});
+$('barkSave').onclick=run(async()=>{if(!$('bark').value.trim())return toast('请先粘贴 Bark 链接');await save({bark:$('bark').value});$('bark').value=''});
+$('barkTest').onclick=run(async()=>{const r=await api('/api/test-push',{});toast(r.ok?'已发送，请在手机上查看':r.error)});
+$('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast('请先粘贴 Cookie');await save({cookie:$('cookie').value});$('cookie').value=''});
 $('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
-$('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('没认出场次，正文里要有日期，再加上时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`加入了 ${r.events.length} 场`)});
+$('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('未识别到场次，正文需包含日期，以及时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`已添加 ${r.events.length} 场`)});
 if(typeof mem('city')==='string')city=mem('city');  // 记住上次选的城市，和上次看的是列表还是日历
 if(mem('view')==='week')view='week';
 // 点推送进来的那一次先看刚推的；之后再打开，还是自己上次看的城市

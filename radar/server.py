@@ -58,7 +58,7 @@ def ics(events: list[dict]) -> str:
         if e.get("status") == "cancelled":
             lines.append("STATUS:CANCELLED")
         desc = "\n".join(x for x in (
-            f"{e['open']} 开场，{e['start']} 开演" if e.get("open") and e.get("start") and e["open"] != e["start"] else "",
+            f"{e['open']} 入场，{e['start']} 开演" if e.get("open") and e.get("start") and e["open"] != e["start"] else "",
             e["sale_at"][5:].replace("-", ".").replace("T", " ") + " 开票" if e.get("sale_at") else "",
             " ".join(f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
             e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"]) if x)
@@ -153,14 +153,14 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
                 return self.reply(200, {"now": now().isoformat(), "events": store.events(), "health": engine.health, "access": engine.access,
                                         "delay": engine.median_delay(), "config": public_config(cfg), "candidates": store.candidates(),
                                         "ics": f"/calendar.ics?key={cfg['access_key']}"})
-            self.reply(404, {"error": "没有这个页面"})
+            self.reply(404, {"error": "页面不存在"})
 
         def do_POST(self):
             if not self.authed():
                 return self.reply(401, {"error": "需要口令"})
             n = int(self.headers.get("Content-Length") or 0)
             if n > 200_000 or "application/json" not in self.headers.get("Content-Type", ""):
-                return self.reply(400, {"error": "请求格式不对"})
+                return self.reply(400, {"error": "请求格式有误"})
             try:
                 d = json.loads(self.rfile.read(n) or b"{}")
                 path = urlparse(self.path).path
@@ -171,7 +171,7 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
                     save_config()
                     return self.reply(200, {"ok": True, "config": public_config(cfg)})
                 if path == "/api/test-push":
-                    errs = engine.push("地偶雷达", "推送已接通，新场次会第一时间发到这里。", urgent=True)
+                    errs = engine.push("地偶雷达", "推送已开启，新场次将第一时间发送到这里。", urgent=True)
                     return self.reply(200, {"ok": not errs, "error": "；".join(errs)})
                 if path == "/api/paste":
                     from .parser import extract_links
@@ -184,6 +184,6 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
                     return self.reply(200, {"ok": bool(found), "events": found})
             except (KeyError, ValueError, TypeError) as ex:
                 return self.reply(400, {"error": f"内容不完整：{ex}"})
-            self.reply(404, {"error": "没有这个接口"})
+            self.reply(404, {"error": "接口不存在"})
 
     return ThreadingHTTPServer((cfg["host"], cfg["port"]), H)

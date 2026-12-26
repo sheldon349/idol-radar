@@ -132,7 +132,7 @@ class CloudEngine(Engine):
         """打得开，里面却什么都没有，也是掉线。单个账号、小城市可能真的没有，全都没有才算。"""
         for name, seen in ("微博主页", self.pages if len(self.pages) >= 8 else []), ("秀动·列表", self.listed):
             if seen and (name in self.health or not any(seen)):
-                self._mark(name, any(seen), "" if any(seen) else "打得开，但全是空的，可能改版了")
+                self._mark(name, any(seen), "" if any(seen) else "页面可访问，但内容为空，可能已改版")
 
     def _find(self, wb, word):
         """搜索被拦就歇一小时，这段时间靠搜索看的账号先放着，不算它们出错。"""
@@ -190,7 +190,7 @@ class CloudEngine(Engine):
                         self.hits = {int(a["name"][:-4]): a["download_count"] for a in json.load(r)["assets"] if re.fullmatch(r"\d+\.png", a["name"])}
                 except Exception as ex:
                     self.hits = {}
-                    log.info("回执读不到：%s", ex)
+                    log.info("回执读取失败：%s", ex)
             return self.hits
 
     def push(self, title, body, url="", copy="", urgent=False, extra=None):
@@ -279,7 +279,7 @@ class CloudEngine(Engine):
                     self.store.meta(f"app:{sid}", url)
             except Exception as e:
                 self.no_app = True  # 这次运行先用官方的打开页，下次再取
-                log.warning("App 直达链接没取到：%s", type(e).__name__)
+                log.warning("App 直达链接获取失败：%s", type(e).__name__)
 
     def flush(self) -> None:
         """每看完一个账号就调用：有新的马上推，同时发现好几场就合成一条。没发成功的留到下次运行再发。"""
@@ -361,7 +361,7 @@ class CloudEngine(Engine):
         head = "，".join(x for x in (f"{len(new)} 场新演出" if new else "", f"{len(lines) - len(new)} 条变动" if len(lines) > len(new) else "") if x)
         by = Counter(e["city"] for e in new if e.get("city")).most_common(3)
         title = head + ("｜" + " ".join(f"{c}{n}" for c, n in by) if by else "")
-        more = [f"还有 {len(lines) - 12} 条，点开看全部"] if len(lines) > 12 else []
+        more = [f"还有 {len(lines) - 12} 条，点按查看全部"] if len(lines) > 12 else []
         return self.push(title, "\n".join(lines[:12] + more), self.page + "=" + ",".join(str(q["id"]) for q in rows), urgent=any(self.wants(events[q["id"]])[1] for q in rows))
 
     def _line(self, q: dict, ev: dict) -> str:
@@ -396,7 +396,7 @@ class CloudEngine(Engine):
             self._mark("微博小号", not why, why)
             if why:
                 self.login = None
-                log.warning("登录没成功：%s", self.scrub(why))
+                log.warning("登录失败：%s", self.scrub(why))
             self._sleep(self.cfg["weibo"]["gap"])
             if self.login:
                 if self._guard("微博关注流", lambda: self._poll_feed(wb)):
@@ -404,7 +404,7 @@ class CloudEngine(Engine):
                 self.flush()
                 self._sleep(self.cfg["weibo"]["gap"])
         if paused:  # 限流的是访客，小号的关注流上面照看
-            return log.info("微博上次限流了，这次先不看")
+            return log.info("微博上次触发限流，本次跳过")
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
         jobs, streak, down = self.weibo_jobs(wb), 0, set()
         while time.time() < deadline:  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
@@ -422,7 +422,7 @@ class CloudEngine(Engine):
                 continue
             down = {*down, name} if extra and "找不到" not in self.health[name]["msg"] else set()
             if len(down) >= 5:
-                return log.warning("微博连着五处打不开，这次先停")
+                return log.warning("微博连续五处无法访问，本次停止")
             if not extra or not re.search(r"HTTP \d|登录|访客|验证", self.health[name]["msg"]):
                 streak = 0
             elif find:  # 搜索常常单独被拦：停一小时搜索，主页照看
@@ -432,7 +432,7 @@ class CloudEngine(Engine):
                 streak += 1
             if streak > 1:  # 换一个地方也被拦，才是真的限流；只有一处被拦的先看别的
                 self.last.update(weibo_pause=time.time() + extra, gap=min(8.0, round(gap * 1.7, 1)))
-                return log.warning("微博限流，这次先停")
+                return log.warning("微博触发限流，本次停止")
             self._sleep(self.cfg["weibo"]["gap"])
 
     def _side(self, name: str, fn) -> None:
@@ -486,9 +486,9 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
             shelf.covers(10)
         shelf.tidy()
         if left := len(shelf.unread()):
-            log.info("还有 %d 张图没读", left)
+            log.info("待识别图片 %d 张", left)
     except Exception as ex:
-        log.warning("图片这次没弄好：%s", engine.scrub(f"{type(ex).__name__} {ex}"))
+        log.warning("图片处理失败：%s", engine.scrub(f"{type(ex).__name__} {ex}"))
 
 
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None) -> tuple[str, str]:
@@ -597,10 +597,10 @@ def main() -> None:
         n = len(store.events())
         key = cfg["push"]["bark_key"]
         if key and not re.fullmatch(r"[A-Za-z0-9]{16,40}", key):
-            log.warning("BARK 填的内容不像 Bark 链接（取到 %d 个字符，正常是 22 位字母和数字）", len(key))
+            log.warning("BARK 的内容与 Bark 链接格式不符（读取到 %d 个字符，应为 22 位字母和数字）", len(key))
         if key and (manual or not saved.get("hello")):
-            saved["hello"] = not engine.push("地偶雷达已接通", f"现在有 {n} 场，以后一有新场次就会发到这里。", page)
-        log.info("看完了：%d 场（之前 %d 场），%d 个来源正常，%d 个出错", n, before,
+            saved["hello"] = not engine.push("地偶雷达推送已开启", f"当前共 {n} 场，新场次将推送到这里。", page)
+        log.info("扫描完成：%d 场（此前 %d 场），%d 个来源正常，%d 个异常", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         look(engine, shelf, eye)
         print_ = fingerprint(engine, shelf)

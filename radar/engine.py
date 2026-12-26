@@ -317,7 +317,7 @@ class Engine:
         delay = max(0, int((now() - post["at"]).total_seconds()))
         src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay, **pics_of(post)}
         if kind != "手动" and (self._band(post["author"], post["text"]) or self._other(post)):
-            if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，原帖打开才知道不收
+            if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，看过原帖才能归类
                 self.store.delete(into)
             return []
         found = read_post(post, kind)
@@ -472,7 +472,7 @@ class Engine:
                     try:
                         self.fill_detail(wb, ev)
                     except Exception as ex:  # 补不到详情也要先把新场次推出去
-                        log.warning("没取到原帖，先推总表里的信息：%s", ex)
+                        log.warning("未取到原帖，先推送总表信息：%s", ex)
                     ev = next((x for x in self.store.events() if x["id"] == ev["id"]), None)
                     if not ev:  # 总表日期写错，已经并进正确的那场，或者其实已经演完了
                         continue
@@ -593,7 +593,7 @@ class Engine:
         bits = []
         if state == "updated" and changes != ["秀动上架"]:
             bits.append("；".join(changes))
-        times = " / ".join(x for x in (ev.get("open") and ev["open"] + " 开场", ev.get("start") and ev["start"] + " 开演") if x)
+        times = " / ".join(x for x in (ev.get("open") and ev["open"] + " 入场", ev.get("start") and ev["start"] + " 开演") if x)
         free = ["免费入场"] if "免费" in (ev.get("tags") or []) else []
         bits += [times, ev.get("venue") or "", " ".join(free + [f"{p['name']}{p['price']}" for p in ev["prices"][:4]])]
         if ev["lineup"]:
@@ -601,7 +601,7 @@ class Engine:
         if ev.get("sale_at") and state == "new":
             bits.append("开票 " + ev["sale_at"][5:].replace("T", " "))
         if src["kind"] == "获批":
-            bits.append("批文公示，主催可能还没官宣")
+            bits.append("批文已公示，等待主催官宣")
         sid = sources.showstart_id(ev)
         if sid:
             bits.append(f"秀动编号 {sid}，长按可复制")
@@ -630,7 +630,7 @@ class Engine:
                 errors.append(f"{type(ex).__name__}: {ex}{why}".replace(p["bark_key"] or "\0", "***"))
                 log.warning("推送失败 %s", errors[-1])
         if not jobs:
-            errors.append("还没有设置推送")
+            errors.append("尚未设置推送")
         return errors
 
     def remind_sales(self, lead: int = 600) -> None:
@@ -646,7 +646,7 @@ class Engine:
                     continue
                 said.add(key)
                 if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
-                             "\n".join(x for x in (ev.get("ticket_hint") or "点开直达", sid and f"秀动编号 {sid}，长按可复制") if x),
+                             "\n".join(x for x in (ev.get("ticket_hint") or "点按直达购票页", sid and f"秀动编号 {sid}，长按可复制") if x),
                              self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True):
                     self.store.forget(f"remind:{ev['id']}:{ev['sale_at']}")  # 没发出去，下次再提醒
 
@@ -665,7 +665,7 @@ class Engine:
                 self._warn(name, h)
 
     def _warn(self, name: str, h: dict) -> None:
-        self.push(f"雷达掉线：{name}", f"连续 {h['fails']} 次失败：{h['msg']}", urgent=True)
+        self.push(f"信息源异常：{name}", f"连续 {h['fails']} 次获取失败：{h['msg']}", urgent=True)
 
     def _guard(self, name: str, fn) -> float:
         """跑一次采集，返回失败后需要额外等多久（指数退避，最多 30 分钟）。"""
@@ -695,10 +695,10 @@ class Engine:
             if p["long"]:
                 try:
                     if limited:
-                        raise sources.Blocked("限流了，下次再取")
+                        raise sources.Blocked("触发限流，下次再取")
                     time.sleep(random.uniform(1, 2.5))
                     if (got := wb.full_text(p)) is p:
-                        raise RuntimeError("回答里没有全文")
+                        raise RuntimeError("返回内容缺少全文")
                     p = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}}
                 except Exception as ex:
                     cut = limited or now() - p["at"] < dt.timedelta(days=3) or self.store.spare(f"long:{p['id']}", 6)  # 旧帖多试几次就算了
@@ -790,7 +790,7 @@ class Engine:
         if not a.get("uid"):
             uid = wb.resolve(a["name"])
             if not uid:
-                raise RuntimeError("找不到这个微博账号，请在设置里补上 uid")
+                raise RuntimeError("找不到该微博账号，请在设置中填写 uid")
             a["uid"] = uid
             self.save_config()
             time.sleep(self.cfg["weibo"]["gap"])
@@ -845,7 +845,7 @@ class Engine:
             if isinstance(ex, sources.Blocked):
                 self.peeked["rest"] = time.time() + 2700
             self._mark("微博小号", False, str(ex) or type(ex).__name__)
-            log.warning("小号看主页没成功：%s", ex)
+            log.warning("小号读取主页失败：%s", ex)
             self._sleep(self.cfg["weibo"]["gap"])
             return None
         self._mark("微博小号", True, n=len(posts))
@@ -900,7 +900,7 @@ class Engine:
     def _poll_approvals(self, src: dict) -> int:
         links = sources.fetch_approval_list(src)
         if not links:
-            raise RuntimeError("公示页里没找到批文链接，网页可能改版了")
+            raise RuntimeError("公示页未找到批文链接，网页可能已改版")
         key = f"seeded:approval:{src['name']}"
         seeded, n = self.store.meta(key), 0
         for l in links:
@@ -911,7 +911,7 @@ class Engine:
                 doc = parse_approval(sources.fetch_approval_doc(l["url"]))
             except Exception as ex:  # 没取到的下次再读
                 self.store.forget(l["id"])
-                log.warning("没取到批文：%s", ex)
+                log.warning("批文获取失败：%s", ex)
                 continue
             if doc and doc["dates"]:
                 self.ingest_approval(doc, l["url"], src["name"], src["city"], silent=not seeded)
@@ -949,7 +949,7 @@ class Engine:
         try:
             hosts = sources.showstart_hosts(url)
         except Exception as ex:
-            log.warning("没读到主办方：%s", ex)
+            log.warning("主办方读取失败：%s", ex)
             return
         for h in hosts:
             if not is_overground(h) and not is_other(h) and not any(same_org(h, a["name"]) for a in self.cfg["weibo"]["accounts"]):

@@ -38,7 +38,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .rod{--ink:#54284c;--on:#fff;display:flex;align-items:center;gap:12px;position:relative;min-height:92px;margin-bottom:10px;padding-right:4px;border-radius:46px;background:var(--t);color:var(--ink)}
 .rod .ph{flex:none;align-self:stretch;width:76px;aspect-ratio:auto;border-radius:38px 14px 14px 38px;background:none}.rod .ph svg{fill:var(--pink);opacity:.5}
 .tx{flex:1;padding:7px 0}.hh{display:flex;gap:8px;align-items:center;margin-bottom:3px}.rod time{flex:none;font:400 25px/1 var(--cute)}.rod .q{font:600 13px/22px ui-rounded,"PingFang SC","Noto Sans SC",sans-serif;opacity:.75}
-.hh .on{font-size:13px;font-weight:700;line-height:22px;background:var(--on);border-radius:11px;padding:0 10px}.tx p{display:flex;gap:8px;margin:0;font-size:13px;line-height:1.5}.tx p span{opacity:.78}.tx p i{flex:none;font-style:normal}.tx p .w{font-weight:700;color:var(--pinkt)}
+.hh .on{font-size:13px;font-weight:700;line-height:22px;background:var(--on);border-radius:11px;padding:0 10px}.tx p{display:flex;gap:8px;margin:0;font-size:13px;line-height:1.5}.tx p span{opacity:.78}.tx p i{flex:none;font-style:normal}.tx p .w{font-weight:700}
 .fin{display:flex;gap:10px;align-items:baseline;width:100%;min-height:40px;padding:4px 16px 8px;background:none;font-size:14px;text-align:left;color:var(--soft)}.fin time{flex:none;min-width:46px;font:400 17px/1 var(--cute)}.fin small{flex:none;margin-left:auto;font-size:12px}
 @media(prefers-color-scheme:dark){.rod{--ink:#fdeef8;--on:rgb(255 255 255/.16);background:var(--d)}#sheet{--bg:#2f1d45}}
 .ph{display:grid;place-items:center;aspect-ratio:3/4;border-radius:14px;background:var(--c);overflow:hidden;position:relative}.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ph svg{width:36%;fill:#fff;opacity:.75}
@@ -228,10 +228,9 @@ const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:fre
 const clock=e=>(nowMs()+288e5-utc(e.date))/6e4;
 const over=e=>{const s=span(e);return !!s&&clock(e)>=s[1]+(s[2]?0:90)};  // 散场时间是猜的，多等一个半小时才算演完
 const stage1=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))].join('、');
-// 列表里一场一行，时间最大，从上往下就是先后。底色跟着开演时间走：早上浅黄，下午浅粉，晚上浅紫
-const TINT=[[600,[255,240,196],[122,76,80]],[840,[255,226,206],[116,60,84]],[1050,[255,214,230],[102,50,98]],[1200,[229,217,255],[80,56,126]],[1380,[214,214,255],[60,58,132]]];
-function tint(e){const m=at(e)?mins(at(e)):0,i=TINT.findIndex(x=>x[0]>=m),a=TINT[i<0?4:Math.max(0,i-1)],b=TINT[i<0?4:i],k=a===b?0:(m-a[0])/(b[0]-a[0]);
-  return m?[1,2].map(n=>`--${n>1?'d':'t'}:rgb(${a[n].map((x,j)=>Math.round(x+(b[n][j]-x)*k)).join(' ')})`).join(';'):'--t:var(--fill);--d:var(--fill)'}
+// 列表里一场一行，时间最大，从上往下就是先后。底色是海报的主色，调淡了铺开；没有海报的按主催配一种
+const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),blend=(c,b,k)=>`rgb(${rgb(c).map((x,i)=>Math.round(b[i]+(x-b[i])*k)).join(' ')})`;
+const tint=e=>{const c=(e.tint||[hue(hostOf(e))])[0];return `--t:${blend(c,[255,255,255],.46)};--d:${blend(c,[38,20,52],.29)}`};
 function card(e){
   const bad=BAD[e.status],s=span(e),m=clock(e);
   if(over(e))return `<button class="fin" data-pick="${e.id}"><time>${hm(s[0])}</time><span class="one">${esc(full(e))}</span><small>${bad||'已结束'}</small></button>`;
@@ -303,7 +302,7 @@ function program(d,l,col){
   let lo=Math.floor(all[0][1]/120)*120,hi=Math.max(lo+720,Math.ceil(end/120)*120);if(hi>1440&&end<=1440){hi=1440;lo=Math.min(lo,720)}
   const px=m=>(m/(hi-lo)*100).toFixed(2)+'%',hs=[];for(let h=lo;h<=hi;h+=120)hs.push(h);
   // 时间条用海报的主色；跟同时在演的那几场太像，就换成海报的第二种颜色
-  const tone=new Map(),rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),like=(a,b)=>rgb(a).reduce((s,x,i)=>s+Math.abs(x-rgb(b)[i]),0)<48;
+  const tone=new Map(),like=(a,b)=>rgb(a).reduce((s,x,i)=>s+Math.abs(x-rgb(b)[i]),0)<48;
   all.forEach(([e,a],i)=>{const c=e.tint||[hue(hostOf(e))],by=all.slice(0,i).filter(x=>x[2]>a).map(x=>tone.get(x[0]));tone.set(e,c.find(k=>!by.some(b=>like(b,k)))||c[0])});
   const line=([e,a,z,said])=>{const bad=BAD[e.status];
     return `<button class="ln ${e.status==='cancelled'?'off':''}" data-pick="${e.id}">${ph(e)}<div><p><small>${hm(a)}${said?' – '+till(z):''}${bad?' '+bad:''}</small>${esc(full(e))}${e.starred?'<svg role="img" aria-label="已收藏"><use href="#heart"/></svg>':''}</p><div class="tr"><i style="left:${px(a-lo)};width:${px(z-a)};--c:${tone.get(e)}"></i></div></div></button>`};

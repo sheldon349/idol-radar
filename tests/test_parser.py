@@ -524,6 +524,9 @@ class Details(unittest.TestCase):
         self.assertEqual(find_rows("演出时间:19:20~19:40\n特典:20:00~21:30"), [])
         self.assertEqual(find_rows("20:30-21:00 山葵 潼\n21:00-21:25 木木 江眠\n21:50-22:20 星瞳"), [])
 
+    def test_notes_after_a_name(self):
+        self.assertEqual(split_names("爱恋契约Lovel Covenant(解散场)\n宇宙之心-杨宇歆Nekomi (Day2生日)\n甲团(毕业公演)\nRe:Comi!\nG(I-DOL)"), ["爱恋契约Lovel Covenant", "宇宙之心-杨宇歆Nekomi", "甲团", "Re:Comi!", "G(I-DOL)"])
+
     def test_days_without_a_show(self):
         got = parse_post("「霜降 冬日主题派对」\n⏱️时间:\n1月8日 18:30-20:30 随机宅舞\n1月9日 15:30-18:30宅舞大赛\n1月10日\n18:00-19:00地偶演出\n19:00-21:00 随机宅舞\n📍活动地址:太原市某商场1F中庭", dt.datetime(2026, 12, 25, 12))
         self.assertEqual([(e["date"], e["start"]) for e in got], [("2027-01-10", "18:00")])

@@ -417,7 +417,7 @@ class Engine:
             took = {k: e[k] for k in ("start", "open", "end", "venue", "prices", "lineup", "sale_at", "status")}
             if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
                 keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())
-                took = {k: v for k, v in took.items() if k in keep or v and (not ev.get(k) and fits({**ev, **took}, k, v) or k in ("lineup", "prices") and len(v) > len(ev[k]))}
+                took = {k: v for k, v in took.items() if k in keep or v and (not ev.get(k) and fits({**ev, **took}, k, v) or k == "lineup" and len(v) >= len(ev[k]) or k == "prices" and len(v) > len(ev[k]))}
             elif len(own) > 1:  # 几家都写过的，只补缺的；秀动把入场时间填成开演、只写了起售价的，也听主催的
                 if src["kind"] == "主催" and e["start"] and e["open"] and ev.get("start") == e["open"]:
                     ev.update(start=None, open=None)

@@ -149,6 +149,18 @@ class Cloud(unittest.TestCase):
         self.assertEqual({x["title"]: x["home"] for x in rows}, {"冬日公演 Vol.0": "广州", "冬日公演 Vol.1": None})
         self.assertEqual((self.dir / "home/city.ics").read_text("utf-8").count("BEGIN:VEVENT"), 1)
 
+    def test_birthday_stage_links_to_the_star(self):
+        """时间表里的「小雪生诞SP」跳到本人主页；两场同名、不是同一个人的，都不跳。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        ids = [e.store.upsert({**BLANK, "title": f"冬日公演 Vol.{n}", "date": (now() + dt.timedelta(days=9 + n)).date().isoformat(), "city": "广州", "lineup": ["初雪"]}, {**SRC, "url": f"https://weibo.com/1/R{n}"})[2]["id"] for n in range(2)]
+        for i, k, uid in ((0, "初雪小雪生诞sp", "11"), (0, "小夜生日sp", "12"), (1, "小夜生日sp", "13")):
+            e.store.meta(f"who:{k}@{ids[i]}", json.dumps({"uid": uid}))
+        names = {ids[0]: ["初雪:小雪生诞SP", "小夜生日SP"], ids[1]: ["小夜生日SP"]}
+        shelf = mock.Mock(dir=self.dir, dress=lambda x, *_: {"tt": [{"pic": None, "rows": [{"n": n} for n in names[x["id"]]]}]})
+        cloud.publish(e, self.dir / "home", "", [], shelf)
+        homes = json.loads((self.dir / "home/state.json").read_text("utf-8"))["homes"]
+        self.assertEqual(homes, {"初雪": "11", "初雪:小雪生诞SP": "11"})
+
     def test_push_does_not_wait_for_the_scan_to_end(self):
         self.run_once(ANON)
         self.posts.append(self.other("冬日公演", 11))

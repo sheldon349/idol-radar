@@ -538,6 +538,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
     for line in lines if loose and not names else []:
         for sep, least in ((r"\s*[/／]\s*", 4), (r"\s+[×xX✕✖]\s+", 3)):
             parts = re.split(sep, line.strip())
+            if parts[0].count("|") == 1 and "|" not in "".join(parts[1:]) and "×" in sep:
+                parts[0] = parts[0].split("|")[1].strip()  # 「S³ | 甲 × 乙 × 丙」前面是这次联动的名字
             if len(parts) >= least and all(re.search(r"\w", x) and len(x) <= 28 for x in parts) and not re.search(r"\d\s*[:元]|[×xX]\s*\d|[¥。!?]|票|时间|特典|入场|合影", line) \
                     and not set(parts) & _NOT_LINEUP and (len(parts) < 4 or sum(bool(re.search(r"[A-Za-z\u3040-\u30ff]", x)) for x in parts) >= 2):  # 城市、曲风、抽奖步骤也这样写
                 names = max(names, split_names("\n".join(parts)), key=len)
@@ -1057,7 +1059,8 @@ def parse_plan(text: str, posted_at: dt.datetime, author: str, mentions: list[st
         for x in _PLAN_NAME.finditer(m[1]):
             name = clean_title(re.sub(r"\s*网页链接.*$", "", x[3]))
             if len(norm_name(name)) >= 4 and (d := _near(int(x[1]), int(x[2]), posted_at.date())):
-                out.append(_blank(title=name, date=d.isoformat(), tags=["生诞"] if re.search("生诞|生日", name) else [], plan=ours))
+                hall = re.search(r"\(([^()]{2,12}?)[鼠牛虎兔龙蛇马羊猴鸡狗猪]年封箱\)", name)  # 「某某生诞祭(门空间马年封箱)」：在门空间办
+                out.append(_blank(title=name, date=d.isoformat(), venue=hall[1] if hall else None, tags=["生诞"] if re.search("生诞|生日", name) else [], plan=ours))
     for e in out:
         e["of"] = sum((x["date"], x["city"]) == (e["date"], e["city"]) for x in out)  # 这一天在这个城市排了几场
     return out if len(out) >= 3 else []

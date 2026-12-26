@@ -6,7 +6,7 @@ from unittest import mock
 
 from radar import sources
 from radar.store import Store, now
-from radar.who import Homes, pick
+from radar.who import Homes, member, pick, star
 
 
 def user(uid, name, bio="", fans="2000", why=""):
@@ -23,6 +23,22 @@ class Pick(unittest.TestCase):
         self.assertEqual(pick("心率研究所", [user(8, "橹穆_心率研究所", "@心率研究所DOKISPEED", "77.6万", "娱乐博主"), user(9, "心率研究所DOKISPEED", why="偶像团体心率研究所DOKISPEED")]), "9")
         self.assertEqual(pick("青隙透过", [user(10, "青隙透過_official", why="AzureRift偶像团体")]), "10")
         self.assertEqual(pick("冽序RASiN", [user(11, "二丿Nino_冽序RASiN"), user(13, "冽序RASiN_", "合作请私信", "850")]), "13")
+
+    def test_members_carry_the_groups_name(self):
+        crew = [user(i, f"{n}_INORA") for i, n in enumerate(("黑桃Momo", "小雅同学", "知知Yuki"), 1)]
+        own = user(9, "INORA_Official", "以自我为光", "706")
+        self.assertEqual(pick("INORA", [*crew, user(5, "INORAN_OFFICIAL", why="日本歌手"), own]), "9")
+        self.assertIsNone(pick("INORA", [crew[0], own]))
+
+    def test_birthday_star(self):
+        for n, who in (("小夜生日SP", "小夜"), ("初雪:小雪生诞SP", "小雪"), ("单曲Kioku SP", "单曲Kioku"), ("杨宇歆生日SP part1", "杨宇歆"), ("响生日sp上", "响"), ("STARNIGHT", ""), ("甲团", "")):
+            self.assertEqual(star(n), who, n)
+        teams = ["呢喃fuwari", "EyesOnly", "无尽夏SUMMERL∞P", "AzureRift青隙透过", "iceSoda"]
+        self.assertEqual(member("小雪", teams, [user(1, "小雪Yukari-ReHeart", why="ReHeart偶像团体成员"), user(2, "小雪-呢喃fuwari", why="某社旗下女子偶像团体呢喃fuwari成员"), user(3, "小雪", fans="99万")]), "2")
+        self.assertEqual(member("响", teams, [user(1, "零響Hibiki_SAKASAMA", why="SAKASAMA偶像团体成员"), user(2, "响HIBIKI_备战0101生诞版", why="EysOnly偶像团体成员")]), "2")
+        self.assertEqual(member("沐奇", teams, [user(1, "沐奇亲子游泳"), user(2, "沐奇Mokuki_无尽夏SUMMERLOOP")]), "2")
+        self.assertIsNone(member("砂奈", teams, [user(1, "砂奈子-iceSoda"), user(2, "砂奈-别的团"), user(3, "iceSoda_Official")]))
+        self.assertIsNone(member("砂奈", teams, [user(1, "砂奈-iceSoda"), user(2, "砂奈Nana-iceSoda")]))  # 分不清是哪个
 
     def test_strangers_with_the_same_name(self):
         self.assertIsNone(pick("GLACIER", [user(1, "glacier", "软件作者", "2.9万"), user(2, "Glacier李")]))
@@ -68,6 +84,29 @@ class Find(unittest.TestCase):
         k = self.homes.due()[0]
         self.assertEqual((self.homes.seek(wb, k), self.homes.of("Nova")), (0, None))
         self.assertNotIn(k, self.homes.due())  # 半个月后再找
+
+    def test_birthday_star_belongs_to_one_show(self):
+        eid = self.store.events()[0]["id"]
+        self.store.patch(eid, lineup=["甲团", "小夜生日SP"])
+        k = f"小夜生日sp@{eid}"
+        self.assertNotIn("小夜生日sp", self.homes.want())
+        self.assertEqual(self.homes.stars, {k: ("小夜", ["甲团"])})
+        self.assertIn(k, self.homes.due())
+        wb = mock.Mock()
+        wb.users.return_value = [user(4, "小夜Yoru-甲团"), user(5, "小夜-乙团")]
+        self.assertEqual((self.homes.seek(wb, k), self.homes.hers("小夜生日SP", eid), self.homes.hers("小夜生日SP", eid + 1)), (1, "4", None))
+        self.assertNotIn(k, self.homes.due())
+
+    def test_a_mention_names_the_star(self):
+        eid = self.store.events()[0]["id"]
+        self.store.patch(eid, lineup=["甲团", "小夜生日SP"])
+        self.homes.want()
+        self.homes.learn({"author": "某主催", "uid": "3", "mentions": ["小夜Yoru-甲团", "某成员-Nova"]})
+        k = self.homes.due()[0]
+        wb = mock.Mock()
+        wb.resolve.return_value = "4"
+        self.assertEqual((self.homes.seek(wb, k), self.homes.hers("小夜生日SP", eid)), (1, "4"))
+        wb.resolve.assert_called_once_with("小夜Yoru-甲团")
 
     def test_users_from_a_search_page(self):
         wb = sources.Weibo("")

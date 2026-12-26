@@ -4,6 +4,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .parser import clean_group, is_other, norm_name
@@ -19,6 +21,37 @@ _PLAIN = str.maketrans("宮螢終藍過夢響絆鏡戀時國緋獸錄雲風際�
 
 def _key(s: str) -> str:
     return norm_name(re.sub(r"(?:偶像(?:团体|组合)|公式)$", "", s)).translate(_PLAIN)
+
+
+_STAR = re.compile(r"([^\s:+&×|/]{1,20}?)\s*(?:20\d\d)?\s*(?:生日|生诞|生誕|毕业|卒业|birthday|sp(?![a-z]))", re.I)
+_RUN = re.compile(r"[^\W\d_a-z]{2,}|[a-z]{4,}", re.I)
+
+
+def star(name: str) -> str:
+    """「小夜生日SP」是谁的。"""
+    m = _STAR.search(unicodedata.normalize("NFKC", name)) if _SOLO.search(name) else None
+    return m[1] if m else ""
+
+
+def member(who: str, teams: list[str], users: list[dict]) -> str | None:
+    """寿星本人的账号：名字对得上，所在的团这场也演。「砂奈」在 iceSoda 演的那场，就是「砂奈Nana-iceSoda」。"""
+    x, got = _key(who), {}
+    if not x:
+        return None
+    sides = {s for g in teams for s in (_key(_bare(g)), *(_key(w) for w in _RUN.findall(unicodedata.normalize("NFKC", _bare(g))))) if len(s) >= (4 if s.isascii() else 2) and s != x} - {"偶像", "团体", "official", "idol"}
+    for u in users:
+        parts = [_key(s) for s in re.split(r"[_\-·丨| ]+", u["name"]) if _key(s)]
+        hers = [s for s in parts if s == x or s.startswith(x) and s[len(x)].isascii() != x[-1].isascii()]
+        why = _key(re.split(r"偶像|旗下", (u.get("why") or "").split(" ")[0])[0])
+        if not hers or _OFFICIAL.search(u["name"]) or is_other(u["name"], f"{u.get('why')} {u.get('bio')}"):
+            continue
+        rest = "".join(s for s in parts if s not in hers)
+        if any(s in rest for s in sides):
+            got.setdefault(2, set()).add(u["uid"])
+        elif any(s in _key(u.get("why") or "") or len(why) >= 5 and SequenceMatcher(None, s, why).ratio() > 0.88 for s in sides):
+            got.setdefault(1, set()).add(u["uid"])
+    best = got[max(got)] if got else ()
+    return next(iter(best)) if len(best) == 1 else None
 
 
 def _bare(name: str) -> str:
@@ -48,6 +81,7 @@ def _best(name: str, users: list[dict]) -> tuple | None:
     def in_it(u: dict) -> bool:  # 「成员名_团名」
         parts = re.split(r"[_ ·]+", u["name"]) if re.search(r"[_ ·]", u["name"].strip("_ ·")) else u["name"].split("-")
         return len(parts) > 1 and any(re.sub(r"[\W_]", "", x) == exact for x in parts) and not _OFFICIAL.search(u["name"])
+    many = len(k) >= 4 and sum(map(in_it, users)) >= 3  # 好几个人都把团名写在自己名字里
     crew = sum(in_it(u) and (len(k) >= 7 or not plain or bool(_STAGE.search(f"{u.get('why')} {u.get('bio')}"))) for u in users)
     says = re.compile(rf"^(?:女子|地下)*偶像(?:团体|组合)\s*{x}[\w\s-]{{0,14}}$|^{x}\S{{0,12}}偶像(?:团体|组合)(?!成员)", re.I)
     for u in users:
@@ -58,7 +92,7 @@ def _best(name: str, users: list[dict]) -> tuple | None:
             continue
         fans, same = _fans(u.get("fans")), re.sub(r"[\W_]", "", u["name"]) == exact
         called = any(re.search(rf"@{re.escape(u['name'])}(?![\w-])", o.get("bio") or "") for o in users if o is not u)
-        if own in like and (idol or official and fans >= 50 and (crew or not plain or len(k) >= 7)):
+        if own in like and (idol or official and fans >= 50 and (crew or many or not plain or len(k) >= 7)):
             s = 4
         elif any(says.search(w) for w in why.split(" ")) or says.search(why):  # 微博认证写着「偶像团体StarXross」
             s = 3
@@ -79,6 +113,7 @@ class Homes:
         self.store, self.known = store, json.loads(book.read_text("utf-8")) if book.exists() else {}
         self.known.update({norm_name(clean_group(a["name"])): a["uid"] for a in accounts if a.get("uid") and a.get("role") == "团体"})
         self.lack: dict[str, str] | None = None
+        self.stars: dict[str, tuple[str, list[str]]] = {}  # 还不知道主页的寿星：「哪一项@第几场」→ (名字, 同场的团)
 
     def _note(self, k: str) -> dict:
         return json.loads(self.store.meta(f"who:{k}") or "{}")
@@ -89,12 +124,20 @@ class Homes:
                 return uid
         return self.of(whose(name)) if whose(name) != name else None
 
+    def hers(self, name: str, eid: int) -> str | None:
+        """「某某生日SP」的主页。重名的人多，只在这一场里算数。"""
+        return self._note(f"{norm_name(name)}@{eid}").get("uid")
+
     def want(self) -> dict[str, str]:
         """还不知道主页的团，演出近的在前。"""
         if self.lack is None:
-            self.lack = {}
+            self.lack, self.stars = {}, {}
             for e in self.store.events():
-                for n in map(_bare, [*(r[0] for r in tt_rows(self.store, e["id"])), *(e.get("lineup") or [])]):
+                names = [*(r[0] for r in tt_rows(self.store, e["id"])), *(e.get("lineup") or [])]
+                for n in names:
+                    if (who := star(n)) and not self.of(n) and not self.hers(n, e["id"]):
+                        self.stars[f"{norm_name(n)}@{e['id']}"] = who, [x for x in names if not _SOLO.search(x)]
+                for n in map(_bare, names):
                     if (k := norm_name(n)) and len(k) > 1 and len(n) <= 24 and not is_rest(n) and not _SOLO.search(n) and k not in self.lack and not self.of(n):
                         self.lack[k] = n
         return self.lack
@@ -102,6 +145,7 @@ class Homes:
     def _found(self, k: str, uid: str) -> None:
         self.store.meta(f"who:{k}", json.dumps({"uid": uid}))
         self.want().pop(k, None)
+        self.stars.pop(k, None)
 
     def learn(self, p: dict) -> None:
         """路过的微博：团自己发的，主页就有了；@ 到的，记下账号的准确写法。"""
@@ -111,16 +155,21 @@ class Homes:
         for a in p.get("mentions") or ():
             if (k := norm_name(clean_group(a))) in want and a != self._note(k).get("as") and _OFFICIAL.search(a) and not is_other(a):
                 self.store.meta(f"who:{k}", json.dumps({"as": a}, ensure_ascii=False))
+        for k, (who, teams) in list(self.stars.items()):
+            if (a := member(who, teams, [{"uid": a, "name": a} for a in p.get("mentions") or ()])) and a != self._note(k).get("as"):
+                self.store.meta(f"who:{k}", json.dumps({"as": a}, ensure_ascii=False))
 
     def due(self) -> list[str]:
         """这回去找谁：有准确账号的先来，找过没找到的过半个月再试。"""
-        notes, old = {k: self._note(k) for k in self.want()}, (now() - dt.timedelta(days=15)).isoformat()
+        notes, old = {k: self._note(k) for k in [*self.want(), *self.stars]}, (now() - dt.timedelta(days=15)).isoformat()
         return sorted((k for k, x in notes.items() if x.get("at", "") < old), key=lambda k: "as" not in notes[k])
 
     def seek(self, wb, k: str) -> int:
-        x, name = self._note(k), self.want()[k]
+        x, name, one = self._note(k), self.want().get(k), self.stars.get(k)
         uid = wb.resolve(x["as"]) if x.get("as") else None
-        if not uid:
+        if not uid and one:
+            uid = member(*one, wb.users(f"{one[0]} 偶像团体成员")) or member(*one, wb.users(f"{one[0]} 偶像")) or member(*one, wb.users(one[0]))
+        elif not uid:
             got = _best(name, users := wb.users(name))
             if (not got or got[0] == 2) and (one := wb.resolve(f"{name}_Official")):  # 有的账号搜不到，但名字猜得到
                 got = max(got or (0, None), _best(name, [{**wb.profile(one), "uid": one}, *users]) or (0, None))

@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -291,6 +291,15 @@ class Variants(unittest.TestCase):
         self.assertEqual(one("『LUMEN FES 偶像日』\n2026.12.26\n地点:成都不歪艺术空间\n预售票:98\n随机舞蹈及表演参与团队:\nStarCandy/StarXross/KyuMent\n🎂小弥、四白生日")["lineup"], ["StarCandy", "StarXross", "KyuMent"])
         week = "🧚StarFairy本周活动情报\n\n12月19日(SAT) 广州\n💫恋栀Zhizhi · 2026生诞专场\n🕰 OPEN 10:30/START 11:00\n📍 MAOLivehouse(中大二号馆)\n\n12月20日(SUN) 广州 \n💫小南2026生诞祭\n🕰 OPEN 11:30/START 12:00\n📍 MAOLivehouse (太古仓)"
         self.assertEqual([(e["date"][8:], e["title"]) for e in parse_post(week, at, keep_schedule=True)], [("19", "恋栀Zhizhi · 2026生诞专场"), ("20", "小南2026生诞祭")])
+
+    def test_a_joint_name_is_not_a_group(self):
+        """「S³ | 甲 × 乙 × 丙」：前面是这次联动的名字。"""
+        e, = parse_post("S³ | SolameИte × SUSURRO × SUEÑO\n三團聯合專場 3MAN LIVE 決定\n『视差 * PARALLAX』\n📅2027.01.08(Fri.)\n📍上海・聚一場8號館\n🕒OPEN 18:00 / START 18:30\n✦ 一般入場 ¥9.8", dt.datetime(2026, 12, 20))
+        self.assertEqual((e["title"], e["lineup"]), ("视差 * PARALLAX", ["SolameИte", "SUSURRO", "SUEÑO"]))
+
+    def test_schedule_names_the_hall_in_brackets(self):
+        rows = parse_plan("主催日程预告:\n1.2 黑塔生诞祭\n1.24 淅璃Kiko生诞祭(门空间马年封箱)\n1.30 过小年包饺子(梓驿马年封箱)\n2.3 春日会(马年封箱)", dt.datetime(2026, 12, 26), "某主催")
+        self.assertEqual([x["venue"] for x in rows], [None, "门空间", "梓驿", None])
 
     def test_each_show_has_its_own_status_and_link(self):
         """一条帖子写好几场：取消、售罄和购票页只算到自己那一场。"""

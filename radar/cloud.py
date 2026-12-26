@@ -633,8 +633,15 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
     names = {n for e in events for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]}
+    homes, solo = {n: u for n in sorted(names) if (u := engine.homes.of(n))}, {}
+    for e in events:
+        for n in (r["n"] for t in e.get("tt", []) for r in t["rows"] if r["n"] not in homes):
+            if u := engine.homes.hers(n, e["id"]):
+                for x in {n, *(g for g in e["lineup"] if g not in homes and n.startswith(g + ":"))}:  # 时间表写「初雪:小雪生诞SP」，阵容里只写「初雪」
+                    solo.setdefault(x, set()).add(u)
+    homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     (out / "state.json").write_text(json.dumps({
-        "now": at, "ver": ver, "events": events, "homes": {n: u for n in sorted(names) if (u := engine.homes.of(n))}, "health": health, "delay": engine.median_delay(),
+        "now": at, "ver": ver, "events": events, "homes": homes, "health": health, "delay": engine.median_delay(),
         "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())

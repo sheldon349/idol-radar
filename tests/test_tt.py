@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 import unittest
@@ -391,19 +392,33 @@ class Shelf(unittest.TestCase):
                 out.append(json.dumps({"pid": f.stem, "size": [1000, 1500], "rows": self.table()}))
             return SimpleNamespace(returncode=0, stdout="\n".join(out), stderr="")
         with mock.patch.dict("os.environ", {"WEIBO_COOKIE": "secret", "BARK": "secret"}), mock.patch.object(pics.subprocess, "run", side_effect=run):
-            self.assertEqual(self.shelf.read("py", 60), 3)
+            self.assertEqual(self.shelf.read("py", 90), 3)
         self.assertEqual(set(seen[0]), {"PATH", "HOME", "PYTHONIOENCODING"})
         self.assertEqual(self.shelf.unread(), [])
         self.store.drop_meta([f"pic:{self.a}"])
         with mock.patch.object(self.shelf, "_get", return_value=None):  # 网络不通，不算图的错
             for _ in range(5):
-                self.shelf.read("py", 60)
+                self.shelf.read("py", 90)
         self.assertEqual(self.shelf.unread(), [self.a])
         with mock.patch.object(self.shelf, "_get", return_value=False):
             for _ in range(5):
-                self.shelf.read("py", 60)
+                self.shelf.read("py", 90)
         self.assertEqual(self.shelf.unread(), [])
         self.assertNotEqual(pics.cover(self.events[0], self.store), self.a)
+
+    def test_the_larger_model_is_kept_only_when_whole(self):
+        import hashlib
+        body = b"model" * 1000
+        class Page(io.BytesIO):
+            pass
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pics.urllib.request, "urlopen", side_effect=lambda *a, **k: Page(body)) as get:
+            with self.assertLogs("radar", "WARNING"):  # 内容对不上
+                self.assertIsNone(pics.brain(Path(d)))
+            self.assertEqual(list(Path(d).iterdir()), [])
+            with mock.patch.object(pics, "BRAIN", ("https://x", hashlib.sha256(body).hexdigest())):
+                self.assertEqual(pics.brain(Path(d)).read_bytes(), body)
+                pics.brain(Path(d))
+            self.assertEqual(get.call_count, 2)
 
     def test_a_better_reader_goes_over_the_old_pictures(self):
         """换了模型：以前读的照用，有空再重读；重读没成、或者反倒没读出时间表的，留着以前的。"""
@@ -416,19 +431,42 @@ class Shelf(unittest.TestCase):
         seen = []
 
         def run(cmd, **kw):
-            fine = cmd[-1] == "fine"; out = []
-            for f in sorted(Path(cmd[-2] if fine else cmd[-1]).glob("*.jpg")):
+            fine = cmd[4:] == ["fine", "rec.onnx"]; out = []
+            for f in sorted(Path(cmd[3]).glob("*.jpg")):
                 seen.append((f.stem, fine)); f.with_suffix(".webp").write_bytes(b"w")
                 rows = self.later(4) if f.stem == self.a else []
                 out.append(json.dumps({"pid": f.stem, "size": [1000, 1500], "rows": rows, **({"fine": rows} if fine else {})}))
             return SimpleNamespace(returncode=0, stdout="\n".join(out), stderr="")
-        get = self.shelf._get
-        with mock.patch.object(pics.subprocess, "run", side_effect=run), mock.patch.object(self.shelf, "_get", side_effect=lambda p, size, to: p != self.c and get(p, size, to)):
-            self.shelf.read("py", 60); self.shelf.read("py", 60)
+        get, self.shelf.models = self.shelf._get, self.dir
+        with mock.patch.object(pics, "brain", return_value=Path("rec.onnx")), mock.patch.object(pics.subprocess, "run", side_effect=run), mock.patch.object(self.shelf, "_get", side_effect=lambda p, size, to: p != self.c and get(p, size, to)):
+            self.shelf.read("py", 90); self.shelf.read("py", 90)
         self.assertEqual(seen, [(self.a, True), (self.b, True)])
         second = lambda p: pics.tables(pics.notes(self.store, p))[0]["items"][1][0]
         self.assertEqual((second(self.a), second(self.b)), (1044, 1040))
         self.assertEqual((self.shelf.stale(True), self.shelf.stale(False), pics.words(pics.notes(self.store, self.c)), self.store.meta(f"pic-try:{self.c}")), ([], [], ["2026.12.26"], None))
+
+    def test_timetables_wait_for_the_larger_model(self):
+        """大模型取不到：先用小模型读，不反复读；三小时后再取，取到了再细读一遍。"""
+        self.shelf.models, seen = self.dir / "models", []
+
+        def run(cmd, **kw):
+            f = next(Path(cmd[3]).glob("*.jpg")); f.with_suffix(".webp").write_bytes(b"w")
+            seen.append((f.stem, cmd[4:]))
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"pid": f.stem, "size": [1000, 1500], "rows": self.table(), "fine": self.table()}), stderr="")
+        self.events[0]["sources"] = self.events[0]["sources"][1:]; self.events[0]["sources"][0]["pics"] = [self.a]
+        self.shelf.rough = lambda: []
+        self.store.meta(f"pic:{self.a}", json.dumps(pics.digest(self.table(), [1000, 1500], 1)))
+        self.shelf.dir.mkdir(exist_ok=True); self.shelf.large(self.a).write_bytes(b"w")
+        with mock.patch.object(pics.subprocess, "run", side_effect=run), mock.patch.object(pics, "brain", return_value=None) as get:
+            for _ in range(3):
+                self.shelf.read("py", 90)
+            self.assertEqual((seen, get.call_count), ([(self.a, ["fine"])], 1))
+            self.store.meta("brain", "0")
+            get.return_value = Path("rec.onnx")
+            for _ in range(2):
+                self.shelf.read("py", 90)
+        self.assertEqual(seen[1:], [(self.a, ["fine", "rec.onnx"])])
+        self.assertEqual(pics.notes(self.store, self.a)["eye"], pics.EYE)
 
     def test_one_picture_that_crashes_the_reader_does_not_block_the_rest(self):
         def run(cmd, **kw):
@@ -442,7 +480,7 @@ class Shelf(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="\n".join(out), stderr="")
         with mock.patch.object(pics.subprocess, "run", side_effect=run), self.assertLogs("radar", "WARNING"):
             for _ in range(6):
-                self.shelf.read("py", 60)
+                self.shelf.read("py", 90)
         self.assertTrue(pics.notes(self.store, self.a) and pics.notes(self.store, self.c))
         self.assertEqual(self.shelf.unread(), [])
 

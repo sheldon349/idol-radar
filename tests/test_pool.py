@@ -105,6 +105,28 @@ class Posters(unittest.TestCase):
         self.assertEqual(perks(cell(400, 440, "15:00-17:00")), [False] * 6)
         self.assertEqual(perks(*(cell(100 + 300 * (i % 3), 185 + 200 * (i // 3), "15:00-17:00") for i in range(6))), [True] * 6)
 
+    def test_a_new_group_read_twice_the_same_stays(self):
+        """阵容和团名池里都没有的团：两遍读得一样就不动它，不拿没上台的团顶替；读得不一样的听放大的那遍。"""
+        line = ["PHNX", "Meltic", "SeaFoam", "ANNYX", "idolzoo", "StarLight", "MoonArc", "ARCHE PIECE"]
+        ev = {"date": "2027-01-02", "start": "13:00", "open": None, "lineup": line, "sources": []}
+        def table(name, sure):
+            rows = [cell(100, 100 + 60 * i, f"13:{5 * i:02d}-13:{5 * i + 5:02d} {n}") for i, n in enumerate(line[:7])]
+            return tt.read_tables([*rows, [*cell(100, 520, f"13:35-13:40 {name}")[:2], sure]], SIZE)
+        last = lambda a, b=None: tt.fit(table(*a), ev, True, Pool({}), table(*b) if b else ())[0][-1]["n"]
+        self.assertEqual(last(("Azurerift", 0.98)), "Azurerift")
+        self.assertEqual(last(("Azurerift", 0.9), ("Azurerift", 0.97)), "Azurerift")
+        self.assertEqual(last(("狂想天外刷团", 0.95), ("狂想天外剧团", 0.99)), "狂想天外剧团")
+
+    def test_two_letters_the_wrong_way_round(self):
+        """「StarFiary」@ 到了一个陌生账号，也还是 StarFairy；常见程度差不多的两个团不混在一起。"""
+        uid = {"StarFairy": "1", "StarFiary": "2"}.get
+        self.assertEqual(Pool({"StarFairy": 39, "StarFiary": 2}, uid).right("StarFiary"), "StarFairy")
+        self.assertEqual(Pool({"StarFairy": 10, "StarFiary": 8}, uid).right("StarFiary"), "StarFiary")
+
+    def test_half_a_bracket_is_a_heart(self):
+        from radar.pool import tidy
+        self.assertEqual([tidy(x) for x in ("Neo(Pop", "蝴蝶空鏡(仅27)", "某团(仅")], ["Neo Pop", "蝴蝶空鏡", "某团"])
+
     def test_volume_numbers_are_not_days(self):
         self.assertEqual(pics.find_days(["预售票9.9/现场票28", "12.2H(SUN)", "12.26SAT"]), {(12, 26)})
         self.assertEqual(pics.find_days(["Shikisai Vo1.4", "VOL.12", "2026.12.27"]), {(12, 27)})

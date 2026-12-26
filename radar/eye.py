@@ -1,5 +1,6 @@
 """读一个文件夹里的图：认出每一行字和位置，顺便压一份放大看的。单独运行，不碰别的东西。
-没读到日期的，另一个模型也读一遍，互相补漏。后面加 fine：再切成三段放大读一遍，也两个模型都读，慢两三倍，只给时间表里有漏的图用。"""
+没读到日期的，另一个模型也读一遍，互相补漏。后面加 fine：再切成三段放大读一遍，也两个模型都读，慢两三倍，只给有时间表的图用。
+fine 后面再写上大模型的位置：像名字的那几行，交给它再认一次。它准，但是慢，整张图都用它太久。"""
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from PIL import Image
 from rapidocr import RapidOCR
 
 Image.MAX_IMAGE_PIXELS = 60_000_000
+PLAIN = re.compile(r"\d ?[:：.] ?\d\d|^[\W\d_]*$")  # 时间、日期、票价，不是名字
 DAY = re.compile(r"(?<![\d:])\d{1,2} ?[./月] ?\d{1,2}(?![\d:])|20\d\d[01]\d[0-3]\d")
 
 
@@ -84,7 +86,21 @@ def fill(rows: list, more: list) -> list:
     return rows
 
 
-def main(folder: str, fine: bool) -> None:
+def again(rows: list, im, model: str) -> list:
+    """名字再认一次：大模型的把握不比原来差多少，就听它的。"""
+    ocr = RapidOCR(params={"Global.log_level": "error", "Rec.model_path": model})
+    out = []
+    for box, text, score in rows:
+        x0, y0, x1, y1 = box
+        if len(text) > 1 and not PLAIN.search(text) and x1 - x0 > 8 and y1 - y0 > 8:
+            r = ocr(np.array(im.crop((x0, y0, x1, y1)))[:, :, ::-1], use_det=False, use_cls=False)
+            if r.txts and r.txts[0].strip() and r.scores[0] >= score - 0.05:
+                text, score = r.txts[0], round(float(r.scores[0]), 2)
+        out.append([box, text, score])
+    return out
+
+
+def main(folder: str, fine: bool, model: str = "") -> None:
     ocr = first()
     for name in sorted(os.listdir(folder)):
         if not name.endswith(".jpg"):
@@ -100,6 +116,11 @@ def main(folder: str, fine: bool) -> None:
             rows = rows if dated() else fill(rows, old)
             if fine:
                 more = fill(blend(rows, closer(ocr, im)), old)
+                if model:
+                    try:
+                        more = again(more, im, model)
+                    except Exception as ex:  # 大模型用不了，就用小模型读的
+                        print(f"大模型 {type(ex).__name__}", file=sys.stderr)
             im.thumbnail((1080, 2400))
             im.save(os.path.join(folder, pid + ".webp"), quality=68, method=4)
         except Exception as ex:
@@ -107,4 +128,4 @@ def main(folder: str, fine: bool) -> None:
         print(json.dumps({"pid": pid, "size": size, "rows": rows, **({"fine": more} if fine else {})}, ensure_ascii=False), flush=True)
 
 
-main(sys.argv[1], sys.argv[2:] == ["fine"])
+main(sys.argv[1], sys.argv[2:3] == ["fine"], "".join(sys.argv[3:4]))

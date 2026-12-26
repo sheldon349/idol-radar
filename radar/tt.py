@@ -429,7 +429,7 @@ def _fill(rows: list[dict], lineup: list[str], known: set) -> None:
 
     def like(i: int, n: str) -> bool:
         x, y = _key(rows[i]["n"]), _key(n)
-        return not x or x[0] == y[0] or SequenceMatcher(None, x, y).ratio() >= (0.3 if rows[i].get("dim") else 0.45)
+        return not x or x[0] == y[0] and (rows[i].get("dim") or not x[0].isascii()) or SequenceMatcher(None, x, y).ratio() >= (0.3 if rows[i].get("dim") else 0.45)
 
     seen = [(i, at[r["n"]]) for i, r in enumerate(rows) if r["n"] in at]
     if len(seen) >= 5 and sum(a[1] < b[1] for a, b in zip(seen, seen[1:])) >= 0.9 * (len(seen) - 1):
@@ -521,7 +521,9 @@ def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set) -> 
     for r in more:
         old = at.get(r["a"])
         if old:
-            if _SOLO.search(old["n"]) and _SOLO.search(r["n"]) and SequenceMatcher(None, _key(old["n"]), _key(r["n"])).ratio() >= 0.7:  # 生日的人名没有名单可对，听细读的
+            if old["n"] and _key(old["n"]) == _key(r["n"]):
+                old.pop("dim", None)  # 两遍读得一样，就是认清了
+            elif _SOLO.search(old["n"]) and _SOLO.search(r["n"]) and SequenceMatcher(None, _key(old["n"]), _key(r["n"])).ratio() >= 0.7:  # 生日的人名没有名单可对，听细读的
                 old["n"] = r["n"]
             elif old["n"] not in known and r["n"] in known and (not old["n"] or r["n"] not in have) and not old.get("rest") and _key(whose(old["n"])) != _key(r["n"]):
                 old["n"] = r["n"]
@@ -529,6 +531,10 @@ def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set) -> 
                 old["n"] = r["n"]
             elif not old["n"] and r["n"]:  # 头一遍这一格是空的：先看阵容缺谁，补不上再用这个
                 old["else"] = {k: r[k] for k in ("n", "dim", "rest") if k in r}
+            elif old["n"] not in known and r["n"] and not old.get("rest") and not r.get("rest") and (old.get("dim") or not r.get("dim")) and SequenceMatcher(None, _key(old["n"]), _key(r["n"])).ratio() >= 0.5:  # 没见过的团，听细读的
+                old["n"] = r["n"]
+                if not r.get("dim"):
+                    old.pop("dim", None)
         elif r["n"] and r["b"] and all(x["b"] is None or x["b"] <= r["a"] or r["b"] <= x["a"] for x in rows):
             rows.append(r)
     rows.sort(key=lambda r: r["a"])
@@ -549,7 +555,7 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
         ours = sum(bool(match(i[2], ev["lineup"])) for i in acts)
         if grid and hit < max(3, 0.4 * len(t["items"])) or not grid and not sure and len(ev["lineup"]) >= 4 and ours < min(3, 0.3 * len(acts)):
             continue
-        if (off or not said and not sole) and ours < max(4, 0.6 * len(acts)):  # 日期会读错，也可能没写：看阵容
+        if (off or not said and not sole) and ours < max(4, 0.6 * len(acts) if off else min(0.6 * len(acts), 0.8 * len(ev["lineup"]))):  # 日期会读错，也可能没写：看阵容
             continue
         most[grid] += hit if grid else ours
         items = [i for i in items if i[2] or i[1] and i[1] - i[0] <= 60]  # 没名字又很长的是特典会

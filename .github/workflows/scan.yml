@@ -47,6 +47,11 @@ jobs:
           path: pics
           key: pics-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: pics-
+      - id: brain
+        uses: actions/cache/restore@v6
+        with:
+          path: models
+          key: rec-eef444829dbb
       - name: 扫描并推送
         id: scan
         env:
@@ -77,6 +82,12 @@ jobs:
         with:
           path: pics
           key: pics-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: steps.brain.outputs.cache-hit != 'true' && hashFiles('models/rec.onnx') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: models
+          key: rec-eef444829dbb
       - if: steps.scan.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@v5
         with:

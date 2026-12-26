@@ -698,7 +698,7 @@ def main() -> None:
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
         shelf, eye = Pics(store, Path(a.pics), near), Path(env.get("RUNNER_TEMP") or tempfile.gettempdir()) / "eye"
-        shelf.pool = engine.pool
+        shelf.pool, shelf.models = engine.pool, Path("models")
         had = {f.name for f in shelf.dir.iterdir()}
         shelf.begin(eye, a.minutes * 60 - 10)
         engine.scan_weibo(time.time() + a.minutes * 60)

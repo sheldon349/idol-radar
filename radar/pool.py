@@ -36,6 +36,7 @@ def gap(x: str, y: str) -> float:
 
 def tidy(name: str) -> str:
     """去掉「(仅27)」「9.」「_公式」这些不是名字的。"""
+    name = re.sub(r"(?<=[A-Za-z])[(（](?=[A-Za-z]+$)", " ", name)  # 「Neo♡Pop」的爱心读成了半个括号
     n = clean_group(re.sub(r"\s*[(（][^()（）]*(?:[)）]\s*|$)|^\d{1,2}[.、]\s*|^[\d&]+日:\s*", "", name)).strip()
     return re.sub(r"(?<=..)[_\s]*公式$", "", n) or n
 
@@ -124,6 +125,9 @@ class Pool(list):
             for k in ks:
                 if k != top and self.n[top] >= 3 * self.n[k] and k not in top and top not in k and (gap(k, top) <= 0.3 or sorted(k) == sorted(top)):
                     self.same[k] = top
+        for k in self.at:  # 只是把字母的顺序打反了，又少见得多：@ 到的是个同样打错的陌生账号，也不管它
+            if len(k) >= 7 and k not in self.same and (near := [t for t in self.at if t != k and self.n[t] >= 8 * self.n[k] and sorted(t) == sorted(k) and gap(k, t) <= 0.3]):
+                self.same[k] = near[0]
         for k in self.at:  # 不知道主页的，只差一点点、又少见得多，也是写错了
             if k not in self.uid and len(k) >= 7:
                 near = [t for t in self.at if t != k and self.n[t] >= 3 * self.n[k] and abs(len(t) - len(k)) <= 1 and gap(k, t) <= 0.13]

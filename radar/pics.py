@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -29,7 +31,8 @@ CDN = "https://wx1.sinaimg.cn"
 REFERER = {"Referer": "https://weibo.com/"}  # 图床只认从微博打开的
 RANK = {"主催": 0, "团体": 1, "微博": 2, "场地": 3}
 READER = 1  # 读图的办法变了就加一，全部重读
-EYE = 2  # 换了更准的模型就加一：以前读的先用着，有空再一张张重读
+EYE = 3  # 换了更准的模型就加一：以前读的先用着，有空再一张张重读
+PLAIN = 2  # 只用小模型读的。不是时间表的图，到这一级就够了
 TINT = 3  # 取色规则改了就加一，已有的海报重新取一次
 GONE = f"{READER}:3"  # 试过三回都不行的，不再试
 PID = re.compile(r"[0-9A-Za-z]{20,40}")
@@ -98,10 +101,10 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
     return out
 
 
-def digest(rows: list, size: list) -> dict:
+def digest(rows: list, size: list, eye: int = PLAIN) -> dict:
     """有时间表的留下整张图的字和位置，别的只留字。"""
     tables, text = read_tables(rows, size), [r[1] for r in rows]
-    return {"v": READER, "eye": EYE, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150]})}
+    return {"v": READER, "eye": eye, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150]})}
 
 
 def tables(n: dict | None) -> list[dict]:
@@ -281,6 +284,7 @@ def _hm(x: int) -> str:
 class Pics:
     def __init__(self, store, folder: Path, near: list[str] = ()):
         self.store, self.dir, self.near, self.pool = store, folder, set(near), lambda: sorted(store.names())
+        self.models: Path | None = None  # 大模型放在哪；没设就不用
         folder.mkdir(parents=True, exist_ok=True)
 
     def small(self, pid: str) -> Path:
@@ -383,8 +387,8 @@ class Pics:
         return [p for p in dict.fromkeys(out + old) if self.store.meta(f"pic-try:{p}") != GONE]
 
     def rough(self) -> list[str]:
-        """时间表里有漏的（阵容里有人没排上，或者中间空了一段），还没放大细读过的图。"""
-        out, events, groups = [], self.order(), self.pool()
+        """还没放大细读过的时间表。有漏的（阵容里有人没排上，或者中间空了一段）在前，其余的随后：放大再读一遍，没见过的团也不容易认错。"""
+        out, rest, events, groups = [], [], self.order(), self.pool()
         for e in events:
             tt = timetable(e, self.store, events, groups)
             if not tt or any(t.get("said") for t in tt):
@@ -392,13 +396,13 @@ class Pics:
             there = [r["n"] for t in tt for r in t["rows"]]
             gap = any(x["b"] and 10 <= y["a"] - x["b"] <= 60 for t in tt for x, y in zip(t["rows"], t["rows"][1:]))
             odd = any(not r.get("rest") and not _SOLO.search(r["n"]) and r["n"] not in e["lineup"] and not told(r["n"], groups) for t in tt for r in t["rows"])  # 没见过的名字，多半是读错了
-            if gap or odd or any(not match(n, there) for n in e["lineup"]):
-                out += [p for t in tt if (p := t["pic"]) and "fine" not in (notes(self.store, p) or {})]
-        return [p for p in dict.fromkeys(out) if self.store.meta(f"pic-try:{p}") != GONE]
+            (out if gap or odd or any(not match(n, there) for n in e["lineup"]) else rest).extend(p for t in tt if (p := t["pic"]) and "fine" not in (notes(self.store, p) or {}))
+        return [p for p in dict.fromkeys(out + rest) if self.store.meta(f"pic-try:{p}") != GONE]
 
-    def stale(self, table: bool) -> list[str]:
+    def stale(self, table: bool, eye: int = EYE) -> list[str]:
         """以前的模型读的，用新的再读一遍：先有时间表的（table），再别的。"""
-        got = {p: n for e in self.order() for p in of(e) if (n := notes(self.store, p)) and n.get("eye") != EYE and bool(n.get("rows")) == table}
+        eye = eye if table else PLAIN
+        got = {p: n for e in self.order() for p in of(e) if (n := notes(self.store, p)) and n.get("eye", 0) < eye and bool(n.get("rows")) == table}
         return [p for p in got if self.store.meta(f"pic-try:{p}") != GONE]
 
     def shown(self, e: dict) -> list[str]:
@@ -408,15 +412,22 @@ class Pics:
     def read(self, python: str, seconds: float) -> int:
         """把没读过的图读一遍。读图在单独的程序里做，不带任何密钥。"""
         stop, done = time.time() + seconds, 0
-        steps = iter([(self.unread, False, False), (self.rough, True, False), (lambda: self.stale(True), True, True), (lambda: self.stale(False), False, True)])  # 新图都读完了，再把有时间表的放大细读，最后重读旧的
-        todo, fine, again = [], False, False
+        todo, fine, again, larger = [], False, False, None
+
+        def model() -> str:
+            nonlocal larger
+            if larger is None:
+                larger = str(self.brain() or "")
+            return larger
+        steps = iter([(self.unread, False, False), (self.rough, True, False), (lambda: self.stale(True) and self.stale(True, EYE if model() else PLAIN), True, True), (lambda: self.stale(False), False, True)])  # 新图都读完了，再把有时间表的放大细读，最后重读旧的
+        eye = lambda: EYE if fine and model() else PLAIN
 
         def lost(p: str) -> None:
             if again:  # 重读没读成，以前读的接着用
-                self.store.meta(f"pic:{p}", json.dumps({**notes(self.store, p), "eye": EYE}, ensure_ascii=False))
+                self.store.meta(f"pic:{p}", json.dumps({**notes(self.store, p), "eye": eye()}, ensure_ascii=False))
             else:
                 self._missed(p)
-        while time.time() < stop - (45 if fine else 8):
+        while time.time() < stop - (60 if fine else 8):
             if not todo:
                 if not (step := next(steps, None)):
                     break
@@ -436,8 +447,8 @@ class Pics:
                         return done
                     continue
                 try:
-                    r = subprocess.run([python, "-I", str(Path(__file__).with_name("eye.py")), d, *(["fine"] if fine else [])], capture_output=True, text=True, encoding="utf-8",
-                                       timeout=90 if fine else 60, env={"PATH": os.environ.get("PATH", ""), "HOME": d, "PYTHONIOENCODING": "utf-8"})
+                    r = subprocess.run([python, "-I", str(Path(__file__).with_name("eye.py")), d, *(["fine", *filter(None, [model()])] if fine else [])], capture_output=True, text=True, encoding="utf-8",
+                                       timeout=120 if fine else 60, env={"PATH": os.environ.get("PATH", ""), "HOME": d, "PYTHONIOENCODING": "utf-8"})
                     text, code, why = r.stdout, r.returncode, (r.stderr.strip().splitlines() or ["?"])[-1][:200]
                 except subprocess.TimeoutExpired as ex:
                     text, code, why = (ex.stdout or b"").decode("utf-8", "replace") if isinstance(ex.stdout, bytes) else ex.stdout or "", 1, "超时"
@@ -445,13 +456,13 @@ class Pics:
                     log.warning("读图没跑起来：%s", type(ex).__name__)
                     return done
                 for p in left if fine else ():  # 细读只试一回，没读成就用原来的
-                    self.store.meta(f"pic:{p}", json.dumps({**(had := notes(self.store, p) or {"v": READER}), "fine": had.get("fine") or [], "eye": EYE}, ensure_ascii=False))
+                    self.store.meta(f"pic:{p}", json.dumps({**(had := notes(self.store, p) or {"v": READER}), "fine": had.get("fine") or [], "eye": eye()}, ensure_ascii=False))
                 for line in text.splitlines():
                     try:
                         x = json.loads(line)
                     except ValueError:
                         continue
-                    new, had = digest(x["rows"], x["size"]), notes(self.store, x["pid"]) or {}
+                    new, had = digest(x["rows"], x["size"], eye()), notes(self.store, x["pid"]) or {}
                     big = box / f"{x['pid']}.webp"
                     if new.get("rows") or not had.get("rows") and (big.exists() or not had):  # 以前读出过时间表，这回没读出来的，留着以前的
                         self.store.meta(f"pic:{x['pid']}", json.dumps({**new, **({"fine": x["fine"]} if fine else {})}, ensure_ascii=False))
@@ -463,9 +474,17 @@ class Pics:
                     left.discard(x["pid"])
                 for p in sorted(left)[:1 if code else None]:  # 按名字顺序读的，断在哪张就算哪张的
                     lost(p)
-                if code:
+                if code or why.startswith("大模型"):
                     log.warning("读图出错：%s", why)
         return done
+
+    def brain(self) -> Path | None:
+        """大模型的位置。上回没取到的，过三小时再试。"""
+        if not self.models or not (self.models / "rec.onnx").exists() and time.time() - float(self.store.meta("brain") or 0) < 10800:
+            return None
+        if not (f := brain(self.models)):
+            self.store.meta("brain", str(time.time()))
+        return f
 
     def begin(self, eye: Path, seconds: float) -> None:
         """扫描大半时间在等，趁这会儿把图取回来读掉。"""
@@ -514,6 +533,34 @@ class Pics:
             if f.stem not in show:
                 f.unlink()
         self.store.drop_meta([k for k in self.store.meta_keys("pic") if k.partition(":")[2] not in keep])
+
+
+BRAIN = ("https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx",
+         "eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b")
+
+
+def brain(folder: Path, seconds: float = 60) -> Path | None:
+    """认名字用的大模型。没有就下载一次，内容对得上才用；取不到，这一轮就只用小模型。"""
+    f, part = folder / "rec.onnx", folder / "rec.part"
+    if f.exists():
+        return f
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        seen, stop = hashlib.sha256(), time.time() + seconds
+        with urllib.request.urlopen(urllib.request.Request(BRAIN[0], headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as r, open(part, "wb") as o:
+            while chunk := r.read(1 << 20):
+                seen.update(chunk)
+                o.write(chunk)
+                if time.time() > stop:
+                    raise TimeoutError
+        if seen.hexdigest() != BRAIN[1]:
+            raise ValueError
+        part.rename(f)
+        return f
+    except Exception as ex:
+        log.warning("大模型没取到：%s", type(ex).__name__)
+        part.unlink(missing_ok=True)
+        return None
 
 
 def ready(folder: Path) -> str | None:

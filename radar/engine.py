@@ -1072,7 +1072,7 @@ class Engine:
                     self.homes.lack = None  # 这一轮又多了几场
                     for k in self.homes.due()[:3]:
                         yield "补全详情", lambda k=k: self.find_home(wb, k)
-                    for ev in self.to_reread()[:3]:
+                    for ev in self.to_reread()[:5]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
                     for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问
                         yield "补全详情", lambda u=u: self.ask_pics(wb, u)

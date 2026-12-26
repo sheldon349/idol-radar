@@ -1,6 +1,7 @@
 """时间表：把图上读到的字排成「几点、哪一组、特典几点在哪」。"""
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from difflib import SequenceMatcher
@@ -275,6 +276,30 @@ def match(name: str, known: list[str], strict: bool = False) -> str | None:
         if r > top:
             best, top = k, r
     return best
+
+
+def tt_rows(store, eid: int) -> list[list]:
+    """上次放上网页的时间表：[[团名, 几点上, 几点下], ...]。"""
+    return json.loads(store.meta(f"tt:{eid}") or "{}").get("rows", [])
+
+
+def moves(old: list[list], new: list[list]) -> dict[str, tuple[int, int]]:
+    """两版时间表里都有、但上台时间变了的：{团名: (原来几点, 现在几点)}。同名的多数对不上，说明不是同一张表的两版。"""
+    was, names = {}, list(dict.fromkeys(r[0] for r in old))
+    for n, a, *_ in old:
+        was.setdefault(n, []).append(a)
+    now: dict[str, list[tuple[str, int]]] = {}
+    for n, a, *_ in new:
+        if k := match(n, names, strict=True):
+            now.setdefault(k, []).append((n, a))
+    if 2 * len(now) < len(names):
+        return {}
+    out = {}
+    for k, got in now.items():
+        gone, come = [a for a in was[k] if a not in {x for _, x in got}], [x for x in got if x[1] not in was[k]]
+        if len(gone) == len(come) == 1:
+            out[come[0][0]] = (gone[0], come[0][1])
+    return out
 
 
 def _left(rows: list[dict], lineup: list[str]) -> None:

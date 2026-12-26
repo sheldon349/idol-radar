@@ -18,8 +18,9 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import sources
-from .parser import bad_title, clean_group, clean_title, clean_venue, find_city, find_event_dates, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, venue_city
+from .parser import bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_other, is_overground, maybe_show, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .store import CST, Store, finer, fits, hall, now
+from .tt import match, tt_rows
 
 log = logging.getLogger("radar")
 
@@ -108,8 +109,17 @@ PARSER = 13  # 解析规则的版本，改进后加一，旧场次会重读原�
 
 
 def pics_of(p: dict) -> dict:
-    """帖子里的图。没图也记下空的，表示看过了。"""
-    return {"pics": p["pics"][:9]} if "pics" in p else {}
+    """帖子里的图，编辑过的记下最后一次编辑的时间。没图也记下空的，表示看过了。"""
+    edited = p.get("made") and p["at"] > p["made"]
+    return {"pics": p["pics"][:9], **({"pics_at": p["at"].isoformat()} if edited else {})} if "pics" in p else {}
+
+
+def voices(p: dict) -> list[tuple[str, str]]:
+    """一条微博里谁说了什么。转发的只看转发时说的话，「//@某某:」后面是某某说的。"""
+    if not (s := p.get("said")):
+        return [(p["author"], p["text"])]
+    head, *rest = re.split(r"//\s*@", s["text"])
+    return [(s["author"], head), *((m[1], m[2]) for r in rest if (m := re.match(r"([^\s:：]{2,30})\s*[:：](.*)", r, re.S)))]
 
 
 def read_post(p: dict, kind: str) -> list[dict]:
@@ -309,6 +319,108 @@ class Engine:
                 self.store.upsert({**e, "pv": PARSER}, src)
         self.dedupe()
         return len(found)
+
+    # ------------------------------------------------------------ 回头看：时间表换没换，票在哪买
+
+    def heed(self, posts: list[dict]) -> None:
+        """团体或主催说「周六 TT 有调整」：记到那一场上，并马上回头去看主催的原帖。"""
+        for p in posts:
+            s = p.get("said") or p
+            for who, words in voices(p):
+                if kind := tt_talk(words):
+                    self._heed(who, words, kind, s, p)
+
+    def _heed(self, who: str, words: str, kind: str, said: dict, p: dict) -> None:
+        name, day, old = clean_group(who), said["at"].date(), now() - said["at"]
+        if old > dt.timedelta(days=7):
+            return
+        with self.store.lock:
+            mine = [e for e in self.store.events(max(day, now().date()).isoformat()) if e.get("status") != "cancelled"
+                    and (any(s["kind"] != "揭示板" and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"]) or match(name, [*e["lineup"], *(r[0] for r in tt_rows(self.store, e["id"]))]))]
+            if days := {d.isoformat() for d in days_said(words, day)}:
+                hit = [e for e in mine if e["date"] in days]
+            else:
+                there = {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())} if p.get("said") else set()
+                hit = [e for e in mine if any(s["url"] == p["url"] for s in e["sources"])] or [e for e in mine if e["date"] in there] or mine
+                if len({e["date"] for e in hit}) > 1:
+                    kind, hit = "new", hit[:4]  # 没说是哪一天：不下结论，几场都回头看一眼
+            if not hit or not self.store.is_new(f"tt:{said['url'].rpartition('/')[2]}:{norm_name(name)}"):
+                return
+            self.store.drop_meta([f"visit:{s['url'].rpartition('/')[2]}" for e in hit for s in e["sources"] if s.get("url")])
+            for e in hit:
+                if not p.get("said") and p.get("pics") and all(s["url"] != p["url"] for s in e["sources"]):  # 自己贴了新的时间表
+                    self.store.patch(e["id"], sources=[*e["sources"], {"kind": "团体", "author": p["author"], "url": p["url"], "at": p["at"].isoformat(), "delay": 0, "fresh": True, **pics_of(p)}])
+                done = json.loads(self.store.meta(f"tt:{e['id']}") or "{}").get("at") or ""  # 新表已经对比过、通知过了
+                had, note = e.get("tt_note") or {}, {"by": who, "at": said["at"].isoformat(), "url": said["url"]}
+                if kind == "moved" and note["at"] > had.get("at", "") and done < (said["at"] - dt.timedelta(hours=12)).isoformat():
+                    self.store.patch(e["id"], tt_note=note)
+                    if old < dt.timedelta(days=1) and (not had or said["at"] - dt.datetime.fromisoformat(had["at"]) > dt.timedelta(hours=12)):  # 几个团前后脚都在说，提醒一次
+                        self.notify_event("updated", [f"时间表有调整：详见 {who} 的微博"], e, {"kind": "团体", "url": said["url"]})
+
+    def to_visit(self) -> list[tuple[tuple, str, str]]:
+        """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
+        t, out = now(), {}
+        for e in self.store.events():
+            if e.get("plan") or e.get("status") == "cancelled":
+                continue
+            ticket = not sources.showstart_id(e) and not shop_url(e.get("ticket_url")) and "免费" not in (e.get("tags") or [])
+            soon = e["date"] <= (t.date() + dt.timedelta(days=1)).isoformat()
+            mine = not self.cfg["push"]["cities"] or e.get("city") in self.cfg["push"]["cities"]
+            rush = ticket and e.get("sale_at") and -1 < (dt.datetime.fromisoformat(e["sale_at"]) - t).total_seconds() / 3600 < 3
+            every = 8 if rush else (20 if mine else 60) if soon else 360 if ticket else 0  # 隔几分钟看一次
+            own = sorted((s for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "")), key=lambda s: s["kind"] != "主催")
+            for s in own[:3] if every else ():
+                last = self.store.meta(f"visit:{s['url'].rpartition('/')[2]}")
+                late = (t - dt.datetime.fromisoformat(last)).total_seconds() / 60 / every if last else 1e6 + bool(ticket and (e.get("sale_at") or "") > t.isoformat()) - (e["date"] > t.date().isoformat())
+                if late >= 1:
+                    out[s["url"]] = min(out.get(s["url"], ((2,), "", "")), ((not (mine or rush), -late), s["url"], s["kind"]))
+        return sorted(out.values())
+
+    def visit(self, wb: sources.Weibo, url: str, kind: str) -> int:
+        """回头看一条原帖：改过的重读一遍，再看发帖人自己在评论区补了什么。"""
+        self.store.meta(f"visit:{url.rpartition('/')[2]}", now().isoformat())
+        time.sleep(random.uniform(0.6, 1.4))
+        p = wb.original(url)
+        if not p:
+            return 0
+        p.update(long=False, url=url)
+        self.store.meta("seeded:visit", "1")
+        self._take_posts(wb, [p], "visit", lambda _: kind)
+        says = []
+        if p.get("talk") and (self.store.meta("talk_rest") or "") < now().isoformat():
+            time.sleep(random.uniform(0.6, 1.4))
+            try:
+                says = wb.comments(p)
+            except sources.Blocked as ex:  # 只是评论看不了，别的照看
+                self.store.meta("talk_rest", (now() + dt.timedelta(hours=1)).isoformat())
+                log.warning("评论暂时看不了：%s", ex)
+        for c in says:
+            if (what := tt_talk(c["text"])) and c["at"] - p["at"] > dt.timedelta(hours=6):  # 刚贴出来就补的一句，说的就是这张图
+                self._heed(p["author"], c["text"], what, c, p)
+        with self.store.lock:
+            rows = [e for e in self.store.events() if any(s["url"] == url for s in e["sources"])]
+            if more := [(c["pics"][0], c["at"].isoformat()) for c in says if c["pics"]]:
+                for e in rows:
+                    self.store.patch(e["id"], sources=[{**s, "more": more[:4]} if s["url"] == url else s for s in e["sources"]])
+            if shop := find_shop("\n".join([p["text"], *(c["text"] for c in says)])):
+                for e in rows:
+                    e.get("shop") or self.store.patch(e["id"], shop=shop)
+            links = {u: c["text"] for c in says[::-1] for u in c["links"] if shop_url(u)} | {u: "" for u in p.get("links") or [] if shop_url(u)}
+            self._sell(rows, links, {"kind": kind, "url": url})
+        return len(says)
+
+    def _sell(self, rows: list[dict], links: dict[str, str], src: dict) -> None:
+        """原帖或评论区里的购票链接，配到各场上。一条帖子有几场的，看链接旁边写的日期，或按顺序。"""
+        links = {u: t for u, t in links.items() if all(u != e.get("ticket_url") for e in rows)}
+        days = {u: {d.isoformat() for d in days_said(t, now().date())} for u, t in links.items()}
+        plain = [u for u in links if not days[u]]
+        for i, e in enumerate(rows):
+            if sources.showstart_id(e) or shop_url(e.get("ticket_url")):
+                continue
+            url = next((u for u in links if e["date"] in days[u]), None) or (plain[0] if len(plain) == 1 or plain and len(rows) == 1 else plain[i] if len(plain) == len(rows) else None)
+            if url:
+                self.store.patch(e["id"], ticket_url=url, shop=shop_url(url))
+                self.notify_event("updated", [f"购票链接：{shop_url(url)}"], {**e, "ticket_url": url, "shop": shop_url(url)}, src)
 
     # ------------------------------------------------------------ 入库
 
@@ -605,7 +717,8 @@ class Engine:
         sid = sources.showstart_id(ev)
         if sid:
             bits.append(f"秀动编号 {sid}，长按可复制")
-        return title, "\n".join(b for b in bits if b), self.ticket_link(ev) or src["url"], sid or ""
+        post = state == "updated" and all(c.startswith("时间表") for c in changes)  # 说的是时间表，点开就看那条微博
+        return title, "\n".join(b for b in bits if b), src["url"] if post else self.ticket_link(ev) or src["url"], sid or ""
 
     def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False, extra: dict | None = None) -> list[str]:
         p, errors = self.cfg["push"], []
@@ -646,7 +759,7 @@ class Engine:
                     continue
                 said.add(key)
                 if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
-                             "\n".join(x for x in (ev.get("ticket_hint") or "点按直达购票页", sid and f"秀动编号 {sid}，长按可复制") if x),
+                             "\n".join(x for x in (ev.get("ticket_hint") or ("点按直达购票页" if self.ticket_link(ev) else f"购票平台：{ev['shop']}" if ev.get("shop") else "点按查看微博原文"), sid and f"秀动编号 {sid}，长按可复制") if x),
                              self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True):
                     self.store.forget(f"remind:{ev['id']}:{ev['sale_at']}")  # 没发出去，下次再提醒
 
@@ -684,6 +797,7 @@ class Engine:
         n = again = 0
         limited = False
         self.keep_pics(posts)
+        self.heed(posts)
         for p in reversed(posts):
             cut, old = False, not self.store.is_new(p["id"])
             if old:
@@ -767,6 +881,10 @@ class Engine:
                     todo.sort(key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))
                     for ev in todo[:2]:
                         yield "补全详情", lambda ev=ev: self.fill_detail(wb, ev)
+                    look = self.to_visit()
+                    first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
+                    for _, url, kind in [*first3, *(x for x in look if x[0][0])][:5]:
+                        yield "补全详情", lambda url=url, kind=kind: self.visit(wb, url, kind)
                     for ev in self.to_reread()[:3]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
                     for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问

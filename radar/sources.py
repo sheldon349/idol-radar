@@ -162,13 +162,24 @@ class Weibo:
         p = self._posts([d])[0]
         return self.full_text(p) if p["long"] and p.get("via") else p
 
+    def comments(self, post: dict) -> list[dict]:
+        """发帖人自己在评论区补的话：购票链接、改过的时间表常贴在那里。"""
+        mid = post["id"].split(":")[1]
+        d = self._json(f"/comments/hotflow?id={mid}&mid={mid}&max_id_type=0")
+        rows = d if isinstance(d, list) else d.get("data") or []
+        mine = [self._post({**c, "id": mid}) for c in rows if str((c.get("user") or {}).get("id") or "") == post["uid"]]
+        for c, raw in zip(mine, [c for c in rows if str((c.get("user") or {}).get("id") or "") == post["uid"]]):
+            pid = (raw.get("pic") or {}).get("pid")
+            c.update(url=post["url"], pics=[str(pid)] if pid else [])
+        return mine
+
     def _posts(self, blogs: list[dict]) -> list[dict]:
         out = []
         for b in blogs:
             p = self._post(b)
             if b.get("retweeted_status", {}).get("user"):
                 orig = self._post(b["retweeted_status"])
-                orig["via"] = p["author"]
+                orig["via"], orig["said"] = p["author"], {k: p[k] for k in ("author", "at", "text", "url")}  # 转发时自己说的话，像「周六 TT 有调整」
                 out.append(orig)
             else:
                 out.append(p)
@@ -193,7 +204,7 @@ class Weibo:
                 "bio": f"{user.get('verified_reason') or ''} {user.get('description') or ''}".strip(),
                 "mentions": re.findall(r">@([^<\s]{2,30})</a>", raw), "long": bool(b.get("isLongText")),
                 "pics": [str(p.get("pid") or "") for p in b.get("pics") or [] if isinstance(p, dict)] or [str(p) for p in b.get("pic_ids") or []],
-                "public": not (b.get("visible") or {}).get("type"),
+                "public": not (b.get("visible") or {}).get("type"), "talk": int(b.get("comments_count") or 0),
                 "url": f"https://weibo.com/{uid}/{bid}" if uid else f"https://m.weibo.cn/status/{bid}"}
 
 

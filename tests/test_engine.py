@@ -48,6 +48,72 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(Store._merge(old, {**blank, "start": "15:00"}, org)), 1)  # 时间改了，旧的散场就不算数
         self.assertIsNone(old["end"])
 
+    def show(self, e, **kw):
+        """一场明天的演出，主催的原帖在 weibo.com/1/HOST。"""
+        day = (now() + dt.timedelta(days=1)).date()
+        text = TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d"))
+        ev, = e.ingest_post(post(text=text, bid="HOST", url="https://weibo.com/1/HOST", **kw), "主催")
+        e.sent.clear()
+        return ev, day
+
+    def test_a_repost_saying_the_timetable_changed(self):
+        e = engine()
+        ev, day = self.show(e)
+        week, who = "周" + "一二三四五六日"[day.weekday()], ev["lineup"][0]
+        said = {"author": f"{who}_Official", "at": now(), "text": f"{week}TT有调整，别记错时间哟", "url": "https://weibo.com/9/SAY"}
+        weekly = post(text="本周信息", author=said["author"], id="wb:77:0", bid="W", url="https://weibo.com/9/W")
+        e.store.meta("visit:HOST", now().isoformat())
+        e.heed([{**weekly, "said": {**said, "text": "TT如有调整以现场为准"}}])
+        self.assertNotIn("tt_note", e.store.events()[0])
+        e.heed([{**weekly, "said": said}])
+        self.assertEqual(e.store.events()[0]["tt_note"], {"by": said["author"], "at": said["at"].isoformat(), "url": said["url"]})
+        self.assertIsNone(e.store.meta("visit:HOST"))  # 马上回头看主催的原帖
+        (title, body, url, _), = e.sent
+        self.assertTrue(title.startswith("时间表有调整｜"))
+        self.assertEqual(url, said["url"])
+        e.heed([{**weekly, "said": {**said, "author": "路人", "url": "https://weibo.com/8/FAN", "text": f"知道啦//@{said['author']}:{week}TT有调整，别记错时间哟"}}])
+        self.assertEqual(len(e.sent), 1)  # 别人转了一遍，不再响一次
+
+    def test_an_unclear_day_is_only_looked_at_again(self):
+        e = engine()
+        ev, day = self.show(e)
+        next_, = e.ingest_post(post(id="wb:2", bid="H2", url="https://weibo.com/1/H2"), "主催")
+        e.sent.clear()
+        for b in ("HOST", "H2"):
+            e.store.meta(f"visit:{b}", now().isoformat())
+        e.heed([post(text="tt有调整，请注意", author=ev["lineup"][0], bid="S", url="https://weibo.com/9/S")])
+        self.assertFalse(any(x.get("tt_note") for x in e.store.events()))
+        self.assertEqual((e.sent, e.store.meta("visit:HOST"), e.store.meta("visit:H2")), ([], None, None))
+
+    def test_ticket_link_in_the_comments(self):
+        e = engine()
+        ev, day = self.show(e)
+        e.store.patch(ev["id"], ticket_url=None, shop=None)
+        self.assertEqual([x[1:] for x in e.to_visit()], [("https://weibo.com/1/HOST", "主催")])
+        card = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110040168282250003911224"
+        wb = mock.Mock()
+        wb.original.return_value = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3, pics=["p1"])
+        wb.comments.return_value = [{"text": "微博购直通车", "at": now(), "links": [card], "pics": ["q1"], "url": "https://weibo.com/1/HOST"}]
+        with mock.patch("radar.engine.time.sleep"):
+            e.visit(wb, "https://weibo.com/1/HOST", "主催")
+        x, = e.store.events()
+        self.assertEqual((x["ticket_url"], x["shop"], [m[0] for m in x["sources"][0]["more"]]), (card, "微博购", ["q1"]))
+        self.assertEqual([(t.split("｜")[0], u) for t, _, u, _ in e.sent], [("购票链接", card)])
+        self.assertEqual(e.to_visit(), [])  # 刚看过
+        wb.comments.side_effect = sources.Blocked("HTTP 432")
+        with mock.patch("radar.engine.time.sleep"), self.assertLogs("radar"):
+            e.visit(wb, "https://weibo.com/1/HOST", "主催")
+            e.visit(wb, "https://weibo.com/1/HOST", "主催")
+        self.assertEqual(wb.comments.call_count, 2)  # 评论被拦就歇一小时，原帖照看
+
+    def test_links_for_several_days(self):
+        e = engine()
+        d1, d2 = (now() + dt.timedelta(days=n) for n in (3, 4))
+        rows = [{**e.store.upsert({**{k: [] for k in ("prices", "lineup", "tags")}, "title": "双日场", "date": f"{d:%Y-%m-%d}", "day": None, "city": "上海", "venue": None, "start": None, "open": None, "end": None}, {"kind": "主催", "author": "甲", "url": f"u{i}"})[2]} for i, d in enumerate((d1, d2))]
+        a, b = "https://k.youshop10.com/a", "https://k.youshop10.com/b"
+        e._sell(rows, {b: f"{d2.month}.{d2.day} 的票", a: f"{d1.month}.{d1.day} 的票"}, {"kind": "主催", "url": "u0"})
+        self.assertEqual([x["ticket_url"] for x in e.store.events()], [a, b])
+
     def test_bands_stay_out(self):
         e = engine()
         text = "【霜降之夜】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"
@@ -370,6 +436,22 @@ class Sources(unittest.TestCase):
         html = f'<a href="javascript:void(0)" onclick="show(\'{i}\')">某演出</a><a href="/about">关于</a>'
         l, = sources.approval_links("http://wsbs.wgj.sh.gov.cn/a/web/welcome/index!toResultNotice.action?flag=1", html, "getDocumentinfobyId")
         self.assertEqual(l["url"], f"http://wsbs.wgj.sh.gov.cn/a/web/welcome/index!getDocumentinfobyId.action?id={i}")
+
+
+class Talk(unittest.TestCase):
+    def test_only_the_authors_own_comments(self):
+        wb, at = sources.Weibo(""), "Sat Dec 26 09:00:00 +0800 2026"
+        link = '<a href="https://weibo.cn/sinaurl?u=https%3A%2F%2Fwap.showstart.com%2Fpages%2Factivity%2Fdetail%2Fdetail%3FactivityId%3D319119">网页链接</a>'
+        rows = {"data": [{"id": 5, "text": "想去", "user": {"id": 2}, "created_at": at}, {"id": 6, "text": "票务链接：" + link, "user": {"id": 1}, "created_at": at, "pic": {"pid": "abc"}}]}
+        with mock.patch.object(wb, "_json", return_value=rows):
+            c, = wb.comments({"id": "wb:9:0", "uid": "1", "url": "https://weibo.com/1/X"})
+        self.assertEqual((c["links"], c["pics"], c["url"]), (["https://wap.showstart.com/pages/activity/detail/detail?activityId=319119"], ["abc"], "https://weibo.com/1/X"))
+
+    def test_what_was_said_when_reposting_is_kept(self):
+        user = lambda i, n: {"id": i, "screen_name": n}
+        at = "Sat Dec 26 09:00:00 +0800 2026"
+        p, = sources.Weibo("")._posts([{"id": 2, "bid": "B", "text": "周六 TT 有调整", "user": user(9, "某团"), "created_at": at, "retweeted_status": {"id": 1, "bid": "A", "text": "本周信息", "user": user(9, "某团"), "created_at": at}}])
+        self.assertEqual((p["bid"], p["said"]["text"], p["said"]["url"]), ("A", "周六 TT 有调整", "https://weibo.com/9/B"))
 
 
 class Web(unittest.TestCase):

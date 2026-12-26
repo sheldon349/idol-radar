@@ -1,6 +1,7 @@
 import datetime as dt
 import unittest
 
+from radar import parser
 from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_sale_time, find_status, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
@@ -551,6 +552,25 @@ class Details(unittest.TestCase):
                 self.assertEqual(self.one(head + more)["end"], end)
         self.assertEqual(self.one(head.replace("13:30 START 14:00", "21:30 START 22:00") + "END 00:30")["end"], "24:30")
 
+
+    def test_which_platform_sells_the_tickets(self):
+        for text, shop in {"🔗 购票:微博购\n⚠️本场为微博独家售票": "微博购", "🎫票务:粗门(🔗稍后见🍎)": "粗门", "🛒 预售平台\n微🏪「某某事务所」": "微店", "🔗购票链接:v.d(二维码见评论区)": "微店",
+                           "购票指引 | 秀动【搜索本演出名称即可】": "秀动", "🎫 票务信息\n大麦APP": "大麦", "谨防倒票，请勿在闲鱼购票": None, "关注我们的小红书、b站": None, "预售票98 现场票108": None}.items():
+            self.assertEqual(parser.find_shop(text), shop, text)
+        card = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110040168282250003911224"
+        self.assertEqual([parser.shop_url(u) for u in (card, "https://k.youshop10.com/bn0XqeEr", "https://wap.showstart.com/x", "https://weibo.com/1/a", "https://x.com/?u=showstart.com", None)], ["微博购", "微店", "秀动", None, None, None])
+        self.assertEqual(parser.extract_links(f'<a href="{card}">票</a><a href="https://weibo.com/1/a">原帖</a>'), [card])
+
+    def test_talk_about_a_changed_timetable(self):
+        for text in ("周六TT有调整，别记错时间哟", "12.15演出tt改动请注意时间！", "由于前序团队有所调整，开场时间调整为13:30/14:00，tt表也相应调整了", "tt已更新，演出时间及终特时间均有调整。", "由于迟到导致TT延迟，演出顺序变更", "12.26mini厅tt变动以最新时间表为准"):
+            self.assertEqual(parser.tt_talk(text), "moved", text)
+        self.assertEqual(parser.tt_talk("timetable已更新，请注意查收"), "new")
+        for text in ("时间表如有调整以现场为准", "特典时间视现场情况调整", "演出时间可能会有变动", "本场演出时间表见下图", "周末上活调整一下心情\n大家对不起TT", "对不起TT 调整一下心情"):
+            self.assertIsNone(parser.tt_talk(text), text)
+        d = dt.date(2026, 12, 25)  # 周五
+        for text, day in {"周六TT有调整": 26, "12.26mini厅tt变动": 26, "今晚的TT": 25, "明天": 26, "下周日": 34}.items():
+            self.assertEqual(parser.days_said(text, d), {d + dt.timedelta(days=day - 25)}, text)
+        self.assertEqual(parser.days_said("tt有调整，13:30开场", d), set())
 
     def test_when_the_group_itself_goes_on_is_not_another_show(self):
         found = parse_post("KRACK ✖演出情报✖\n➤12月25日 成都 勝义場 2026.12.25 网页链接\n演出地址:天府红7F胜记冰室\nLive时间:21:15-21:35\n\n➤12月26-27日 成都 糖分补充企划VOL.36&37成都特别场网页链接\n"

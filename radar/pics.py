@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .parser import CITIES, norm_name, split_names
 from .store import now
-from .tt import fit, match, read_tables
+from .tt import fit, match, moves, read_tables
 
 log = logging.getLogger("radar")
 CDN = "https://wx1.sinaimg.cn"
@@ -34,8 +34,17 @@ PID = re.compile(r"[0-9A-Za-z]{20,40}")
 
 def of(ev: dict) -> list[str]:
     """这一场各条原帖里的图，主催发的在前。"""
-    own = sorted((s for s in ev["sources"] if s.get("pics")), key=lambda s: RANK.get(s["kind"], 4))
-    return list(dict.fromkeys(p for s in own for p in s["pics"] if PID.fullmatch(p)))
+    own = sorted((s for s in ev["sources"] if s.get("pics") or s.get("more")), key=lambda s: RANK.get(s["kind"], 4))
+    return list(dict.fromkeys(p for s in own for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])] if PID.fullmatch(p)))
+
+
+def posted(ev: dict) -> dict[str, str]:
+    """每张图是什么时候贴出来的。编辑微博换的图，按编辑的时间算。"""
+    out: dict[str, str] = {}
+    for s in ev["sources"]:
+        for p, at in [*((p, s.get("pics_at") or s.get("at") or "") for p in s.get("pics") or []), *(s.get("more") or [])]:
+            out[p] = max(out.get(p, ""), at)
+    return out
 
 
 def notes(store, pid: str) -> dict | None:
@@ -137,20 +146,30 @@ def cover(ev: dict, store) -> str | None:
     return min(old)[3] if old else None  # 字还没留下来的，先看日子对不对
 
 
+def older(new: set, old: set) -> bool:
+    """差不多的团、各自只挪了几十分钟：是同一张表改之前的一版，不是另一个舞台。"""
+    a, b = ({n: x for x, n in sorted(k, reverse=True)} for k in (new, old))
+    gaps = sorted(abs(a[n] - b[n]) for n in a.keys() & b.keys())
+    return len(gaps) >= max(3, 0.6 * min(len(a), len(b))) and gaps[len(gaps) // 2] <= 45
+
+
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。"""
     out, seen = [], []
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     _, m, d = map(int, ev["date"].split("-"))
+    at, host = posted(ev), {p for s in ev["sources"] if s["kind"] == "主催" or s.get("fresh") for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
     mine = [(p, ts) for p in of(ev) if (ts := tables(notes(store, p)))]
+    mine.sort(key=lambda x: at.get(x[0], ""), reverse=True)  # 时间表改过的，后贴出来的才算数
+    mine.sort(key=lambda x: x[0] not in host)
     dated = [x for x in mine if any((m, d) in t["dates"] for t in x[1])]
 
     def add(some: list) -> None:
         for p, ts in some:
             for rows in fit(ts, ev, p not in others, groups):
                 key = {(r["a"], r["n"]) for r in rows}
-                if any(len(key & k) * 2 > min(len(k), len(key)) for k in seen):
-                    continue  # 同一张表发了两遍
+                if any(len(key & k) * 2 > min(len(k), len(key)) or older(k, key) for k in seen):
+                    continue  # 同一张表发了两遍，或者是改之前的那一版
                 seen.append(key)
                 out.append({"pic": p, "rows": rows})
     add(dated)
@@ -162,6 +181,10 @@ def last(tt: list[dict]) -> int | None:
     """最后一组几点下台。"""
     ends = [r["b"] for t in tt for r in t["rows"] if r["b"] and not r.get("rest")]
     return max(ends, default=None)
+
+
+def _hm(x: int) -> str:
+    return f"{x // 60 % 24}:{x % 60:02d}"
 
 
 class Pics:
@@ -226,6 +249,34 @@ class Pics:
                 return
             for p in some:
                 self.store.meta(f"pic-tint:{p}", json.dumps(got.get(p, [])))
+
+    def moved(self, events: list[dict], groups: list[str]) -> list[tuple[dict, str, str]]:
+        """时间表换过图的，跟上次放上网页的比一比，记下谁改了时间。返回要通知的：(场次, 怎么变的, 原帖)。"""
+        out = []
+        for e in events:
+            tt, had = timetable(e, self.store, events, groups), json.loads(self.store.meta(f"tt:{e['id']}") or "{}")
+            if not tt:
+                continue  # 换上的图还没读完，先留着上次的
+            new = {"pics": sorted(t["pic"] for t in tt), "rows": [[r["n"], r["a"], r["b"]] for t in tt for r in t["rows"] if not r.get("rest")], **{k: had[k] for k in ("at", "was") if k in had}}
+            if had and new["pics"] != had["pics"] and (diff := moves(had["rows"], new["rows"])):
+                new.update(at=now().isoformat(), was={n: a for n, (a, _) in diff.items()})
+                some = "、".join(f"{n} {_hm(a)} → {_hm(b)}" for n, (a, b) in sorted(diff.items(), key=lambda x: x[1][1])[:4])
+                url = next((s["url"] for s in e["sources"] if s["kind"] != "揭示板" and tt[0]["pic"] in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]), e["sources"][0]["url"])
+                out.append((e, f"时间表更新：{some}" + (f" 等 {len(diff)} 组" if len(diff) > 4 else ""), url))
+            if new != had:
+                self.store.meta(f"tt:{e['id']}", json.dumps(new, ensure_ascii=False))
+        ids = {str(e["id"]) for e in events}
+        self.store.drop_meta([k for k in self.store.meta_keys("tt:") if k[3:] not in ids])
+        return out
+
+    def notice(self, e: dict, tt: list[dict]) -> dict:
+        """网页上时间表旁边写的：哪几组改过时间，或者有人说改了、新表还没出来。"""
+        had, note, at, on = json.loads(self.store.meta(f"tt:{e['id']}") or "{}"), e.get("tt_note"), posted(e), {t["pic"] for t in tt}
+        if note:
+            swap = [had.get("at") or "", *(s["pics_at"] for s in e["sources"] if s.get("pics_at") and on & set(s.get("pics") or []))]  # 提醒前不久刚换过图，说的就是那次
+            near = (dt.datetime.fromisoformat(note["at"]) - dt.timedelta(hours=12)).isoformat()
+            note = None if max(swap) >= near or any(at.get(p, "") >= note["at"] for p in on) else note
+        return {"tt_note": note, **({"tt_was": had["was"], "tt_at": had["at"]} if tt and had.get("was") else {})}
 
     def unread(self) -> list[str]:
         """还没读过的图，和要放大看却还没有大图的。"""
@@ -315,7 +366,7 @@ class Pics:
         if new := [n for n in dict.fromkeys(r["n"] for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         tint = json.loads(self.store.meta(f"pic-tint:{c}") or "[]") if c else []
-        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **({"last": z} if (z := last(tt)) else {})}
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""

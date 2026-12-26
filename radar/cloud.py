@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import sources
 from .engine import DEFAULTS, Engine, add_builtin_accounts
-from .parser import CITIES, is_band_account, is_other, norm_name
+from .parser import CITIES, is_band_account, is_other, norm_name, shop_url
 from .pics import Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
@@ -499,6 +499,9 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
         shelf.tidy()
+        for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names())):
+            engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
+        engine.flush()
         if left := len(shelf.unread()):
             log.info("待识别图片 %d 张", left)
     except Exception as ex:
@@ -558,7 +561,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     rows, groups = engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), sorted(engine.store.names()) if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k != "pics"} for s in e["sources"]], "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh")} for s in e["sources"]], "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     events = [e for e in events if e["date"] >= at[:10] or running(e, now())]
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", [])))} if shelf else ():
         if (f := shelf.dir / name).exists():

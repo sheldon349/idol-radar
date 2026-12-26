@@ -1,6 +1,7 @@
 """把微博正文这类自由文案解析成结构化场次。纯函数，不联网，方便测试。"""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import html as html_lib
 import json
@@ -78,7 +79,7 @@ def extract_links(raw: str) -> list[str]:
         host = p.netloc.lower()
         if p.scheme not in ("http", "https") or not host:
             continue
-        if re.search(r"(^|\.)(weibo\.(cn|com)|sinaimg\.cn|sinajs\.cn)$", host):
+        if re.search(r"(^|\.)(weibo\.(cn|com)|sinaimg\.cn|sinajs\.cn)$", host) and shop_url(u) != "微博购":
             continue
         if u not in out:
             out.append(u)
@@ -651,6 +652,62 @@ def ticket_hint(text: str) -> str | None:
     return f"秀动搜「{m[1]}」" if m else None
 
 
+# 购票平台：叫什么、帖子里怎么写、链接是哪个网站的
+SHOPS = (("秀动", r"秀动|showstart", r"showstart\.com"), ("微博购", r"微博(?:购|小店)", r"shop\.sc\.weibo\.com|apps\.weibo\.com/linkcard/\w+:shop_sc_weibo_"),
+         ("微店", r"[微薇v]\W{0,2}店|微\s?🏪|(?<![a-z])v\.d(?![a-z])|weidian", r"weidian\.com|youshop\d*\.com"), ("粗门", r"粗门", r"cumen"),
+         ("大麦", r"大麦", r"damai\.cn"), ("猫眼", r"猫眼", r"maoyan\.com"), ("票星球", r"票星球", r"piaoxingqiu\.com"), ("纷玩岛", r"纷玩岛", r"fenwandao\.com"),
+         ("会员购", r"会员购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
+         ("票牛", r"票牛", r"piaoniu\.com"), ("摩天轮", r"摩天轮票务", r"moretickets\.com"), ("淘宝", r"淘宝", r"taobao\.com|tb\.cn"), ("闲鱼", r"闲鱼", r"goofish\.com"))
+_SELL = re.compile(r"购票|票务|售票|[买抢]票|开票|出票|购买|预售|门票|直通车|🎫|🎟")
+
+
+def shop_url(u: str | None) -> str | None:
+    """这个链接是哪家购票平台的。"""
+    return next((name for name, _, host in SHOPS if re.search(rf"^https?://(?:[\w-]+\.)*(?:{host})", u or "")), None)
+
+
+def find_shop(text: str) -> str | None:
+    """帖子里写的购票平台。平台名单独写在下一行的也算；「禁止闲鱼倒票」不算。"""
+    before = ""
+    for line in filter(str.strip, normalize(text).split("\n")):
+        near = line if _SELL.search(line) else f"{before} {line}" if _SELL.search(before) and len(before) <= 14 else ""
+        if near and not re.search(r"禁止|谨防|[请切]?勿|不要|不支持|非官方|倒[卖票]|黄牛|转[让卖票]|代[抢购]", near):
+            if hits := [(m.start(), name) for name, pat, _ in SHOPS if (m := re.search(pat, near, re.I))]:
+                return min(hits)[1]
+        before = line
+    return None
+
+
+_TT = r"(?:(?<![a-z])tt(?![a-z])|time\s*table|时间表|タイテ|(?:演出|出场|出演|上场)(?:顺序|时间)|上台时间|开场时间|特典时间)"
+_MOVED = re.compile(rf"{_TT}[^\n。!;]{{0,14}}?(?:调整(?!\S{{0,3}}(?:心情|状态|心态|作息))|变更|变动|改动|更改|更换|修改|修正|延迟|延后|推迟|提前|顺延|有变|有改|改了)|(?:调整|变更|更改|更换|修改|修正|推迟|提前)了?{_TT}", re.I)
+_RENEW = re.compile(rf"{_TT}[^\n。!;]{{0,6}}?更新|更新了?(?:最新)?{_TT}", re.I)
+_MAYBE = re.compile(r"[如若](?!下)|可能|或[会将]|万一|随时|视\S{0,8}(?:情况|而定)|以现场|现场(?:情况|调整)|根据(?:现场|实际)|请勿|禁止")
+
+
+def tt_talk(text: str) -> str | None:
+    """在说时间表的事：moved 改了，new 出了新的，都不是返回 None。「如有调整以现场为准」是惯例的说明，不算。"""
+    kinds = set()
+    for line in re.split(r"[\n。!;]", normalize(text)):
+        for kind, pat in (("moved", _MOVED), ("new", _RENEW)):
+            if (m := pat.search(line)) and not _MAYBE.search(line[max(0, m.start() - 12): m.end() + 10]):
+                kinds.add(kind)
+    return "moved" if "moved" in kinds else "new" if kinds else None
+
+
+def days_said(text: str, at: dt.date) -> set[dt.date]:
+    """话里说的是哪天：写了日期的、「周六」「今晚」「明天」。"""
+    text = normalize(text)
+    out = {d for _, d in find_event_dates(text, at)}
+    for m in re.finditer(r"(?<![\d.:/])(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])(?![\d.:/])", text):  # 「12.26mini厅tt变动」
+        with contextlib.suppress(ValueError):
+            out |= {d for y in (at.year, at.year + 1) if -1 <= ((d := dt.date(y, int(m[1]), int(m[2]))) - at).days <= 60}
+    out |= {at + dt.timedelta(days=("今", "明", "后").index(m[1])) for m in re.finditer(r"([今明后])[天日晚]", text)}
+    for m in re.finditer(r"(下)?(?:周|星期|礼拜)([一二三四五六日天])(?!年)", text):
+        w = "一二三四五六日".index(m[2].replace("天", "日"))
+        out.add(at + dt.timedelta(days=7 - at.weekday() + w if m[1] else (w - at.weekday()) % 7))
+    return out
+
+
 def _signals(text: str) -> int:
     o, s = find_times(text)
     return sum((bool(o or s or re.search(r"演出时间\s*:?\s*" + _TIME, text)), bool(find_prices(text) or _FREE.search(text)), bool(find_lineup(text)), bool(find_venue(text)),
@@ -675,7 +732,7 @@ def maybe_show(text: str) -> bool:
 
 def _blank(**kw) -> dict:
     e = dict(title="", day=None, date=None, open=None, start=None, end=None, city=None, venue=None,
-             prices=[], lineup=[], sale_at=None, ticket_url=None, ticket_hint=None, status=None, tags=[], detail_url=None)
+             prices=[], lineup=[], sale_at=None, ticket_url=None, ticket_hint=None, shop=None, status=None, tags=[], detail_url=None)
     e.update(kw)
     return e
 
@@ -725,8 +782,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return []  # 团体的行程汇总：每一场都有主催自己的帖子，按「本周行程」入库只会造出假场次
     common = dict(
         title=title, sale_at=find_sale_time(text, posted_at), status=find_status(text),
-        ticket_url=next((u for u in links or [] if "showstart" in u), (links or [None])[0]),
-        ticket_hint=ticket_hint(text),
+        ticket_url=next((u for u in links or [] if "showstart" in u), None) or next(filter(shop_url, links or []), (links or [None])[0]),
+        ticket_hint=ticket_hint(text), shop=find_shop(text),
     )
     marks = list(_DAY_MARK.finditer(text))
     parts = [m for m in _SESSION.finditer(text)]

@@ -170,7 +170,7 @@ class Store:
             old[k] = b
             shown = {"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else b.replace("T", " ")
             changes.append(f"{label}：{a.replace('T', ' ')} → {shown}" if a and k != "status" else f"{label}：{shown}")
-        for k in ("city", "day", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed", "tags"):
+        for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed", "tags"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
                 continue  # 秀动的标题里已经带了 Day1
             if new.get(k) and not old.get(k):
@@ -195,7 +195,7 @@ class Store:
             old["sources"].append(src)
         for s in old["sources"]:
             if s["url"] == src["url"] and src.get("pics"):
-                s["pics"] = src["pics"]  # 后来补发了时间表
+                s.update({k: src[k] for k in ("pics", "pics_at") if k in src})  # 后来补发了时间表
         return changes
 
     def absorb(self, a: dict, b: dict) -> dict:
@@ -203,7 +203,7 @@ class Store:
         self.moved(b["id"], a["id"], bool(a.get("told")))
         if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
             a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
-        for k in ("start", "open", "end", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "approval", "on_sale", "detail_url", "detailed"):
+        for k in ("start", "open", "end", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
             if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
         for k in ("lineup", "prices"):

@@ -8,6 +8,7 @@ from unittest import mock
 from radar import pics, tt
 from radar.pics import Pics
 from radar.store import Store
+from radar.tt import moves
 from tests.test_engine import engine, post
 
 SIZE = (1000, 1500)
@@ -171,6 +172,47 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "2026.12.26")
         self.assertEqual((self.shelf.covers(), self.shelf.covers()), (1, 0))
         self.assertEqual(self.got, [f"https://wx1.sinaimg.cn/orj360/{self.a}.jpg"])
+
+    def later(self, minutes=0, names=(A, B, C)):
+        """同一张时间表，从第二组起往后挪。"""
+        return [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, f"17:{20 * i + (minutes if i else 0):02d}-17:{20 * i + 15 + (minutes if i else 0):02d}") for i in range(3)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate(names)]
+
+    def test_the_newest_timetable_wins(self):
+        ev = self.events[0]
+        ev["sources"] = [{"kind": "主催", "author": "甲", "url": "u1", "at": "2026-12-20T10:00:00", "pics": [self.a]}, {"kind": "主催", "author": "乙", "url": "u2", "at": "2026-12-25T10:00:00", "pics": [self.b]}]
+        self.learn(self.a, self.table())
+        self.learn(self.b, self.later(4))
+        self.assertEqual([t["pic"] for t in pics.timetable(ev, self.store, self.events, [])], [self.b])  # 改之前的那版不会又当成一个舞台
+        ev["sources"][0]["pics_at"] = "2026-12-25T12:00:00"  # 甲后来编辑微博换了图
+        self.assertEqual([t["pic"] for t in pics.timetable(ev, self.store, self.events, [])], [self.a])
+        ev["sources"][0]["more"] = [[self.c, "2026-12-25T13:00:00"]]  # 又在评论区贴了一张
+        self.learn(self.c, self.later(3))
+        self.assertEqual([t["pic"] for t in pics.timetable(ev, self.store, self.events, [])], [self.c])
+
+    def test_a_swapped_timetable_says_who_moved(self):
+        ev = self.events[0]
+        ev["sources"] = [{"kind": "主催", "author": "甲", "url": "u1", "at": "2026-12-20T10:00:00", "pics": [self.a]}]
+        ev["tt_note"] = {"by": A, "at": "2026-12-25T08:50:00", "url": "n"}
+        self.learn(self.a, self.table())
+        self.assertEqual(self.shelf.moved(self.events, []), [])  # 第一次有时间表，没什么可比
+        d = self.shelf.dress(ev, self.events, [])
+        self.assertEqual((d["tt_note"]["by"], "tt_was" in d), (A, False))  # 有人说改了，新的还没贴
+        ev["sources"][0].update(pics=[self.b], pics_at="2026-12-25T09:30:00")
+        self.assertEqual(self.shelf.moved(self.events, []), [])  # 换上的图还没读
+        self.learn(self.b, self.later(4))
+        (e, what, url), = self.shelf.moved(self.events, [])
+        self.assertEqual((what, url), (f"时间表更新：{B} 17:20 → 17:24、{C} 17:40 → 17:44", "u1"))
+        d = self.shelf.dress(ev, self.events, [])
+        self.assertEqual((d["tt_was"], d["tt_note"]), ({B: 1040, C: 1060}, None))
+        self.assertEqual(self.shelf.moved(self.events, []), [])  # 说过一次就好
+
+    def test_two_stages_are_not_two_versions(self):
+        x, y = [[A, 600, 620], [B, 620, 640], [C, 640, 660]], [["D", 600, 620], ["E", 620, 640]]
+        self.assertEqual(moves(x, x + y), {})  # 后来又贴了另一个舞台的
+        self.assertEqual(moves(x, y), {})
+        self.assertEqual(moves(x, [[A, 600, 620], [C, 620, 640], [B, 640, 660]]), {C: (640, 620), B: (620, 640)})
+        self.assertTrue(pics.older({(600, A), (625, B), (650, C)}, {(600, A), (620, B), (640, C)}))
+        self.assertFalse(pics.older({(600, A), (625, B), (650, C)}, {(900, A), (920, B), (940, C)}))  # 同一批团的下半场
 
     def test_the_bar_takes_its_colour_from_the_poster(self):
         self.says(self.a, "2026.12.26")

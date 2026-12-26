@@ -205,6 +205,10 @@ def _grid(ps: list[dict], dates: list) -> list[dict]:
         for x, p, y in zip(l, l[1:], l[2:]):
             if p["for"] > 75 and (p["a"] == x["b"] or p["b"] == y["a"]) and 5 <= y["a"] - x["b"] <= 45:
                 p.update({"a": x["b"], "b": y["a"], "for": y["a"] - x["b"]})
+    row = [p for l in _lines(spans) for p in l]
+    for x, p in zip(row, row[1:]):  # 「16:00-16:20」读成「14:00-16:20」的，接着前一格；后一格也读错了的时候靠这个
+        if p["a"] < x["a"] and 5 <= p["b"] - x["b"] <= 45 and (x["b"] - p["a"]) % 60 == 0:
+            p.update({"a": x["b"], "for": p["b"] - x["b"]})
     acts, long = [p for p in spans if 5 <= p["for"] <= 75], [p for p in spans if p["for"] > 75]
     if len(acts) < 3:
         return []
@@ -298,7 +302,7 @@ def match(name: str, known: list[str], strict: bool = False) -> str | None:
     best, top = None, 0.0
     for k in known:
         y = _key(k)
-        if not y or strict and x[0] != y[0] and y not in x:
+        if not y or strict and x[0] != y[0] and y not in x and not (len(x) >= 6 and not x[0].isascii() and x[1:] == y[1:]):  # 「惠星VORTEX」只错了头一个字
             continue
         if len(y) >= 3 and y in x and (len(y) >= 0.7 * len(x) or not y.isascii()) and not _REST.search(name) or len(x) >= 3 and x in y and (len(x) >= 0.5 * len(y) or not x.isascii()):
             r = 1 + len(y) / 100 if y in x else 1
@@ -308,6 +312,11 @@ def match(name: str, known: list[str], strict: bool = False) -> str | None:
         if r > top:
             best, top = k, r
     return best
+
+
+def whose(name: str) -> str:
+    """「某团+某某生日SP」是哪个团的。"""
+    return (re.split(r"\s*[+&×]\s*", name)[0] or name) if _SOLO.search(name) else name
 
 
 def tt_rows(store, eid: int) -> list[list]:
@@ -406,7 +415,9 @@ def _pick(items: list, known: list[str], groups: list[str]) -> tuple[list, int]:
         hits = [g for g in got if g]
         if len({m for _, m in hits}) > best[1]:
             usual = sorted(dy for dy, _ in hits)[len(hits) // 2]
-            names = [g[1] if g else min(i[side], key=lambda c: abs(c[0] - usual), default=(0, ""))[1] for g, i in zip(got, items)]
+            under = [min(i[side], key=lambda c: abs(c[0] - usual), default=(0, "")) for i in items]
+            names = [g[1] if g and not (_SOLO.search(s) and g[0] != dy and (_key(g[1]) in _key(s) or abs(g[0]) > 3 * abs(usual))) else s
+                     for g, (dy, s) in zip(got, under)]  # 照片上印着团标，底下写的是「某团+某某生日SP」，听底下的
             best = [[*i[:2], n, *i[3:5]] for i, n in zip(items, names)], len({m for _, m in hits})
     return best
 
@@ -424,6 +435,8 @@ def fit(tables: list[dict], ev: dict, sole: bool, groups: list[str] = (), again:
     for rows in out:
         _left(rows, ev["lineup"], ours)
         _fill(rows, ev["lineup"], groups)
+        for r in rows:
+            r["n"] = re.sub(r"(?i)(?<![a-z])sp ?part ?([\dli])$", lambda m: f"SP part{m[1] if m[1].isdigit() else 1}", re.sub(r"(?<![A-Za-z])(?:sP|Sp)(?![A-Za-z])", "SP", re.sub(r"(?i)生[口目曰](?= ?sp)", "生日", r["n"])))
     return [t for rows in out if (t := [r for r in rows if r["n"]])]
 
 
@@ -436,7 +449,9 @@ def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set) -> 
     for r in more:
         old = at.get(r["a"])
         if old:
-            if old["n"] not in known and r["n"] in known and (not old["n"] or r["n"] not in have) and not old.get("rest"):
+            if _SOLO.search(old["n"]) and _SOLO.search(r["n"]) and SequenceMatcher(None, _key(old["n"]), _key(r["n"])).ratio() >= 0.7:  # 生日的人名没有名单可对，听细读的
+                old["n"] = r["n"]
+            elif old["n"] not in known and r["n"] in known and (not old["n"] or r["n"] not in have) and not old.get("rest") and _key(whose(old["n"])) != _key(r["n"]):
                 old["n"] = r["n"]
             elif old["n"] and old["n"] not in known and not old.get("rest") and not r.get("rest") and near(r["n"]) > max(0.6, near(old["n"])):  # 都没认全，用更像的那一遍
                 old["n"] = r["n"]

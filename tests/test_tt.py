@@ -82,6 +82,23 @@ class Reader(unittest.TestCase):
             rows += ([cell(x, y, n, 120)] if n else []) + [cell(x + step, y, t, 140)]
         return rows
 
+    def test_the_caption_beats_the_logo_on_the_photo(self):
+        """照片上印着团标，底下写的是「某团+某某生日SP」；中间一行前一格的钟点读错了，后一格也读错了。"""
+        names = [A, B, C, D, "Arena", "惑星VORTEX", "Arena+小一生日sP"]
+        times = ["17:00-17:20", "17:20-17:40", "17:40-18:00", "15:00-18:20", "16:20-16:40", "18:40-19:00", "19:00-19:40"]
+        rows = [r for i, (n, h) in enumerate(zip(["A", B, C, D, "SORAYUME", "惠星VORTEX", names[-1]], times)) for x, y in [(100 + 300 * (i % 3), 300 + 300 * (i // 3))]
+                for r in (cell(x, y, n, 200), cell(x, y + 32, h, 200))]
+        rows += [cell(110, 760, "ARENA", 180, 60)]
+        got = self.fit(rows, event(lineup=[A, B, C, D, "SORAYUME"]), groups=["Arena", "惑星VORTEX"])
+        self.assertEqual(brief(got)[0][3:], [(1080, 1100, D), (1100, 1120, "SORAYUME"), (1120, 1140, "惑星VORTEX"), (1140, 1180, "Arena+小一生日SP")])
+        self.assertEqual((tt.whose("Arena+小一生日SP"), tt.whose("ANNYX&AKANESP"), tt.whose("A+B"), tt.whose("小一生日SP")), ("Arena", "ANNYX", "A+B", "小一生日SP"))
+        self.assertIsNone(tt.match("Wandora", ["PANDORA"], True))
+
+    def test_the_closer_look_decides_a_birthday_name(self):
+        look = lambda n, m: [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-{17 + (i == 2)}:{20 * (i + 1) % 60:02d}") for i in range(3)] + [cell(400, 200 + 60 * i, x) for i, x in enumerate((A, n, m))]
+        got = tt.fit(tt.read_tables(look("杨宇散生日sppart", "某某生口SP"), SIZE), event(), True, [], tt.read_tables(look("杨宇歆生日sppartl", "某某生口SP"), SIZE))
+        self.assertEqual([r["n"] for r in got[0]], [A, "杨宇歆生日SP part1", "某某生日SP"])
+
     def test_names_left_of_the_time_row_by_row(self):
         names = [A, B, C, D, "PHNX", "MoonArc"]
         times = ["19:30-19:45", "19:45-20:00", "20:00-20:15", "20:15-20:30", "20:35-20:50", "20:50-21:05"]

@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .parser import CITIES, norm_name, split_names
 from .store import now
-from .tt import fit, match, moves, read_tables
+from .tt import fit, match, moves, read_tables, whose
 
 log = logging.getLogger("radar")
 CDN = "https://wx1.sinaimg.cn"
@@ -448,7 +448,7 @@ class Pics:
         if not all((e | more).get(k) for k in ("open", "start")):
             o, s = doors(e | more, self.store)
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
-        if new := [n for n in dict.fromkeys(r["n"] for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
+        if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if n in groups and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         tint = hues(self.store, c)[1] if c else []
         return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}

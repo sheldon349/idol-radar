@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .store import CST, Store, finer, fits, hall, now, own_words
-from .tt import match, tt_rows
+from .tt import match, tt_rows, whose
 from .who import Homes
 
 log = logging.getLogger("radar")
@@ -500,7 +500,7 @@ class Engine:
             return
         with self.store.lock:
             mine = [e for e in self.store.events(max(day, now().date()).isoformat()) if e.get("status") != "cancelled"
-                    and (any(s["kind"] != "揭示板" and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"]) or match(name, [*e["lineup"], *(r[0] for r in tt_rows(self.store, e["id"]))]))]
+                    and (any(s["kind"] != "揭示板" and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"]) or match(name, [*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))]
             if days := {d.isoformat() for d in days_said(words, day)}:
                 hit = [e for e in mine if e["date"] in days]
             else:

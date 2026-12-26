@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .parser import clean_group, is_other, norm_name
 from .store import now
-from .tt import _SOLO, is_rest, tt_rows
+from .tt import _SOLO, is_rest, tt_rows, whose
 
 _IDOL = re.compile(r"偶像|アイドル|\bidols?\b", re.I)
 _OFFICIAL = re.compile(r"off[ic]{1,3}al|官方|公式", re.I)
@@ -87,7 +87,7 @@ class Homes:
         for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name))))):  # 阵容里有时写的是「某团_Official」
             if uid := self._note(k).get("uid") or self.known.get(k):
                 return uid
-        return None
+        return self.of(whose(name)) if whose(name) != name else None
 
     def want(self) -> dict[str, str]:
         """还不知道主页的团，演出近的在前。"""

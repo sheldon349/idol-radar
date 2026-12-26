@@ -59,7 +59,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 .home{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 .tabs{display:flex;gap:4px;margin:18px 0 8px;border-bottom:2px solid var(--line)}.tabs button{background:none;border-radius:0;padding:0 10px;margin-bottom:-2px;border-bottom:3px solid transparent;color:var(--soft);font-weight:700}.tabs [aria-pressed=true]{color:var(--pinkt);position:relative}.tabs [aria-pressed=true]:after{content:none}.tabs i{position:absolute;left:0;right:0;bottom:-3px;height:3px;background:var(--pink);transform-origin:0 0}.tabs [data-zoom]{margin-left:auto;font-weight:400;color:var(--pinkt)}
 .tb{list-style:none;margin:0;padding:0}.tb li{display:grid;grid-template-columns:92px 1fr;gap:0 10px;padding:8px 6px;font-size:15px;line-height:1.4}.tb li+li{border-top:1px solid var(--line)}.tb time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}.tb b{overflow-wrap:anywhere}.tb small{display:block;font-size:13px;font-weight:400;color:var(--soft)}.tb .rest b{font-weight:400;color:var(--soft)}.tb em{display:none;font-size:12px;font-style:normal;line-height:20px;border-radius:10px;padding:0 9px;margin-left:8px;background:var(--pink);color:#3a0f2a;white-space:nowrap}.tb .live{background:rgb(255 92 152/.18);border-radius:16px}.tb .live,.tb .live+li{border-color:transparent}.tb .live time{color:var(--pinkt);font-weight:700}.tb .live em{display:inline-block}
-.stg{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700;margin:10px 0 0 10px}.stg button{background:none;color:var(--pinkt);font-weight:400}
+.halls{position:sticky;top:calc(var(--hd,74px) - 1px);z-index:2;display:flex;gap:8px;margin:0 -12px;padding:8px 12px;background:var(--bg)}.halls button{flex:1 1 auto;min-width:80px;padding:4px 10px;font-size:15px;font-weight:600;line-height:1.25;background:var(--card);border:2px solid var(--line);overflow-wrap:anywhere}.halls [aria-pressed=true]{background:var(--pink);border-color:var(--pink);color:#3a0f2a}
 .names{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.names span,.names a{background:var(--fill);transition:transform .35s cubic-bezier(.32,.72,0,1);border-radius:18px;padding:7px 13px;font-size:14px;line-height:20px;overflow-wrap:anywhere;color:inherit;text-decoration:none}.tb a::after{content:"";display:inline-block;width:5px;height:5px;margin:0 1px 2px 7px;border:solid var(--soft);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
 .tb li:has(a){position:relative;padding-right:24px}.tb a{color:inherit;text-decoration:none}.tb a::before{content:"";position:absolute;inset:0;border-radius:16px}.tb a:active::before{background:rgb(255 92 152/.14)}.tb a::after{position:absolute;right:10px;top:calc(50% - 3px);margin:0}.names a:active{opacity:.6;transform:scale(.95)}.names span:not(.fav){background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:14px 0 0;padding:0;font-size:13px;color:var(--soft);text-align:center}
@@ -194,7 +194,7 @@ const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!(e.city||e.ho
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||deep||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
-  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
+  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,room,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]:location.hash))}}
 const mark=d=>{const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||clock(e)<(e.last||(e.end?mins(e.end):e.fin||0)));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
   if(p==='/api/state'){const r=await fetch('state.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('暂无数据');const d=await r.json();renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
@@ -266,7 +266,8 @@ const maps=e=>{const k=encodeURIComponent,s=e.spot,g=goal(e),name=k(s?.[2]||g),o
 document.addEventListener('change',ev=>{const s=ev.target;if(!s.matches('[data-maps]')||!s.value)return;const m=s.value,u=s.selectedOptions[0].dataset.url;s.selectedIndex=-1;
   if(phone)location.href=u;else open(u,'_blank','noreferrer');setTimeout(()=>{if(pick){ask=m;drawSheet()}},400)});
 const drawMap=()=>put('mapPick',[...Object.keys(MAPS),''].map(m=>`<button data-usemap="${m}" aria-pressed="${m?mem('map')===m:!MAPS[mem('map')]}">${m?MAPS[m][0]:'每次选择'}</button>`).join(''));
-let tab='tt';
+let tab='tt',room='';
+const hallOf=(t,i)=>t.hall||`舞台 ${i+1}`,inHall=e=>e.tt.find((t,i)=>hallOf(t,i)===room)||e.tt[0];  // 几个场地同时演的，一次看一个
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 function detail(e){
   const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,ss,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
@@ -285,8 +286,8 @@ function detail(e){
   ${fact('cash',(free&&e.prices.length?'<span>免费入场</span>':'')+e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span><b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
   ${post||sell?`<p class="ss">${sell}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="微博原文，来自${esc(post.author)}">微博原文</a>`:''}${sid?`<button data-copy="${ss}">复制链接</button>`:''}</p>`:''}
   <ol class="steps">${steps.map(([n,on])=>`<li class="${on?'on':''}">${heart}${n}</li>`).join('')}</ol>
-  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="切换内容">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表${on?'<i></i>':''}</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}${on?'':'<i></i>'}</button>`:''}${e.tt&&!e.tt[1]&&e.tt[0].pic?`<button data-zoom="p/${e.tt[0].pic}.webp">时间表原图</button>`:''}</div>`:''}
-  ${on||!e.tt?said:''}${on?e.tt.map((t,i)=>(e.tt[1]?`<h4 class="stg">${t.hall?esc(t.hall):`舞台 ${i+1}`}${t.pic?`<button data-zoom="p/${t.pic}.webp">时间表原图</button>`:''}</h4>`:'')+rows(t)).join(''):e.lineup.length?`<p class="names">${e.lineup.map(name).join('')}</p>`:''}
+  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="切换内容">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表${on?'<i></i>':''}</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}${on?'':'<i></i>'}</button>`:''}${e.tt&&inHall(e).pic?`<button data-zoom="p/${inHall(e).pic}.webp">时间表原图</button>`:''}</div>`:''}
+  ${on||!e.tt?said:''}${on?(e.tt[1]?`<div class="halls" role="group" aria-label="场地">${e.tt.map((t,i)=>`<button data-hall="${esc(hallOf(t,i))}" aria-pressed="${t===inHall(e)}">${esc(hallOf(t,i))}</button>`).join('')}</div>`:'')+rows(inHall(e)):e.lineup.length?`<p class="names">${e.lineup.map(name).join('')}</p>`:''}
   <p class="from">${e.approval?`批文 ${esc(e.approval.doc_no||'')} ${esc(e.approval.organizer||'')}<br>`:''}来自 ${[...new Map(e.sources.map(s=>[s.author,s])).values()].map(s=>safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)).join('，')}</p></div>`}
 
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样
@@ -444,13 +445,15 @@ addEventListener('resize',paw);
 
 // 点开一场，从下面升上来
 let pick=0;
-// 时间表和阵容之间：下划线滑过去，内容从那一侧滑进来
-function turnTab(v){const k=$('ticket'),s=$('sheet'),rest=()=>{const l=[];for(let x=k.querySelector('.tabs')?.nextElementSibling;x;x=x.nextElementSibling)l.push(x);return l},bar=()=>k.querySelector('.tabs i'),a=bar(),r=a&&box(a),K=box(k),dir=v==='who'?1:-1,
-  old=still.matches?[]:rest().map(x=>[x,box(x)]).filter(([,b])=>b.height&&b.top<innerHeight),low=Math.max(box(k.querySelector('.date')).bottom,a?r.bottom:0);k.style.minHeight=k.offsetHeight+'px';tab=v;drawSheet();const n=bar();
+// 时间表和阵容、场地和场地之间：下划线滑过去，内容从那一侧滑进来。往下看到一半换场地，停在同一个时间
+function turnTab(v,h=room){const k=$('ticket'),s=$('sheet'),e=S.events.find(e=>e.id===pick),move=v!==tab,top=()=>k.querySelector(move?'.tabs':'.halls'),rest=()=>{const l=[];for(let x=top()?.nextElementSibling;x;x=x.nextElementSibling)l.push(x);return l},bar=()=>move&&k.querySelector('.tabs i'),a=bar(),r=a&&box(a),K=box(k),
+  nth=h=>e?.tt?e.tt.findIndex((t,i)=>hallOf(t,i)===h):0,dir=move?v==='who'?1:-1:nth(h)<nth(room)?-1:1,head=box(k.querySelector('.date')).bottom,line=move?0:box(top()).bottom,seen=!move&&line-head<box(top()).height+2&&[...k.querySelectorAll('.tb li')].find(x=>box(x).bottom>line+8),at=seen&&(seen.dataset.a||seen.previousElementSibling?.dataset.b),
+  old=still.matches?[]:rest().map(x=>[x,box(x)]).filter(([,b])=>b.height&&b.top<innerHeight),low=Math.max(head,a?r.bottom:line);k.style.minHeight=k.offsetHeight+'px';tab=v;room=h;drawSheet();const n=bar();
+  if(at){const l=[...k.querySelectorAll('.tb [data-b]')],x=l.find(x=>+x.dataset.b>+at)||l[l.length-1];if(x)k.scrollTop+=box(x).top-line}
   if(n&&r)play(n,[{transform:`translateX(${r.left-box(n).left}px) scaleX(${r.width/box(n).width})`},{transform:'none'}],420);for(const x of rest())play(x,[{opacity:0,transform:`translateX(${dir*22}px)`},{opacity:1,transform:'none'}],380,{delay:50});
   if(!old.length)return;const g=document.createElement('div');g.className='past';g.inert=true;g.style.clipPath=`inset(${low}px ${innerWidth-K.right}px ${Math.max(0,innerHeight-K.bottom)}px ${K.left}px round 0 0 28px 28px)`;g.append(...old.map(([x,b])=>stay(x,b)));s.append(g);then(play(g,[{opacity:1},{opacity:0}],150,{easing:'ease-out',fill:'forwards'}),()=>g.remove())}
 function drawSheet(){const e=S.events.find(e=>e.id===pick||(e.was||[]).some(k=>parseInt(k)===pick));if(!e)return shut();
-  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${detail(e)}`);for(const s of document.querySelectorAll('[data-maps]'))s.selectedIndex=-1;glow(e)}
+  put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${detail(e)}`);for(const s of document.querySelectorAll('[data-maps]'))s.selectedIndex=-1;$('ticket').style.setProperty('--hd',$('shDay').offsetHeight+'px');glow(e)}
 // 时间表里现在轮到谁，就亮谁
 function glow(e=S.events.find(e=>e.id===pick)){if(e)for(const x of document.querySelectorAll('#ticket [data-a]'))x.classList.toggle('live',e.status!=='cancelled'&&clock(e)>=+x.dataset.a&&clock(e)<+x.dataset.b)}
 function shade(on,now){const s=$('sheet'),k=$('ticket'),d=s.firstChild,was=!s.hidden,y=was?new DOMMatrix(getComputedStyle(k).transform).m42:0,o=was?+getComputedStyle(d).opacity:0;
@@ -574,6 +577,7 @@ document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[dat
   if('shut' in d||'unzoom' in d)leave();
   if(d.day)turn(d.day);
   if(d.tab&&d.tab!==tab||d.tab&&b.getAttribute('aria-pressed')!=='true'){turnTab(d.tab);document.querySelector(`#sheet [data-tab=${tab}]`)?.focus({preventScroll:true})}
+  if(d.hall&&b.getAttribute('aria-pressed')!=='true'){turnTab(tab,d.hall);document.querySelector('#sheet .halls [aria-pressed=true]')?.focus({preventScroll:true})}
   if(d.zoom){enter();zoom(d.zoom)}
   if(d.all){orgAll=true;glide(drawOrgs)}
   if(d.copy)await copy(d.copy,d.m);
@@ -599,7 +603,7 @@ if(typeof mem('city')==='string')city=mem('city');mem('mine',mine());  // 记住
 if(mem('view')==='week')view='week';
 // 点推送进来的那一次先看刚推的；之后再打开，还是自己上次看的城市
 const pushed=/^#new/.test(location.hash)&&!back.view&&!navigator.standalone;if(pushed){stage='fresh';view='events'}
-if(back.view){({view,stage,city,day='',tab='tt'}=back)}
+if(back.view){({view,stage,city,day='',tab='tt',room=''}=back)}
 $('sheet').onclick=ev=>{if(ev.target===$('sheet'))leave()};
 addEventListener('keydown',ev=>{if(ev.key==='Escape'&&(pick||zooming()))leave()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(S&&!petting)hold(draw);load()});

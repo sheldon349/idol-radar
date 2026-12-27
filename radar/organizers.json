@@ -1,4 +1,4 @@
-{"version": 5, "checked": "2026-12-27", "accounts": [
+{"version": 6, "checked": "2026-12-27", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -125,5 +125,6 @@
 {"name": "梦汐Nyatsu", "uid": "6748558554", "role": "团体", "city": "海口"},
 {"name": "莉莉丝学院_LilithAcademy", "uid": "5990960722", "role": "团体", "city": "贵阳"},
 {"name": "BPM_official", "uid": "7985553689", "role": "团体", "city": "南京"},
-{"name": "NEKUROMA_official", "uid": "8400539613", "role": "团体", "city": "成都"}
+{"name": "NEKUROMA_official", "uid": "8400539613", "role": "团体", "city": "成都"},
+{"name": "聚一场", "uid": "7741831787", "role": "场地", "city": "上海"}
 ]}

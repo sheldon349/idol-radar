@@ -478,6 +478,29 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.after(alone, [], None, [["甲", 1290, None, "", 1140, True]]), [1290, None])  # 单独公演，演完才特典
         self.assertIsNone(pics.after({**alone, "lineup": ["甲", "乙"]}, [], None, [["甲", 1290, None, "", 1140, True]]))
 
+    def test_times_written_on_two_lines(self):
+        """「12:00」底下写「12:20」是一段；右边分区和特典也是上下两行；最后几组共用一格「终演后场内物贩」。"""
+        hm = lambda x: f"{x // 60}:{x % 60:02d}"
+        acts, rows = [("胧月", 720, 740, "谷多星A区"), ("無理GENOME", 740, 760, "谷多星B区"), ("光祈Hikiori", 760, 780, "谷多星C区"), ("Rêver", 780, 805, "谷多星D区"), ("LAMENTiS", 805, 825, ""), ("永昼Eternal", 825, 850, "")], []
+        for i, (n, x, y, zone) in enumerate(acts):
+            top = 780 + 82 * i
+            rows += [[[113, top, 185, top + 31], hm(x), 1.0], [[113, top + 30, 185, top + 61], hm(y), 1.0], [[290, top + 8, 480, top + 52], n, 1.0]]
+            if zone:
+                rows += [[[559, top + 14, 677, top + 47], zone, 1.0], [[680, top - 1, 751, top + 30], hm(x + 40), 1.0], [[679, top + 30, 751, top + 61], hm(x + 160), 1.0]]
+        rows += [[[660, 1120, 745, 1150], "终演后", 1.0], [[650, 1148, 752, 1178], "场内物贩", 1.0], [[660, 1176, 744, 1210], "14:20", 1.0], [[660, 1210, 744, 1246], "16:20", 1.0], [[123, 498, 453, 565], "2027年1月2日", 1.0]]
+        table = tt.read_tables(rows, [1600, 2134])[0]
+        self.assertEqual(table["items"], [[x, y, n, [x + 40, x + 160], zone] if zone else [x, y, n, [860, 980], "终特"] for n, x, y, zone in acts])
+        self.assertTrue(tt.many([r[1] for r in rows]))
+        alone = [r for i in range(6) for r in ([[100, 100 + 40 * i, 180, 130 + 40 * i], hm(720 + 20 * i), 1.0], [[300, 100 + 40 * i, 480, 130 + 40 * i], acts[i][0], 1.0])]
+        self.assertEqual([i[:3] for i in tt.read_tables(alone, [1600, 2134])[0]["items"]], [[720 + 20 * i, 740 + 20 * i if i < 5 else None, acts[i][0]] for i in range(6)])  # 只写几点开始、一行一个的，照旧
+
+    def test_perks_with_start_and_end_in_two_columns(self):
+        rows = []
+        for i, (n, zone, x, y) in enumerate((("甲团Alpha", "场冰A区", "19:35", "20:25"), ("乙团Beta", "场外C区", "20:00", "20:50"), ("丙团Gamma", "场外口区", "19:45", "20:35"), ("丁团Delta", "C区", "20:30", "21:20"))):
+            rows += [[[a, 100 + 60 * i, a + 100, 130 + 60 * i], s, 1.0] for a, s in ((100, n), (300, zone), (500, x), (700, y))]
+        got = tt.read_perks(rows, [1000, 700])
+        self.assertEqual([(s["left"][0], s["a"], s["b"], s["p"]) for s in got], [("甲团Alpha", 1175, 1225, "场外A区"), ("乙团Beta", 1200, 1250, "场外C区"), ("丙团Gamma", 1185, 1235, "场外D区"), ("丁团Delta", 1230, 1280, "场外C区")])
+
     def test_a_picture_of_nothing_but_perks(self):
         """「After Live」：一格一组，名字底下写「14:00–15:30 A区」，在另一个馆办。"""
         names, at = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"], ["14:00-15:30 A区", "14:20-15:50B区", "14:40-16:10 C区", "16:00-17:30 A区"]

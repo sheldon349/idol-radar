@@ -15,6 +15,7 @@ _T = r"(?<![\d:])([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
 _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
 _ONE = re.compile(_T)
 _PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后")
+_ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d? ?(?:区域?|桌|台)")  # 「谷多星A区」
 _REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
 _SOLO = re.compile(r"生日|生诞|生誕|birthday|毕业|\bsp\b|SP\b|生.{0,4}sp", re.I)
@@ -61,6 +62,40 @@ def _pieces(rows: list) -> list[dict]:
     return out
 
 
+def _stack(ps: list[dict]) -> list[dict]:
+    """「12:00」底下紧跟着「12:20」：一格里上下两行写的一段时间，合成一段。一行一个几点开始的那种，行距是匀的，不合。"""
+    cols: list[list[dict]] = []
+    for p in sorted((p for p in ps if "a" in p and p["b"] is None), key=lambda p: p["y"]):
+        c = next((c for c in cols if abs(p["x"] - c[-1]["x"]) < 0.8 * p["h"] and abs(p["r"] - c[-1]["r"]) < 0.8 * p["h"]), None)
+        c.append(p) if c else cols.append([p])
+    gone, out = set(), {}
+    for c in cols:
+        i, two = 0, []
+        while i + 1 < len(c):
+            p, q = c[i:i + 2]
+            gap, then = q["y"] - p["y"], c[i + 2]["y"] - q["y"] if i + 2 < len(c) else 1e9
+            if 0.6 * p["h"] < gap < 1.6 * p["h"] and then > 1.2 * gap and 5 <= (q["a"] - p["a"]) % 1440 <= 240:
+                two.append((p, q))
+                i += 1
+            i += 1
+        if len(two) > 2 and 2 * len(two) >= 0.7 * len(c):
+            for p, q in two:
+                gone |= {id(p), id(q)}
+                out[id(p)] = {**p, "x": min(p["x"], q["x"]), "r": max(p["r"], q["r"]), "y": (p["y"] + q["y"]) / 2, "c": min(p["c"], q["c"]), "b": q["a"]}
+    return [out.get(id(p), p) for p in ps if id(p) in out or id(p) not in gone]
+
+
+def _abreast(ps: list[dict]) -> list[dict]:
+    """开始时间一列、结束时间一列：同一行挨着的两个时间合成一段。"""
+    gone, out = set(), {}
+    for l in _lines(ps):
+        for p, q in zip(l, l[1:]):
+            if id(p) not in out and "a" in p and "a" in q and p["b"] is None and q["b"] is None and 45 <= (q["a"] - p["a"]) % 1440 <= 240:
+                out[id(q)] = {**p, "r": q["r"], "b": q["a"]}
+                gone.add(id(p))
+    return [out.get(id(p), p) for p in ps if id(p) not in gone]
+
+
 def _in_turn(days: set) -> list:
     """从头一天排起，12 月 31 日在 1 月 1 日前面。"""
     return sorted(days, key=lambda d: (d[0] < 7 and any(m > 6 + d[0] for m, _ in days), d))
@@ -80,7 +115,7 @@ def _lines(ps: list[dict]) -> list[list[dict]]:
 def _name(p: dict) -> bool:
     """像个名字：有字母或汉字，不是表头，也不是「平特 A」。"""
     t = p["text"]
-    return bool(re.search(r"[^\W\d_]", t)) and not re.fullmatch(r"\W*\w\W*", t) and not _HEAD.search(t.strip()) and not (_PERK.search(t) and not _REST.search(t) or re.fullmatch(r"(?:平特|终特|前特|特典)\s*\W*\w{0,3}", t))
+    return bool(re.search(r"[^\W\d_]", t)) and not re.fullmatch(r"\W*\w\W*", t) and not _HEAD.search(t.strip()) and not _ZONE.fullmatch(t.strip()) and not (_PERK.search(t) and not _REST.search(t) or re.fullmatch(r"(?:平特|终特|前特|特典)\s*\W*\w{0,3}", t))
 
 
 def _columns(spans: list[dict], width: int) -> list[list[dict]]:
@@ -100,7 +135,7 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     """图上的字 → 几张时间表：[{"dates": [(12, 26)], "items": [[开始, 结束, 名字, 特典, 在哪]]}]。
     照片底下写时间的那种，名字可能在上面也可能在下面，先都带着（"grid"），由 fit 对着阵容挑。"""
     width = size[0]
-    ps = _pieces(rows)
+    ps = _stack(_pieces(rows))
     lines = _lines(ps)
     for n, l in enumerate(lines):
         for p in l:
@@ -160,12 +195,13 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
                 if "a" in q:
                     perk = q if q.get("perk") else None
                     break
-                if _PERK.search(q["text"]) and not _name(q):
+                if (_PERK.search(q["text"]) or _ZONE.fullmatch(q["text"].strip())) and not _name(q):
                     where.append(re.sub(r"(?<=[特典]) [12]$", "", q["text"]))  # 「终特 19:20」断开了，多出来一个 1
                 elif _name(q) and q["text"] not in name:
                     break
             items.append([p["a"], p["b"], name, [perk["a"], perk["b"]] if perk else None, " ".join(where)])  # 名字没认出来的先留着，对阵容时再补
         items = _in_order(_mend(items))
+        _share(items, spans, ps)
         if sum(bool(i[2]) for i in items) >= max(3, 0.5 * len(items)):
             over = lambda q: q["y"] < c[0]["y"] and q["x"] < c[0]["r"] + width * .12 and q["r"] > c[0]["x"] - width * .06
             days = _in_turn({d for _, d in dates})
@@ -183,17 +219,45 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     return out
 
 
+def _share(items: list, spans: list[dict], ps: list[dict]) -> None:
+    """最后几组共用一格「终演后场内物贩 20:00-22:30」，占着好几行：每一组都是这个时间。"""
+    late = lambda p: (p["a"] + 1440 if p["a"] < 360 else p["a"])
+    if len(items) < 4 or items[-1][1] is None or sum(bool(i[3]) for i in items) < 3:
+        return
+    for p in spans:
+        if p.get("b") is None or not 60 <= (p["b"] - p["a"]) % 1440 <= 240 or late(p) < items[-1][1] - 10:
+            continue
+        over = [q["text"] for q in ps if "text" in q and -1 < p["y"] - q["y"] < 5 * p["h"] and q["x"] < p["r"] + p["h"] and q["r"] > p["x"] - p["h"]]
+        if not re.search(r"[终終]演|[终終]特|演[后後]", "".join(over)):
+            continue
+        n = len(items)
+        while n and (not items[n - 1][3] or items[n - 1][3][0] == p["a"]):
+            n -= 1
+        for i in items[n:] if n < len(items) else ():
+            i[3], i[4] = [p["a"], p["b"]], i[4] or "终特"
+        return
+
+
+def _seen(s: str) -> str:
+    """「场外D区」读成「场外口区」「场冰A区」的。"""
+    return re.sub(r"^场(?=[A-Za-z]\d?区)", "", re.sub(r"(?<=[外内])口(?=区)", "D", re.sub(r"^场冰", "场外", s.strip())))
+
+
 _AREA = re.compile(r"(?:(?:场[内外]|[内外][场部]|走廊|[平终終前]特)\s*)*[A-Za-z]\d?\s*(?:区域?|桌|台)?|(?:场[内外]|走廊)\S{0,4}")
 
 
 def many(text: list[str]) -> bool:
     """写了三段以上一个钟头左右的时间：可能是特典时间表。"""
-    return sum(45 <= (_hm(m[3], m[4]) - _hm(m[1], m[2])) % 1440 <= 240 for s in text for m in _RANGE.finditer(_clean(s))) >= 3
+    alone = [_hm(m[1], m[2]) if (m := _ONE.fullmatch(_clean(s).strip())) else None for s in text]
+    return sum(45 <= (_hm(m[3], m[4]) - _hm(m[1], m[2])) % 1440 <= 240 for s in text for m in _RANGE.finditer(_clean(s))) >= 3 \
+        or sum(None not in (a, b) and 5 <= b - a <= 240 for a, b in zip(alone, alone[1:])) >= 6  # 上下两行写的
 
 
 def read_perks(rows: list, size: tuple[int, int]) -> list[dict]:
     """整张图只写特典时间的（名字底下「14:00–15:30 A区」）：每一段时间在哪办，四边各写着什么。"""
-    ps = _pieces(rows)
+    ps = _stack(_pieces(rows))
+    if sum(p.get("b") is not None for p in ps) < 3:
+        ps = _abreast(ps)
     spans = [p for p in ps if p.get("b") is not None]
     long = sorted((p for p in spans if 45 <= (p["b"] - p["a"]) % 1440 <= 240), key=lambda p: p["a"])
     if len(long) < 3 or 3 * (len(spans) - len(long)) > len(long) or sum(y["a"] < x["b"] - 5 for x, y in zip(long, long[1:])) < 0.6 * (len(long) - 1):  # 一段接一段、不重叠的是演出
@@ -205,11 +269,14 @@ def read_perks(rows: list, size: tuple[int, int]) -> list[dict]:
         top, low = max((q["y"] for q in col if "a" in q and q["y"] < p["y"]), default=p["y"] - 9 * p["h"]), min((q["y"] for q in col if "a" in q and q["y"] > p["y"]), default=p["y"] + 9 * p["h"])
         west, east = max((q["r"] for q in line if "a" in q and q["x"] < p["x"]), default=-1), min((q["x"] for q in line if "a" in q and q["x"] > p["x"]), default=1e9)
         near = lambda some, far: [q["text"] for q in sorted((q for q in some if "text" in q and _name(q)), key=far)][:3]
-        spot = min((q for q in line if "text" in q and p["x"] < q["x"] < east and q["x"] - p["r"] < 4 * p["h"] and _AREA.fullmatch(q["text"])), key=lambda q: q["x"], default=None)
+        spot = min((q for q in line if "text" in q and p["x"] < q["x"] < east and q["x"] - p["r"] < 4 * p["h"] and _AREA.fullmatch(q["text"])), key=lambda q: q["x"], default=None) \
+            or max((q for q in line if "text" in q and west <= q["x"] < p["x"] and _ZONE.fullmatch(_seen(q["text"]))), key=lambda q: q["x"], default=None)
         b = p["b"] if p["b"] > p["a"] else p["b"] + 1440
-        out.append({"a": p["a"], "b": b, "p": spot["text"] if spot else "",
+        out.append({"a": p["a"], "b": b, "p": _seen(spot["text"]) if spot else "",
                     "up": near((q for q in col if top < q["y"] < p["y"]), lambda q: p["y"] - q["y"]), "down": near((q for q in col if p["y"] < q["y"] < low), lambda q: q["y"] - p["y"]),
                     "left": near((q for q in line if west <= q["x"] < p["x"]), lambda q: -q["x"]), "right": near((q for q in line if p["x"] < q["x"] < east), lambda q: q["x"])})
+    for x in out:  # 「场外E区」有一处只读出「E区」的
+        x["p"] = next((y["p"] for y in out if x["p"] and y["p"] != x["p"] and re.fullmatch("场[外内]" + re.escape(x["p"]), y["p"])), x["p"])
     return out
 
 

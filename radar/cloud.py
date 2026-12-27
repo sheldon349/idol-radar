@@ -33,7 +33,7 @@ from .tw import Hub
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
 log = logging.getLogger("radar")
-KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn")  # 每次都是新机器，这些要接着用
+KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn", "rang")  # 每次都是新机器，这些要接着用
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
@@ -65,7 +65,12 @@ def read_cities(text: str) -> list[str]:
     return [re.sub("市$", "", c) for line in text.splitlines() for c in re.split(r"[\s,，、]+", line.split("#")[0]) if c]
 
 
-def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = "") -> dict:
+def read_groups(text: str) -> list[str]:
+    """groups.txt：一行一个团名，她们在哪个城市演都推。"""
+    return list(dict.fromkeys(g for line in text.splitlines() for g in words(re.sub(r"(^|\s)#.*", "", line))))
+
+
+def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = "", groups_txt: str = "") -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))
     w = cfg["weibo"]
     add, drop = read_accounts(accounts_txt)
@@ -77,7 +82,7 @@ def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = ""
     add_builtin_accounts(cfg)
     w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop and not is_band_account(a["name"]) and not is_other(a["name"])]
     apply_settings(cfg, {"cookie": sources.clean_cookie(env.get("WEIBO_COOKIE") or ""), "bark": env.get("BARK") or "",
-                         "cities": read_cities(cities_txt) or read_cities(env.get("CITIES") or ""), "groups": words(env.get("GROUPS") or "")})
+                         "cities": read_cities(cities_txt) or read_cities(env.get("CITIES") or ""), "groups": [*read_groups(groups_txt), *words(env.get("GROUPS") or "")]})
     return cfg
 
 
@@ -104,6 +109,8 @@ class CloudEngine(Engine):
         self.page, self.bad, self.no_app = "", 0, False
         self.flying: dict[int, list[dict]] = {}  # 正在发的，每个线程一份；这时候存档也要带上，免得丢
         self.sent: list[dict] = []  # 发出去、还没见到回执的
+        self.hush = False  # Secrets 里另写了城市或团体：推了哪一场不放到网页上
+        self.rang: dict = {}  # 最近推的那一条：什么时候、说的什么、手机收到没有。网页的设置里看得到
         self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
         self.found = False
         self.about, self.sent_lock, self.hits_lock, self.settling = threading.local(), threading.Lock(), threading.Lock(), threading.Lock()
@@ -116,6 +123,8 @@ class CloudEngine(Engine):
                 setattr(self, k, saved[k])
         for q in self.queue:
             q.pop("held", None)
+        names = {a["name"] for a in cfg["weibo"]["accounts"]}
+        self.health = {k: v for k, v in self.health.items() if not k.startswith("微博·") or k[3:] in names}  # 移出名单的账号，状态也一起撤掉
         self.checked = {n: r for n, r in self.checked.items() if f"微博·{n}" in self.health}  # 没有结果的不算看过
         self._warned = set(saved.get("warned", []))
         self.down: list[str] = []  # 这次运行里新掉线的
@@ -227,6 +236,8 @@ class CloudEngine(Engine):
                 self.sent = [*self.sent, note][-60:]
                 extra = {**(extra or {}), "icon": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/icon/{slot}.png?{int(note['at'])}"}
         errors = super().push(title, body, url, copy, urgent, {"id": mid, **(extra or {})})
+        if not errors and not title.startswith(("信息源异常", "地偶雷达")):
+            self.rang = {"at": now().isoformat(), "title": "" if self.hush else title, "id": mid, "got": False if slot is not None else None}
         if errors and slot is not None:
             with self.sent_lock:
                 self.sent = [m for m in self.sent if m is not note]
@@ -243,6 +254,8 @@ class CloudEngine(Engine):
             with self.queue_lock, self.sent_lock:
                 for m in self.sent:
                     m["got"] = bool(m.get("got")) or m["slot"] is not None and hits.get(m["slot"], 0) > m["base"]
+                    if m["got"] and m["id"] == self.rang.get("id"):
+                        self.rang["got"] = True
                 wait, known, seen = [], {}, False  # known：场次 → 后来那几条已经说过它的哪些变动
                 for m in reversed(self.sent):
                     if m["got"]:
@@ -625,7 +638,7 @@ class Places:
         return None
 
 
-def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None) -> tuple[str, str]:
+def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
     """生成可以直接放上 GitHub Pages 的网页。"""
     out.mkdir(parents=True, exist_ok=True)
     for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest", "sw.js"):
@@ -686,7 +699,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     (out / "cast.json").write_text(who, "utf-8")
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "homes": homes, "cast": hashlib.sha256(who.encode()).hexdigest()[:10], "health": health, "delay": engine.median_delay(),
-        "config": cfg, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
+        "config": cfg, "push": {"groups": list(fans), **({k: engine.rang[k] for k in ("at", "title", "got")} if engine.rang else {})}, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
         "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None}, ensure_ascii=False), "utf-8")
     (out / "calendar.ics").write_bytes(ics(events).encode())
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
@@ -732,8 +745,18 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def ring() -> None:
+    """发一条测试推送，看钥匙对不对、手机收不收得到。不扫描，也不碰存档。"""
+    cfg = build_config(os.environ, {}, "")
+    owner, _, name = os.environ.get("GITHUB_REPOSITORY", "").partition("/")
+    logging.basicConfig(level=logging.CRITICAL)
+    if errors := Engine(cfg, Store(":memory:")).push("推送测试", "推送正常，点按可打开网页。", f"https://{owner.lower()}.github.io/{name}/"):
+        raise SystemExit("推送失败：" + scrubber(cfg)("；".join(errors)))
+    print("已发送，请在手机上查看")
 
 
 def main() -> None:
@@ -742,20 +765,24 @@ def main() -> None:
     ap.add_argument("--out", default="site")
     ap.add_argument("--accounts", default="accounts.txt")
     ap.add_argument("--cities", default="cities.txt")
+    ap.add_argument("--groups", default="groups.txt")
     ap.add_argument("--pics", default="pics")
+    ap.add_argument("--test", action="store_true")  # 只发一条测试推送
     ap.add_argument("--minutes", type=float, default=3.2)  # 连同准备和发布，要在下一次触发（5 分钟）之前跑完
     a = ap.parse_args()
+    if a.test:
+        return ring()
     env, state = os.environ, Path(a.state)
     state.mkdir(parents=True, exist_ok=True)
     path = state / "state.json"
-    accounts_txt, cities_txt = (Path(p).read_text("utf-8") if Path(p).exists() else "" for p in (a.accounts, a.cities))
+    accounts_txt, cities_txt, groups_txt = (Path(p).read_text("utf-8") if Path(p).exists() else "" for p in (a.accounts, a.cities, a.groups))
     saved = json.loads(path.read_text("utf-8")) if path.exists() else {}
-    cfg = build_config(env, saved, accounts_txt, cities_txt)
+    cfg = build_config(env, saved, accounts_txt, cities_txt, groups_txt)
     store = Store(str(state / "radar.db"))
     engine = CloudEngine(cfg, store, saved)
     near = read_cities(cities_txt)  # Secrets 里的城市不用来排顺序，存档会露出来
     here = {norm_name(s["author"]) for e in store.events() if e.get("city") in near for s in e["sources"] if s["kind"] in ("主催", "团体")}
-    engine.near = near
+    engine.near, engine.hush = near, bool(words(env.get("GROUPS") or "") or not near and read_cities(env.get("CITIES") or ""))
     engine.more = [tuple(x) for x in map(str.split, Path(__file__).with_name("more.txt").read_text("utf-8").splitlines()) if len(x) == 2]
     engine.prefer = {u for u, c in engine.uid_city.items() if c in near} | {a["uid"] for a in cfg["weibo"]["accounts"] if a.get("uid") and norm_name(a["name"]) in here}
 
@@ -771,6 +798,7 @@ def main() -> None:
     owner, _, name = env.get("GITHUB_REPOSITORY", "").partition("/")
     page = f"https://{owner.lower()}.github.io/{name}/"
     engine.page = page + "#new"
+    engine.prefer |= {u for g in cfg["push"]["groups"] if (u := engine.homes.of(g))}
     try:
         if before and not store.meta("told"):
             engine.catch_up(first=True)
@@ -803,7 +831,7 @@ def main() -> None:
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         look(engine, shelf, eye)
         print_ = fingerprint(engine, shelf)
-        ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt), shelf)
+        ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt), shelf, read_groups(groups_txt))
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push"
                                              or saved.get("live") and online(page) not in ("", saved["live"]))  # 上次发布那一步没成

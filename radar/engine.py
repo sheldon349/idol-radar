@@ -967,8 +967,11 @@ class Engine:
     def wants(self, ev: dict) -> tuple[bool, bool]:
         """(要不要推, 是不是重点)。没设城市就全推；关注的团体不受城市限制。"""
         p = self.cfg["push"]
-        fav = {norm_name(g) for g in p["groups"]}
-        hit = any(norm_name(n) in fav for n in ev["lineup"]) or ev.get("starred", False)
+        fav, hit = {norm_name(clean_group(g)) for g in p["groups"]}, bool(ev.get("starred"))
+        if fav and not hit:  # 阵容里有她们，或者是她们自己发的；同一个团换了写法的，看是不是同一个主页
+            who = [*ev["lineup"], *(s["author"] for s in ev["sources"] if s["kind"] == "团体")]
+            home = {u for g in p["groups"] if (u := self.homes.of(g))}
+            hit = any(norm_name(clean_group(n)) in fav or home and self.homes.of(n) in home for n in who)
         return hit or not p["cities"] or not ev.get("city") or ev["city"] in p["cities"], hit
 
     def notify_event(self, state: str, changes: list[str], ev: dict, src: dict) -> None:

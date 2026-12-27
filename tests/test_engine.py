@@ -622,6 +622,13 @@ class Web(unittest.TestCase):
         self.assertIn(f"DTSTART:{DAY:%Y%m%d}T080000Z", cal)
         self.assertTrue(all(len(l.encode()) <= 75 for l in cal.split("\r\n")))
 
+    def test_calendar_says_each_thing_once(self):
+        e = {"id": 1, "title": "x", "date": "2099-01-01", "start": "15:00", "open": None, "city": "广州", "venue": "广州市海珠区某路 1 号", "prices": [], "lineup": [],
+             "ticket_url": "https://www.showstart.com/event/1", "sources": [{"url": "https://www.showstart.com/event/1"}]}
+        cal = ics([e, {**e, "venue": "某某 Livehouse"}])
+        self.assertEqual(cal.count("showstart.com/event/1"), 2)
+        self.assertIn("LOCATION:广州市海珠区", cal); self.assertIn("LOCATION:广州 某某 Livehouse", cal)
+
     def test_home_screen_icon_opens_without_login(self):
         page = self.call("/")
         path = page.split('rel="manifest" href="')[1].split('"')[0]

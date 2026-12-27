@@ -43,7 +43,8 @@ def ics(events: list[dict]) -> str:
         return "\r\n".join(out + [cur])
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//idol-radar//CN", "X-WR-CALNAME:地偶场次", "X-WR-TIMEZONE:Asia/Shanghai"]
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//idol-radar//CN", "X-WR-CALNAME:地偶场次", "X-WR-TIMEZONE:Asia/Shanghai",
+             "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
     for e in events:
         t = e.get("start") or e.get("open")
         lines += ["BEGIN:VEVENT", f"UID:event-{e['id']}@idol-radar", f"DTSTAMP:{stamp}"]
@@ -57,12 +58,13 @@ def ics(events: list[dict]) -> str:
         name = (f"【{mark}】" if mark else "") + e["title"] + (f" {e['day']}" if e.get("day") else "")
         if e.get("status") == "cancelled":
             lines.append("STATUS:CANCELLED")
-        desc = "\n".join(x for x in (
+        town, hall = e.get("city") or "", e.get("venue") or ""
+        desc = "\n".join(x for x in dict.fromkeys((
             f"{e['open']} 入场，{e['start']} 开演" if e.get("open") and e.get("start") and e["open"] != e["start"] else "",
             e["sale_at"][5:].replace("-", ".").replace("T", " ") + " 开票" if e.get("sale_at") else "",
             " ".join(f"{p['name']} {p['cur']}{p['price']}" if p.get("cur") else f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
-            e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"]) if x)
-        lines += [f"SUMMARY:{esc(name)}", f"LOCATION:{esc(' '.join(x for x in (e.get('city'), e.get('venue')) if x))}",
+            e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"])) if x)
+        lines += [f"SUMMARY:{esc(name)}", f"LOCATION:{esc(' '.join(x for x in ('' if hall.startswith(town) else town, hall) if x))}",
                   f"DESCRIPTION:{esc(desc)}", "END:VEVENT"]
     return "\r\n".join(fold(l) for l in lines + ["END:VCALENDAR"]) + "\r\n"
 

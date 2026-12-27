@@ -80,6 +80,19 @@ class Receipts(unittest.TestCase):
             self.run_once()
         self.assertEqual((len(self.phone.rang), self.phone.seen(), self.saved["sent"]), (4, dict.fromkeys("甲乙丙丁", 1), []))
 
+    def test_settings_show_the_latest_push(self):
+        """设置里看得到最近推了什么、手机收到没有。"""
+        self.phone.online = False
+        self.run_once(show("甲号之夜", D(9)))
+        self.assertEqual((self.saved["rang"]["got"], "甲号之夜" in self.saved["rang"]["title"]), (False, True))
+        for _ in range(6):
+            self.run_once()
+        self.assertIs(self.saved["rang"]["got"], False)
+        self.phone.connect()
+        for _ in range(6):
+            self.run_once()
+        self.assertIs(self.saved["rang"]["got"], True)
+
     def test_two_days_come_back_as_one(self):
         text = lambda n, a, b: f"【{n}号之夜】\n地点:广州市MAO\nDAY1\n时间:{D(a):%Y年%m月%d日}\nOPEN 12:30 START 13:00\nDAY2\n时间:{D(b):%Y年%m月%d日}\nOPEN 12:30 START 13:00\n预售票:58元\nhttps://wap.showstart.com/pages/activity/detail/detail?activityId=319212"
         self.run_once(show("丙号之夜", D(5))); self.phone.online = False

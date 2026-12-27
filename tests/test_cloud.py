@@ -51,7 +51,7 @@ class Cloud(unittest.TestCase):
         out.write_text("")
         with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), \
                 mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
-                                        "--cities", f"{self.dir}/cities.txt", "--pics", f"{self.dir}/pics"]), \
+                                        "--cities", f"{self.dir}/cities.txt", "--groups", f"{self.dir}/groups.txt", "--pics", f"{self.dir}/pics"]), \
                 mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), mock.patch("radar.pics.Pics._get", return_value=None), mock.patch("radar.tw._json", side_effect=fail.get("hub") or OSError), \
                 mock.patch("radar.hk._get", side_effect=fail.get("hk") or OSError), mock.patch("radar.hk.Desk.listed", return_value=[]), \
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), mock.patch.object(sources, "showstart_all", return_value=[]), \
@@ -219,6 +219,42 @@ class Cloud(unittest.TestCase):
         self.run_once(env)
         self.assertEqual(len(self.pushed), 2)
         self.assertIn("夏日公演", self.pushed[1])  # 只有一场时，标题直接写演出
+
+    def test_followed_groups_push_from_every_city(self):
+        """groups.txt 里的团，在哪个城市演都推；名单和最近一条推送放到网页的设置里。"""
+        (self.dir / "cities.txt").write_text("广州\n", "utf-8")
+        (self.dir / "groups.txt").write_text("# 说明\n甲乙团\n\nz12Cascadex12_Official\n", "utf-8")
+        env = {**ANON, "CITIES": "", "GROUPS": ""}
+        self.run_once(env)
+        self.posts += [self.other("冬日公演", 11), self.other("春日公演", 12)]  # 两场的阵容不同，只有后一场有她们
+        self.run_once(env)
+        self.assertEqual((len(self.pushed), "春日公演" in self.pushed[1]), (2, True), self.pushed)
+        page = json.loads((self.dir / "site/state.json").read_text("utf-8"))
+        self.assertEqual((page["push"], page["config"]["groups"]), ({"groups": ["甲乙团", "z12Cascadex12_Official"]}, []))
+
+    def test_latest_push_on_the_page(self):
+        e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        told = lambda: (cloud.publish(e, self.dir / "home", "", ["广州"]), json.loads((self.dir / "home/state.json").read_text("utf-8"))["push"])[1]
+        with mock.patch("urllib.request.urlopen"):
+            e.push("地偶雷达推送已开启", ""); self.assertEqual(told(), {"groups": []})
+            e.push("新场次｜1.10 广州 冬日公演", "")
+            self.assertEqual({k: v for k, v in told().items() if k != "at"}, {"groups": [], "title": "新场次｜1.10 广州 冬日公演", "got": None})
+            e.hush = True; e.push("新场次｜1.11 上海 春日公演", ""); self.assertEqual(told()["title"], "")  # 名单写在 Secrets 里的，不露出来
+
+    def test_removed_accounts_leave_no_status(self):
+        ok = {"fails": 0, "last_ok": None, "ok": True, "msg": "", "at": "", "n": 0}
+        e = cloud.CloudEngine(cloud.build_config({}, {}, ""), Store(":memory:"), {"health": {"微博·MOMENTIA": ok, "微博·某某男团": ok, "秀动·广州": ok}})
+        self.assertEqual(list(e.health), ["微博·MOMENTIA", "秀动·广州"])
+
+    def test_test_push(self):
+        sent = []
+        with mock.patch.dict(os.environ, ENV, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("builtins.print"), \
+                mock.patch("urllib.request.urlopen", lambda r, timeout=0: sent.append(json.loads(r.data)) or mock.Mock()):
+            cloud.main()
+        self.assertEqual((len(sent), sent[0]["title"], sent[0]["url"]), (1, "推送测试", "https://someone.github.io/idol-radar/"))
+        with mock.patch.dict(os.environ, ENV, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("urllib.request.urlopen", side_effect=OSError(f"bad {BARK}")), self.assertRaises(SystemExit) as no:
+            cloud.main()
+        self.assertNotIn(BARK, str(no.exception)); self.assertIn("推送失败", str(no.exception))
 
     def test_only_guangzhou(self):
         (self.dir / "cities.txt").write_text("# 说明\n广州市\n", "utf-8")
@@ -496,8 +532,8 @@ class Cloud(unittest.TestCase):
             uids = {a["name"]: a["uid"] for a in e.cfg["weibo"]["accounts"]}
             self.assertEqual([n for n in saved["checked"] if uids[n] not in polled], [])
         self.assertGreater(len(polled), 60)
-        e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {"checked": {"甲": 3, "乙": 3}, "health": {"微博·甲": {"ok": True}}})
-        self.assertEqual(e.checked, {"甲": 3})  # 以前记错的，重新看
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {"checked": {"MOMENTIA": 3, "乙": 3}, "health": {"微博·MOMENTIA": {"ok": True}}})
+        self.assertEqual(e.checked, {"MOMENTIA": 3})  # 以前记错的，重新看
 
     def test_taiwan_shows_go_on_the_page_quietly(self):
         (self.dir / "cities.txt").write_text("台北")

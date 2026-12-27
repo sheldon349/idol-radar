@@ -110,6 +110,7 @@ section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row{display:flex;gap:8px;align-items:center;background:var(--card);border-radius:18px;padding:10px 12px 10px 16px;margin-bottom:8px}
 .row>div{flex:1}.row small{display:block;color:var(--soft);font-size:13px}.row button{flex:none}
 .list{background:var(--card);border-radius:22px;padding:2px 16px;margin-bottom:12px}.list .row{position:relative;background:none;border-radius:0;margin:0;padding:12px 0;min-height:50px}.list .row+.row{border-top:1px solid var(--line)}.list .row>div{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}.list .row b{flex:1 1 60%;font-weight:600}.list .row a{display:inline;margin:0;padding:0;color:inherit;text-decoration:none}.list .row a::before{content:"";position:absolute;inset:0 -16px}.list .row a:active::before{background:rgb(255 92 152/.14)}.list .row:has(a)::after{content:"";flex:none;width:6px;height:6px;margin:0 3px;border:solid var(--soft);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.set .row{min-height:58px;padding:9px 0}.set .row b{flex:none}.set .row small{font-size:14px;margin-left:auto;text-align:right;overflow-wrap:anywhere}.set #rang small+small{flex:100%;text-align:left}
 label{display:block;font-weight:700;margin:16px 0 5px}
 input,textarea,select{width:100%;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:10px 14px;min-height:46px}
 ::placeholder{color:var(--soft);opacity:1}
@@ -167,7 +168,11 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <p><button class="go" id="pGo">识别并添加</button></p>
   </section>
   <section id="v-set" hidden>
-    <div class="cl"><h2 class="h">推送城市</h2><div class="row"><div id="pushTo"></div><a class="home" data-gh="/edit/main/cities.txt">修改</a></div></div>
+    <div class="cl"><h2 class="h">推送</h2><p class="hint">新场次、购票上架、开票提醒，以及时间、阵容和状态的变更。</p>
+    <div class="list set"><div class="row"><div><b><a data-gh="/edit/main/cities.txt">推送城市</a></b><small id="pushTo"></small></div></div>
+    <div class="row"><div><b><a data-gh="/edit/main/groups.txt">关注的团体</a></b><small id="pushWho"></small></div></div>
+    <div class="row"><div><b><a data-gh="/actions/workflows/test.yml">发送测试</a></b><small>检查手机能否收到</small></div></div>
+    <div class="row" id="rang" hidden><div><b>最近推送</b><small></small><small></small></div></div></div></div>
     <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
@@ -649,12 +654,16 @@ function drawOrgs(){
   $('orgs').innerHTML=rows?`<div class="list">${rows}</div>${all?'':`<p><button data-all="1">显示全部 ${c.accounts.length} 个</button></p>`}`:`<p class="hint">未找到该账号，可在下方${CLOUD?'的账号名单中':''}添加。</p>`;
   const more=S.candidates.filter(x=>!known.has(norm(x.name)));$('candH').hidden=CLOUD&&!more.length;
   $('cands').className=more[0]?'list':'';$('cands').innerHTML=more.slice(0,20).map(x=>`<div class="row"><div><b>${x.uid?`<a href="https://m.weibo.cn/u/${esc(x.uid)}" target="_blank" rel="noreferrer">${esc(x.name)}</a>`:esc(x.name)}</b><small>出现 ${x.n} 次</small></div><button class="lo" data-add="${esc(x.name)}" data-uid="${esc(x.uid||'')}">添加</button></div>`).join('')||(CLOUD?'':'<p class="hint">暂无新发现的主催。</p>')}
+function drawRang(r){
+  $('pushWho').textContent=(r.groups||[]).join('、')||'添加后，全国场次均会推送';const b=$('rang');b.hidden=!r.at;if(!r.at)return;
+  const [t,h]=b.querySelectorAll('small'),d=r.at.slice(0,10),k=(today()-utc(d))/DAY;
+  t.textContent=[(k<1?'今天':k<2?'昨天':`${+d.slice(5,7)}月${+d.slice(8)}日`)+' '+r.at.slice(11,16),r.got?'已送达':r.got===false?'等待送达确认':'已发送'].join('，');h.textContent=r.title}
 function drawSet(){
   const c=S.config;
   $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置，填写新链接即可替换。':'请在 App Store 安装 Bark，并将其首页的链接粘贴到此处。';
   $('cookieState').textContent=c.cookie_set?'已登录，正在读取关注流。':'登录后可一次读取所有已关注主催的微博。';
   $('ics').href=new URL(S.ics,location.href).href.replace(/^https?/,'webcal');$('icsStar').href=$('ics').href+'&starred=1';
-  const m=S.ics_city;drawMap();$('pushTo').textContent=m?m.names.join('、'):'所有城市';$('icsCity').hidden=!m;if(m){$('icsCity').textContent=`订阅${m.names.join('、')}场次`;$('icsCity').href=new URL(m.url,location.href).href.replace(/^https?/,'webcal')}
+  const m=S.ics_city;drawMap();$('pushTo').textContent=m?m.names.join('、'):'所有城市';drawRang(S.push||{});$('icsCity').hidden=!m;if(m){$('icsCity').textContent=`订阅${m.names.join('、')}场次`;$('icsCity').href=new URL(m.url,location.href).href.replace(/^https?/,'webcal')}
   $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'异常：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">等待首次扫描。</p>'}
 function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
 // 自动刷新时上面多了或少了场次，正在看的那张卡片也留在原处

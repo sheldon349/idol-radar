@@ -23,7 +23,7 @@ from .cast import Cast
 from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, Store, finer, fits, hall, now, own_words
-from .tt import match, tt_rows, whose
+from .tt import match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
 log = logging.getLogger("radar")
@@ -505,9 +505,49 @@ class Engine:
         """团体或主催说「周六 TT 有调整」：记到那一场上，并马上回头去看主催的原帖。"""
         for p in posts:
             s = p.get("said") or p
+            if p.get("said"):
+                self.cast.hear(p)
             for who, words in voices(p):
                 if kind := tt_talk(words):
                     self._heed(who, words, kind, s, p)
+                if say := quitting(words):
+                    self._quit(who, say, s, p)
+
+    def _quit(self, who: str, say: str, said: dict, p: dict) -> None:
+        """「Aunova 因不可抗力无法出席本场活动」：主催或那个团自己说的，记到那一场上。"""
+        name, day, old = clean_group(who), said["at"].date(), now() - said["at"]
+        if old > dt.timedelta(days=7):
+            return
+        with self.store.lock:
+            todo = []
+            for e in self.store.events(max(day, now().date()).isoformat()):
+                if e.get("status") == "cancelled":
+                    continue
+                names = list(dict.fromkeys([*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))
+                host = any(s["kind"] not in ("揭示板", "秀动", "团体") and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"])
+                me = match(name, names, strict=True)
+                if gone := [n for n in quitters(say, names, me) if (host or n == me) and norm_name(n) not in norm_name(e["title"])] if host or me else []:
+                    todo.append((e, gone))
+            this = lambda e: any(s["url"] == p["url"] for s in e["sources"])
+            if days := {d.isoformat() for d in days_said(say, day)}:
+                todo = [x for x in todo if x[0]["date"] in days]
+            else:
+                there = {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())} if p.get("said") else set()
+                todo = [x for x in todo if this(x[0])] or [x for x in todo if x[0]["date"] in there] or todo
+                if len(todo) > 1:
+                    return  # 没说是哪一场，不下结论
+            for d in {e["date"] for e, _ in todo}:  # 同一天有两场的，写了演出名才知道是哪场
+                if len(same := [x for x in todo if x[0]["date"] == d]) > 1:
+                    text = norm_name(say + p["text"])
+                    sure = [x for x in same if this(x[0])] or [x for x in same if norm_name(x[0]["title"]) in text]
+                    todo = [x for x in todo if x not in same or len(sure) == 1 and x is sure[0]]
+            for e, gone in todo:
+                had = e.get("out") or {}
+                if new := [n for n in gone if n not in had]:
+                    e["out"] = {**had, **dict.fromkeys(new, said["url"])}
+                    self.store.patch(e["id"], out=e["out"])
+                    if old < dt.timedelta(days=1):
+                        self.notify_event("updated", [f"阵容变更：{'、'.join(new)} 取消出演"], e, {"kind": "主催", "url": said["url"]})
 
     def _heed(self, who: str, words: str, kind: str, said: dict, p: dict) -> None:
         name, day, old = clean_group(who), said["at"].date(), now() - said["at"]
@@ -718,7 +758,7 @@ class Engine:
 
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""
-        out = re.search(r"出演\W*取消|取消\W*(?:出演|参演|登场)|(?:无法|不能|不再)(?:参加|出演|参演|登场)|缺席", post["text"])
+        out = re.search(r"出演\W*取消|取消\W*(?:出演|参演|登场)|(?:无法|不能|不再)(?:参加|出演|参演|登场|出席|到场)|缺席|退出", post["text"])
         part = out or re.search(r"照常|正常(?:进行|举|演)|凭票|代替|特典|抽奖|预约", post["text"])  # 只是一部分取消，或者说的是别的场：不下结论，原话照推
         mine = [e for e in self.store.events() if any(s["author"] == post["author"] for s in e["sources"])
                 and (kind == "主催" or all(s["kind"] != "主催" for s in e["sources"]) and not out)]
@@ -917,7 +957,7 @@ class Engine:
             bits.append("；".join(c for c in changes if c != head))  # 标题里已经写了的不重复
         clock = [" / ".join(x for x in (e.get("open") and e["open"] + " 入场", e.get("start") and e["start"] + " 开演") if x) for e in days]
         times = clock[0] if len(set(clock)) < 2 else "\n".join(f"{on(e)} {c}" for e, c in zip(days, clock) if c)
-        names = list(dict.fromkeys(n for e in days for n in e["lineup"]))
+        names = list(dict.fromkeys(n for e in days for n in playing(e)))
         free = ["免费入场"] if "免费" in (ev.get("tags") or []) else []
         bits += [times, ev.get("venue") or "", " ".join(free + [f"{p['name']}{p['price']}" for p in ev["prices"][:4]])]
         if state == "new" and not times and not ev.get("venue"):
@@ -931,7 +971,7 @@ class Engine:
         sid = sources.showstart_id(ev)
         if sid:
             bits.append(f"秀动编号 {sid}，长按可复制")
-        post = state == "updated" and all(c.startswith("时间表") for c in changes)  # 说的是时间表，点开就看那条微博
+        post = state == "updated" and all(c.startswith(("时间表", "阵容变更")) for c in changes)  # 说的是时间表、谁不来了，点开就看那条微博
         return title, "\n".join(b for b in bits if b), src["url"] if post else self.ticket_link(ev) or src["url"], sid or ""
 
     def push(self, title: str, body: str, url: str = "", copy: str = "", urgent: bool = False, extra: dict | None = None) -> list[str]:

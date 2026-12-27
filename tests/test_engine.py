@@ -74,6 +74,40 @@ class Pipeline(unittest.TestCase):
         e.heed([{**weekly, "said": {**said, "author": "路人", "url": "https://weibo.com/8/FAN", "text": f"知道啦//@{said['author']}:{week}TT有调整，别记错时间哟"}}])
         self.assertEqual(len(e.sent), 1)  # 别人转了一遍，不再响一次
 
+    def test_a_group_that_cannot_come(self):
+        """主催转发自己的官宣说「某团因不可抗力无法出席本场活动」。"""
+        e = engine()
+        ev, day = self.show(e)
+        host, (a, b, c, *_) = "眠梦莉丝IDOLworks", ev["lineup"]
+        orig = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), bid="HOST", url="https://weibo.com/1/HOST", via=host)
+        say = lambda text, who=host, u="SAY", at=None: e.heed([{**orig, "said": {"author": who, "at": at or now(), "text": text, "url": f"https://weibo.com/9/{u}"}}])
+        say(f"{a}成员小A因身体原因无法出席本场活动")
+        say(f"{a}因不可抗力无法出席本场活动", "路人")
+        self.assertNotIn("out", e.store.events()[0])
+        say(f"很遗憾的告知各位，{a}因不可抗力无法出席本场活动，特此通知")
+        say(f"很遗憾的告知各位，{a}因不可抗力无法出席本场活动，特此通知")
+        self.assertEqual(e.store.events()[0]["out"], {a: "https://weibo.com/9/SAY"})
+        (title, body, url, _), = e.sent
+        self.assertTrue(title.startswith("阵容变更｜"))
+        self.assertIn(f"{a} 取消出演", body)
+        self.assertNotIn(f"{a}、", body)
+        self.assertEqual(url, "https://weibo.com/9/SAY")
+        say("因成员个人行程变化，我们无法出席本次演出，非常抱歉", f"{b}_Official", "OWN")  # 那个团自己说的
+        self.assertEqual(list(e.store.events()[0]["out"]), [a, b])
+        self.assertEqual(e.store.events()[0]["lineup"], ev["lineup"])  # 原来的阵容照旧存着，帖子重读一遍也不会又冒出来
+        e.heed([post(text=f"{c}因故无法参加{day.month}.{day.day}的演出", at=now() - dt.timedelta(days=3), bid="Z", url="https://weibo.com/1/Z")])
+        self.assertEqual((list(e.store.events()[0]["out"]), len(e.sent)), ([a, b, c], 2))  # 过了一天才看到的，记下来就好
+
+    def test_which_show_the_group_left(self):
+        e = engine()
+        ev, day = self.show(e)
+        e.ingest_post(post(id="wb:2", bid="H2", url="https://weibo.com/1/H2"), "主催")
+        a = ev["lineup"][0]
+        e.heed([post(text=f"{a}因故无法出席演出", bid="Z", url="https://weibo.com/1/Z")])
+        self.assertFalse(any(x.get("out") for x in e.store.events()))  # 两场都有她们，没说是哪场
+        e.heed([post(text=f"{a}因故无法出席{DAY.month}月{DAY.day}日的演出", bid="Z", url="https://weibo.com/1/Z")])
+        self.assertEqual([bool(x.get("out")) for x in e.store.events()], [False, True])
+
     def test_an_unclear_day_is_only_looked_at_again(self):
         e = engine()
         ev, day = self.show(e)

@@ -109,6 +109,20 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(f"{self.md()}\n出席成员：全员", via="某人"))
         self.assertEqual(self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["h"], [0])
 
+    def test_someone_falls_ill_after_the_list_is_out(self):
+        full, sick = self.post(f"{self.md()}\n出席成员：莫莫、琉璃、云羽\n飞行嘉宾：粥舟\n演出服装：私服"), f"{self.md()} 琉璃因身体不适无法出席"
+        later = {"via": "甲团Alpha_Official", "said": {"author": "甲团Alpha_Official", "text": sick, "at": now() + dt.timedelta(minutes=5), "url": "https://weibo.com/7/b"}}
+        want = {"h": [0, 2], "x": [1], "g": [["", "粥舟", "", "", 0, ""]], "w": "私服", "k": "https://weibo.com/7/a"}
+        for order in ((full, {**full, **later}), ({**full, **later}, full)):  # 先看到哪条都一样
+            self.cast._save("seat:7", {})
+            for p in (*order, *order):
+                self.cast.hear(p)
+            self.assertEqual(self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day], want)
+        self.cast._save("seat:7", {})
+        self.cast.hear({**full, **later, "said": {**later["said"], "text": "琉璃因身体不适将缺席本次演出"}})  # 没写日期，说的是原帖那天
+        self.assertEqual(self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["x"], [1])
+        self.assertEqual(self.cast.hear({**full, **later, "said": {**later["said"], "author": "路人"}}), 0)
+
     def test_jobs_take_turns(self):
         self.assertEqual(self.cast.due()[:2], [("seat", "7"), ("crew", "8")])
         wb = mock.Mock()

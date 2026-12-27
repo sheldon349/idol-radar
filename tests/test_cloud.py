@@ -161,6 +161,12 @@ class Cloud(unittest.TestCase):
         homes = json.loads((self.dir / "home/state.json").read_text("utf-8"))["homes"]
         self.assertEqual(homes, {"初雪": "11", "初雪:小雪生诞SP": "11"})
 
+    def test_a_group_that_left_is_marked(self):
+        e = {"lineup": ["Astra", "Astral", "Aunova"], "out": {"Astra": "u"}, "tt": [{"rows": [{"n": "Astra"}, {"n": "Astral"}, {"n": "AUNOVA"}, {"n": "合影", "rest": 1}]}]}
+        got = cloud.without(e)
+        self.assertEqual((got["lineup"], [r.get("off") for r in got["tt"][0]["rows"]]), (["Astral", "Aunova"], [1, None, None, None]))
+        self.assertEqual(cloud.without({"lineup": ["Aunova偶像"], "out": {"Aunova": "u"}})["lineup"], [])
+
     def test_members_are_published_with_the_page(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
         e.homes.of = {"甲团Alpha": "7"}.get

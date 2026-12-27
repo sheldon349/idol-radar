@@ -361,6 +361,63 @@ def whose(name: str) -> str:
     return (re.split(r"\s*[+&×]\s*", name)[0] or name) if _SOLO.search(name) else name
 
 
+_ACT = r"(?:出席|参加|出演|参演|登场|登台|到场|参与)"
+_QUIT = re.compile(rf"(?:无法|不能|未能|没法|没办法|不再|不克|暂不)(?:如期|正常|继续|按时|按原计划|前来|前往|到现场|现场|进行|完成|跟大家见面|和大家见面){{0,2}}{_ACT}(?!(?:本次|本场|今[天日晚]|明[天日晚]|当[天日晚])?的?(?:特典|抽奖|合影|直播|物贩))|(?:取消|退出|放弃|辞退)了?(?:在|于)?(?:本次|本场|此次|该场|今[天日晚]|明[天日晚]|当[天日晚]|原定|\d+[./月]\d+日?)?的?(?:(?:活动|演出)?的?{_ACT}|活动|演出)|{_ACT}(?:一?事)?取消|缺席|退演|辞演|缺演")
+_GAP = re.compile(r"(?i:[_\-]*(?:official|公式|官方)[_\-]*)?\s*(?:女子|地下)?(?:偶像)?(?:女团|团体|组合)?(?:全员|全体|整团|方面?|内部)?[\s,:」』】)]*(?=因|由于|将|已|遗憾|很|临时|突发|突然|个人|行程|档期|身体|本次|本场|此次|该场|原定|也|都|均|成员(?:们|个人|行程|身体|整体|集体|全员|全体|档期|安排|的?原因|突发)|[今明后当][天日晚]|\d|$)")
+_ONE_OF = re.compile(r"成员(?!们|个人|行程|身体|整体|集体|全员|全体|档期|安排|的?原因|突发)|的(?!活动|演出|原因|缘故|身体|行程|个人|本次|本场|此次|出[席演])|队长|团长|粉丝|观众|大家|各位|嘉宾|除|以外|之外|其[他它]|其余|专场|如有|如果|若|可能|或许|万一")
+
+
+def quitting(text: str) -> str:
+    """说有人来不了的那几句。"""
+    return "\n".join(x for x in re.split(r"[\n。!！;；…]", text) if _QUIT.search(unicodedata.normalize("NFKC", x)))
+
+
+def playing(e: dict) -> list[str]:
+    """阵容里还会来的。"""
+    out = {_key(n) for n in e.get("out") or {}}
+    return [n for n in e["lineup"] if _key(n) not in out]
+
+
+def quitters(text: str, names: list[str], me: str | None = None) -> list[str]:
+    """「很遗憾，A、B和C因不可抗力无法出席本场活动」说的是哪几组。某一位成员来不了，不算整组不来。me：说话的就是这个团。"""
+    known, out = sorted({n for n in names if len(_key(n)) > 1}, key=len, reverse=True), []
+    if not known or not _QUIT.search(text := unicodedata.normalize("NFKC", text)):
+        return []
+    forms = {f: n for n in known for f in (n, *re.findall(r"[^\W\d_a-zA-Z]{2,}|[A-Za-z][A-Za-z\d!&.%*' -]{2,}[A-Za-z\d!%*]", unicodedata.normalize("NFKC", n)))}
+    if me:
+        forms |= dict.fromkeys(("本团", "我们", "我团", "咱们", "全团"), me)
+    call = "|".join(re.escape(unicodedata.normalize("NFKC", f)).replace(r"\ ", r"\s*") for f in sorted(forms, key=len, reverse=True))
+    find = re.compile(rf"(?<![A-Za-z])(?:{call})(?![A-Za-z])", re.I)
+    name = lambda s: next((n for f, n in forms.items() if _key(s).endswith(_key(f))), None) or next((n for n in known if SequenceMatcher(None, _key(s), _key(n)).ratio() >= .8), None)
+
+    def before(s: str) -> list[str]:
+        """名字前面用顿号连着的其他几组。"""
+        more = []
+        while m := re.search(r"([^\s、,&+/:。!;]{2,24}(?: [A-Za-z][^\s、,&+/:。!;]{0,20})?)\s*(?:[、,&+/]|以及|和|与|及)\s*$", s):
+            if not (n := name(m[1])):
+                break
+            more.append(n)
+            s = s[: m.start()]
+        return more
+    ours = {_key(f) for f in forms}
+    for line in re.split(r"[\n。!;…]", text):
+        hers = [m.span() for m in re.finditer(r"@([\w\-·.]+)", line) if _key(re.sub(r"(?i)[_\-]*(?:official|公式|官方)?[_\-]*$", "", m[1])) not in ours]  # 「@冰冰_某团」说的是一位成员
+        for q in _QUIT.finditer(line):
+            near = [m for m in find.finditer(line[: q.start()]) if not any(a <= m.start() < b for a, b in hers)]
+            for m in reversed(near):
+                gap = line[m.end(): q.start()]
+                if len(gap) <= 40 and _GAP.match(gap) and not _ONE_OF.search(gap) and not re.search(r"(?:[如若]|如果|假如|万一|倘若)\s*$", line[: m.start()]):
+                    out += [name(m[0]), *before(line[: m.start()])]
+                    break
+                if not re.fullmatch(r"[\s、,&+/和与及以]*", gap):
+                    break
+            if tail := re.match(r"(?:的|本次|本场|此次|活动|演出|之)*(?:团体|组合|艺人|名单)(?:有|为|是)?\s*:\s*(.+)", line[q.end():]):
+                out += [n for w in re.split(r"[、,&+/]|以及|和|与", tail[1]) if w.strip() and (n := name(w.strip()))]
+            elif q[0] == "缺席" and (m := re.match(rf"\s*:\s*({call})\s*$", line[q.end():], re.I)):
+                out.append(name(m[1]))
+    return [n for n in dict.fromkeys(out) if n]
+
+
 def tt_rows(store, eid: int) -> list[list]:
     """上次放上网页的时间表：[[团名, 几点上, 几点下], ...]。"""
     return json.loads(store.meta(f"tt:{eid}") or "{}").get("rows", [])

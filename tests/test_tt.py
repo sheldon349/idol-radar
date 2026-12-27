@@ -29,6 +29,25 @@ def brief(tables):
     return [[(r["a"], r["b"], r["n"]) for r in t] for t in tables]
 
 
+class Quit(unittest.TestCase):
+    L = ["绝星悖论", "NovaNyx月蚀誓", "Astra", "终电爱丽丝", "Aunova", "鳴ル神"]
+
+    def test_who_cannot_come(self):
+        for text, want in (
+            ("很遗憾的告知各位，Aunova因不可抗力无法出席本场活动，特此通知", ["Aunova"]), ("原定嘉宾Astra、鳴ル神和Aunova已无法正常出席", ["Aunova", "鳴ル神", "Astra"]),
+            ("因终电爱丽丝成员个人行程安排原因无法出席本次活动，出演团体更新如下", ["终电爱丽丝"]), ("绝星悖论出席取消勿跑空‼️", ["绝星悖论"]), ("NovaNyx因故缺席12.26的演出", ["NovaNyx月蚀誓"]),
+            ("终电爱丽丝照常出演，Aunova无法出席", ["Aunova"]), ("取消出演团体：Aunova、Astra", ["Aunova", "Astra"]), ("缺席：Aunova", ["Aunova"]), ("因不可抗力，AUNOVA 退出本次演出", ["Aunova"]), ("由于行程冲突，@Aunova_Official 无法出席", ["Aunova"]), ("@Aunova_Official 因行程冲突无法出席", ["Aunova"]),
+        ):
+            self.assertEqual(tt.quitters(text, self.L), want, text)
+
+    def test_the_rest_still_come(self):
+        for text in ("Aunova成员小A因身体原因无法出席", "Aunova的小A因身体原因无法出席", "Aunova 小A因身体原因无法出席", "如Aunova因故无法出席，恕不退票", "Aunova将于今晚登场！无法到场的朋友可以看直播",
+                     "观众如无法到场可转让门票。Aunova 18:30登场", "Astral因故无法出席", "Aunova因行程原因无法参加本次特典会", "由于@冰冰koori_Aunova 突发高烧，需缺席周六演出与特典会", "【通知】@兔兔Poppy-Aunova 因身体不适将缺席今日活动", "出演阵容：Astra、Aunova\n部分粉丝无法到场"):
+            self.assertEqual(tt.quitters(text, self.L), [], text)
+        self.assertEqual(tt.quitters("我们因成员身体原因无法参加12.26的演出", self.L, "Astra"), ["Astra"])
+        self.assertEqual(tt.quitters("我们的小A因身体不适无法参加12.26的演出", self.L, "Astra"), [])
+
+
 class Reader(unittest.TestCase):
     def fit(self, rows, ev=None, sole=True, groups=()):
         return tt.fit(tt.read_tables(rows, SIZE), ev or event(), sole, list(groups))

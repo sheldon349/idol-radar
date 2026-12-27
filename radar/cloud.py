@@ -28,6 +28,7 @@ from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop
 from .pics import Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
+from .tt import match, playing, whose
 
 log = logging.getLogger("radar")
 KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn")  # 每次都是新机器，这些要接着用
@@ -629,7 +630,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
-    events = [e for e in events if e["date"] >= at[:10] or running(e, now())]
+    events = [without(e) for e in events if e["date"] >= at[:10] or running(e, now())]
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
@@ -659,6 +660,19 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
         (out / "city.ics").write_bytes(ics([e for e in events if (e.get("city") or e["home"]) in cities]).encode())
     return ver, at
+
+
+def without(e: dict) -> dict:
+    """取消出演的：阵容里拿掉，时间表上标出来。"""
+    if not (out := e.get("out")):
+        return e
+    left = playing(e)
+    left = [n for n in left if not (k := match(n, list(out), strict=True)) or k in e["lineup"]]  # 阵容后来换了更准的写法
+    for t in e.get("tt") or []:
+        for r in t["rows"]:
+            if not r.get("rest") and match(whose(r["n"]), [*left, *out]) in out:
+                r["off"] = 1
+    return {**e, "lineup": left}
 
 
 def running(e: dict, at: dt.datetime) -> bool:

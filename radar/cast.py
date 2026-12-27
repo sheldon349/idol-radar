@@ -177,12 +177,16 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     """官号的演出情报：哪一天谁出席、谁缺席、请了哪位飞行嘉宾、穿什么。"""
     mine, out, day, more = sides(*names), {}, None, None
     text = unicodedata.normalize("NFKC", text).replace("﹕", ":")
-    if not _DAY.search(text) and (m := re.search(r"本日|今[天日]|明[天日]", text)):
+    if not _DAY.search(text) and (m := re.search(r"本日|今[天日晚]|明[天日晚]", text)):
         day = (at.date() + dt.timedelta(days=m[0][0] == "明")).isoformat()
     for line in text.split("\n"):
         line = line.strip()
         if (d := next((x for m in _DAY.finditer(line) if (x := _date(m, at)) and at.date() - dt.timedelta(days=2) <= x <= at.date() + dt.timedelta(days=40)), None)) and not _OUT.search(line.split(":")[0]):
             day, more = d.isoformat(), None
+        if _OUT.search(line) and not re.search(r"特典|切|见面会|[至起]", line) and (when := {x.isoformat() for m in _DAY.finditer(line) if (x := _date(m, at))} - {day}):  # 「12月25日 琉璃因身体不适无法出席」写在一行里
+            for x in when:
+                out.setdefault(x, {"here": [], "away": [], "plus": [], "guest": [], "dots": []})["away"] += [m["u"] for m in crew if any(len(k) > 1 and k in _key(line) for k in (_key(m["n"]), _key(m["n"] + m["r"])))]
+            continue
         got = out.setdefault(day, {"here": [], "away": [], "plus": [], "guest": [], "dots": []}) if day else None
         if got is None:
             continue
@@ -212,6 +216,19 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     return {d: g for d, x in out.items() if (g := {k: list(dict.fromkeys(v)) if isinstance(v, list) and k != "dots" else v for k, v in x.items() if v}).keys() - {"wear"}}
 
 
+def own_words(p: dict) -> dict | None:
+    """官号自己说的话。转发自己的行程说「某某今天来不了」，看转发时写的；没写日期就是原帖说的那天。转发别人的不算。"""
+    if not (s := p.get("said")):
+        return None if p.get("via") else p
+    if norm_name(s["author"]) != norm_name(p["author"]):
+        return None
+    text = re.split(r"//\s*@", s["text"])[0]
+    if not _DAY.search(unicodedata.normalize("NFKC", text)) and not re.search(r"本日|今[天日晚]|明[天日晚]", text):
+        days = {m[0] for m in _DAY.finditer(unicodedata.normalize("NFKC", p["text"]))}
+        text = f"{days.pop()}\n{text}" if len(days) == 1 else text
+    return {**p, "text": text, "at": s["at"], "url": s["url"]}
+
+
 def finish(g: dict, crew: list[dict]) -> dict:
     """名单对到人：h 出席，x 缺席，q 说不准的，p 还没有账号的名字，g 飞行嘉宾，n 一共几位，hue 顺便推出来的应援色。"""
     by = {m["u"]: m for m in crew}
@@ -229,7 +246,8 @@ def finish(g: dict, crew: list[dict]) -> dict:
         left = []
     if g.get("all") or left and len(here) + len(left) >= len(crew) - len(away) > 1 or away and not (here or plus or dots):
         here, left = [u for u in by if u not in away], []
-    here = list(dict.fromkeys(here))
+    gone = [u for u in g.get("gone", ()) if u in by]
+    here, away = [u for u in dict.fromkeys(here) if u not in gone], [*away, *gone]
     maybe = [m["u"] for m in crew if left and m["u"] not in here and m["u"] not in away and (not m["c"] or m["c"] in {HEARTS.get(h) for h in left} or any(h not in HEARTS for h in left))]
     out = {"h": here, "x": [u for u in dict.fromkeys(away) if u not in here], "q": maybe, "p": plus, "g": g.get("guest", []), "n": len(here) + len(plus) + len(left) if left else 0, "w": g.get("wear", ""), "hue": hue_}
     return {k: v for k, v in out.items() if v}
@@ -395,14 +413,23 @@ class Cast:
     def hear(self, p: dict, names: list[str] = ()) -> int:
         """官号发的演出情报：哪天谁出席。同一天听最新的一条。"""
         home, crew = p["uid"], self.crew(p["uid"])
-        if not crew or p.get("via") or now() - p["at"] > dt.timedelta(days=12):
+        if not crew or (p := own_words(p)) is None or now() - p["at"] > dt.timedelta(days=12):
             return 0
         names = [*names, *self.soon.get(home, {}).get("names", ()), p["author"]]
         got, book = seats(p["text"], p["at"], crew, names), self._load(f"seat:{home}")
         at, today, n = p["at"].isoformat(), (now().date() - dt.timedelta(days=1)).isoformat(), 0
+        bare = lambda g: not g.keys() & {"here", "plus", "dots", "all", "guest"}  # 只说谁来不了，没有列名单
         for d, g in got.items():
-            if d >= today and at >= book.get(d, {}).get("t", ""):
-                book[d], n = {**g, "t": at, "k": p["url"]}, n + 1
+            had, new = book.get(d), {**g, "t": at, "k": p["url"]}
+            if d < today:
+                continue
+            if had and bare(had if at < had["t"] else g):  # 临时有人来不了：在名单上划掉她，其他人照旧
+                less = [*had.get("gone", ()), *(had if at < had["t"] else g).get("away", ())]
+                new = {**(new if at < had["t"] else had), "gone": list(dict.fromkeys(less)), "t": max(at, had["t"])}
+            elif had and at < had["t"]:
+                continue
+            if new != had:
+                book[d], n = new, n + 1
                 for u, c in finish(g, crew).get("hue", {}).items():
                     self._vote(home, crew, [(m["a"], c, 3) for m in crew if m["u"] == u])
         self._save(f"seat:{home}", {d: g for d, g in sorted(book.items()) if d >= today})
@@ -416,26 +443,28 @@ class Cast:
         """官号自己发的微博。主页锁着的，用搜索找。"""
         if (self.store.meta(f"shut:{home}") or "") < now().isoformat():
             try:
-                return [p for p in wb.timeline(home) if p["uid"] == home and not p.get("via")]
+                return [p for p in wb.timeline(home) if p["uid"] == home and own_words(p)]
             except Locked:
                 self.store.meta(f"shut:{home}", (now() + dt.timedelta(days=3)).isoformat())
                 rest()
-        return [p for p in wb.search(f"{words[0]} {words[1]}") if p["uid"] == home and not p.get("via")]
+        return [p for p in wb.search(f"{words[0]} {words[1]}") if p["uid"] == home and own_words(p)]
 
     def _seat(self, wb, home: str, rest) -> int:
         self.store.meta(f"seat-at:{home}", now().isoformat())
         name = re.sub(r"[!！]", "", self.soon[home]["names"][0])
-        posts = [p for p in self._own(wb, home, [name, "出席成员"], rest) if _PLAN.search(p["text"]) and now() - p["at"] < dt.timedelta(days=9)]
-        n = left = 0
+        posts = [p for p in self._own(wb, home, [name, "出席成员"], rest) if (_OUT if p.get("said") else _PLAN).search((q := own_words(p))["text"]) and now() - q["at"] < dt.timedelta(days=9)]
+        n, left, hers = 0, 0, []
         read = json.loads(self.store.meta(f"read:{home}") or "[]")
         for p in sorted(posts, key=lambda p: p["at"], reverse=True):
-            if p["long"]:
+            if p["long"] and not p.get("said"):
                 if p["id"] in read or left >= 2:
                     continue
                 left += 1
                 rest()
                 p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions")}}
                 read.append(p["id"])
+            hers.append(p)
+        for p in sorted(hers, key=lambda p: own_words(p)["at"]):  # 从早到晚听，后面补充的才对得上前面的名单
             n += self.hear(p)
             self.learn(p)
         self.store.meta(f"read:{home}", json.dumps(read[-12:]))

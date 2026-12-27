@@ -260,6 +260,8 @@ class Store:
         for k in ("lineup", "prices"):
             a[k] = max(a[k], b[k], key=len)
         a["tags"] = list(dict.fromkeys([*(a.get("tags") or []), *(b.get("tags") or [])]))
+        if a.get("out") or b.get("out"):
+            a["out"] = {**(b.get("out") or {}), **(a.get("out") or {})}
         have = {s["url"] for s in a["sources"]}
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
         if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来

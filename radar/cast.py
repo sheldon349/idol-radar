@@ -720,10 +720,29 @@ class Cast:
         find = [u for u in sorted(line, key=lambda u: bool(self.crew(u))) if old(f"crew-at:{u}", 24 * (6 if self.crew(u) else 3))]
         lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and old(f"hue-at:{m['u']}", 24 * 12)]
         face = [f"{u}|{n}" for u in line for n in self._unknown(u) if self._raw(n.lstrip("+@")) or old(f"her-on:{u + '|' if n[0] == '+' and not self.crew(u) else ''}{norm_name(n.lstrip('+@'))}", 24 * 4)]
+        logo = [u for u in [*line, *self.solo] if u.isdigit() and self._faceless(u) and old(f"logo-at:{u}", 24 * 20)]
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
         sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-on:{norm_name(a)}", 24 * 4)]
         song.sort(key=lambda u: not self.solo[u]["near"])
-        return [*(("seat", u) for u in list(dict.fromkeys([*vague, *seat]))[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:1]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("hue", u) for u in lone[:1])]
+        return [*(("seat", u) for u in list(dict.fromkeys([*vague, *seat]))[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:1]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:8]), *(("hue", u) for u in lone[:1])]
+
+    def _faceless(self, home: str) -> bool:
+        """还没认出成员的团，先用官号自己的头像。"""
+        return not self.crew(home) and not (self.her(home) or {}).get("p")
+
+    def _logo(self, wb, home: str, rest) -> int:
+        self.store.meta(f"logo-at:{home}", now().isoformat())
+        return self._badge(home, wb.profile(home))
+
+    def _mark(self, home: str, have) -> str | int:
+        m = self._load(f"logo:{home}")
+        return m["p"] if m and not m.get("no") and have(m["p"]) else 0
+
+    def _badge(self, home: str, u: dict) -> int:
+        if u.get("face") and not is_other(u["name"], f"{u.get('why')} {u.get('bio')}"):
+            self._save(f"logo:{home}", {"p": u["face"], **({"no": 1} if _BAN.search(u.get("bio") or "") else {})})
+            self.store.meta(f"logo-at:{home}", now().isoformat())
+        return 0
 
     def _raw(self, name: str) -> bool:
         """以前照账号名存下来的嘉宾，艺名还没找过。"""
@@ -789,7 +808,7 @@ class Cast:
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:
-        return {"seat": self._seat, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face}[what](wb, x, rest)
+        return {"seat": self._seat, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo}[what](wb, x, rest)
 
     def _own(self, wb, home: str, words: list[str], rest) -> list[dict]:
         """官号自己发的微博。主页锁着的，用搜索找。"""
@@ -925,7 +944,8 @@ class Cast:
             if len(roster(names, users, own=home)) < 5:
                 rest()
                 users += wb.users(f"{w} 成员")
-        me = next((u for u in users if u["uid"] == home), None)
+        if me := next((u for u in users if u["uid"] == home), None):
+            self._badge(home, me)
         if me and self._alone(me, names):
             self.keep(home, [])
             return 0
@@ -1161,6 +1181,9 @@ class Cast:
                     came, link = self.guests(h)
                     more = [[*row(g), g.get("t") or ""] if g["u"] else ["", g["n"], "", "", 0, ""] for g in came]
                     out[h] = {"m": [row(m)], **({"s": {d: {"h": [0], "p": more, "k": link, "sp": 1} for d in self.solo.get(h, {}).get("days", ())}} if more else {})}
+                    out[h]["m"][0][4] = out[h]["m"][0][4] or self._mark(h, have)
+                elif not crew and (p := self._mark(h, have)):
+                    out[h] = {"m": [], "l": p}  # l：官号的头像
                 continue
             days = {}
             for d, g in self._load(f"seat:{h}").items():
@@ -1173,7 +1196,7 @@ class Cast:
                 more = lambda n, own=False: [*row(m), m.get("t") or ""] if (m := ours(n) if own else self.face(n)) else ["", *plain(split(unicodedata.normalize("NFKC", n), sides(*(k for k, v in homes.items() if v == h)))[0]), "", 0, ""]
                 x |= {k: [more(n, k == "p") for n in f[k]] for k in "pg" if f.get(k)}
                 days[d] = x | {k: f[k] for k in "nw" if f.get(k)} | {"k": g["k"]}
-            out[h] = {"m": [row(m) for m in crew], **({"g": 1} if len(crew) < 2 else {}), **({"s": days} if days else {})}  # g：是一个团，只是还没认全
+            out[h] = {"m": [row(m) for m in crew], **({"g": 1, "l": self._mark(h, have)} if len(crew) < 2 else {}), **({"s": days} if days else {})}  # g：是一个团，只是还没认全
         return out
 
     def faces(self) -> list[str]:
@@ -1183,6 +1206,8 @@ class Cast:
             out += [m["p"] for m in self.crew(u) if m.get("p") and not m.get("no")]
             for g in self._load(f"seat:{u}").values():
                 out += [m["p"] for n in [*g.get("guest", ()), *g.get("plus", ())] if (m := self.face(n, u)) and m.get("p") and not m.get("no")]
+            if not self.crew(u) and (m := self._load(f"logo:{u}")) and not m.get("no"):
+                out.append(m["p"])
         for u in self.solo:
-            out += [m["p"] for m in [self.her(u) or {}, *self.guests(u)[0]] if m.get("p") and not m.get("no")]
+            out += [m["p"] for m in [self.her(u) or {} if (self.her(u) or {}).get("p") else self._load(f"logo:{u}"), *self.guests(u)[0]] if m.get("p") and not m.get("no")]
         return list(dict.fromkeys(out))

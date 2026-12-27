@@ -657,7 +657,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
-    names = {n for e in events if "who" not in e for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]}
+    names = {n for e in events if "who" not in e for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest") and not r.get("dj"))]}
     homes, solo = {n: u for n in sorted(names) if (u := engine.homes.of(n))}, {}
     for e in events:
         for n in (r["n"] for t in e.get("tt", []) for r in t["rows"] if r["n"] not in homes and "who" not in e):
@@ -676,7 +676,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
     cast = {**engine.cast.tell(homes, have), **hub.cast(events)}
     for x in cast.values():
-        for m in [*x["m"], *(m for s in x.get("s", {}).values() for m in [*s.get("g", ()), *s.get("p", ())])]:
+        for m in [*([[0, 0, 0, 0, x["l"]]] if x.get("l") else []), *x["m"], *(m for s in x.get("s", {}).values() for m in [*s.get("g", ()), *s.get("p", ())])]:
             if m[4]:
                 (out / "p").mkdir(exist_ok=True)
                 shutil.copy(shelf.face(m[4]), out / "p")

@@ -277,6 +277,19 @@ class Keeping(unittest.TestCase):
         got = self.cast.tell({"乙团Beta": "8"})["8"]
         self.assertEqual(([m[1] for m in got["m"]], got["g"], got["s"][self.day]["h"], [x[1] for x in got["s"][self.day]["p"]]), (["Nero"], 1, [0], ["Zephyr"]))
 
+    def test_the_official_picture_until_the_members_are_found(self):
+        self.cast.soon["8"] = {"names": ["乙团Beta"], "days": [self.day], "near": False, "at": self.day}
+        self.assertIn(("logo", "8"), self.cast.due())
+        wb = mock.Mock()
+        wb.profile.return_value = user(8, "乙团Beta_Official", "乙团Beta女子偶像团体")
+        self.cast.do(wb, "logo", "8")
+        self.assertNotIn(("logo", "8"), self.cast.due())
+        self.assertIn("p8", self.cast.faces())
+        self.assertEqual(self.cast.tell({"乙团Beta": "8"}), {"8": {"m": [], "l": "p8"}})
+        self.assertEqual(self.cast.tell({"乙团Beta": "8"}, lambda p: False), {})
+        self.cast.keep("8", [her(51, "甲"), her(52, "乙")])
+        self.assertEqual((len(self.cast.tell({"乙团Beta": "8"})["8"]["m"]), "p8" in self.cast.faces()), (2, False))
+
     def test_two_kinds_of_pink_and_signs(self):
         crew = [her(1, "不渝", c="红"), her(2, "愛咪", c="粉"), her(3, "小乱", c="粉"), her(4, "噜噜", c="水")]
         self.assertEqual({k: v for k, v in finish({"dots": ["❤", "🩷", "💝"]}, crew, {"1", "2", "4"}).items()}, {"h": ["1", "2", "3"]})

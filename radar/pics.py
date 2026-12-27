@@ -134,6 +134,28 @@ _PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七
 _ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
 
 
+_PACK = re.compile(r"(?:礼包|福利|权益|票档|特典|周边)(?:一览|明细|内容|对照|说明|详情|清单)|(?:一览|明细).{0,4}(?:礼包|福利|权益)|票[种档](?:福利|权益|说明)")  # 买票送什么的那张，不是海报
+_FARE = re.compile(r"\W*((?:预售|现场|普通|优先|早鸟|单人|双人|双日|单日|学生|超级|尊享)?(?:[SV]*VIP|票|普票|套票|应援票)(?:票)?)\W*", re.I)
+
+
+def fares(ev: dict, store) -> list[dict]:
+    """帖子里没写票价，图上写了的：「普票 VIP SVIP」一排，下面「¥68 ¥148 ¥209」一排，一样多就按顺序对上。"""
+    for p in of(ev):
+        n = notes(store, p)
+        if not (w := words(n)) or not (fit := proof(ev, n)) or fit[0]:
+            continue
+        kinds = [(m[1], "") if (m := _FARE.fullmatch(x)) else ("", int(m[1])) if (m := re.match(r"\W*[¥￥]\s*(\d{2,4})(?!\d|\.\d|\s*/)", x)) else ("", "") for x in w]
+        for i in range(len(w)):
+            k = next((k for k, x in enumerate(kinds[i:]) if not x[0]), len(w) - i)
+            if k < 2 or i and kinds[i - 1][0]:
+                continue
+            j = next((j for j in range(i + k, min(i + k + 3, len(w))) if kinds[j][1]), None)
+            cost = [y for _, y in kinds[j:j + k]] if j else []
+            if len(cost) == k == len({t for t, _ in kinds[i:i + k]}) and all(cost) and not (kinds[j + k:] and kinds[j + k][1]) and cost == sorted(cost) and (rank := [2 * ("S" in t.upper()) + ("VIP" in t.upper()) for t, _ in kinds[i:i + k]]) == sorted(rank):
+                return [{"name": t, "price": y} for (t, _), y in zip(kinds[i:i + k], cost)]
+    return []
+
+
 def _named(title: str, hosts: list[str], text: str) -> bool:
     """图上写没写这一场的名字。「Live」「生诞祭」「上海」这些谁都写的不算，发帖人自己的名字也不算。"""
     for h in hosts:
@@ -168,6 +190,7 @@ def proof(ev: dict, n: dict) -> tuple | None:
     if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
         return None
     sheet = any(not t.get("grid") for t in ts) if (ts := tables(n)) else len(re.findall(r"特典(?!券)|[平终]特(?!典)", "".join(lines))) >= 4  # 各团特典几点、在哪的那张，也不是海报
+    sheet = sheet or bool(_PACK.search("".join(lines)))
     return wrong, aside, sheet, n["size"][0] > n["size"][1], not (named or many)
 
 
@@ -292,6 +315,26 @@ def _as_said(rows: list[dict], s: dict, out: list[dict], at: dict, host: set) ->
     perks = {r["n"]: r for t in same for r in t["rows"]}
     rows = [{**{k: v for k, v in perks.get(r["n"], {}).items() if k in ("pa", "pb", "p")}, **r} for r in rows]
     return [{"pic": same[0]["pic"] if same else None, "rows": rows, "said": 1}, *(t for t in out if t not in same)]
+
+
+_DECK = re.compile(r"\W*DJ\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", re.I)
+_STAGE = re.compile(r"\W*(?:IDOL|LIVE|BAND|地偶|偶像|乐队)\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", re.I)
+
+
+def decks(tt: list[dict], store) -> set[str]:
+    """时间表上「DJ PART」下面的，是 DJ：标出来，不当成同名的偶像。返回都有谁。"""
+    who = set()
+    for t in tt:
+        on, at = False, set()
+        for _, text, *_ in sorted((notes(store, t["pic"]) or {}).get("rows") or (), key=lambda r: r[0][1]) if t["pic"] else ():
+            on = bool(_DECK.fullmatch(text)) or on and not _STAGE.fullmatch(text)
+            if on and (m := re.search(r"(\d{1,2})\s*[:：.]\s*(\d{2})", text)):
+                at.add(int(m[1]) * 60 + int(m[2]))
+        for r in t["rows"]:
+            if r["a"] % 1440 in at and not r.get("rest"):
+                r["dj"] = 1
+                who.add(r["n"])
+    return who - {r["n"] for t in tt for r in t["rows"] if not r.get("dj")}
 
 
 def halls(ev: dict, tt: list[dict], store) -> None:
@@ -581,7 +624,11 @@ class Pics:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
+        if not e.get("prices") and "免费" not in (e.get("tags") or ()) and (cost := fares(e, self.store)):
+            more["prices"] = cost
         halls(e, tt, self.store)
+        if dj := decks(tt, self.store):
+            more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         tint = hues(self.store, c)[1] if c else []
         return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}
 

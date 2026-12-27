@@ -316,6 +316,25 @@ class Shelf(unittest.TestCase):
     def test_odd_picture_names_are_ignored(self):
         self.assertEqual(pics.of(event(sources=[{"kind": "主催", "pics": ["../../etc/passwd", "a b", self.a]}])), [self.a])
 
+    def test_a_gift_list_is_not_the_poster(self):
+        """礼包清单上也写着日子和名字：封面用主海报，票价照它写的补上。"""
+        ev = {**self.events[0], "title": "摇滚是一种态度", "prices": [], "tags": []}
+        self.says(self.a, "Rock Is An", "12.26 16:00")
+        gifts = ["礼包一览", "摇滚是一种态度", "普票", "VIP", "SVIP", "福利明细", "¥68·40人", "¥148·40人", "¥209·30人", "12.26 16:00", "特调券¥49.9/张"]
+        self.says(self.b, *gifts)
+        self.assertEqual(pics.cover(ev, self.store), self.a)
+        self.assertEqual([(x["name"], x["price"]) for x in pics.fares(ev, self.store)], [("普票", 68), ("VIP", 148), ("SVIP", 209)])
+        for bad in (["SVIP", "VIP"] + ["¥380", "¥580"], ["VIP", "SVIP", "¥380"], ["普票", "¥68"]):  # 名字和价钱对不上的不猜
+            self.says(self.b, "摇滚是一种态度", "12.26 16:00", *bad)
+            self.assertEqual(pics.fares(ev, self.store), [], bad)
+
+    def test_the_dj_part(self):
+        """「DJ PART」下面的是 DJ，不当成同名的偶像。"""
+        rows = [cell(300, 100, "IDOL PART"), cell(100, 200, "14:00-14:20"), cell(400, 200, A), cell(300, 300, "DJ PART"), cell(100, 400, "16:30-17:00"), cell(400, 400, B), cell(300, 500, "LIVE PART"), cell(100, 600, "18:00-18:20"), cell(400, 600, C)]
+        self.store.meta(f"pic:{self.a}", json.dumps({"v": pics.READER, "rows": rows, "size": [900, 1200], "dates": []}))
+        t = [{"pic": self.a, "rows": [{"a": 840, "b": 860, "n": A}, {"a": 990, "b": 1020, "n": B}, {"a": 1080, "b": 1100, "n": C}]}]
+        self.assertEqual((pics.decks(t, self.store), [r.get("dj") for r in t[0]["rows"]]), ({B}, [None, 1, None]))
+
     def test_covers_are_fetched_once(self):
         self.says(self.a, "2026.12.26")
         self.assertEqual((self.shelf.covers(), self.shelf.covers()), (1, 0))

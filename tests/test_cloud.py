@@ -262,6 +262,8 @@ class Cloud(unittest.TestCase):
         a, b = ((self.dir / f"w{own}/sw.js").read_text("utf-8") for own in (False, True))
         self.assertTrue("repo='someone/idol-radar'" in a and "%" + "REPO%" not in a + b and "%" + "OWN%" not in a + b)
         self.assertIn("' data-own data-say data-ver='", b)
+        icons = [i["src"] for i in json.loads((self.dir / "wTrue/manifest.webmanifest").read_text("utf-8"))["icons"]]  # 添加到主屏幕要用的图标都在
+        self.assertTrue(len(icons) > 3 and all((self.dir / "wTrue" / i).exists() for i in icons))
 
     def test_test_push(self):
         sent = []

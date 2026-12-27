@@ -15,7 +15,7 @@ from .store import now
 
 WEB = Path(__file__).parent / "web"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"),
-          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/icon-180.png": ("icon-180.png", "image/png"), "/kuaile.woff2": ("kuaile.woff2", "font/woff2")}
+          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), **{f"/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in ("180", "192", "512", "mask")}, "/kuaile.woff2": ("kuaile.woff2", "font/woff2")}
 LOGIN = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>地偶雷达</title>
 <form style="font:17px system-ui;max-width:20rem;margin:30vh auto;padding:0 1rem;display:grid;gap:.75rem">
 <label for=k>访问口令</label><input id=k name=key type=password style="font:inherit;padding:.6rem">

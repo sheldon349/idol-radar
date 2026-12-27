@@ -641,7 +641,7 @@ class Places:
 def shell(out: Path, repo: str, own: bool = False, say: bool = False) -> str:
     """网页本身，不含数据。own：放在自己的域名上给大家用的那一份；say：能在网页里直接提交反馈。"""
     out.mkdir(parents=True, exist_ok=True)
-    for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
+    for f in ("icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "icon-mask.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
         shutil.copy(WEB / f, out / f)
     extra = (" data-own" if own else "") + (" data-say" if own and say else "")
     (out / "sw.js").write_text((WEB / "sw.js").read_text("utf-8").replace("%REPO%", repo).replace("%OWN%", extra), "utf-8")

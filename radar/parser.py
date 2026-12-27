@@ -246,8 +246,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     if both and (int(both[3]) * 60 + int(both[4]) - int(both[1]) * 60 - int(both[2])) % 1440 <= 180:  # 「开场/开演 13:30-20:00」是起止
         return _hm(both[1], both[2]), _hm(both[3], both[4])
     o = re.search(r"(?:\bop(?:en)?|开场|入场|进场|检票)(?:时间|\s*time)?\s*[:|]?\s*" + _TIME, text, re.I)
-    s = re.search(r"(?:\bst(?:art)?|开演|开始|演出时间)(?:时间|\s*time)?\s*[:|]?\s*" + _TIME, text, re.I)
-    if s and not whole and "演出时间" in s[0] and (end := re.match(r"\s*[-~–—]+\s*" + _TIME, text[s.end():])) \
+    s = re.search(r"(?:\bst(?:art)?|开演|开始|演出时[间段])(?:时间|\s*time)?\s*[:|]?\s*" + _TIME, text, re.I)
+    if s and not whole and "演出时" in s[0] and (end := re.match(r"\s*[-~–—]+\s*" + _TIME, text[s.end():])) \
             and 0 < (int(end[1]) - int(s[1])) * 60 + int(end[2]) - int(s[2]) <= 45:
         s = None  # 「演出时间:15:30-15:50」是团体自己上台的二十分钟，不是整场的开演时间。whole：主催写的，就是整场
     if not s and o and re.match(r"入场|进场|检票", o[0]):  # 「进场 15:30 开场 16:00」，这里的开场就是开演

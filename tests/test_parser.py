@@ -82,7 +82,8 @@ class RealPost(unittest.TestCase):
 
     def test_time_before_label(self):
         for text, want in (("18:30开场 19:00开演", ("18:30", "19:00")), ("12:30 OPEN / 13:00 START", ("12:30", "13:00")), ("Open Time11:30\nStart Time12:00", ("11:30", "12:00")),
-                           ("10:35(入场) / 10:45(开场)", ("10:35", "10:45")), ("演出时间:16:10-16:30", (None, None))):
+                           ("10:35(入场) / 10:45(开场)", ("10:35", "10:45")), ("演出时间:16:10-16:30", (None, None)),
+                           ("入场时间:12:15—12:30\n演出时段:12:30—15:10", ("12:15", "12:30"))):
             self.assertEqual(find_times(text), want, text)
 
     def test_two_days_in_one_line(self):

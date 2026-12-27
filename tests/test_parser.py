@@ -671,6 +671,34 @@ class Details(unittest.TestCase):
                            "演出地址:麓湖水上剧场\nLive时间:\n12.26 15:45-16:00\n12.27 16:15-16:30\n特典时间:平特17:00 + 终特\n服装:\n12.26 黑哥特\n12.27 公式服3.0", dt.datetime(2026, 12, 26, 4, 31))
         self.assertEqual([(e["date"], e["title"]) for e in found if e["date"] > "2026-12-25"], [("2026-12-26", "糖分补充企划VOL.36&37成都特别场"), ("2026-12-27", "糖分补充企划VOL.36&37成都特别场")])
 
+    def test_headings_of_ones_own(self):
+        """「狂欢时间」「狂欢地点」「课程参与」：小标题各家不一样，日子写成 1227。"""
+        teams = " ".join("@" + n for n in ("暗夜MainSO", "雪雾SchneeHaze公式", "Glitch-Reset_偶像团体", "Party2x", "E_A人間計画"))
+        text = (f"#星焰家族小偶像#\n当灯光亮起的时候,\n我们又见面了。\n\n“摇滚,是一种态度”联合off会\n\n🎸狂欢时间🎸\n🥁1227 16:00(svip/vip优先入场)\n\n🤘🏻狂欢地点🤘🏻\n🍺光华路世纪财富中心 晓酌🍺\n\n"
+                f"课程参与\n{teams}\n\n纪元第一课课程 16:00-18:40\n指名合影 18:40-19:00\n后特时间:19:10-21:10")
+        e, = parse_post(text, dt.datetime(2026, 12, 21, 18, 38), keep_schedule=True)
+        self.assertEqual([e["title"], e["date"], e["start"], e["end"], e.get("perk"), e["venue"]], ["“摇滚,是一种态度”联合off会", "2026-12-27", "16:00", "18:40", "21:10", "光华路世纪财富中心 晓酌"])
+        self.assertEqual(len(e["lineup"]), 5)
+
+    def test_days_written_in_other_ways(self):
+        for s in ("1227 16:00", "20261227(周日)", "📅20261227", "261227 16:00", "12-27 16:00", "12·27 16:00", "Dec.27 16:00", "27th Dec 16:00", "1️⃣2️⃣.2️⃣7️⃣"):
+            with self.subTest(s):
+                self.assertEqual([d.isoformat() for _, d in find_event_dates(normalize(f"某某冬日祭\n{s}\n地点:某某空间"), dt.date(2026, 12, 20))][:1], ["2026-12-27"])
+        for s in ("20261224 舞台部分", "电话 1227 1600", "¥1227"):
+            with self.subTest(s):
+                self.assertEqual(find_event_dates(normalize(s), dt.date(2026, 12, 20)), [])
+
+    def test_when_the_show_and_the_photos_end(self):
+        head = "【冬日派对】\n12.27\n📍某某空间\n"
+        for body, want in {
+            "18:00-19:00 偶像演出\n19:00-21:00 特典会\n19:00-21:00 随机宅舞": ("19:00", "21:00"),
+            "演出时间:14:00-17:20\n特典时间:17:30-19:00": ("17:20", "19:00"),
+            "OPEN 13:30 START 14:00": (None, None),
+        }.items():
+            with self.subTest(body):
+                e, = parse_post(head + body, dt.datetime(2026, 12, 20), keep_schedule=True)
+                self.assertEqual((e["end"], e.get("perk")), want)
+
 
 if __name__ == "__main__":
     unittest.main()

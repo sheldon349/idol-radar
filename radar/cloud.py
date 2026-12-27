@@ -28,7 +28,7 @@ from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop
 from .pics import Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
-from .tt import _SOLO, match, playing, tonight, whose
+from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
 log = logging.getLogger("radar")
 KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn")  # 每次都是新机器，这些要接着用
@@ -376,7 +376,7 @@ class CloudEngine(Engine):
         ok, hit = super().wants(ev)
         cities = self.cfg["push"]["cities"]
         if ok and not hit and cities and not ev.get("city"):
-            ok = any(self.home.get(norm_name(s["author"])) in cities for s in ev["sources"])
+            ok = any(c in cities for c in self.towns(ev))
         return ok, hit
 
     def _unsure(self, ev: dict | None) -> bool:
@@ -625,13 +625,14 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
 
     def home(e: dict) -> str | None:
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
-        at = [c for s in e["sources"] if (c := engine.home.get(norm_name(s["author"])))]
-        return None if e.get("city") or not at else next((c for c in at if c in cities), at[0])
+        at = [] if e.get("city") else engine.towns(e)
+        return None if not at else next((c for c in at if c in cities), at[0])
     rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
     where = Places(engine.store)
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
+    lengths(engine.store, events)
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
@@ -667,6 +668,22 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
         (out / "city.ics").write_bytes(ics([e for e in events if (e.get("city") or e["home"]) in cities]).encode())
     return ver, at
+
+
+def lengths(store: Store, events: list[dict]) -> None:
+    """时间表上演到几点，记下来当以后的参考；没写几点散场的，按同一家以往演多久来估。"""
+    mins, past = lambda t: int(t[:2]) * 60 + int(t[3:5]), []
+    begin = lambda e: mins(t) if (t := e.get("start") or e.get("open")) else None
+    ran = {e["id"]: e["last"] - a for e in events if e.get("last") and len(e.get("tt") or ()) == 1 and (a := begin(e)) is not None and e["last"] > a}
+    for e in store.events(""):
+        if (new := ran.get(e["id"], e.get("ran"))) != e.get("ran"):
+            store.patch(e["id"], ran=new)
+        a = begin(e)
+        if long := new or (mins(e["end"]) - a) % 1440 if a is not None and (new or e.get("end")) else 0:
+            past.append((e["id"], hosts(e), len(tonight(e)), long))
+    for e in events:
+        if not e.get("last") and not e.get("end") and (z := guess(e, [p[1:] for p in past if p[0] != e["id"]])):
+            e["est"] = z
 
 
 def without(e: dict) -> dict:
@@ -715,6 +732,7 @@ def main() -> None:
     near = read_cities(cities_txt)  # Secrets 里的城市不用来排顺序，存档会露出来
     here = {norm_name(s["author"]) for e in store.events() if e.get("city") in near for s in e["sources"] if s["kind"] in ("主催", "团体")}
     engine.near = near
+    engine.more = [tuple(x) for x in map(str.split, Path(__file__).with_name("more.txt").read_text("utf-8").splitlines()) if len(x) == 2]
     engine.prefer = {u for u, c in engine.uid_city.items() if c in near} | {a["uid"] for a in cfg["weibo"]["accounts"] if a.get("uid") and norm_name(a["name"]) in here}
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

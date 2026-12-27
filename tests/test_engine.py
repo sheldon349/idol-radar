@@ -155,6 +155,8 @@ class Pipeline(unittest.TestCase):
         self.assertEqual((x["ticket_url"], x["shop"], [m[0] for m in x["sources"][0]["more"]]), (card, "微博购", ["q1"]))
         self.assertEqual([(t.split("｜")[0], u) for t, _, u, _ in e.sent], [("购票链接", "https://shop.sc.weibo.com/h5/goods/index?iid=110040168282250003911224")])
         self.assertEqual(e.to_visit(), [])  # 刚看过
+        e.more = [("https://weibo.com/1/HOST", "主催"), ("https://weibo.com/2/MORE", "主催")]
+        self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/2/MORE"])  # 点名要看的，看一次
         wb.comments.side_effect = sources.Blocked("HTTP 432")
         with mock.patch("radar.engine.time.sleep"), self.assertLogs("radar"):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
@@ -239,7 +241,8 @@ class Pipeline(unittest.TestCase):
     def test_calendar_length(self):
         from radar.server import lasts
         for e, n in (({"start": "14:00", "end": "17:20", "lineup": []}, 200), ({"start": "14:00", "lineup": []}, 180), ({"open": "19:30", "lineup": ["a"]}, 120),
-                     ({"start": "11:00", "lineup": list("abcdefghij")}, 200), ({"start": "22:00", "end": "24:30", "lineup": []}, 150)):
+                     ({"start": "11:00", "lineup": list("abcdefghij")}, 200), ({"start": "22:00", "end": "24:30", "lineup": []}, 150),
+                     ({"start": "14:00", "lineup": ["a"], "est": 1010}, 170)):
             self.assertEqual(lasts(e), n)
 
     def test_evening_show_of_ones_own_after_the_afternoon_fes(self):

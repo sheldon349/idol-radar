@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import statistics
 import unicodedata
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -407,6 +408,31 @@ def tonight(e: dict) -> list[str]:
             pair = re.search(rf"{re.escape(me)}\s*[&×xX]\s*([^\s&×]{{2,20}})|([^\s&×]{{2,20}})\s*[&×xX]\s*{re.escape(me)}", title, re.I) if re.search(r"(?i)(?<![a-z\d])(?:two|2)\s*-?\s*man(?![a-z])|双人", title) else None
             return [me, *([clean_group(pair[1] or pair[2])] if pair else [])]
     return []
+
+
+def hosts(e: dict) -> set[str]:
+    """这一场是谁办的：主催；没有主催的，就是发帖的团自己。"""
+    kinds = {k: {norm_name(s["author"]) for s in e["sources"] if s["kind"] == k} for k in ("主催", "团体")}
+    return kinds["主催"] or kinds["团体"]
+
+
+def guess(e: dict, past: list[tuple[set, int, int]]) -> int | None:
+    """没写几点散场的，估到当天第几分钟：先听票务页的，再看同一家以往平均一组多久，都没有就一组算 21 分钟。
+    past 是以往知道演了多久的：(谁办的, 几组, 多少分钟)。"""
+    if not (t := e.get("start") or e.get("open")):
+        return None
+    a, n, who = int(t[:2]) * 60 + int(t[3:5]), len(e["lineup"]), hosts(e)
+    if (e.get("fin") or 0) > a + 30:
+        return max(e["fin"], a + n * 19 if n > 4 else 0)  # 二十几组只留了六小时的，演不完
+    mine = [(k, m) for h, k, m in past if h & who]
+    each, solo = [m / k for k, m in mine if k > 2], n <= 2 and (_OWN.search(e["title"]) or not any(s["kind"] == "主催" for s in e["sources"])) and not _MANY.search(e["title"])
+    whole = [m for k, m in mine if k <= 2 or not solo]
+    if n > 2:
+        z = n * min(32, max(17, statistics.median(each))) if len(each) > 1 else max(120, n * 21)
+    else:
+        z = statistics.median(whole) if len(whole) > 1 else 120 if solo or a >= 18 * 60 else 180
+    step = 10 if len(each if n > 2 else whole) > 1 else 30
+    return min(int((a + z) / step + 0.5) * step, max(1440, a + 60))
 
 
 def playing(e: dict) -> list[str]:

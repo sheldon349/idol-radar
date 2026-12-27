@@ -1,6 +1,7 @@
 """海报和时间表：图片取回来存一份，图上的字读一次就记住。"""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -21,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, norm_name, split_names
+from .parser import CITIES, find_end, find_perk, norm_name, split_names
 from .store import now
 from .pool import gap, key as plain_key
 from .tt import _SOLO, fit, match, moves, patch, read_tables, spelled, told, whose
@@ -80,10 +81,25 @@ _SOLID = re.compile(r"(?<!\d)20\d\d[/7]?(1[0-2]|0[1-9])[/17]? ?(3[01]|[12]\d|0[1
 _WORD = re.compile(r"\b(%s)[a-z]{0,6}[. ]{0,2}(3[01]|[12]\d|0?[1-9])(?![\d:])|(?<!\d)(3[01]|[12]\d|0?[1-9])(?:st|nd|rd|th)?[. ]{0,2}(%s)" % (("|".join(_MON),) * 2), re.I)
 
 
+_BLUR = re.compile(r"(?<![\d.])(1[0-2]|0?[1-9])([./])([0-3])([A-Z?])(?=\W{0,2}(mon|tue|wed|thu|fri|sat|sun))", re.I)
+
+
+def _unblur(m: re.Match) -> str:
+    """花体字的「12.27(SUN)」读成了「12.2H(SUN)」：后面写着星期几，按星期几补回来。隔七天的两个都对得上，看字母更像哪个。"""
+    fit, today = [], now().date()
+    for n in range(10):
+        with contextlib.suppress(ValueError):
+            day = min((dt.date(y, int(m[1]), int(m[3] + str(n))) for y in (today.year - 1, today.year, today.year + 1)), key=lambda d: abs(d - today))
+            if "mon tue wed thu fri sat sun".split()[day.weekday()] == m[5].lower():
+                fit.append(n)
+    return f"{m[1]}{m[2]}{m[3]}{fit[0] if len(fit) == 1 or m[4].upper() in 'ODQCUILJZ' else fit[-1]}" if fit else m[0]
+
+
 def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
     out = set()
     for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
+        s = _BLUR.sub(_unblur, s)
         for m in _DAY.finditer(s):
             a, b = int(m[1]), int(m[2])
             if b < 10 and re.match(r"[A-Z](?![A-Za-z])", s[m.end():]):
@@ -115,7 +131,7 @@ def tables(n: dict | None) -> list[dict]:
 
 _PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七八九十]+[回场届弹周]年?|周年|生日|生诞祭?|诞生|圣诞|跨年|新年|特别|专场|演出|公演|活动|纪念|偶像|地下|拼盘|主催|待公布|名字|"
                     r"anniversary|birthday|festival|special|oneman|one man|idol|live|mini|party|stage|vol|fes|in" % "|".join(CITIES), re.I)
-_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选")
+_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
 
 
 def _named(title: str, hosts: list[str], text: str) -> bool:
@@ -135,6 +151,9 @@ def _named(title: str, hosts: list[str], text: str) -> bool:
     return total > 0 and got >= 0.4 * total
 
 
+_SPANS = re.compile(r"\d{1,2}:[0-5]\d ?[-~–—] ?\d{1,2}:[0-5]\d")
+
+
 def proof(ev: dict, n: dict) -> tuple | None:
     """图上找得到这一场的日子、名字或者阵容，才算是这一场的图：越小越合适；找不到是 None。"""
     _, m, d = map(int, ev["date"].split("-"))
@@ -148,7 +167,8 @@ def proof(ev: dict, n: dict) -> tuple | None:
     there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
     if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
         return None
-    return wrong, aside, any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], not (named or many)
+    sheet = any(not t.get("grid") for t in ts) if (ts := tables(n)) else len(re.findall(r"特典(?!券)|[平终]特(?!典)", "".join(lines))) >= 4  # 各团特典几点、在哪的那张，也不是海报
+    return wrong, aside, sheet, n["size"][0] > n["size"][1], not (named or many)
 
 
 _OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
@@ -190,6 +210,26 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
     starts = {a for _, a in got}
     opens = {o for o, _ in got if o}
     return (opens.pop() if len(opens) == 1 else None, starts.pop()) if len(starts) == 1 else (None, None)
+
+
+def closes(ev: dict, store) -> tuple[str | None, str | None]:
+    """帖子里没写几点散场，海报上写了的：(散场, 特典会到几点)。图上只有这一天才用。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    ends, perks, start = set(), set(), ev.get("start") or ev.get("open")
+    for p in of(ev) if start else ():
+        n = notes(store, p)
+        if not (w := words(n)) or not (fit := proof(ev, n)) or fit[1] or fit[2] or find_days(w) != {(m, d)}:
+            continue
+        lines = [re.sub(r"[@@].*", "", unicodedata.normalize("NFKC", x)) for x in w]
+        lines = [f"{lines[i - 1]} {x}" if i and _SPANS.fullmatch(x.strip()) and not _SPANS.search(lines[i - 1]) else x for i, x in enumerate(lines)]  # 「终演后特典」「16:00-18:00」分成了两行
+        lines = [re.sub(r"^\D*(?:20\d\d\W)?1?\d[月./-][0-3]?\d日?(?=\d\d:)", "", x) for x in lines]  # 「2027年1月1日18:00~21:30」
+        text = "\n".join(lines)
+        if e := find_end(text, start, len(ev["lineup"]) <= 3):
+            ends.add(e)
+        if k := find_perk(text, start, e):
+            perks.add(k)
+    late = lambda t: (int(t[:2]) * 60 + int(t[3:]) - int(start[:2]) * 60 - int(start[3:])) % 1440
+    return min(ends, key=late, default=None), max(perks, key=late, default=None)  # 有的图写「14:40~18:00」，把特典也算在里面了
 
 
 def cover(ev: dict, store) -> str | None:
@@ -535,6 +575,8 @@ class Pics:
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
         if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if told(n, groups) and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
+        if not acts and not e.get("end"):
+            more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
         halls(e, tt, self.store)
         tint = hues(self.store, c)[1] if c else []
         return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}

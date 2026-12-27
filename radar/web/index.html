@@ -292,7 +292,7 @@ const hallOf=(t,i)=>t.hall||`舞台 ${i+1}`,inHall=e=>e.tt.find((t,i)=>hallOf(t,
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 function detail(e){
   const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,app}=buyOf(e),post=postOf(e),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
-  const perk=e.tt&&Math.max(0,...e.tt.flatMap(t=>t.rows.map(r=>r.pb||0))),place=String(spot(e)||'').startsWith(e.city)?spot(e):[e.city,spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
+  const perk=Math.max(0,...(e.tt||[]).flatMap(t=>t.rows.map(r=>r.pb||0)),s&&e.perk?mins(e.perk)+(mins(e.perk)<s[0]?1440:0):0),place=String(spot(e)||'').startsWith(e.city)?spot(e):[e.city,spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
   const steps=[['官宣',!only(e)],free?['免费',true]:['开票',onSale(e)],['演出',T(`${e.date}T${e.start||e.open||'23:59'}:00`)<=nowMs()]],on=e.tt&&(tab==='tt'||!e.lineup.length);
   const name=(n,off)=>{const u=(S.homes||{})[n];return u&&!off&&castOf(e,n)?`<button class="to ${is(n)}" data-cast="${e.id}" data-n="${esc(n)}" aria-label="${esc(n)}，查看成员">${esc(n)}</button>`:u?`<a class="${is(n)}" href="${phone?'https://m.weibo.cn/u/':'https://weibo.com/u/'}${esc(u)}" target="_blank" rel="noreferrer" aria-label="${esc(n)}，打开微博主页">${esc(n)}</a>`:`<span class="${is(n)}">${esc(n)}</span>`};
   const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':r.off?'class="gone"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}${(e.tt_was||{})[r.n]>=0?`<s aria-label="原定">${hm(e.tt_was[r.n])}</s>`:''}</time><b>${name(r.n,r.off)}<em>${r.off?'取消出演':'正在演出'}</em>${r.pa||r.p?`<small>${[r.pa&&`特典 ${hm(r.pa)}–${hm(r.pb)}`,r.p].filter(Boolean).map(esc).join('，')}</small>`:''}</b></li>`).join('')}</ol>`;
@@ -305,7 +305,7 @@ function detail(e){
   const old=(k,f=x=>x)=>(e.old||{})[k]?`<s aria-label="原定">${esc(f(e.old[k]))}</s>`:'',dm=d=>`${+d.slice(5,7)}月${+d.slice(8,10)}日`,trim=x=>x.replace(/^0/,'');
   return `<div class="${e.status==='cancelled'?'off':''}">${pic?`<button class="hero2" style="--p:url(p/${e.pic}.jpg)" data-zoom="${pic}" aria-label="放大海报"><img src="${pic}" alt=""></button>`:''}
   <div class="hd"><h3><button data-copy="${esc(full(e))}" data-m="已复制演出名" aria-label="${esc(full(e))}，点按复制">${tags(e)}${esc(full(e))}</button></h3>${star(e)}</div>
-  <ul class="fact">${fact('clock',s?`${(e.old||{}).date?`<span>${old('date',dm)}<b>${dm(e.date)}</b></span>`:''}${e.open&&e.start&&e.open!==e.start?`<span>入场 ${old('open',trim)}${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} ${old(e.start?'start':'open',trim)}<b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'预计 '}${till(s[1])} 散场</span>`}${perk>s[1]?`<span>特典至${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
+  <ul class="fact">${fact('clock',s?`${(e.old||{}).date?`<span>${old('date',dm)}<b>${dm(e.date)}</b></span>`:''}${e.open&&e.start&&e.open!==e.start?`<span>入场 ${old('open',trim)}${esc(e.open)}</span>`:''}<span>${e.start?'开演':'入场'} ${old(e.start?'start':'open',trim)}<b>${hm(s[0])}</b></span>${e.status==='cancelled'?'':`<span>${s[2]?'':'预计 '}${till(s[1])}${s[2]||e.fin?' ':' 前后'}${perk>s[1]?'终演':'散场'}</span>`}${perk>s[1]?`<span>特典会至${perk>1440?'':' '}${till(perk)}</span>`:''}`:'')}
   ${fact('pin',place?`<div class="pl"><span>${old('venue')}${esc(place)}</span>${e.venue?maps(e):''}</div>`:'')}
   ${fact('cash',(free&&e.prices.length?'<span>免费入场</span>':'')+e.prices.map(p=>`<span>${esc(p.name)} ${esc(p.price)}</span>`).join('')+(e.sale_at&&!onSale(e)?`<span>${old('sale_at',onDay)}<b>${onDay(e.sale_at)} 开票（北京时间）</b></span>`:'')+(!sid&&e.ticket_hint?`<span>${esc(e.ticket_hint)}</span>`:''))}</ul>
   ${post||sell||e.tt?`<p class="ss">${sell}${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="微博原文，来自${esc(post.author)}">微博原文</a>`:''}${e.tt&&e.status!=='cancelled'?`<button data-chart="${e.id}">生成时间表</button>`:''}</p>`:''}
@@ -322,7 +322,7 @@ const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3),townOf=e=>e.city||e.home;
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
 function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.end?mins(e.end):0;if(e.last>a)return [a,e.last,1];if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
-  let z=e.fin>a+30?e.fin:Math.min(Math.round((a+(n>4?Math.max(120,n*20):a<1080?180:120))/30)*30,Math.max(1440,a+60));
+  let z=e.est>a+30?e.est:e.fin>a+30?e.fin:Math.min(Math.round((a+(n>4?Math.max(120,n*20):a<1080?180:120))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}
 const hm=x=>`${(x/60|0)%24}:${String(x%60).padStart(2,'0')}`,till=x=>(x>1440?'次日 ':'')+hm(x);

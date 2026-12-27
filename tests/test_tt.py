@@ -234,6 +234,20 @@ class Shelf(unittest.TestCase):
                 self.says(self.a, *lines)
                 self.assertEqual(pics.cover(ev, self.store), self.a if good else None)
 
+    def test_the_photo_schedule_comes_after_the_poster(self):
+        """特典时间表上特典写了一遍又一遍，主海报上只提一两次。"""
+        self.says(self.a, "12.2H(SUN)", "2F 特典时间", "平特 13:20", "终特 18:40", "3F 特典时间", "特典 19:20")
+        self.says(self.b, "2026.12.26", "特典会")
+        self.assertEqual(pics.cover(self.events[0], self.store), self.b)
+
+    def test_how_long_a_show_runs(self):
+        from radar.tt import guess, hosts
+        show = lambda n, **k: {"title": "x", "start": "14:00", "lineup": [f"团{i}" for i in range(n)], "sources": [{"kind": "主催", "author": "甲", "url": "u"}], **k}
+        a, b = show(10), show(5)
+        self.assertEqual(guess(a, [(hosts(a), 10, 260), (hosts(a), 10, 260)]), 14 * 60 + 260)  # 同一家以往演多久
+        self.assertLess(guess(b, []), guess(a, []))
+        self.assertEqual(guess({**b, "fin": 17 * 60 + 30}, []), 17 * 60 + 30)  # 购票页写了
+
     def test_the_seating_plan_comes_after_the_poster(self):
         self.says(self.a, "2026.12.26", "场地分区", "安静观演区")
         self.says(self.b, "2026.12.26")

@@ -127,7 +127,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 20  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 21  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -175,6 +175,7 @@ class Engine:
         self.peeked: dict[str, float] = {}  # uid → 上次用小号看它主页的时间；rest → 小号歇到什么时候
         self.round_no = 0
         self.relook = RELOOK
+        self.more: list[tuple[str, str]] = []  # 单独补看的原帖：(网址, 谁发的)
         self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
         self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
         self.idle = False                   # 搜索歇着，这个账号这次没去看
@@ -436,7 +437,7 @@ class Engine:
                 away.append((s, theirs))
         if away:
             left = [s for s in ev["sources"] if s["url"] not in {x["url"] for x, _ in away}]
-            self.store.patch(ev["id"], sources=left, **{k: mine[0][k] for k in ("day", "open", "start", "end", "venue", "prices", "lineup")})
+            self.store.patch(ev["id"], sources=left, **{k: mine[0].get(k) for k in ("day", "open", "start", "end", "perk", "venue", "prices", "lineup")})
             for s, theirs in away:
                 for e in theirs:
                     self.store.upsert({**e, "pv": PARSER}, s)
@@ -480,6 +481,8 @@ class Engine:
                 took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的
             if e["end"]:
                 took["end"] = e["end"]
+            if e.get("perk") and src["kind"] in ("主催", "团体"):
+                took["perk"] = e["perk"]
             if e["venue"] and finer(ev.get("venue") or "", e["venue"]):
                 took["venue"] = e["venue"]
             if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x in e["prices"] or not re.search(rf"(?<!\d){x['price']}\s*积分", p["text"])]) != ev["prices"]:
@@ -582,7 +585,7 @@ class Engine:
 
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
-        t, out = now(), {}
+        t, out = now(), {u: ((False, -1e9), u, k) for u, k in self.more if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
         for e in self.store.events():
             if e.get("plan") or e.get("status") == "cancelled":
                 continue
@@ -941,6 +944,17 @@ class Engine:
         if ok:
             self.push(*self.message(state, changes, ev, src), urgent=urgent)
 
+    def towns(self, ev: dict) -> list[str]:
+        """帖子没写城市的：同一家场地别的场次写过就照它，再按主催常驻的城市；团体自己的专场，按她们平时在哪演：演过四场以上，八成在同一个城市。"""
+        if len(v := hall(ev.get("venue") or "")) > 3 and len(there := {e["city"] for e in self.store.events("") if e.get("city") and hall(e.get("venue") or "") == v}) == 1:
+            return list(there)
+        at = [c for s in ev["sources"] if (c := self.home.get(norm_name(s["author"])))]
+        mine = {norm_name(clean_group(s["author"])) for s in ev["sources"] if s["kind"] == "团体"}
+        if at or not mine or len(ev["lineup"]) > 2:
+            return at
+        seen = Counter(e["city"] for e in self.store.events("") if e.get("city") and any(norm_name(clean_group(n)) in mine for n in [*e["lineup"], *(s["author"] for s in e["sources"] if s["kind"] == "团体")]))
+        return [c for c, n in seen.most_common(1) if n >= 4 and n >= 0.8 * sum(seen.values())]
+
     def _was(self, state: str, changes: list[str], ev: dict) -> None:
         """改之前是什么，记在这一场里，网页上划掉给人看。"""
         keys = {**{v: k for k, v in WATCHED.items()}, "日期": "date"}
@@ -959,7 +973,7 @@ class Engine:
         changes = sorted(changes, key=lambda c: not c.startswith("状态"))  # 取消、延期写在最前面
         on = lambda e: "{0.month}.{0.day}".format(dt.date.fromisoformat(e["date"]))
         head = "已获批" if state == "new" and src["kind"] == "获批" else "新场次" if state == "new" else changes[0].split("：")[0]
-        city = ev.get("city") or next((c for s in ev["sources"] if (c := getattr(self, "home", {}).get(norm_name(s["author"])))), None)  # 帖子没写城市的，按主催常驻的城市
+        city = ev.get("city") or next(iter(self.towns(ev)), None)
         title = f"{head}｜{' '.join(x for x in ('、'.join(dict.fromkeys(map(on, days))), city, ev['title'], ev.get('day') if len(days) < 2 else None) if x)}"
         bits = []
         if state == "updated":

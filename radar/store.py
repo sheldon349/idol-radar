@@ -212,9 +212,11 @@ class Store:
                 if k == "on_sale" and not listed:  # 主催早就贴过这个链接的，不算新上架
                     changes.append("秀动上架")
         if any(c.startswith("开") and "→" in c for c in changes):
-            old["end"] = None  # 时间改了，散场也要重新看
+            old["end"] = old["perk"] = None  # 时间改了，散场也要重新看
         if new.get("end") and (not old.get("end") or same_author or src["kind"] == "主催"):
             old["end"] = new["end"]
+        if new.get("perk") and (src["kind"] == "主催" or src["kind"] == "团体" and not old.get("perk")):
+            old["perk"] = new["perk"]
         sole = not late and src["kind"] in ("主催", "团体", "场地") and any(s["url"] == src["url"] for s in old["sources"]) and all(s["url"] == src["url"] or s["kind"] in ("揭示板", "秀动", "获批") for s in old["sources"])  # 只有这一条原帖，现在改过了
         if len(new["lineup"]) > len(old["lineup"]) or sole and len(new["lineup"]) >= max(2, 0.6 * len(old["lineup"])):
             old["lineup"] = new["lineup"]
@@ -254,7 +256,7 @@ class Store:
         self.moved(b["id"], a["id"], bool(a.get("told")), bool(b.get("told")))
         if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
             a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
-        for k in ("start", "open", "end", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
+        for k in ("start", "open", "end", "perk", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
             if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
         for k in ("lineup", "prices"):

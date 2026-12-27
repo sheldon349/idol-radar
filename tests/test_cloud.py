@@ -149,6 +149,18 @@ class Cloud(unittest.TestCase):
         self.assertEqual({x["title"]: x["home"] for x in rows}, {"冬日公演 Vol.0": "广州", "冬日公演 Vol.1": None})
         self.assertEqual((self.dir / "home/city.ics").read_text("utf-8").count("BEGIN:VEVENT"), 1)
 
+    def test_a_groups_own_show_without_city(self):
+        """团体自己的专场没写城市：平时都在广州演的，算广州；到处跑的不猜。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        for n in range(5):
+            for who, city in (("甲团", "广州"), ("乙团", ("广州", "上海")[n % 2])):
+                e.store.upsert({**BLANK, "title": f"拼盘{who} Vol.{n}", "date": (now() + dt.timedelta(days=9 + n)).date().isoformat(), "city": city, "lineup": [who, "丙团", "丁团"]}, {**SRC, "url": f"https://weibo.com/1/{who}{n}"})
+        own = lambda who, **k: {**BLANK, "title": "生诞祭", "sources": [{**SRC, "kind": "团体", "author": f"{who}_Official"}], **k}
+        self.assertEqual([e.towns(own("甲团")), e.towns(own("乙团")), e.towns(own("甲团", lineup=["甲团", "乙团", "丙团"]))], [["广州"], [], []])
+        self.assertEqual(e.wants(own("甲团"))[0], True)
+        e.store.upsert({**BLANK, "title": "别的演出", "city": "呼和浩特", "venue": "WHOHOT LIVEHOUSE"}, {**SRC, "url": "https://weibo.com/1/V"})
+        self.assertEqual(e.towns(own("甲团", venue="WHOHOT Livehouse")), ["呼和浩特"])
+
     def test_birthday_stage_links_to_the_star(self):
         """时间表里的「小雪生诞SP」跳到本人主页；两场同名、不是同一个人的，都不跳。"""
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True

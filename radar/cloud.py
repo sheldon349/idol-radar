@@ -638,15 +638,23 @@ class Places:
         return None
 
 
-def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
-    """生成可以直接放上 GitHub Pages 的网页。"""
+def shell(out: Path, repo: str, own: bool = False, say: bool = False) -> str:
+    """网页本身，不含数据。own：放在自己的域名上给大家用的那一份；say：能在网页里直接提交反馈。"""
     out.mkdir(parents=True, exist_ok=True)
-    for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest", "sw.js"):
+    for f in ("icon.svg", "icon-180.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
         shutil.copy(WEB / f, out / f)
+    extra = (" data-own" if own else "") + (" data-say" if own and say else "")
+    (out / "sw.js").write_text((WEB / "sw.js").read_text("utf-8").replace("%REPO%", repo).replace("%OWN%", extra), "utf-8")
     page = (WEB / "index.html").read_text("utf-8")
     ver = hashlib.sha256(page.encode()).hexdigest()[:10]  # 桌面图标打开的旧网页靠它知道有新版
-    page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}" data-ver="{ver}">', 1)
+    page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}"{extra} data-ver="{ver}">', 1)
     (out / "index.html").write_text(page.replace("<title>", '<meta name="robots" content="noindex"><title>', 1), "utf-8")
+    return ver
+
+
+def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
+    """生成可以直接放上 GitHub Pages 的网页。"""
+    ver = shell(out, repo)
     full = public_config(engine.cfg)
     cfg = {"accounts": full["accounts"], "roles": full["roles"], "cities": [], "groups": [], "companies": []}
     health = {k: v for k, v in engine.health.items() if not k.startswith(PRIVATE)}
@@ -768,10 +776,14 @@ def main() -> None:
     ap.add_argument("--groups", default="groups.txt")
     ap.add_argument("--pics", default="pics")
     ap.add_argument("--test", action="store_true")  # 只发一条测试推送
+    ap.add_argument("--shell", default="")  # 只生成网页本身，放到自己的域名上
+    ap.add_argument("--say", action="store_true")
     ap.add_argument("--minutes", type=float, default=3.2)  # 连同准备和发布，要在下一次触发（5 分钟）之前跑完
     a = ap.parse_args()
     if a.test:
         return ring()
+    if a.shell:
+        return print(shell(Path(a.shell), os.environ.get("GITHUB_REPOSITORY", ""), True, a.say))
     env, state = os.environ, Path(a.state)
     state.mkdir(parents=True, exist_ok=True)
     path = state / "state.json"

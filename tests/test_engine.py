@@ -627,6 +627,8 @@ class Web(unittest.TestCase):
              "ticket_url": "https://www.showstart.com/event/1", "sources": [{"url": "https://www.showstart.com/event/1"}]}
         cal = ics([e, {**e, "venue": "某某 Livehouse"}])
         self.assertEqual(cal.count("showstart.com/event/1"), 2)
+        self.assertEqual(cal.count("\r\nCATEGORIES:广州\r\n"), 2)  # 按城市订阅时靠它挑
+        self.assertIn("\r\nCATEGORIES:上海\r\n", ics([{**e, "city": None, "home": "上海"}])); self.assertNotIn("CATEGORIES", ics([{**e, "city": None}]))
         self.assertIn("LOCATION:广州市海珠区", cal); self.assertIn("LOCATION:广州 某某 Livehouse", cal)
 
     def test_home_screen_icon_opens_without_login(self):

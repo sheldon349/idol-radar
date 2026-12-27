@@ -1,0 +1,45 @@
+name: 上线
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["radar/web/**", "edge/**", ".github/workflows/edge.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: edge
+  cancel-in-progress: false
+jobs:
+  edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: key
+        env:
+          TOKEN: ${{ secrets.EDGEONE_TOKEN }}
+        run: if [ -n "$TOKEN" ]; then echo "on=1" >> "$GITHUB_OUTPUT"; else echo "::notice::等待设置 EDGEONE_TOKEN"; fi
+      - if: steps.key.outputs.on
+        uses: actions/checkout@v7
+      - if: steps.key.outputs.on
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 准备
+        if: steps.key.outputs.on
+        run: npm i --prefix "$RUNNER_TEMP/eo" edgeone@1.7.15 --no-audit --no-fund --loglevel=error
+      - name: 上线
+        if: steps.key.outputs.on
+        env:
+          TOKEN: ${{ secrets.EDGEONE_TOKEN }}
+          RESEND_KEY: ${{ secrets.RESEND_KEY }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: |
+          mail=; if [ -n "$RESEND_KEY" ] && [ -n "$MAIL_TO" ]; then mail=--say; fi
+          python3 -m radar.cloud --shell edge/site $mail
+          cd edge
+          code=0
+          # 打包工具会把环境变量全部写进程序，所以只留用得到的这几个
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" CI=1 SOURCE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" REPO="$GITHUB_REPOSITORY" \
+            RESEND_KEY="$RESEND_KEY" MAIL_TO="$MAIL_TO" "$RUNNER_TEMP/eo/node_modules/.bin/edgeone" makers deploy -n idol-radar -t "$TOKEN" -a overseas > "$RUNNER_TEMP/log" 2>&1 < /dev/null || code=$?
+          grep -viE "token|resend|mail" "$RUNNER_TEMP/log" | tail -40 || true
+          exit $code

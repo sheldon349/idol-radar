@@ -64,6 +64,8 @@ def ics(events: list[dict]) -> str:
             e["sale_at"][5:].replace("-", ".").replace("T", " ") + " 开票" if e.get("sale_at") else "",
             " ".join(f"{p['name']} {p['cur']}{p['price']}" if p.get("cur") else f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
             e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"])) if x)
+        if where := town or e.get("home"):
+            lines.append(f"CATEGORIES:{esc(where)}")
         lines += [f"SUMMARY:{esc(name)}", f"LOCATION:{esc(' '.join(x for x in ('' if hall.startswith(town) else town, hall) if x))}",
                   f"DESCRIPTION:{esc(desc)}", "END:VEVENT"]
     return "\r\n".join(fold(l) for l in lines + ["END:VCALENDAR"]) + "\r\n"

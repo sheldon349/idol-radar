@@ -246,6 +246,18 @@ class Cloud(unittest.TestCase):
         e = cloud.CloudEngine(cloud.build_config({}, {}, ""), Store(":memory:"), {"health": {"微博·MOMENTIA": ok, "微博·某某男团": ok, "秀动·广州": ok}})
         self.assertEqual(list(e.health), ["微博·MOMENTIA", "秀动·广州"])
 
+    def test_page_for_its_own_domain(self):
+        """给大家用的那一份：同一个版本号，只多两个标记；备用线路取回来的网页也补上标记。"""
+        for own in (False, True):
+            with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/idol-radar"}):
+                ver = cloud.shell(self.dir / f"w{own}", "someone/idol-radar", own, own)
+        mine, theirs = ((self.dir / f"w{own}/index.html").read_text("utf-8") for own in (False, True))
+        self.assertIn(f'data-cloud="https://github.com/someone/idol-radar" data-ver="{ver}"', mine)
+        self.assertEqual(theirs.replace(" data-own data-say data-ver=", " data-ver="), mine)
+        a, b = ((self.dir / f"w{own}/sw.js").read_text("utf-8") for own in (False, True))
+        self.assertTrue("repo='someone/idol-radar'" in a and "%" + "REPO%" not in a + b and "%" + "OWN%" not in a + b)
+        self.assertIn("' data-own data-say data-ver='", b)
+
     def test_test_push(self):
         sent = []
         with mock.patch.dict(os.environ, ENV, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("builtins.print"), \

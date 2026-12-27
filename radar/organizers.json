@@ -1,4 +1,4 @@
-{"version": 2, "checked": "2026-12-25", "accounts": [
+{"version": 3, "checked": "2026-12-27", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -93,5 +93,12 @@
 {"name": "星辰iDols", "uid": "6007903943", "role": "主催", "city": "长沙"},
 {"name": "红节奏livehouse长沙", "uid": "7526107203", "role": "场地", "city": "长沙"},
 {"name": "萌卡动漫展", "uid": "2023497002", "role": "主催", "city": "长沙"},
-{"name": "透明教室与平行女孩", "uid": "6122892285", "role": "团体", "city": "长沙"}
+{"name": "透明教室与平行女孩", "uid": "6122892285", "role": "团体", "city": "长沙"},
+{"name": "极燃GERMINATE", "uid": "8497510478", "role": "主催", "city": "西安"},
+{"name": "PoP_Star_ProductionHk", "uid": "1851918365", "role": "主催", "city": "广州"},
+{"name": "勝義聯_SHOUGIREN", "uid": "8298854445", "role": "主催", "city": "成都"},
+{"name": "离群MABERIKU_official", "uid": "3723406217", "role": "主催", "city": "天津"},
+{"name": "LINK0571", "uid": "2690021257", "role": "主催", "city": "杭州"},
+{"name": "呆素鸡DAISUKI", "uid": "9099279207", "role": "主催", "city": "上海"},
+{"name": "真物企画Official", "uid": "8225413611", "role": "主催", "city": "成都"}
 ]}

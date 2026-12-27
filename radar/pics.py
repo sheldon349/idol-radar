@@ -433,13 +433,17 @@ class Pics:
 
     def unread(self) -> list[str]:
         """还没读过的图，和要放大看却还没有大图的。"""
-        out, old = [], []
+        out, old = [p for p in self.songs() if not notes(self.store, p)], []
         for e in self.order():
             mine = of(e)
             out += [p for p in mine if not notes(self.store, p)]
             out += [p for p in self.shown(e) if not self.large(p).exists()]
             old += [p for p in mine if words(notes(self.store, p)) is None]
         return [p for p in dict.fromkeys(out + old) if self.store.meta(f"pic-try:{p}") != GONE]
+
+    def songs(self) -> list[str]:
+        """生日 SP 的歌单，上面写着请了谁。"""
+        return [p for x in json.loads(self.store.meta("songs") or "{}").values() for s in x if not s["a"] and not s["n"] for p in s["p"] if PID.fullmatch(p)]
 
     def rough(self) -> list[str]:
         """还没放大细读过的时间表。有漏的（阵容里有人没排上，或者中间空了一段）在前，其余的随后：放大再读一遍，没见过的团也不容易认错。"""
@@ -584,7 +588,7 @@ class Pics:
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""
         events = self.store.events((now() - dt.timedelta(days=1)).date().isoformat())  # 跨零点的还在演
-        keep = {p for e in events for p in of(e)}
+        keep = {p for e in events for p in of(e)} | set(self.songs())
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():
             if f.stem not in show and not f.stem.startswith("a_"):

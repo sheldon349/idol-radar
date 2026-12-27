@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest import mock
 
 from radar import sources
-from radar.cast import HEXES, Cast, _has, colour, finish, roster, seats, shades, split, sides
+from radar.cameo import invited, pairs
+from radar.cast import HEXES, Cast, _has, colour, finish, roll, roster, seats, shades, split, sides
+from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
 
@@ -211,6 +213,57 @@ class Keeping(unittest.TestCase):
         wb.users.return_value = [user(21, "忧郁的俊狐", "乙团女子偶像团体成员", "已毕业")]
         self.assertEqual(self.cast.do(wb, "face", "7|@忧郁的俊狐"), 1)
         self.assertEqual({k: self.cast.face("忧郁的俊狐")[k] for k in "unt"}, {"u": "21", "n": "忧郁的俊狐", "t": "乙团"})
+
+    def test_the_pinned_list_tells_two_of_one_colour_apart(self):
+        """两位都是蓝色，官号置顶的「成员微博」里只有琉璃：写着 💙 的就是琉璃；写「全员」时，名单以外的那位说不准。"""
+        crew = [*CREW, her(5, "卷卷", c="蓝")]
+        self.cast.keep("7", crew)
+        text = "【自我介绍】\n@甲团Alpha_Official\n\n📖【成员微博】\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha\n💛@可可Koko_甲团Alpha\n\n📷@路人_摄影"
+        self.assertEqual(roll(self.post(text), crew), ["1", "2", "3", "4"])
+        self.assertEqual(roll(self.post("今天的演出\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha"), crew), [])
+        wb = mock.Mock()
+        wb.full_text.return_value = {"text": text, "mentions": []}
+        wb.timeline.return_value = [self.post("【自我介绍】...全文", long=True, id="9"), self.post(f"演出情报 {self.md()}\n出席成员:❤️💙🩷")]
+        self.cast.do(wb, "seat", "7")
+        s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
+        self.assertEqual((s["h"], s.get("q")), ([0, 1, 2], None))
+        g = finish({"all": True}, crew, self.cast.on("7"))
+        self.assertEqual((g["h"], g["q"]), (["1", "2", "3", "4"], ["5"]))
+        self.cast.do(wb, "seat", "7")
+        self.assertEqual(wb.full_text.call_count, 1)
+
+    def test_guests_of_a_birthday_stage(self):
+        """歌单上的「小夜Fr.乙团」：寿星那一组的嘉宾。换成公司名的，在寿星自己团里找。"""
+        self.cast.homes = mock.Mock(of=lambda n: {"甲团Alpha": "7", "乙团": "8"}.get(n), hers=lambda n, i: "1" if n == "莫莫生日SP" else None)
+        self.cast.keep("8", [her(11, "小夜", "Yoru", "紫", "小夜Yoru_乙团"), her(12, "小昼", a="小昼_乙团"), her(13, "可可", a="可可_乙团")])
+        self.cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["甲团Alpha", "乙团", "莫莫生日SP"]}], {"广州"})
+        self.assertEqual(self.cast.solo, {"1": {"name": "莫莫", "days": [self.day], "with": {"7", "8"}}})
+        self.assertIn(("song", "1"), self.cast.due())
+        self.cast.songs(self.post("琉璃生诞『SONGLIST』", url="u0", pics=["other"]))
+        self.assertIsNone(self.store.meta("songs"))
+        self.cast.songs(self.post("莫莫2026生诞『SONGLIST & GUEST』", url="u1", pics=["list"], at=now() - dt.timedelta(hours=3)))
+        self.cast.songs(self.post("莫莫生诞的歌单公开", url="u2", pics=["plain"]))
+        lines = ["01.某首歌", "琉璃Fr.某某文化 小夜Fr.乙团", "02.另一首", "可可Fr.某某文化 路人甲Fr.丙团", "小夜Fr.乙团路人甲Fr.丙团"]
+        self.store.meta("pic:list", json.dumps({"v": READER, "text": lines}))
+        self.store.meta("pic:plain", json.dumps({"v": READER, "text": ["01.某首歌", "莫莫"]}))
+        got = self.cast.tell({"甲团Alpha": "7", "莫莫生日SP": "1"})["1"]
+        s = got["s"][self.day]
+        self.assertEqual((s["h"], s["k"], s["sp"], [(x[0], x[1], x[5]) for x in s["p"]]), ([0], "u1", 1, [("2", "琉璃", ""), ("11", "小夜", "乙团"), ("4", "可可", ""), ("", "路人甲", "")]))
+        self.assertLessEqual({"p1", "p2", "p11"}, set(self.cast.faces()))
+        self.cast.songs(self.post("莫莫生日SP 歌单&特典\nSP助演嘉宾(随机排序,不分先后): 小昼/琉璃/路人乙", url="u3", at=now() + dt.timedelta(minutes=1)))
+        got = self.cast.tell({"甲团Alpha": "7", "莫莫生日SP": "1"})["1"]["s"][self.day]
+        self.assertEqual((got["k"], [(x[0], x[1], x[5]) for x in got["p"]]), ("u3", [("12", "小昼", "乙团"), ("2", "琉璃", ""), ("", "路人乙", "")]))
+
+    def test_guests_written_in_the_post(self):
+        for text, want in (("SP助演嘉宾（随机排序，不分先后）：云宝/沐樱/白川莉奈", ([], ["云宝", "沐樱", "白川莉奈"])), ("嘉宾：敬请期待", ([], [])), ("🎀GUEST\n@小夜_乙团\n@小昼_乙团\n\n📷@路人", (["小夜_乙团", "小昼_乙团"], [])),
+                           ("出席成员：@莫莫_甲团Alpha\n飞行嘉宾：@小夜_乙团", ([], [])), ("『SONGLIST & GUEST』\n转发抽2位\n@微博抽奖平台", ([], [])), ("guest：@小夜_乙团 @小昼_乙团", (["小夜_乙团", "小昼_乙团"], [])),
+                           ("◇莫莫生日SP歌单预告◇\n1️⃣solo\n\n2️⃣四粉一蓝\n@小夜_乙团 \n@小昼_乙团\n\n📷@路人", (["小夜_乙团", "小昼_乙团"], [])), ("本周行程\n1.公演 @某某剧场", ([], []))):
+            self.assertEqual(invited(text), want, text)
+
+    def test_names_on_a_song_list(self):
+        for line, known, want in (("KannaFr.Rever 初一Fr.七韵文化", set(), [("Kanna", "Rever"), ("初一", "七韵文化")]), ("卓卓Fr.ReHeartMisakiFr.七韵文化", {"misaki"}, [("卓卓", "ReHeart"), ("Misaki", "七韵文化")]),
+                                  ("暮暮 Fr.Diamond", set(), [("暮暮", "Diamond")]), ("恋栀Fr.Re:Comi!", set(), [("恋栀", "Re:Comi")]), ("Friday night", set(), []), ("泡芙Fr.Re:Comi云云Fr.Re:Comi", set(), [("泡芙", "Re:Comi"), ("云云", "Re:Comi")])):
+            self.assertEqual(pairs([line], known), want, line)
 
     def test_a_plain_name_needs_the_group(self):
         """同名的陌生人不算；官号 @ 过的「名字_团名」才是她，还补进成员。"""

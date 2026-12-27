@@ -185,6 +185,17 @@ class Variants(unittest.TestCase):
         self.assertEqual((es[0]["tags"], es[0]["detail_url"]), (["生诞"], "https://weibo.com/7716940453/1"))
         self.assertFalse(same_event(es[4], es[5]))
 
+    def test_account_tails_are_not_the_name(self):
+        for raw, name in (("Glitch-Reset_偶像团体", "Glitch-Reset"), ("甲乙美_Chiemi但流浪小鼠版", "甲乙美_Chiemi"), ("甲叶hakumei-小姐睡觉中zzz", "甲叶hakumei"), ("无限偶像", "无限偶像")):
+            self.assertEqual(parser.clean_group(raw), name)
+        self.assertEqual(parser.split_names("新增!\nStarGazer\n纯白天使"), ["StarGazer", "纯白天使"])
+
+    def test_dated_plan_with_blank_days(self):
+        text = ("某团海底电报局\n(12月底活动最新资讯)\n\n12月19日 深圳???\n\n12月26日 澳门LVUP IDOL STAGE\n🎫 网页链接\n📍澳门科学馆会议中心\n"
+                "⏰ 活动时间 12:00-19:00\n🎤 舞台演出 ~14:00-16:30\n🎀 物贩时间 ~17:00-18:30\n\n12月27日 深圳???")
+        got = parser.parse_post(text, dt.datetime(2026, 12, 15, 12), None, ["https://t.example/x"])
+        self.assertEqual([(e["title"], e["date"], e["start"], e["city"], e["venue"]) for e in got], [("LVUP IDOL STAGE", "2026-12-26", "12:00", "澳门", "澳门科学馆会议中心")])
+
     def test_goods_links_are_not_tickets(self):
         shop, pic = "https://shop1.v.weidian.com/item.html?itemID=1", "https://www.instagram.com/some.idol"
         base = "【重要情报】\n「梦境作战计划」梦梦2027生诞祭\n2027.02.20(六)\n{}"

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .cast import Cast
-from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
+from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -132,7 +132,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 22  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 23  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -483,8 +483,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
-            if len(own) == 1 and not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and "网页链接" in p["text"]:
-                took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的
+            if not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and (len(own) == 1 and "网页链接" in p["text"] or ev["ticket_url"] not in ticket_links(p["text"], p["links"])):
+                took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的，或者卖的是周边
             if e["end"]:
                 took["end"] = e["end"]
             if e.get("perk") and src["kind"] in ("主催", "团体"):
@@ -649,7 +649,7 @@ class Engine:
             if shop := find_shop("\n".join([p["text"], *(c["text"] for c in says)])):
                 for e in rows:
                     e.get("shop") or self.store.patch(e["id"], shop=shop)
-            links = {u: c["text"] for c in says[::-1] for u in c["links"] if shop_url(u)} | {u: "" for u in p.get("links") or [] if shop_url(u)}
+            links = {u: c["text"] for c in says[::-1] for u in ticket_links(c["text"], c["links"]) if shop_url(u)} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
             new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
             self._sell(rows, links, {"kind": kind, "url": url}, new)
         return len(says)
@@ -762,7 +762,7 @@ class Engine:
 
     def _on_sale(self, post: dict, src: dict, silent: bool) -> None:
         """「某某 Vol.9 开票啦」这类短帖：没写日期，只有演出名和购票链接，配到自己发过的那一场上。"""
-        links = {u: "" for u in post.get("links") or [] if shop_url(u)}
+        links = {u: "" for u in ticket_links(post["text"], post.get("links")) if shop_url(u)}
         if not links or not is_sale(post["text"]):
             return
         text = norm_name(post["text"])

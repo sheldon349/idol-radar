@@ -185,6 +185,19 @@ class Variants(unittest.TestCase):
         self.assertEqual((es[0]["tags"], es[0]["detail_url"]), (["生诞"], "https://weibo.com/7716940453/1"))
         self.assertFalse(same_event(es[4], es[5]))
 
+    def test_goods_links_are_not_tickets(self):
+        shop, pic = "https://shop1.v.weidian.com/item.html?itemID=1", "https://www.instagram.com/some.idol"
+        base = "【重要情报】\n「梦境作战计划」梦梦2027生诞祭\n2027.02.20(六)\n{}"
+        one = lambda t, *u: [e["ticket_url"] for e in parse_post(base.format(t), NOW, links=list(u))]
+        for t in ("生日应援拍立得已上架VD:网页链接\n贩售时间:12/11 20:00-12/21 20:00", "生日应援拍立得贩售启动\n网页链接", "周边通贩:网页链接", "生日应援拍立得已上架 VD 店铺首页"):
+            self.assertEqual(one(t, shop), [None], t)
+        for t in ("购票链接:网页链接", "🎫微店\n网页链接", "微店:网页链接", "门票及生日拍立得:网页链接", "生日拍立得同步上架\n购票:网页链接"):
+            self.assertEqual(one(t, shop), [shop], t)
+        self.assertEqual(one("拍立得:网页链接\n门票:网页链接", shop, shop + "2"), [shop + "2"])
+        self.assertEqual(one("IG:网页链接\n預約page:网页链接", pic, "https://forms.gle/abc"), ["https://forms.gle/abc"])
+        self.assertEqual(one("IG:网页链接", pic), [None])
+        self.assertEqual(one("拍立得贩售中\n网页链接", "https://wap.showstart.com/pages/activity/detail/detail?activityId=1"), ["https://wap.showstart.com/pages/activity/detail/detail?activityId=1"])
+
     def test_small_places(self):
         def line(t, i): return f'{t}<a  href="https://weibo.com/77/{i}" data-hide=""><span>网页链接</span></a>'
         raw = "<br />".join(["北方地偶团体活动一览🔍", "2026", line("12/27沈阳【甲乙Stage 生贺】", 1), line("12/31长春[STAR IDOL LIVE vol.19 跨年特别演出]", 2), "1/17 沈阳 【丙丁二周年om】", "官博指路💬", "吉林", line("@某某 招募企划", 3)])

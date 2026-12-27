@@ -843,6 +843,38 @@ def shop_url(u: str | None) -> str | None:
     return next((name for name, _, host in SHOPS if re.search(rf"^https?://(?:[\w-]+\.)*(?:{host})", u or "")), None)
 
 
+_ONLY_TICKETS = {"秀动", "大麦", "猫眼", "票星球", "纷玩岛", "票牛", "摩天轮"}
+_ELSEWHERE = re.compile(r"^https?://(?:[\w-]+\.)*(?:instagram|x|twitter|facebook|youtube|threads|tiktok|xiaohongshu|xhslink|douyin|spotify|linktr|music\.163|y\.qq|m\.qq|qm\.qq|weibo|line|lin|youtu|discord)\.\w+/")
+_TICKET_WORD = re.compile(r"[购買买抢訂订][票]|購票|票务|票務|售票|开票|開票|出票|门票|門票|入场券|入場券|预售票|直通车|预[约約]|預約|予約|🎫|🎟|ticket|(?<![电電])[单早晚全]票|[票券][价價种種]", re.I)
+_GOODS_WORD = re.compile(r"拍立得|应援(?!票)|周边|通[贩販]|物[贩販]|[贩販][售卖売]|宿题|[电寸]切|切奇|写真|(?<![a-z])CD(?![a-z])|专辑|单曲|[团T]恤|团T|手幅|徽章|盲盒|棉花糖|明信片|[年季月]卡|特典券|受注|代购", re.I)
+
+
+def ticket_links(text: str, links: list[str] | None) -> list[str]:
+    """帖子里的外链，哪些是买票用的。店铺链接看它旁边写的是门票还是商品；社交主页不算。"""
+    links, lines = [u for u in links or [] if u], text.split("\n")
+    spots = [i for i, l in enumerate(lines) for _ in range(l.count("网页链接"))]
+    outs = links if len(links) == len(spots) else [u for u in links if "weibo.com" not in u]  # 微博小店的链接显示的是商品名，不是「网页链接」
+    pairs = list(zip(spots, outs)) if len(spots) == len(outs) else [(i, outs[0]) for i in spots] if len(set(outs)) == 1 else []
+
+    def near(i: int) -> str:
+        line = lines[i].replace("网页链接", " ")
+        before = next((l for l in reversed(lines[:i]) if re.search(r"\w", l)), "")
+        return line if len(re.findall(r"\w", line)) > 5 or _TICKET_WORD.search(line) or _GOODS_WORD.search(line) else f"{before} {line}"  # 「拍立得贩售」写在上一行
+
+    def ok(u: str) -> bool:
+        name, said = shop_url(u), [near(i) for i, x in pairs if x == u]
+        if name in _ONLY_TICKETS:
+            return True
+        if _ELSEWHERE.search(u) and not name:
+            return False
+        if any(map(_TICKET_WORD.search, said)):
+            return True
+        if any(map(_GOODS_WORD.search, said)):
+            return False
+        return bool(_TICKET_WORD.search(text)) or bool(name) and not _GOODS_WORD.search(text)
+    return [u for u in dict.fromkeys(links) if ok(u)]
+
+
 def showstart_id(ev: dict) -> str | None:
     """场次在秀动上的编号。"""
     for u in [ev.get("ticket_url"), *(s["url"] for s in ev.get("sources", []))]:
@@ -1009,7 +1041,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return []  # 团体的行程汇总：每一场都有主催自己的帖子，按「本周行程」入库只会造出假场次
     common = dict(
         title=title, sale_at=find_sale_time(text, posted_at), status=find_status(text),
-        ticket_url=next((u for u in links or [] if "showstart" in u), None) or next(filter(shop_url, links or []), (links or [None])[0]),
+        ticket_url=next((u for u in links or [] if "showstart" in u), None) or next(filter(shop_url, sells := ticket_links(text, links)), (sells or [None])[0]),
         ticket_hint=ticket_hint(text), shop=find_shop(text),
     )
     marks = list(_DAY_MARK.finditer(text))

@@ -29,7 +29,7 @@ def lasts(e: dict) -> int:
     return z - a if z > a + 30 else max(120, n * 20) if n > 4 else 180 if a < 18 * 60 else 120
 
 
-def ics(events: list[dict]) -> str:
+def ics(events: list[dict], town: str = "") -> str:
     def esc(s: str) -> str:
         return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
@@ -43,7 +43,7 @@ def ics(events: list[dict]) -> str:
         return "\r\n".join(out + [cur])
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//idol-radar//CN", "X-WR-CALNAME:地偶场次", "X-WR-TIMEZONE:Asia/Shanghai",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//idol-radar//CN", f"X-WR-CALNAME:{esc(f'地偶场次 {town}'.strip())}", "X-WR-TIMEZONE:Asia/Shanghai",
              "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
     for e in events:
         t = e.get("start") or e.get("open")
@@ -138,8 +138,9 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
             if u.path == "/healthz":
                 return self.reply(200, {"ok": True})
             if u.path == "/calendar.ics" and (self.key_ok(key) or self.authed()):
-                evs = [e for e in store.events() if "starred" not in q or e.get("starred")]
-                return self.reply(200, ics(evs), "text/calendar; charset=utf-8")
+                town = (q.get("city") or [""])[0]
+                evs = [e for e in store.events() if ("starred" not in q or e.get("starred")) and (not town or e.get("city") == town)]
+                return self.reply(200, ics(evs, town), "text/calendar; charset=utf-8")
             if u.path == "/" and self.key_ok(key):
                 return self.reply(302, "", Location="/", Set_Cookie=f"radar_key={key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000")
             if u.path == "/manifest.webmanifest" and self.key_ok(key):  # 主屏幕图标和 Safari 不共用登录状态，让图标自带口令

@@ -621,6 +621,8 @@ class Web(unittest.TestCase):
         cal = self.call("/calendar.ics?key=secret-key", key="none")
         self.assertIn(f"DTSTART:{DAY:%Y%m%d}T080000Z", cal)
         self.assertTrue(all(len(l.encode()) <= 75 for l in cal.split("\r\n")))
+        some = [self.call(f"/calendar.ics?key=secret-key&city={urllib.parse.quote(c)}", key="none") for c in ("广州", "上海")]
+        self.assertEqual([x.count("BEGIN:VEVENT") for x in some], [cal.count("BEGIN:VEVENT"), 0]); self.assertIn("X-WR-CALNAME:地偶场次 广州\r\n", some[0])
 
     def test_calendar_says_each_thing_once(self):
         e = {"id": 1, "title": "x", "date": "2099-01-01", "start": "15:00", "open": None, "city": "广州", "venue": "广州市海珠区某路 1 号", "prices": [], "lineup": [],

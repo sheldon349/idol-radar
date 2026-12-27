@@ -149,6 +149,11 @@ class Cloud(unittest.TestCase):
         rows = json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]
         self.assertEqual({x["title"]: x["home"] for x in rows}, {"冬日公演 Vol.0": "广州", "冬日公演 Vol.1": None})
         self.assertEqual((self.dir / "home/city.ics").read_text("utf-8").count("BEGIN:VEVENT"), 1)
+        towns = json.loads((self.dir / "home/state.json").read_text("utf-8"))["towns"]  # 设置页里能选的城市，每个都有自己的日历
+        self.assertIn("广州", towns)
+        self.assertEqual({f"{c}.ics" for c in towns}, {f.name for f in (self.dir / "home/c").iterdir()})
+        mine = (self.dir / "home/c/广州.ics").read_text("utf-8")
+        self.assertEqual((mine.count("BEGIN:VEVENT"), "X-WR-CALNAME:地偶场次 广州" in mine), (1, True))
 
     def test_a_groups_own_show_without_city(self):
         """团体自己的专场没写城市：平时都在广州演的，算广州；到处跑的不猜。"""

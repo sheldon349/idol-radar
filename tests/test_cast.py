@@ -297,7 +297,9 @@ class Keeping(unittest.TestCase):
         """账号名看不出是谁的，核对过的艺名优先；成员的名字不拆碎。"""
         self.cast.aka = {"51": ["优梨", "Yuri"]}
         self.cast._save("her:天使用户6502", {"s": 1, "u": "51", "a": "天使用户6502", "n": "水優", "r": "yua", "c": "", "p": "p51"})
-        self.assertEqual([self.cast.face("天使用户6502")[k] for k in "unr"], ["51", "优梨", "Yuri"])
+        self.assertEqual([self.cast.face("天使用户6502")[k] for k in "unrc"], ["51", "优梨", "Yuri", ""])
+        self.cast.aka["51"].append("红")
+        self.assertEqual([self.cast.face("天使用户6502")[k] for k in "unrc"], ["51", "优梨", "Yuri", "红"])
         self.assertFalse(self.cast._raw("天使用户6502"))
         self.assertEqual([called(x) for x in ("噗I噗", "YN桑", "熊喵啾啾", "又又Coyuyu", "小圆moka")], [("噗I噗", ""), ("YN桑", ""), ("熊喵啾啾", ""), ("又又", "Coyuyu"), ("小圆", "moka")])
 
@@ -492,7 +494,7 @@ class Keeping(unittest.TestCase):
             self.assertRegex(f"{k} {day}", r"^\d+\|\d+ 20\d\d-\d\d-\d\d$")
             self.assertIn(k.split("|")[0], book)
         for u, x in book.pop("aka").items():
-            self.assertTrue(u.isdigit() and len(x) == 2 and x[0], x)
+            self.assertTrue(u.isdigit() and len(x) in (2, 3) and x[0] and all(c in HEXES for c in x[2:]), x)
         for h, crew in book.items():
             self.assertTrue(h.isdigit() and len(crew) > 1)
             for m in crew:

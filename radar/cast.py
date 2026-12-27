@@ -613,7 +613,7 @@ class Cast:
     def __init__(self, store, homes, book: Path = Path(__file__).with_name("cast.json")):
         self.store, self.homes = store, homes
         self.book = json.loads(book.read_text("utf-8")) if book.exists() else {}
-        self.aka = self.book.pop("aka", {})  # 账号名看不出是谁、核对过艺名的：uid → [名字, 罗马字]
+        self.aka = self.book.pop("aka", {})  # 账号名看不出是谁、核对过艺名的：uid → [名字, 罗马字, 知道的话还有应援色]
         self.at: dict[str, tuple[str, str]] | None = None  # 账号 → (团, uid)
         self.soon: dict[str, dict] = {}
         self.tags: dict[str, list[str]] = {}
@@ -1054,7 +1054,7 @@ class Cast:
 
     def face(self, name: str, home: str = "") -> dict | None:
         x = self._known(name, home)
-        return {**x, "n": self.aka[x["u"]][0], "r": self.aka[x["u"]][1]} if x and x["u"] in self.aka else x
+        return {**x, **dict(zip("nrc", self.aka[x["u"]]))} if x and x["u"] in self.aka else x
 
     def _known(self, name: str, home: str) -> dict | None:
         """名单里的名字、@ 的账号是谁：先看认识的成员，再看以前查过的。写了 home 的是这个团自己的人。"""

@@ -238,6 +238,26 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.do(wb, "face", "7|@忧郁的俊狐"), 1)
         self.assertEqual({k: self.cast.face("忧郁的俊狐")[k] for k in "unt"}, {"u": "21", "n": "忧郁的俊狐", "t": "乙团"})
 
+    def test_a_guest_the_official_account_introduced(self):
+        """名单里只写了名字：官号介绍她的时候 @ 过谁，就是谁。"""
+        found = {"某某某某某某世界Koe": user(31, "某某某某某某世界Koe"), "羽璃neki-丙社": user(32, "羽璃neki-丙社又加了字"), "小白Kino": user(33, "小白Kino-丙社")}
+        wb = mock.Mock()
+        wb.users.side_effect = lambda q: [found[q]] if q in found else []
+        wb.resolve.return_value = None
+        wb.timeline.return_value = [self.post("飞行成员 @某某某某某某世界Koe @羽璃neki-丙社", mentions=["某某某某某某世界Koe", "羽璃neki-丙社"])]
+        wb.search.return_value = []
+        for name, want in (("+koe", ("31", "koe", "")), ("+Neki", ("32", "羽璃", "neki")), ("+小白Kino", ("33", "小白", "Kino"))):
+            self.assertEqual(self.cast.do(wb, "face", f"7|{name}"), 1, name)
+            f = self.cast.face(name[1:]); self.assertEqual((f["u"], f["n"], f["r"]), want)
+        self.assertEqual(self.cast.do(wb, "face", "7|+Someone"), 0)
+
+    def test_nicknames_in_a_list(self):
+        crew = [*CREW, {**her(5, "斎", "ITSUKI"), "k": "咬"}]
+        for word, want in (("莫琉云可咬", ["1", "2", "3", "4", "5"]), ("咬", ["5"]), ("练习生莫莫", ["1"])):
+            self.assertEqual(sorted(finish({"plus": [word]}, crew)["h"]), want, word)
+        g = who("12.26 场地一\n出席成员：莫莫、飞行成员chiri、飞行成员小啊橙")["2026-12-26"]
+        self.assertEqual((g["h"], g["g"]), (["莫莫"], ["chiri", "小啊橙"]))
+
     def test_the_pinned_list_tells_two_of_one_colour_apart(self):
         """两位都是蓝色，官号置顶的「成员微博」里只有琉璃：写着 💙 的就是琉璃；写「全员」时，名单以外的那位说不准。"""
         crew = [*CREW, her(5, "卷卷", c="蓝")]

@@ -158,7 +158,7 @@ def _short(word: str, crew: list[dict]) -> list[str]:
     """「猫七噗肘bu」一个字一位成员：每一段都得对上不同的人，三位起才算。"""
     k, out = _key(word), []
     if len(k) > 4 and not k.isascii():  # 「猪杏芯铥苏好莓桐」：连着写的，一个字就是一位，有一两位对不上也认得出来
-        one = {c: hit[0]["u"] for c in k if len(hit := [m for m in crew if _key(m["n"]).startswith(c)] or [m for m in crew if c in _key(m["n"])]) == 1}
+        one = {c: hit[0]["u"] for c in k if len(hit := [m for m in crew if c == m.get("k")] or [m for m in crew if _key(m["n"]).startswith(c)] or [m for m in crew if c in _key(m["n"])]) == 1}
         if len(set(one.values())) == len(one) >= max(4, len(k) - 1):
             return list(one.values())
     while k:
@@ -177,10 +177,10 @@ def _short(word: str, crew: list[dict]) -> list[str]:
 
 def _find(word: str, crew: list[dict]) -> dict | None:
     """名单里写的「ruka」「可可Koko」「雨沢」是谁。"""
-    k = _key(word)
+    k = _key(re.sub(r"^(?:练习生|研修生|预备生|实习生|见习生|候补生)(?=\S)", "", word))
     if not k:
         return None
-    full = [m for m in crew if k in (_key(m["n"]), _key(m["r"]), _key(m["n"] + m["r"]), _key(m["r"] + m["n"]))]
+    full = [m for m in crew if k in (_key(m.get("k") or m["n"]), _key(m["n"]), _key(m["r"]), _key(m["n"] + m["r"]), _key(m["r"] + m["n"]))]
     near = full or [m for m in crew if len(k) > 1 and (_key(m["n"]).startswith(k) or _key(m["r"]).startswith(k) or len(_key(m["n"])) > 1 and k.startswith(_key(m["n"])))]
     if not near and len(k) == 1 and not k.isascii():  # 「To 火 Mi」
         near = [m for m in crew if _key(m["n"]).startswith(k)]
@@ -205,6 +205,7 @@ def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = Fal
         for w in re.split(r"[、,，/&+\s;；]+", re.sub(rf"{_HEART}|\([^)]*\)|[^\w\s、,，/&+·・ー'.]", " ", part)):
             if not re.search(r"\w", w) or len(w) > 16 or re.fullmatch(r"\d+|成员|嘉宾|的|和|以及|SP|暂?无|没有|随机\S{0,3}|[待未][定公通]\S{0,3}|保密|神秘\S{0,3}|惊喜\S{0,3}|秘密|敬请期待|\S{0,4}(?:特典|切|演出|舞台|活动|时间|结束后?|开始|环节|到场|入场|合影|物贩)\S{0,4}|之?后|现场|均可", w):
                 continue
+            w = re.sub(rf"^(?:{_FLY.pattern})(?=\S)", "", w)
             m = None if fly else _find(w, crew)
             got["here"].append(m["u"]) if m else got["guest" if fly else "plus"].append(w)
 
@@ -514,7 +515,7 @@ def team_of(why: str) -> str:
     return m[1] if m else ""
 
 
-_ROW = ("u", "a", "n", "r", "c", "p", "no")  # cast.json 里每个人依次写的
+_ROW = ("u", "a", "n", "r", "c", "p", "no", "k")  # cast.json 里每个人依次写的，k 是官号写名单时用的别称
 
 
 class Cast:
@@ -640,9 +641,9 @@ class Cast:
         seat.sort(key=lambda u: (far(u) > 1, not self.soon[u]["near"], self.soon[u]["at"]))
         find = [u for u in sorted(line, key=lambda u: bool(self.crew(u))) if old(f"crew-at:{u}", 24 * (6 if self.crew(u) else 3))]
         lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and old(f"hue-at:{m['u']}", 24 * 12)]
-        face = [f"{u}|{n}" for u in line for n in self._unknown(u) if old(f"her-at:{norm_name(n.lstrip('+@'))}", 24 * 4)]
+        face = [f"{u}|{n}" for u in line for n in self._unknown(u) if old(f"her-on:{norm_name(n.lstrip('+@'))}", 24 * 4)]
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
-        sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-at:{norm_name(a)}", 24 * 4)]
+        sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-on:{norm_name(a)}", 24 * 4)]
         song.sort(key=lambda u: not self.solo[u]["near"])
         return [*(("seat", u) for u in list(dict.fromkeys([*vague, *seat]))[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:1]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("hue", u) for u in lone[:1])]
 
@@ -948,8 +949,11 @@ class Cast:
 
     def _look(self, wb, name: str, rest) -> list[dict]:
         """准确的账号名 → 这个账号。搜不到的，看她自己发的微博或者直接打开主页。"""
-        if u := [u for u in wb.users(name) if u["name"] == name][:1]:
+        found = wb.users(name)
+        if u := [u for u in found if u["name"] == name][:1]:
             return u
+        if len(near := [u for u in found if len(_key(name)) > 5 and _key(u["name"]).startswith(_key(name))]) == 1:  # 后来在名字后面又加了字
+            return near
         rest()
         if uid := self.uids.get(name) or wb.resolve(name):
             rest()
@@ -997,7 +1001,7 @@ class Cast:
         home, _, name = x.partition("|")
         flag, name = re.match(r"\+?@?", name)[0], name.lstrip("+@")
         own, at = "+" in flag, "@" in flag
-        self.store.meta(f"her-at:{norm_name(name)}", now().isoformat())
+        self.store.meta(f"her-on:{norm_name(name)}", now().isoformat())
         names = self.soon.get(home, {}).get("names") or [""]
         users = self._look(wb, name, rest) if at else []
         u = users[0] if users else None
@@ -1006,13 +1010,29 @@ class Cast:
             u = {"uid": near[0]["u"], "name": near[0]["a"], "face": near[0]["p"], "why": "", "bio": "", "n": near[0]["n"], "r": near[0]["r"]}
         if not u:
             mine, k = sides(*names), _key(name)
+            self._tags(wb, home, names, rest)
+            near, hit = {home, *(m["u"] for m in self.crew(home))}, lambda a: len(k) > 1 and k in _key(a) and not _OFFICIAL.search(a) and not _FAN.search(a)
+
+            def tagged(posts: list[dict]) -> set[str]:
+                """官号、队友，或者两个以上的人 @ 过的账号里，名字对得上的。"""
+                by = [(a, str(p["uid"])) for p in posts for a in p.get("mentions") or () if hit(a) and a != p["author"]]
+                return {a for a, u in by if u in near or len({v for b, v in by if b == a}) > 1}
+            said = tagged(self.read.get(home, ())) | set(filter(hit, self.met.get(home, ())))
+            if not said and len(k) > 1:
+                rest()
+                said = tagged(wb.search(f"{names[0]} {name}"))
+            u = next(iter(self._look(wb, said.pop(), rest)), None) if len(said) == 1 else None
+            if u and not split(unicodedata.normalize("NFKC", u["name"]), mine)[1]:  # 账号叫「某某某某世界Koe」，名单里写的是 koe
+                her = called(re.split(r"[_\-]", u["name"].strip("_-"))[0])
+                u = {**u, **dict(zip("nr", her if k in map(_key, her) and len(her[0]) < 6 else plain(name)))}
+        if not u:
             short = min((s for w in names for s in _RUN.findall(w) if _key(s) in mine), key=len, default=names[0])
-            users += [v for a in self._tags(wb, home, names, rest) if k in _key(a) for v in self._look(wb, a, rest)] or wb.users(f"{short}-{name}") + wb.users(f"{name} 偶像")
+            users += [v for a in self._tags(wb, home, names, rest) if k in _key(a) for v in self._look(wb, a, rest)] or wb.users(f"{short}-{name}") + wb.users(f"{name} 偶像") + (wb.users(name) if all(called(name)) else [])
             fit = {}
             for v in users:
                 her, team = split(unicodedata.normalize("NFKC", v["name"]), mine)
                 hers = {_key(s) for s in (*called(re.split(r"[_\-]", her)[0]), re.split(r"[_\-]", her)[0])} - {""}
-                if k in hers and not is_other(v["name"], f"{v['why']} {v['bio']}") and (team or not own and len(k) > 2 and re.search(r"偶像\S{0,4}成员|担当|特典", f"{v['why']} {v['bio']}")):
+                if k in hers and not is_other(v["name"], f"{v['why']} {v['bio']}") and (team or len(k) > 4 and all(called(name)) or not own and len(k) > 2 and re.search(r"偶像\S{0,4}成员|担当|特典", f"{v['why']} {v['bio']}")):
                     fit[v["uid"]] = (bool(team), v)
             best = [v for ok, v in fit.values() if ok] or [v for _, v in fit.values()]
             u = best[0] if len(best) == 1 else None

@@ -512,7 +512,8 @@ class Cast:
             acts = list(dict.fromkeys([*rows, *tonight(e)]))
             for n in acts:
                 if _SOLO.search(n) and (u := self.homes.of(n) or self.homes.hers(n, e["id"])) and not self.crew(u):
-                    x = self.solo.setdefault(u, {"name": star(n), "days": [], "with": set()})
+                    x = self.solo.setdefault(u, {"name": star(n), "days": [], "with": set(), "near": False})
+                    x["near"] |= e.get("city") in near
                     x["days"] += [e["date"]] * (e["date"] not in x["days"])
                     x["with"] |= {h for a in acts if (h := self.homes.of(a))}
                 elif not _SOLO.search(n) and (u := self.homes.of(n)):
@@ -538,13 +539,15 @@ class Cast:
         line = sorted(self.soon, key=lambda u: (not self.soon[u]["near"], self.soon[u]["at"]))
         far = lambda u: min((dt.date.fromisoformat(d) - today).days for d in self.soon[u]["days"])
         seat = [u for u in line if far(u) <= 3 and self.crew(u) and old(f"hear-at:{u}", (4, 9, 20, 30)[max(0, far(u))])]
+        vague = [u for u in line if far(u) <= 1 and not self.store.meta(f"top:{u}") and any(d >= today.isoformat() and finish(g, self.crew(u), self.on(u)).get("q") for d, g in self._load(f"seat:{u}").items())]  # 有人来不来说不准：马上去看官号置顶的成员名单
         seat.sort(key=lambda u: (far(u) > 1, not self.soon[u]["near"], self.soon[u]["at"]))
         find = [u for u in sorted(line, key=lambda u: bool(self.crew(u))) if old(f"crew-at:{u}", 24 * (6 if self.crew(u) else 3))]
         lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and old(f"hue-at:{m['u']}", 24 * 12)]
         face = [f"{u}|{n}" for u in line for n in self._unknown(u) if old(f"her-at:{norm_name(n.lstrip('+@'))}", 24 * 4)]
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
         sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-at:{norm_name(a)}", 24 * 4)]
-        return [*(("seat", u) for u in seat[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:1]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("hue", u) for u in lone[:1])]
+        song.sort(key=lambda u: not self.solo[u]["near"])
+        return [*(("seat", u) for u in list(dict.fromkeys([*vague, *seat]))[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:1]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("hue", u) for u in lone[:1])]
 
     def _unknown(self, home: str) -> list[str]:
         """名单里写了、还不知道账号的人。"""
@@ -643,8 +646,11 @@ class Cast:
 
     def _pinned(self, wb, home: str, first: list[dict], rest) -> None:
         """置顶的那条常写着现在的成员。改过才重看一次。"""
+        if not first:
+            self.store.meta(f"top:{home}", "-")
         for p in first:
-            if now() - p["at"] > dt.timedelta(days=400) or self.store.meta(f"top:{home}") == (mark := f"{p['id']}@{p['at'].isoformat()}"):
+            mark = f"{p['id']}@{p['at'].isoformat()}"
+            if self.store.meta(f"top:{home}") == mark:
                 continue
             if p["long"]:
                 rest()

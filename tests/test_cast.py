@@ -224,11 +224,15 @@ class Keeping(unittest.TestCase):
         wb = mock.Mock()
         wb.full_text.return_value = {"text": text, "mentions": []}
         wb.timeline.return_value = [self.post("【自我介绍】...全文", long=True, id="9"), self.post(f"演出情报 {self.md()}\n出席成员:❤️💙🩷")]
+        self.cast.hear(wb.timeline.return_value[1])
+        self.store.meta("hear-at:7", now().isoformat())
+        self.assertEqual(self.cast.due()[0], ("seat", "7"))
         self.cast.do(wb, "seat", "7")
         s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
         self.assertEqual((s["h"], s.get("q")), ([0, 1, 2], None))
         g = finish({"all": True}, crew, self.cast.on("7"))
         self.assertEqual((g["h"], g["q"]), (["1", "2", "3", "4"], ["5"]))
+        self.assertNotIn(("seat", "7"), self.cast.due())
         self.cast.do(wb, "seat", "7")
         self.assertEqual(wb.full_text.call_count, 1)
 
@@ -237,7 +241,7 @@ class Keeping(unittest.TestCase):
         self.cast.homes = mock.Mock(of=lambda n: {"甲团Alpha": "7", "乙团": "8"}.get(n), hers=lambda n, i: "1" if n == "莫莫生日SP" else None)
         self.cast.keep("8", [her(11, "小夜", "Yoru", "紫", "小夜Yoru_乙团"), her(12, "小昼", a="小昼_乙团"), her(13, "可可", a="可可_乙团")])
         self.cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["甲团Alpha", "乙团", "莫莫生日SP"]}], {"广州"})
-        self.assertEqual(self.cast.solo, {"1": {"name": "莫莫", "days": [self.day], "with": {"7", "8"}}})
+        self.assertEqual(self.cast.solo, {"1": {"name": "莫莫", "days": [self.day], "with": {"7", "8"}, "near": True}})
         self.assertIn(("song", "1"), self.cast.due())
         self.cast.songs(self.post("琉璃生诞『SONGLIST』", url="u0", pics=["other"]))
         self.assertIsNone(self.store.meta("songs"))

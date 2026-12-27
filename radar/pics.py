@@ -99,7 +99,7 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
     out = set()
     for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
-        s = _BLUR.sub(_unblur, s)
+        s = re.sub(r"^\W*([67])([/.])(1[0-2]|0?[1-9])\2(3[01]|[12]\d|0?[1-9])(?!\d)", r"202\1/\3/\4", _BLUR.sub(_unblur, s))  # 「2026/12/31」前面几个字被装饰盖住了
         for m in _DAY.finditer(s):
             a, b = int(m[1]), int(m[2])
             if b < 10 and re.match(r"[A-Z](?![A-Za-z])", s[m.end():]):

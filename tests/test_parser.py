@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -189,6 +189,17 @@ class Variants(unittest.TestCase):
         for raw, name in (("Glitch-Reset_偶像团体", "Glitch-Reset"), ("甲乙美_Chiemi但流浪小鼠版", "甲乙美_Chiemi"), ("甲叶hakumei-小姐睡觉中zzz", "甲叶hakumei"), ("无限偶像", "无限偶像")):
             self.assertEqual(parser.clean_group(raw), name)
         self.assertEqual(parser.split_names("新增!\nStarGazer\n纯白天使"), ["StarGazer", "纯白天使"])
+
+    def test_hong_kong_notation(self):
+        t = ("0114💜霙誕2027🤍【Indulge】ずっと一緒🧸\n\nDATE : 2027-01-14(THU)\nOPENING TIME:1900\nSTARTING TIME:1930\n地址:茶豆Chamame \n\nGuest(排名不分先後)\n甲星 @a_star\n乙夢 @b_yume\n丙月 @c_moon\nAnd more…\n\n"
+             "门票種類:(*任何门票均需演出當天进场時支付$20 场地Drink)\n🧸VVIP $680🧸\n第一順位入场\n🧸VIP $420🧸\n🧸早鳥门票 $220🧸\n🧸普通门票 $250🧸\n🌙Walk IN $280🌙\n1. 應援T $180")
+        e, = parse_post(t, dt.datetime(2026, 12, 16, 22, 25))
+        self.assertEqual((e["title"], e["open"], e["start"], e["city"], e["lineup"]), ("霙誕2027【Indulge】", "19:00", "19:30", "香港", ["甲星", "乙夢", "丙月"]))
+        self.assertEqual([(p["name"], p["price"], p["cur"]) for p in e["prices"]], [("VVIP票", 680, "HK$"), ("VIP票", 420, "HK$"), ("早鸟票", 220, "HK$"), ("普通票", 250, "HK$"), ("现场票", 280, "HK$")])
+
+    def test_guests_announced_one_by_one(self):
+        self.assertEqual(find_guests("某某 Festival、4月10-11日於香港举行\n\n接下來第二彈日本演出隊伍是...📣\n◤ 甲星 ◢ ( 网页链接 )\n\n令人期待的第三彈公布將會是什麼团体呢?👀 \n活動詳細亦會陸續解禁"), ["甲星"])
+        self.assertEqual(find_guests("📣第一彈日本演出隊伍將於近日公布,敬請留意!!\n\n【某某 Festival】"), [])
 
     def test_dated_plan_with_blank_days(self):
         text = ("某团海底电报局\n(12月底活动最新资讯)\n\n12月19日 深圳???\n\n12月26日 澳门LVUP IDOL STAGE\n🎫 网页链接\n📍澳门科学馆会议中心\n"

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .cast import Cast
-from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_guests, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -39,7 +39,7 @@ DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live�
 # 小城市的地偶演出常常不上秀动，只在微博上带「#某地地偶#」的话题
 LOCAL = [f"#{c}地偶#" for c in "沈阳 长春 哈尔滨 大连 吉林 东北 石家庄 保定 唐山 太原 山西 呼和浩特 内蒙古 包头 济南 青岛 烟台 潍坊 临沂 山东 徐州 南通 常州 无锡 扬州 合肥 芜湖 安徽 宁波 温州 金华 台州 嘉兴 "
          "福州 厦门 泉州 福建 南昌 赣州 江西 洛阳 郑州 河南 宜昌 襄阳 荆州 湖北 衡阳 岳阳 湖南 佛山 东莞 珠海 惠州 中山 汕头 湛江 广东 南宁 桂林 柳州 广西 海口 三亚 海南 绵阳 南充 四川 重庆 贵阳 遵义 贵州 昆明 大理 云南 "
-         "拉萨 西安 汉中 陕西 兰州 甘肃 西宁 银川 宁夏 乌鲁木齐 新疆 香港 澳门 台湾".split()]
+         "拉萨 西安 汉中 陕西 兰州 甘肃 西宁 银川 宁夏 乌鲁木齐 新疆 香港 澳门 台湾".split()] + ["茶豆Chamame"]
 
 DEFAULTS = {
     "host": "127.0.0.1", "port": 8787, "access_key": "",
@@ -132,7 +132,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 24  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 25  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -483,6 +483,8 @@ class Engine:
                     ev.update(start=None, open=None)
                 ev["prices"] = [] if [x["name"] for x in ev["prices"]] == ["起售价"] and any("VIP" not in x["name"] for x in e["prices"]) else ev["prices"]
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
+            if ev.get("guests") and "lineup" in took:  # 原帖里还没有写的那几弹
+                took["lineup"] = [*took["lineup"], *(n for n in ev["guests"] if norm_name(n) not in set(map(norm_name, took["lineup"])))]
             if not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and (len(own) == 1 and "网页链接" in p["text"] or ev["ticket_url"] not in ticket_links(p["text"], p["links"])):
                 took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的，或者卖的是周边
             if e["end"]:
@@ -748,6 +750,8 @@ class Engine:
         if target and all(ev["id"] != into for ev in out):  # 原帖没解析出这一天，至少把主催原帖挂上去
             blank = {k: ([] if isinstance(v, list) else None) for k, v in target.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
             self.store.upsert({**blank, "title": target["title"], "date": target["date"]}, src, into)
+        if kind == "主催" and not found and (who := find_guests(normalize(post["text"]))):
+            self._guests(post, who)
         if found:
             if not silent and delay < 6 * 3600:
                 self.delays.append(delay)
@@ -759,6 +763,14 @@ class Engine:
         elif kind in ("主催", "团体"):
             self._on_sale(post, src, silent)
         return out
+
+    def _guests(self, post: dict, who: list[str]) -> None:
+        """后来一弹一弹公布的演出团体，补到这家自己办的、名字和日子都对得上的那几场里。"""
+        text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())}
+        for e in self.store.events():
+            if e["date"] in days and len(n := norm_name(e["title"])) >= 4 and n in text and any(s["author"] == post["author"] for s in e["sources"]):
+                if new := [x for x in who if norm_name(x) not in set(map(norm_name, e["lineup"])) and not is_other(x)]:
+                    self.store.patch(e["id"], lineup=[*e["lineup"], *new], guests=[*(e.get("guests") or []), *new])
 
     def _on_sale(self, post: dict, src: dict, silent: bool) -> None:
         """「某某 Vol.9 开票啦」这类短帖：没写日期，只有演出名和购票链接，配到自己发过的那一场上。"""

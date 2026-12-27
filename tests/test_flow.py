@@ -67,6 +67,18 @@ class Steady(unittest.TestCase):
         self.assertEqual(self.e.store.events()[0]["ticket_url"], shop)
         other = post(text="星月协奏曲 Vol.9 开票啦！", author="别家", id="wb:9:0", url="https://weibo.com/8/B9", links=[shop]); self.e = eng(); self.said(by(show("星月协奏曲 Vol.9", D(9)), 1)); self.assertEqual(self.said(other), [])
 
+    def test_guests_come_one_after_another(self):
+        """大活动的阵容一弹一弹公布：补到自己那一场，重读原帖也不会丢。"""
+        d = D(9); say = lambda n, who, name="星月协奏曲 Vol.9": f"{d.year}年{d.month}月{d.day}日 {name}\n\n接下来第{n}弹演出团体是...\n◤ {who} ◢"
+        first = by(show("星月协奏曲 Vol.9", d), 1); self.said(first)
+        had = self.e.store.events()[0]["lineup"]
+        for k, (n, who) in enumerate((("二", "甲星"), ("三", "乙夢"), ("三", "乙夢"))):
+            self.assertEqual(self.said(by(say(n, who), 2 + k, .5)), [])
+        self.said(by(say("四", "丙月", "别的演出 Vol.2"), 6, .5))
+        x, = self.e.store.events(); self.assertEqual(x["lineup"], [*had, "甲星", "乙夢"])
+        self.e._reread(first, x, x["sources"][0])
+        self.assertEqual(self.e.store.events()[0]["lineup"], [*had, "甲星", "乙夢"])
+
     def test_an_old_link_is_no_news_when_listed(self):
         self.assertEqual(self.said(by(show("甲之夜", D(9)), 1, 9 * 24, links=[SS]), silent=True), [])
         self.e.take_listings([ss(319119, "甲之夜", D(9).isoformat())], True); self.e.flush()

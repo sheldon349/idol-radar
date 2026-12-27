@@ -32,7 +32,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
 html{--ring:transparent}.tab,input,textarea,select{--ring:var(--pinkt)}
 .chips{display:flex;gap:8px;overflow-x:auto;margin-inline:calc(-1*max(16px,env(safe-area-inset-left)));padding:14px max(16px,env(safe-area-inset-left)) 4px;scrollbar-width:none}
-.chips{gap:0;margin-left:-9px;padding:2px max(16px,env(safe-area-inset-left)) 0 0}.chips button{flex:none;background:none;padding:0 9px;font-size:14px;color:var(--soft)}.chips [aria-pressed=true]{color:var(--pinkt);font-weight:700}.chips .hot{position:relative;isolation:isolate;padding:0 16px;color:#3a0f2a;font-weight:700}.chips .hot:before{content:"";position:absolute;z-index:-1;inset:6px 3px;border-radius:16px;background:var(--pink)}
+.chips{gap:0;margin-left:-9px;padding:2px max(16px,env(safe-area-inset-left)) 0 0}.chips button{flex:none;background:none;padding:0 9px;font-size:14px;color:var(--soft)}.chips [aria-pressed=true]{color:var(--pinkt);font-weight:700}.chips b{display:inline-block;min-width:20px;margin-left:2px;padding:0 6px;border-radius:10px;background:var(--pink);font-size:12px;line-height:20px;color:#3a0f2a;text-align:center}
 .cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 0 0}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--line);white-space:nowrap}#cityChips{grid-template-columns:repeat(6,1fr);gap:8px 6px}#cityChips.few{grid-template-columns:repeat(5,1fr)}#mapPick{display:flex;max-width:480px;gap:6px}#mapPick button{flex:1 1 auto;padding:0 8px}#cityChips p{grid-column:1/-1;margin:6px 4px 0;font-size:14px;color:var(--soft)}#cityChips .l3{font-size:13px}#cityChips .l4{font-size:min(15px,3vw)}#cityChips.few .l4{font-size:min(15px,3.5vw)}#cityChips p{display:flex;align-items:center;justify-content:space-between}#cityChips p button{min-height:36px;margin:-6px -4px;padding:0 8px;border:0;background:none;font-size:14px;font-weight:600;color:var(--pinkt)}#cityChips [data-cut]{color:var(--soft);border-style:dashed}#cityChips button{position:relative}#cityChips i{position:absolute;top:-6px;right:-2px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--pinkt);color:var(--card);font:700 14px/1 sans-serif}#cityChips .own{position:relative;display:grid}#cityChips .own .cut{position:absolute;top:-14px;right:-10px;width:38px;height:38px;min-height:0;border:0;background:none}#cityChips .cut i{top:8px;right:8px;box-shadow:0 0 0 2px var(--card)}#cityChips .more{display:grid;place-items:center;color:var(--pinkt)}.more svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.more[aria-expanded=true] svg{transform:rotate(45deg)}.cities [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:700}
 .date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3}.up{--y:env(safe-area-inset-top)}.date small{font-size:17px;color:var(--soft)}
 .day{margin-bottom:18px}.day .date{font-size:27px;gap:9px;margin-top:6px}.day .date small{font:600 14px/1 ui-rounded,"PingFang SC","Noto Sans SC",sans-serif}.day .date .n{margin-left:auto;font-weight:400}
@@ -211,6 +211,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const safe=u=>/^https?:\/\//.test(u||'')?esc(u):'';
 const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const CLOUD=document.documentElement.dataset.cloud||'',OWN='own' in document.documentElement.dataset,SAY='say' in document.documentElement.dataset;
+if(OWN&&location.protocol==='http:'&&!/^(localhost|127\.)/.test(location.hostname))location.replace('https'+location.href.slice(4));  // 推送和添加到主屏幕都要安全连接
 let S=null,view='events',stage='all',city='',skew=0;
 let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
 const STAGES=[['all','全部'],['fresh','新增'],['early','批文公示'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
@@ -636,10 +637,10 @@ let wide=false,edit=false;const kept=()=>mem('mine').filter(c=>c&&!BASE.includes
 function drawEvents(){
   const cn={};S.events.forEach(e=>townOf(e)&&(cn[townOf(e)]=(cn[townOf(e)]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
   const pool=view==='week'?S.events.filter(at):S.events;  // 日历里放排定了时间的
-  // 有还没看过的新增场次，「新增」就亮着；点开看过后变回平常的样子
+  // 有还没看过的新增场次，「新增」的数字就带圆标；点开看过后变回平常的样子
   const now1=pool.filter(e=>inStage(e,'fresh')&&inCity(e,'fresh')).map(e=>e.id);let read=mem('read');const hot=now1.some(i=>!read.includes(i));
   if(hot&&stage==='fresh'&&!document.hidden){read=[...new Set([...read.filter(i=>S.events.some(e=>e.id===i&&inStage(e,'fresh'))),...now1])];mem('read',read)}
-  put('stageChips',STAGES.map(([k,n])=>`<button data-stage="${k}"${k==='fresh'&&hot&&stage!==k?' class="hot"':''} aria-pressed="${stage===k}">${n} ${pool.filter(e=>inStage(e,k)&&inCity(e,k)).length}</button>`).join(''));
+  put('stageChips',STAGES.map(([k,n])=>{const c=pool.filter(e=>inStage(e,k)&&inCity(e,k)).length;return `<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${k==='fresh'&&hot&&stage!==k?`<b>${c}</b>`:c}</button>`}).join(''));
   const own=mine(),l=n=>n>2?` class="l${Math.min(n,4)}"`:'',chip=c=>`<button data-city="${esc(c)}"${l(c.length)} aria-pressed="${city===c}">${esc(c||'全国')}</button>`;
   $('cityChips').hidden=!cs.length;
   $('cityChips').classList.toggle('few',!own.length);

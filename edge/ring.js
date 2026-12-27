@@ -111,7 +111,7 @@ async function open(token, name = 'idol-radar') {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const [, , what, arg] = process.argv, site = process.env.SITE || 'https://idol-radar.edgeone.dev';
+  const [, , what, arg] = process.argv, site = process.env.SITE || 'https://www.diouleida.com';
   try {
     const store = await open(process.env.TOKEN);
     if (what === 'key') { console.log((await makeKeys(store)).pub); if (!await store.get('cursor', {consistency: 'strong'})) await store.setJSON('cursor', {n: Date.now()}); }  // 从这一刻起的都会发

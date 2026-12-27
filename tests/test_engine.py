@@ -2,6 +2,7 @@ import datetime as dt
 import io
 import json
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -83,6 +84,30 @@ class Pipeline(unittest.TestCase):
         e.heed([{**old, "said": {"author": f"{who}_Official", "at": now(), "text": "tt有调整，请注意", "url": "https://weibo.com/9/S"}}])
         e.heed([{**old, "said": {"author": f"{who}_Official", "at": now(), "text": f"{who}因故无法出席本场活动", "url": "https://weibo.com/9/T"}}])
         self.assertEqual((e.sent, e.store.events()[0].get("tt_note"), e.store.events()[0].get("out")), ([], None, None))
+
+    def test_a_groups_schedule_leads_to_the_organizers_posts(self):
+        """团体的行程里，「网页链接」就是主催的原帖：没收到过的去看，收到过的、说过的不再看。"""
+        from radar.sources import Weibo
+        self.assertEqual(Weibo.bid("5377087482888746"), "RwloEc7uG")
+        e = engine()
+        self.show(e)
+        e.homes.known["某团"] = "77"
+        d = now() + dt.timedelta(days=2)
+        mid = lambda days: str((int(time.time()) - days * 86400 - 515483463) << 22)
+        raw = f'<a href="https://weibo.com/4016828225/{mid(5)}">网页链接</a> <a href="https://weibo.com/77/{mid(3)}">网页链接</a> <a href="https://weibo.com/88/{mid(200)}">网页链接</a>'
+        url = f"https://weibo.com/4016828225/{Weibo.bid(mid(5))}"
+        plan = post(text=f"本周行程\n{d.month}月{d.day}日\n某某空间\n网页链接", raw=raw, uid="77", author="某团_Official", bid="PLAN")
+        e.follow({**plan, "uid": "78", "author": "路人"})
+        e.follow({**plan, "text": "周边通贩\n网页链接"})
+        self.assertEqual(json.loads(e.store.meta("leads") or "[]"), [])
+        for _ in range(2):
+            e.follow(plan)
+        self.assertEqual(json.loads(e.store.meta("leads")), [[url, "微博"]])
+        self.assertIn((url, "微博"), [x[1:] for x in e.to_visit()])
+        e.store.meta(f"visit:{url.rpartition('/')[2]}", now().isoformat())
+        e.follow(plan)
+        self.assertEqual(json.loads(e.store.meta("leads")), [])
+        self.assertNotIn(url, [x[1] for x in e.to_visit()])
 
     def test_the_time_before_it_changed_is_kept(self):
         e = engine()
@@ -237,6 +262,12 @@ class Pipeline(unittest.TestCase):
         with mock.patch("radar.engine.time.sleep"):
             e.ingest_roundup([line], post(author="地下偶像相关揭示板"), silent=False, wb=wb)
         self.assertEqual((e.store.events(), e.sent), ([], []))
+
+    def test_all_shows_or_from_today(self):
+        e = engine()
+        for n in (-3, 2):
+            e.store.upsert({"title": f"第{n}天", "date": (now().date() + dt.timedelta(days=n)).isoformat(), "city": "上海", "lineup": [], "tags": [], "prices": []}, {"kind": "主催", "author": "甲", "url": f"u{n}", "at": now().isoformat()})
+        self.assertEqual([len(e.store.events()), len(e.store.events(""))], [1, 2])
 
     def test_calendar_length(self):
         from radar.server import lasts

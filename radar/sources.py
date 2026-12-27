@@ -169,6 +169,24 @@ class Weibo:
         d = self._json(f"/statuses/show?id={post['bid']}")
         return self._post(d) if d.get("text") else post
 
+    @staticmethod
+    def bid(mid: str) -> str:
+        """「5377087482888746」和「RwloEc7uG」是同一条微博，链接里写前一种，存的是后一种。"""
+        abc, out = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", ""
+        while mid.isdigit() and mid:
+            n, mid, s = int(mid[-7:]), mid[:-7], ""
+            while n:
+                n, r = divmod(n, 62)
+                s = abc[r] + s
+            out = (s.rjust(4, "0") if mid else s) + out
+        return out or mid
+
+    @staticmethod
+    def points_to(raw: str) -> list[str]:
+        """正文里的「网页链接」指向哪几条微博。编号里带着发布时间，一个半月以前的不算（有的团把全年的行程写在一条里）。"""
+        found = re.findall(r"href=[\"']https?://(?:m\.)?weibo\.c(?:om|n)/(\d{5,12})/(\w{8,20})(?=[\"'?#])", raw or "")
+        return list(dict.fromkeys(f"https://weibo.com/{u}/{Weibo.bid(x)}" for u, x in found if not x.isdigit() or time.time() - (int(x) >> 22) - 515483463 < 45 * 86400))
+
     def original(self, url: str) -> dict | None:
         """揭示板总表里的链接 → 那场演出的原帖（多数是揭示板转发的主催微博）。"""
         m = re.search(r"weibo\.c(?:om|n)/(?:\d+|status|detail)/(\w+)", url)

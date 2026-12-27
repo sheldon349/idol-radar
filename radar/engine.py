@@ -159,6 +159,7 @@ class Engine:
         self.cfg, self.store, self.save_config = cfg, store, save_config
         self.homes = Homes(store, cfg["weibo"]["accounts"])
         self.cast = Cast(store, self.homes)
+        self.cast.also = self.follow
         self.home: dict[str, str] = {}     # 主催常驻的城市（GitHub 版）
         self.health: dict[str, dict] = {}
         self.delays: deque[float] = deque(maxlen=50)
@@ -585,7 +586,7 @@ class Engine:
 
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
-        t, out = now(), {u: ((False, -1e9), u, k) for u, k in self.more if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
+        t, out = now(), {u: ((far, -1e9), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
         for e in self.store.events():
             if e.get("plan") or e.get("status") == "cancelled":
                 continue
@@ -601,6 +602,18 @@ class Engine:
                 if late >= 1:
                     out[s["url"]] = min(out.get(s["url"], ((2,), "", "")), ((not (mine or rush), -late), s["url"], s["kind"]))
         return sorted(out.values())
+
+    def follow(self, p: dict) -> None:
+        """团体的行程里，「网页链接」指的就是主催的原帖：还没收到的，记下来去看。"""
+        if now() - p["at"] > dt.timedelta(days=10) or not (links := sources.Weibo.points_to(p.get("raw", ""))) or self._other(p):
+            return
+        if not (p["uid"] in self.homes.known.values() or self.homes.of(p["author"]) == p["uid"] or self.role_of(p) == "团体") or not any(d >= now().date() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())):
+            return
+        have = {s["url"].rpartition("/")[2] for e in self.store.events("") for s in e["sources"] if s.get("url")}
+        want = [x for x in json.loads(self.store.meta("leads") or "[]") if not self.store.meta(f"visit:{x[0].rpartition('/')[2]}")]
+        roles = {a.get("uid"): a["role"] for a in self.cfg["weibo"]["accounts"]}
+        new = [[u, roles.get(u.split("/")[3], "微博")] for u in links if u.rpartition("/")[2] not in have and not self.store.meta(f"visit:{u.rpartition('/')[2]}") and u.split("/")[3] != p["uid"]]
+        self.store.meta("leads", json.dumps([*want, *(x for x in new if x not in want)][-60:]))
 
     def visit(self, wb: sources.Weibo, url: str, kind: str) -> int:
         """回头看一条原帖：改过的重读一遍，再看发帖人自己在评论区补了什么。"""
@@ -1110,6 +1123,7 @@ class Engine:
                     limited = limited or "HTTP " in str(ex)
                     log.warning("取长文失败，先用摘要：%s", ex)
             try:
+                self.follow(p)
                 if not cut:
                     self.cast.hear(p)
                 kind = kind_of(p)
@@ -1185,7 +1199,7 @@ class Engine:
                         yield "补全详情", lambda ev=ev: self.fill_detail(wb, ev)
                     look = self.to_visit()
                     first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
-                    for _, url, kind in [*first3, *(x for x in look if x[0][0])][:5]:
+                    for _, url, kind in [*first3, *(x for x in look if x[0][0])][:7 if any(x[0][1] == -1e9 for x in look) else 5]:
                         yield "补全详情", lambda url=url, kind=kind: self.visit(wb, url, kind)
                     self.homes.lack = None  # 这一轮又多了几场
                     for k in self.homes.due()[:3]:

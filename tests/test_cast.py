@@ -53,6 +53,58 @@ class Colour(unittest.TestCase):
         self.assertEqual({(a, c) for a, c, _ in shades(p, crew, "7")}, {("莫莫_甲团Alpha", "红"), ("琉璃_甲团Alpha", "蓝")})
 
 
+    def test_a_table_of_members_or_her_own_words(self):
+        """一人一个颜色排在一起的是成员表；自我介绍里写的「应援色」是她自己说的。"""
+        crew = [her(1, "TOTO"), her(2, "火山火山"), her(3, "南秋", "Minami")]
+        got = shades({"text": "❤火山@火山火山_甲团Alpha\n💙TOTO@TOTO_甲团Alpha\n🤍南秋@南秋Minami_甲团Alpha", "uid": "9", "mentions": []}, crew, "7")
+        self.assertEqual({(a.split("_")[0], c) for a, c, n in got if n == 3}, {("火山火山", "红"), ("TOTO", "蓝"), ("南秋Minami", "白")})
+        for s in ("应援色:🤍", "应援色：白", "担当色 白色"):
+            with self.subTest(s):
+                self.assertEqual(shades({"text": f"请多指教。\n{s}\n喜欢:跳舞", "uid": "3", "mentions": []}, crew, "7"), [("南秋Minami_甲团Alpha", "白", 3)])
+        self.assertEqual(shades({"text": "请多指教。\n应援色:🤍", "uid": "9", "mentions": []}, crew, "7"), [])
+
+
+class Leaving(unittest.TestCase):
+    def post(self, text, uid="9", day=21):
+        return {"text": text, "uid": uid, "author": "x", "mentions": ["莫莫Momo_甲团Alpha"], "at": dt.datetime(2026, 12, day, 9), "url": "u"}
+
+    def test_whose_last_day(self):
+        from radar.cast import leavers
+        for s, want in (("2026.12.20 莫莫Momo生日毕业典礼 本番", {"1": "2026-12-20"}), ("关于成员莫莫毕业的通知\n最后一场:1月9日", {"1": "2027-01-09"}), ("莫莫大学毕业啦 12.20", {}),
+                        ("12.20 莫莫生日SP\n嘉宾:琉璃", {}), ("莫莫生日毕业典礼", {}),
+                        ("莫莫的12.15衣装报告,严肃出席小胡桃的毕业演出", {}), ("莫莫毕业sp易拉宝投放\nTime:2026.11.1\n抽一张特典券+3.10r", {"1": "2026-11-01"})):
+            with self.subTest(s):
+                self.assertEqual(leavers(self.post(s), CREW, "7"), want)
+        self.assertEqual(leavers(self.post("关于成员琉璃毕业的通知", uid="7"), CREW, "7"), {"2": "2026-12-21"})
+        self.assertEqual(leavers(self.post("【重要运营通知】\n结合成员琉璃Ruri的身体状态,决定:琉璃将在1月17日生日SP结束后,正式从甲团毕业。\n2026年12月23日", uid="7"), CREW, "7"), {"2": "2027-01-17"})
+        self.assertEqual(leavers(self.post("12.27 莫莫、云羽助演\n小胡桃毕业公演", uid="7"), CREW, "7"), {})
+
+    def test_a_former_member_leaves_the_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            book = Path(d) / "cast.json"
+            book.write_text(json.dumps({"7": [list(m.values()) for m in CREW]}, ensure_ascii=False), "utf-8")
+            store = Store(str(Path(d) / "a.db"))
+            cast, today = Cast(store, mock.Mock(), book), now().date()
+            for name, n in (("莫莫Momo", -1), ("琉璃Ruri", 0)):
+                x = today + dt.timedelta(days=n)
+                cast.farewell({**self.post(f"{x.year}.{x.month}.{x.day} {name}毕业典礼"), "at": now()})
+            self.assertEqual([m["n"] for m in cast.crew("7")], ["琉璃", "云羽", "可可"])  # 毕业当天还在
+            self.assertEqual([m["n"] for m in Cast(store, mock.Mock(), book).crew("7")], ["琉璃", "云羽", "可可"])
+
+    def test_the_groups_own_word_wins(self):
+        """毕业 SP 之后还有最后一场：粉丝写的早一天，不让她提前离开。"""
+        with tempfile.TemporaryDirectory() as d:
+            book = Path(d) / "cast.json"
+            book.write_text(json.dumps({"7": [list(m.values()) for m in CREW], "bye": {"7|3": "2026-06-26"}}, ensure_ascii=False), "utf-8")
+            cast = Cast(Store(str(Path(d) / "a.db")), mock.Mock(), book)
+            self.assertEqual([m["n"] for m in cast.crew("7")], ["莫莫", "琉璃", "可可"])
+            fan, own = self.post("2026.12.20 祝莫莫毕业SP顺利", day=18), self.post("《重要公告》成员莫莫将于2026年12月27日作为最后一场正式毕业", uid="7", day=4)
+            for posts, want in (((fan,), "2026-12-20"), ((own,), "2026-12-27"), ((fan,), "2026-12-27")):
+                for p in posts:
+                    cast.farewell(p)
+                self.assertEqual(cast.bye["7|1"], want)
+
+
 class Attendance(unittest.TestCase):
     def test_everyone(self):
         self.assertEqual(who("日期:12.26 19:55-20:15\n出席:全员\n演出服装:纯白"), {"2026-12-26": {"h": ["莫莫", "琉璃", "云羽", "可可"], "w": "纯白"}})
@@ -74,6 +126,17 @@ class Attendance(unittest.TestCase):
         crew = [her(1, "猫猫"), her(2, "稚七"), her(3, "bubu"), her(4, "噗"), her(5, "肘肘"), her(6, "夏夏")]
         self.assertEqual(who("12.27\n出席成员：猫七bu噗肘", crew)["2026-12-27"]["h"], ["猫猫", "稚七", "bubu", "噗", "肘肘"])
         self.assertEqual(who("12.27\n出席成员：猫夏天", crew)["2026-12-27"], {"p": ["猫夏天"]})  # 有一段对不上，就还是一个人的名字
+
+    def test_other_ways_to_list_the_members(self):
+        sea = [her(1, "TOTO"), her(2, "火山火山"), her(3, "金水金水"), her(4, "南秋", "Minami")]
+        for s in ("TO火Mi", "To 火 Mi", "TOTO,火山,Minami"):
+            with self.subTest(s):
+                self.assertEqual(who(f"12.27\n出席成员:{s}", sea)["2026-12-27"], {"h": ["TOTO", "火山火山", "南秋"]})
+        cats = [her(i, n) for i, n in enumerate(("小猪", "杏子", "芯芯", "铥铥", "苏苏", "好好", "莓莓", "桐桐"), 1)]
+        self.assertEqual(len(who("12.27\n参与成员:猪杏芯铥苏好莓桐", cats)["2026-12-27"]["h"]), 8)
+        self.assertEqual(who("12.27\n参与成员:ALL\n特典:演出结束后", cats)["2026-12-27"].keys(), {"h"})
+        self.assertEqual(who("12.27\n参与成员:莫莫 特典 演出结束后")["2026-12-27"], {"h": ["莫莫"]})
+        self.assertEqual(who("12.27\n🎤参演成员 💙❤️")["2026-12-27"]["h"], ["莫莫", "琉璃"][::-1])
 
     def test_a_guest_still_to_be_named(self):
         self.assertEqual(who("12.27\n出席成员：莫莫 琉璃\n飞行嘉宾：随机刷新🔄")["2026-12-27"], {"h": ["莫莫", "琉璃"]})
@@ -231,6 +294,9 @@ class Keeping(unittest.TestCase):
 
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("cast.json").read_text("utf-8"))
+        for k, day in book.pop("bye").items():
+            self.assertRegex(f"{k} {day}", r"^\d+\|\d+ 20\d\d-\d\d-\d\d$")
+            self.assertIn(k.split("|")[0], book)
         for h, crew in book.items():
             self.assertTrue(h.isdigit() and len(crew) > 1)
             for m in crew:

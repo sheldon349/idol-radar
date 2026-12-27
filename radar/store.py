@@ -278,7 +278,8 @@ class Store:
         return a
 
     def events(self, since: str | None = None) -> list[dict]:
-        since = since or now().date().isoformat()
+        """今天起的场次；since 给空字符串是全部，连演完的也要。"""
+        since = now().date().isoformat() if since is None else since
         with self.lock:
             rows = self.db.execute("SELECT * FROM events WHERE date>=? ORDER BY date, id", (since,)).fetchall()
         return [dict(json.loads(r["data"]), id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows]

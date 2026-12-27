@@ -537,6 +537,7 @@ class CloudEngine(Engine):
             for w in self.cfg["showstart"]["keywords"]:  # 不拿关注的团体去搜：搜索词会留在公开的存档里
                 self._side(f"秀动·{w}", lambda w=w: self._poll_showstart(w))
                 self._sleep(5)
+        self._side("秀动·全国", self._poll_showstart_all)
         self._guard("秀动·场地", self.locate)
         if self.due("approvals", self.cfg["approvals"]["interval"]):
             self.last["approvals"] = time.time()

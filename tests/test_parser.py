@@ -185,6 +185,46 @@ class Variants(unittest.TestCase):
         self.assertEqual((es[0]["tags"], es[0]["detail_url"]), (["生诞"], "https://weibo.com/7716940453/1"))
         self.assertFalse(same_event(es[4], es[5]))
 
+    def test_small_places(self):
+        def line(t, i): return f'{t}<a  href="https://weibo.com/77/{i}" data-hide=""><span>网页链接</span></a>'
+        raw = "<br />".join(["北方地偶团体活动一览🔍", "2026", line("12/27沈阳【甲乙Stage 生贺】", 1), line("12/31长春[STAR IDOL LIVE vol.19 跨年特别演出]", 2), "1/17 沈阳 【丙丁二周年om】", "官博指路💬", "吉林", line("@某某 招募企划", 3)])
+        self.assertEqual([(e["date"], e["city"], e["title"], e["detail_url"]) for e in parse_roundup(raw, POSTED.date())],
+                         [("2026-12-27", "沈阳", "甲乙Stage 生贺", "https://weibo.com/77/1"), ("2026-12-31", "长春", "STAR IDOL LIVE vol.19 跨年特别演出", "https://weibo.com/77/2"), ("2027-01-17", "沈阳", "丙丁二周年om", None)])
+        self.assertEqual(parse_roundup(raw.replace("一览", "招募"), POSTED.date()), [])
+        e = parse_post("✨第三届IDOL LIVE✨\n日期:2026.12.27\n时间:14:00~19:00\n地点:新疆乌鲁木齐某某小舞台\n活动内容:地偶拼盘/舞台展示/lolita走秀(报名中)/随机舞蹈(宅舞、地偶曲、kpop)\n\n特邀新疆地偶团体:\n「甲花酒酿_official 」@小璇_甲花 \n「天宅乙」@星淼_seina \n「@馨馨丙Kaoru 」\n希望大家可以在台下与她们互动好嘛!!", POSTED)[0]
+        self.assertEqual((e["city"], e["start"], e["end"], e["lineup"]), ("乌鲁木齐", "14:00", "19:00", ["甲花酒酿", "天宅乙", "馨馨丙Kaoru"]))
+        self.assertEqual([find_city(x) for x in ("保定市某某广场", "昌吉 | 小剧场", "台中・某某", "九江路168号", "大同小异的舞台")], ["保定", "昌吉", "台中", None, None])
+        self.assertEqual(parse_post("【二宣】\n凭购票记录可在2027.1.1甲乙Off会领取一张无签\n2026.12.20晚19:00开演\n🎫78元", POSTED), [])
+        self.assertEqual(parse_post("甲乙公共日历\n2027.1.1 汕头 某某广场 14:00\n2027.1.5 东莞 某某剧场 15:00\n成员:甲/乙/丙", POSTED), [])
+
+    def test_hong_kong(self):
+        t = """【12月27日 Hong Kong Idol Stage 2026】
+大家久等了!將於2026年12月27日(日)舉行Hong Kong Idol Stage 2026!
+
+公演詳細
+日期:2026年12月27日 (日)
+地點:SAMPLE Live House (樣本)
+時間:
+上半部開場 / 11:45 上半部開演 / 12:00
+下半部開場 / 17:30 下半部開演 / 17:45
+票價:各部 - 一般 250 / 優先 300
+ 全日劵(一部+二部)一般 320 / 優先 420
+當日劵:Walk in+100
+※觀眾入場時(上/下半各部)需另購1 Drink - 30※
+
+出演(排名不分先後):
+上半部(一部) : Aaa / Bb♡b / Ccc Polaire
+
+下半部(二部) : Ddd / EEE / Fff S
+
+主辦: Sample Production"""
+        e, = parse_post(t, POSTED)
+        self.assertEqual((e["title"], e["city"], e["open"], e["start"], e["venue"]), ("Hong Kong Idol Stage 2026", "香港", "11:45", "12:00", "SAMPLE Live House (樣本)"))
+        self.assertEqual([(p["name"], p["price"], p["cur"]) for p in e["prices"]], [("一般票", 250, "HK$"), ("优先票", 300, "HK$"), ("全日一般票", 320, "HK$"), ("全日优先票", 420, "HK$")])
+        self.assertEqual(e["lineup"], ["Aaa", "Bb♡b", "Ccc Polaire", "Ddd", "EEE", "Fff S"])
+        es = parse_post("2027.04.10-11|HONG KONG 🇭🇰\n◤ SAMPLE Festival 27 ◢開催決定‼️👑\n來年春天,4月10-11日於香港舉行❤️🔥\n活動詳細亦會陸續解禁,各位敬請期待!", POSTED)
+        self.assertEqual([(e["title"], e["date"], e["city"]) for e in es], [("SAMPLE Festival 27", "2027-04-10", "香港"), ("SAMPLE Festival 27", "2027-04-11", "香港")])
+
     def test_two_halls_real_post(self):
         t = """2026偶像之夜 in 上海
 

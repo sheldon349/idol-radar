@@ -36,6 +36,11 @@ DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live�
     f"{c} 地下偶像 拼盘" for c in "上海 北京 广州 深圳 成都 重庆 武汉 长沙 杭州 南京 西安 郑州 天津 沈阳 长春 哈尔滨 大连 "
     "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
 
+# 小城市的地偶演出常常不上秀动，只在微博上带「#某地地偶#」的话题
+LOCAL = [f"#{c}地偶#" for c in "沈阳 长春 哈尔滨 大连 吉林 东北 石家庄 保定 唐山 太原 山西 呼和浩特 内蒙古 包头 济南 青岛 烟台 潍坊 临沂 山东 徐州 南通 常州 无锡 扬州 合肥 芜湖 安徽 宁波 温州 金华 台州 嘉兴 "
+         "福州 厦门 泉州 福建 南昌 赣州 江西 洛阳 郑州 河南 宜昌 襄阳 荆州 湖北 衡阳 岳阳 湖南 佛山 东莞 珠海 惠州 中山 汕头 湛江 广东 南宁 桂林 柳州 广西 海口 三亚 海南 绵阳 南充 四川 重庆 贵阳 遵义 贵州 昆明 大理 云南 "
+         "拉萨 西安 汉中 陕西 兰州 甘肃 西宁 银川 宁夏 乌鲁木齐 新疆 香港 澳门 台湾".split()]
+
 DEFAULTS = {
     "host": "127.0.0.1", "port": 8787, "access_key": "",
     "weibo": {
@@ -127,7 +132,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 21  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 22  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -686,8 +691,11 @@ class Engine:
             return found
         if kind in ("微博", "场地") and not into and not self._is_board(post.get("via")):  # 搜索和场地号里混着普通演出
             groups, orgs = self.store.groups(), {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"}
+            maybe = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2]
             found = [e for e in found if idol_score(post["text"], e["lineup"], groups, orgs, e["title"])[0] >= 2
                      and (self._matches_known(e) or is_hers(f"{post['author']} {post.get('bio', '')} {post['text']}", e["lineup"], groups, self._vetted()))]
+            if maybe and not found and post.get("author") and not is_other(post["author"], post.get("bio") or ""):  # 像地偶演出，却看不出是哪边的：账号留在候选里，等人看
+                self.store.suggest(post["author"], post.get("uid") or None)
         if kind in ("主催", "团体"):
             found, told = self._shift(found, post, kind, src, silent)
             if told and not found:
@@ -995,7 +1003,7 @@ class Engine:
         times = clock[0] if len(set(clock)) < 2 else "\n".join(f"{on(e)} {c}" for e, c in zip(days, clock) if c)
         names = list(dict.fromkeys(n for e in days for n in playing(e)))
         free = ["免费入场"] if "免费" in (ev.get("tags") or []) else []
-        bits += [times, ev.get("venue") or "", " ".join(free + [f"{p['name']}{p['price']}" for p in ev["prices"][:4]])]
+        bits += [times, ev.get("venue") or "", " ".join(free + [f"{p['name']} {p['cur']}{p['price']}" if p.get("cur") else f"{p['name']}{p['price']}" for p in ev["prices"][:4]])]
         if state == "new" and not times and not ev.get("venue"):
             bits.append("时间、地点待公布")
         if names:
@@ -1167,12 +1175,14 @@ class Engine:
             if c["auto_follow"]:
                 w = DISCOVER[round_no % len(DISCOVER)]
                 yield "微博搜索·找新主催", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
+                w = LOCAL[round_no % len(LOCAL)]
+                yield "微博搜索·各地", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
             # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
             fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
             lost = {u for _, s in self.no_pics() if (u := s["url"].split("weibo.com/")[1].split("/")[0]) and not self.store.meta(f"album:{u}")}  # 缺海报的先看一次主页
-            accounts = [a for a in c["accounts"] if a["role"] == "揭示板" or a.get("uid") not in fed or a.get("uid") in lost
+            accounts = [a for a in c["accounts"] if a["role"] == "揭示板" and not a.get("auto") or a.get("uid") not in fed or a.get("uid") in lost
                         or round_no - checked.get(a["name"], -99) >= (12 if a.get("uid") in self.prefer else 36)]
-            pinned = [a for a in accounts if a["role"] == "揭示板" or not (a.get("auto") or wb.logged_in)]
+            pinned = [a for a in accounts if not a.get("auto") and (a["role"] == "揭示板" or not wb.logged_in)]
             rest = sorted((a for a in accounts if a not in pinned),
                           key=lambda a: -999 * (a.get("uid") in lost) + checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
             # 要推送的城市的主催每轮都看，排在最前；其余的按多久没看排，最近办过演出的多看几次
@@ -1411,6 +1421,20 @@ class Engine:
         got = self.take_listings(items, bool(self.store.meta(f"seeded:sscity:{city}")))
         self.store.meta(f"seeded:sscity:{city}", "1")
         return len(got)
+
+    def _poll_showstart_all(self, pages: int = 5) -> int:
+        """全国的演出，每次接着上回往后翻几页，翻完从头再来。小城市没有单独的城市代码可查，靠它。"""
+        n, got = int(self.store.meta("ss:page") or 1), 0
+        for _ in range(pages):
+            items = sources.showstart_all(n)
+            got += len(self.take_listings(items, bool(self.store.meta(f"seeded:ssall:{n}"))))
+            self.store.meta(f"seeded:ssall:{n}", "1")
+            n = n + 1 if len(items) >= 50 else 1
+            self.store.meta("ss:page", str(n))
+            if n == 1:
+                break
+            self._sleep(1)
+        return got
 
     def _check_hosts(self, ev: dict, url: str) -> None:
         """秀动写明了主办方。拿它跟名单对一遍，对不上的列进「可能漏掉的主催」。"""

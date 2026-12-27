@@ -65,6 +65,30 @@ class Colour(unittest.TestCase):
                 self.assertEqual(shades({"text": f"请多指教。\n{s}\n喜欢:跳舞", "uid": "3", "mentions": []}, crew, "7"), [("南秋Minami_甲团Alpha", "白", 3)])
         self.assertEqual(shades({"text": "请多指教。\n应援色:🤍", "uid": "9", "mentions": []}, crew, "7"), [])
 
+    def test_her_own_ways_of_saying_it(self):
+        crew = [her(1, "TOTO"), her(2, "火山火山"), her(3, "南秋", "Minami")]
+        for s, c in (("来自@甲团Alpha_Official 的红色担当❤️", "红"), ("应援色是绿", "绿"), ("☬代表色：🪬克莱因藍『002FA7』", "蓝"), ("【担当色】玄色", "黑"), ("🩻蓝色担当", "蓝"), ("元@乙团Beta 绿色担当💚\n@甲团Alpha_Official 水色担当🩵", "水"),
+                     ("现役懒鬼/ENFP/银色担当/大王", "银"), ("代表色:来自月亮与星星的黄色", "黄"), ("我是甲团的黄担成员", "黄"), ("💙姓名：南秋Minami", "蓝"), ("可以叫我minami🤍", "白"),
+                     ("想当一天绿色担当了", ""), ("恭喜红色担当生日快乐", ""), ("应援色:红\n应援色:蓝", ""), ("@乙团Beta 飞行成员(白担)", ""), ("今天TOTO是我们的红色担当", ""), ("今天也很开心💜", "")):
+            with self.subTest(s):
+                self.assertEqual([x[1] for x in shades({"text": s, "uid": "3", "mentions": []}, crew, "7") if x[0].startswith("南秋") and x[2] == 3], [c] if c else [])
+        self.assertEqual(shades({"text": "应援色:绿", "uid": "3", "via": "别人", "mentions": []}, crew, "7"), [])
+
+    def test_other_member_lists(self):
+        crew = [her(1, "TOTO"), her(2, "火山火山"), her(3, "南秋", "Minami"), her(4, "小夏")]
+        want = {("TOTO", "黄"), ("火山火山", "白"), ("南秋Minami", "水")}
+        for t in ("🐰@TOTO_甲团Alpha 奶油黄💛\n🐦@火山火山_甲团Alpha 珍珠白🤍\n🎐@南秋Minami_甲团Alpha 清水蓝🩵", "出席成员:💛TOTO、🤍火山火山、🩵南秋Minami", "💛-皇帝👑-TOTO\n🤍-愚人🃏-火山火山\n🩵-恋人-南秋Minami",
+                  "【黄色】TOTO\n【白色】火山火山\n【水色】南秋Minami", "出席成员:💛🤍🩵@TOTO_甲团Alpha @火山火山_甲团Alpha @南秋Minami_甲团Alpha", "💛|已连接 @TOTO_甲团Alpha\n🤍|已连接 @火山火山_甲团Alpha\n🩵|已连接 @南秋Minami_甲团Alpha"):
+            with self.subTest(t):
+                self.assertLessEqual(want, {(a.split("_")[0], c) for a, c, n in shades({"text": t, "uid": "7", "mentions": []}, crew, "7") if n == 3})
+        one = lambda t, uid="7": [(a.split("_")[0], c, n) for a, c, n in shades({"text": t, "uid": uid, "mentions": []}, crew, "7")]
+        self.assertIn(("小夏", "棕", 3), one("【成员披露】\n🤎小夏\n🤎担当色:棕色🤎\n🤎MBTI:ISTJ"))
+        self.assertEqual(one("🩶Name 小夏"), [("小夏", "灰", 2)])
+        self.assertIn(("小夏", "紫", 3), one("⛓今天是紫色担当@小夏_甲团Alpha 的生日⛓", "9"))
+        self.assertEqual(one("想当紫色担当@小夏_甲团Alpha 的人", "9"), [])
+        self.assertEqual(one("我们是好朋友!🩷🤍@小夏_甲团Alpha", "2"), [("小夏", "粉", 1)])  # 队友随手点名
+        self.assertEqual([x for x in one("今天的小夏好可爱💕") if x[2] > 1], [])
+
 
 class Leaving(unittest.TestCase):
     def post(self, text, uid="9", day=21):

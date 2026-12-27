@@ -1,4 +1,4 @@
-{"version": 3, "checked": "2026-12-27", "accounts": [
+{"version": 4, "checked": "2026-12-27", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -100,5 +100,29 @@
 {"name": "离群MABERIKU_official", "uid": "3723406217", "role": "主催", "city": "天津"},
 {"name": "LINK0571", "uid": "2690021257", "role": "主催", "city": "杭州"},
 {"name": "呆素鸡DAISUKI", "uid": "9099279207", "role": "主催", "city": "上海"},
-{"name": "真物企画Official", "uid": "8225413611", "role": "主催", "city": "成都"}
+{"name": "真物企画Official", "uid": "8225413611", "role": "主催", "city": "成都"},
+{"name": "StarCreative娱乐制作", "uid": "5635407653", "role": "主催", "city": "香港"},
+{"name": "mochi_magi", "uid": "6393295431", "role": "团体", "city": "香港"},
+{"name": "Lanikai天堂的海", "uid": "9169087763", "role": "团体", "city": "澳门"},
+{"name": "东北地下偶像二号机", "uid": "7398555043", "role": "揭示板", "city": ""},
+{"name": "ENiDolFes", "uid": "7909828604", "role": "主催", "city": "沈阳"},
+{"name": "2NG_Official", "uid": "7849582774", "role": "主催", "city": "沈阳"},
+{"name": "幻象禁止UNEidolA", "uid": "5334259303", "role": "主催", "city": "沈阳"},
+{"name": "DO-Livehouse", "uid": "8003909595", "role": "场地", "city": "沈阳"},
+{"name": "波子汽水_Ramune地下偶像", "uid": "7446728986", "role": "团体", "city": "沈阳"},
+{"name": "Binary_Official", "uid": "7923353052", "role": "团体", "city": "大连"},
+{"name": "Katriel_official", "uid": "8495064170", "role": "团体", "city": "长春"},
+{"name": "CrystalKyutie_Official", "uid": "8346453044", "role": "团体", "city": "哈尔滨"},
+{"name": "樱酿SV", "uid": "9048908748", "role": "主催", "city": "乌鲁木齐"},
+{"name": "UMELive_official", "uid": "5232796310", "role": "主催", "city": "银川"},
+{"name": "Cupid__official", "uid": "8202842528", "role": "团体", "city": "兰州"},
+{"name": "恋路十六夜_official", "uid": "8443926963", "role": "团体", "city": "太原"},
+{"name": "伍肆_百利甜LIVE_official", "uid": "6869823763", "role": "主催", "city": "石家庄"},
+{"name": "MAMOHOSHI_official", "uid": "6661812238", "role": "团体", "city": "汕头"},
+{"name": "嘘月UsoTsukii", "uid": "9006404308", "role": "团体", "city": "福州"},
+{"name": "QbeatMagic", "uid": "3509789184", "role": "团体", "city": "海口"},
+{"name": "梦汐Nyatsu", "uid": "6748558554", "role": "团体", "city": "海口"},
+{"name": "莉莉丝学院_LilithAcademy", "uid": "5990960722", "role": "团体", "city": "贵阳"},
+{"name": "BPM_official", "uid": "7985553689", "role": "团体", "city": "南京"},
+{"name": "NEKUROMA_official", "uid": "8400539613", "role": "团体", "city": "成都"}
 ]}

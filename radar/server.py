@@ -60,7 +60,7 @@ def ics(events: list[dict]) -> str:
         desc = "\n".join(x for x in (
             f"{e['open']} 入场，{e['start']} 开演" if e.get("open") and e.get("start") and e["open"] != e["start"] else "",
             e["sale_at"][5:].replace("-", ".").replace("T", " ") + " 开票" if e.get("sale_at") else "",
-            " ".join(f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
+            " ".join(f"{p['name']} {p['cur']}{p['price']}" if p.get("cur") else f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
             e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"]) if x)
         lines += [f"SUMMARY:{esc(name)}", f"LOCATION:{esc(' '.join(x for x in (e.get('city'), e.get('venue')) if x))}",
                   f"DESCRIPTION:{esc(desc)}", "END:VEVENT"]

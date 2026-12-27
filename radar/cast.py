@@ -21,8 +21,8 @@ from .who import _OFFICIAL, _ONE, _RUN, _bare, _fans, _key, star
 HEARTS = {"❤": "红", "🧡": "橙", "💛": "黄", "💚": "绿", "💙": "蓝", "🩵": "水", "💜": "紫", "🩷": "粉", "💗": "粉", "💖": "粉", "💕": "粉", "🤍": "白", "🖤": "黑", "🩶": "灰", "🤎": "棕"}
 HEXES = {"红": "#ee5566", "橙": "#ff9a4d", "黄": "#ffd147", "绿": "#6fcf86", "蓝": "#4c78e8", "水": "#62cfe6", "紫": "#a67be0", "粉": "#f78fbf", "白": "#f4f2f7", "黑": "#4a4450", "灰": "#a9a7b3", "棕": "#a9785a",
          "银": "#c9ced8", "金": "#e6bd4f", "青": "#3fbfb0"}
-_NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("青", "青"),
-          ("黄", "奶黄|柠檬|鹅黄|黄"), ("橙", "橘|橙|蜜柑"), ("白", "棉花白|奶白|白"), ("黑", "黑"), ("蓝", "[深宝海]*蓝"), ("灰", "灰"), ("银", "银"), ("金", "金"), ("棕", "棕|咖啡|巧克力")]
+_NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青|藏青|靛青?"), ("青", "青"),
+          ("黄", "奶黄|柠檬|鹅黄|黄"), ("橙", "橘|橙|蜜柑"), ("白", "棉花白|奶白|白|雪"), ("黑", "黑|玄"), ("蓝", "[深宝海]*蓝"), ("灰", "灰"), ("银", "银"), ("金", "金"), ("棕", "棕|咖啡|巧克力")]
 _C = r"[\u4e00-\u9fff]{0,3}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕]"
 _SAID = re.compile(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,4}}?担(?:当|(?=\W|$))|" r"(?:^|[|丨/,，·\s])\W{0,3}(?!担当|应援|代表|印象)([\u4e00-\u9fff]{1,3}色)(?=\W|$)|(?:担当|应援|代表|成员|印象)(?:色|颜色|カラー)?\s*[::丨|]?\s*([\u4e00-\u9fff]{1,5}|[^\w\s])|([\u4e00-\u9fff]{1,3})色担")
 
@@ -33,9 +33,12 @@ _IN = re.compile(r"成员|担当|所属|研修生|偶像|\bdm\b|私信|特典", 
 _BAN = re.compile(r"(?:禁止|不要|请勿|不可|谢绝|🚫).{0,12}(?:搬运|盗图|转载|二传|二改)|(?:搬运|盗图|转载|二传).{0,6}(?:禁止|🚫|❌|达咩)")
 
 
+_FAN_TI = str.maketrans("銀紅綠黃藍緋純淺", "银红绿黄蓝绯纯浅")
+
+
 def hue(s: str) -> str:
     """「水蓝色」「樱花粉」「🩵」是哪一种颜色。"""
-    s = (s or "").replace("\ufe0f", "").strip()
+    s = (s or "").replace("\ufe0f", "").strip().translate(_FAN_TI)
     if s[:1] in HEARTS:
         return HEARTS[s[0]]
     s = re.sub(r"色$", "", s)
@@ -335,9 +338,89 @@ def _date(m: re.Match, at: dt.datetime) -> dt.date | None:
     return None
 
 
-_MINE = re.compile(rf"(?:应援|担当|代表|成员|印象|推し|individual)\s*(?:色|颜色|カラー)\s*[::丨|是]?\s*(?:({_HEART})|({_C})色?)", re.I)
 _NAMED_TAG = re.compile(rf"({_HEART})\s*([\w·]{{1,12}})\s*:?\s*@([\w·\-]+)")
 _TAG = re.compile(rf"({_HEART})(?:\s*[(（]?[\u4e00-\u9fff]{{1,2}}色?[)）]?)?[^\w@\n]{{0,6}}(?:(?:研修生|微博|weibo)\s*[:：]?\s*)?@([\w·\-]+)", re.I)
+
+
+_LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|推し|メンバー)\s*(?:代表|应援)?(?:色|颜色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
+_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕銀紅綠黃藍]|薄荷)色?系?担(?:当|成员|研修|(?=\W|$))")
+_NOT_ME = re.compile(r"想[当做成]|一[天日]|不是|曾|[前原]|毕业|喜欢|推|如果|假如|变成|临时|代班|哪|什么|双|恭喜|生日快乐|应该|适合")
+
+
+def self_shade(p: dict, me: dict, crew: list[dict]) -> str:
+    """她自己写的：「应援色:银白色」「@某某团 的红色担当」。说别人的、说笑的不算；一条里写了几种的也不算。"""
+    if p.get("via"):
+        return ""
+    text, got = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", ""), set()
+    others = [x for m in crew if m["u"] != me["u"] for x in (_key(m["n"]), _key(m["r"])) if len(x) > 1 and x not in _key(me["a"])]
+    for line in text.split("\n"):
+        if any(x in _key(line) for x in others) or re.match(r"\W*[元前原旧曾]\S{0,2}\W*@|.*飞行", line):  # 以前那个团、客串那个团的颜色
+            continue
+        for m in _LABEL.finditer(line):
+            word = m[2] or ""
+            got.add(HEARTS[m[1]] if m[1] else next((c for n in range(len(word), 0, -1) if (c := hue(word[:n]))), ""))
+        for m in _ROLE.finditer(line):
+            front, after = line[:m.start()], line[m.end():m.end() + 6]
+            called_me = any(len(x) > 1 and x in _key(line) for x in (_key(me["n"]), _key(me["r"])))
+            if not _NOT_ME.search(front[-12:] + m[1]) and not re.match(r"称号|就好|的话|吗|哪|\W*(?:生日|毕业)", after) and (called_me or re.search(r"@[^\s@]{2,40}\W{0,3}(?:所属|旗下|成员)?\W{0,3}的?$|@\S+.{0,10}也是$|(?:所属|我是|我们的?|队内|来自\S{0,20}的?|本人)\W{0,3}的?$|\w\s*[/|]\s*$", front) or len(k := _key(re.split(r"\W", front.strip())[-1])) > 3 and k in _key(me["a"]) or len(re.sub(r"\W", "", line)) <= 10):
+                got.add(hue(m[1]))
+    got.discard("")
+    return got.pop() if len(got) == 1 else ""
+
+
+_LOOSE = {"💕", "💖", "💗", "❤"}  # 平常也拿来点缀，单独一颗不算数
+
+
+def listed(text: str, crew: list[dict]) -> dict[str, tuple[str, bool]]:
+    """官号的成员表：「💜-皇帝-甲」「🔮@乙 占星师💛」「出席成员:🩷丙、❤丁」「@戊 奶油黄💛」。
+    一段里正好一位成员、一种颜色才算 → {账号: (颜色, 这颗心是不是紧挨着名字)}。前后写得不一样的不要。"""
+    out: dict[str, set] = {}
+    near: dict[str, bool] = {}
+    names = [(m["a"], {x for x in (_key(m["a"]), _key(m["n"]), _key(m["r"])) if len(x) > 1}) for m in crew]
+    for line in text.split("\n"):
+        if re.search(r"飞行|嘉宾|生日快乐|毕业", line):
+            continue
+        for seg in re.split(r"[、,，/;；]", line):
+            k = _key(seg)
+            who = [a for a, xs in names if any(x in k for x in xs)]
+            hearts = re.findall(_HEART, seg)
+            kinds = {HEARTS[h] for h in hearts}
+            if len(who) > 1 and len(hearts) == len(who):  # 「❤甲 💙乙」一颗心一个名字挨着排，或者几颗心排在前面、几个 @ 排在后面
+                at = sorted((min(i for x in xs if (i := _spot(seg, x)) >= 0), a) for a, xs in names if a in who and any(_spot(seg, x) >= 0 for x in xs))
+                if len(at) == len(who):
+                    for (_, a), h in zip(at, hearts):
+                        out.setdefault(a, set()).add(HEARTS[h])
+                continue
+            if len(who) != 1 or len(kinds) > 1:
+                continue
+            c = kinds.pop() if kinds else hue(next(iter(re.findall(r"[【(（]([\u4e00-\u9fff]{1,4})色[】)）]", seg)), ""))
+            if c:
+                out.setdefault(who[0], set()).add(c)
+                near[who[0]] = bool(hearts) and not set(hearts) & _LOOSE and len(re.sub(r"@\S+|\W", "", seg)) <= 16
+    return {a: (cs.pop(), near.get(a, False)) for a, cs in out.items() if len(cs) == 1}
+
+
+def signed(text: str, me: dict) -> str:
+    """她自我介绍里挨着自己名字的那颗心：「💙姓名:乌贼Ika」「这里是kozue💙」「可以叫我pp🤍」。"""
+    names, got = {x for x in (_key(me["n"]), _key(me["r"])) if len(x) > 1}, set()
+    for line in text.split("\n"):
+        if len(line) > 60 or not (any(x in _key(line) for x in names) and re.search(r"我是|这里是?|叫我|name|姓名|名[字称]|担当|所属|^\W*\S{2,16}\W*$", line, re.I)):
+            continue
+        hearts = set(re.findall(_HEART, line))
+        if len(hearts) == 1 and not hearts & {"💕", "💖"}:
+            got.add(HEARTS[hearts.pop()])
+    return got.pop() if len(got) == 1 else ""
+
+
+def _spot(raw: str, x: str) -> int:
+    """归一化后的名字 x 在原文的第几个字。"""
+    at = [i for i, c in enumerate(raw) for _ in _key(c)]
+    j = _key(raw).find(x)
+    return at[j] if 0 <= j < len(at) else -1
+
+
+def _plain(s: str) -> str:
+    return unicodedata.normalize("NFKC", s).lower()
 
 
 def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
@@ -347,6 +430,8 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     by = {_key(m["a"]): m["a"] for m in crew}
     tags = _TAG.findall(text)
     out = [(by.get(_key(a), a), HEARTS[h], n) for h, a in tags] if len({h for h, _ in tags}) > 1 or n > 1 else [(by.get(_key(a), a), HEARTS[h], 1) for h, a in tags if h != "❤"]  # 单独一颗红心多半只是喜欢
+    if len(out) == 1 and n > 1 and str(p["uid"]) != home and _key(tags[0][1]) != next((_key(m["a"]) for m in crew if m["u"] == str(p["uid"])), ""):
+        out = [(a, c, 1) for a, c, _ in out]  # 队友随手点名：「🩷🤍@乙」
     named = _NAMED_TAG.findall(text)
     if len({x[0] for x in named}) > 1:  # 「💙TOTO@TOTO-某某团」，一行一位，各有各的颜色
         out += [(by.get(_key(a), a), HEARTS[h], n) for h, x, a in named if len(_key(x)) > 1 and _key(x) in _key(a)]
@@ -354,13 +439,25 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     if len(ours) > 2 and len(set(ours.values())) == len(ours):  # 把一个团三位以上排在一起，一人一个颜色：这是成员表，不是随手点缀
         out = [(a, c, 3 if a in ours else k) for a, c, k in out]
     me = next((m for m in crew if m["u"] == str(p["uid"])), None)
-    said = {c for c in (HEARTS.get(h) or hue(c) for h, c in _MINE.findall(text)) if c} if me and not p.get("via") else ()
-    if len(said) == 1:
-        out.append((me["a"], said.pop(), 3))  # 自我介绍里写的「应援色:🤍」
+    if me and (c := self_shade(p, me, crew) or not p.get("via") and signed(text, me)):
+        out.append((me["a"], c, 3))  # 自我介绍里写的「应援色:🤍」
+    for line in text.split("\n") if not me else ():  # 「今天是紫色担当@甲 的生日」
+        who, said = [m["a"] for m in crew if re.search(rf"@{re.escape(_plain(m['a']))}(?![\w-])", _plain(line))], [m for m in _ROLE.finditer(line) if "担当" in m[0]]
+        if len(who) == len(said) == 1 and line.count("@") < 3 and not _NOT_ME.search(line[max(0, said[0].start() - 6):said[0].end()]) and (c := hue(said[0][1])):
+            out.append((who[0], c, 3))
+    seen = {a for a, _, _ in out}
+    table = {a: x for a, x in listed(text, crew).items() if a not in seen} if len(crew) > 1 else {}
+    kinds, official = [c for c, _ in table.values()], str(p["uid"]) == home
+    if len(kinds) > (1 if official else 2) and len(set(kinds)) >= len(kinds) - (len(kinds) > 3):  # 一人一种颜色，是成员表
+        out += [(a, c, 3) for a, (c, _) in table.items()]
+    elif len(table) == 1 and official:  # 官号一条只介绍一位
+        (a, (c, close)), = table.items()
+        said = {next((x for i in range(len(w), 0, -1) if (x := hue(w[:i]))), "") if w else HEARTS[h] for h, w in _LABEL.findall(text)}
+        out += [(a, c, 3 if said == {c} else 2)] if close else []
     for m in crew:
         for name in {m["n"], m["r"]} - {""}:
             x = re.escape(name)
-            if len(name) > 1 and (z := re.search(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,6}}?担当[\W_]{{0,3}}(?:的|是)?(?:{x})|(?:{x})[^\n,，。@]{{0,12}}?({_C})色?担", text, re.I)) and (c := hue(z[1] or z[2])):
+            if len(name) > 1 and (z := re.search(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,6}}?担当[\W_]{{0,3}}(?:的|是)?(?:{x})|(?:{x})[^\n,，。@]{{0,12}}?({_C})色?担", text, re.I)) and (c := hue(z[1] or z[2])) and not re.search(r"想[当做成]|不是|如果|假如|变成|临时|代班", text[max(0, z.start() - 5):z.end()]):
                 out.append((m["a"], c, n + 1))
                 break
             if n > 1 and len(name) > 1 and (z := re.search(rf"(?:{x})(?:{re.escape(m['r'] or m['n'])})?\s*({_HEART})(?!{_HEART})", text, re.I)):

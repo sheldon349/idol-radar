@@ -52,8 +52,8 @@ class Cloud(unittest.TestCase):
         with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), \
                 mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
                                         "--cities", f"{self.dir}/cities.txt", "--pics", f"{self.dir}/pics"]), \
-                mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), \
-                mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), \
+                mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), mock.patch("radar.pics.Pics._get", return_value=None), \
+                mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), mock.patch.object(sources, "showstart_all", return_value=[]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
                 mock.patch.object(sources, "app_links", side_effect=self.app_links), mock.patch.object(cloud, "online", return_value=fail.get("online", "")), \
@@ -398,7 +398,7 @@ class Cloud(unittest.TestCase):
                             "lineup": [], "tags": []}, {"kind": "主催", "author": str(i), "url": f"https://weibo.com/{i}", "at": "", "delay": 0})
         seen, clock = [], [10**9]
         with mock.patch.object(e, "_poll_showstart_city", side_effect=lambda c: seen.append(c) or clock.__setitem__(0, clock[0] + 25) or 0), \
-                mock.patch.object(e, "_sleep"), mock.patch.object(cloud.time, "time", side_effect=lambda: clock[0]):
+                mock.patch.object(e, "_sleep"), mock.patch.object(sources, "showstart_all", return_value=[]), mock.patch.object(cloud.time, "time", side_effect=lambda: clock[0]):
             for _ in range(4):
                 e.scan_others()
                 clock[0] += 200

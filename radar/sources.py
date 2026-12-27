@@ -325,6 +325,12 @@ def showstart_city(city: str) -> list[dict]:
     return list(out.values())
 
 
+def showstart_all(page: int) -> list[dict]:
+    """全国的演出，一页 100 场。"""
+    r, body = http(f"https://www.showstart.com/event/list?pageNo={page}&pageSize=100&cityCode=0&keyword=", {"User-Agent": UA_DESKTOP})
+    return parse_showstart(decode(r, body))
+
+
 def app_links(sids: list[str]) -> dict[str, str]:
     """直接打开秀动 App 里某一场的链接，和官方「打开秀动APP」按钮生成的一样。同一场每次都相同。"""
     params = [{"url": f"https://wap.showstart.com/pages/activity/detail/detail?activityId={i}"} for i in sids]

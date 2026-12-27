@@ -164,6 +164,20 @@ class Flow(unittest.TestCase):
         e._take_posts(wb, [post(text=show("春日公演", D(9)), author="新账号", uid="77777777", id="wb:9", url="https://weibo.com/9/T")], "uid:77777777", lambda p: "主催"); e.flush()
         self.assertTrue(e.out)
 
+    def test_whole_country_sweep(self):
+        e = eng(); day = D(9).isoformat(); seen = []
+        full = [ss(100 + i, "某某巡演", day) for i in range(60)]
+        pages = {1: full, 2: full, 3: [{**ss(7, "地下偶像冬日公演", day), "city": "银川"}]}
+        with mock.patch.object(sources, "showstart_all", side_effect=lambda n: seen.append(n) or pages[n]), mock.patch.object(e, "_sleep"):
+            e._poll_showstart_all(2); self.assertEqual((seen, e.store.meta("ss:page")), ([1, 2], "3"))
+            e._poll_showstart_all(2); self.assertEqual((seen, e.store.meta("ss:page")), ([1, 2, 3], "1"))
+        self.assertEqual([(x["title"], x["city"]) for x in e.store.events()], [("地下偶像冬日公演", "银川")])
+
+    def test_unclear_account_is_kept_as_candidate(self):
+        e = eng(); p = post(text=show("地下偶像拼盘 冬日公演", D(9)), author="某地拼盘", uid="77777777", id="wb:9", url="https://weibo.com/9/T")
+        self.assertEqual(e.ingest_post(p, "微博"), [])
+        self.assertEqual([c["name"] for c in e.store.candidates()], ["某地拼盘"])
+
     def test_reread_uses_fresh_copy(self):
         e = eng(); wb = mock.Mock(); day = D(9).isoformat()
         ev = e.store.upsert({**BLANK, "title": "冬日公演", "date": day}, src("主催"))[2]

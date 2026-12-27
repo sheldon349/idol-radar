@@ -16,7 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .parser import is_other, is_overground, norm_name
+from . import hk
+from .parser import is_other, is_overground, norm_name, same_event
 from .sources import http
 from .store import Store, now
 
@@ -75,7 +76,7 @@ def tidy_name(s: str, team: bool = False) -> str:
         a, _, b = re.sub(r"[^\w\s.·・\-&!?'’ー〜~+]|[\u0530-\u0e00\u0e80-\u10ff\u1200-\u1c7f\ua000-\uabff\U00013000-\U0001342f]", "\0", s).strip("\0 +").partition("\0")
         s = a if re.search(r"\d", b) else f"{a} {b}"
     s = re.sub(r"[\0\s]+", " ", s)
-    ends = lambda c: unicodedata.category(c)[0] in "SCMZ" and c not in "+°" or "\u1200" <= c <= "\u1cff"
+    ends = lambda c: unicodedata.category(c)[0] in "SCMZ" and c not in "+°" or "\u1200" <= c <= "\u1cff" or "\U00016800" <= c <= "\U00016a3f"
     while s and ends(s[0]):
         s = s[1:]
     while s and (ends(s[-1]) or s[-1] == "." and s[-2:-1] in ("", " ")):
@@ -137,12 +138,19 @@ class Hub:
             n = sum(old.get(e["slug"]) != e for e in out)
         else:
             out, n = had["events"], 0
-        self.meet(out, stop)
+        self.meet(out + self.near(), stop)
         return n
+
+    def near(self) -> list[dict]:
+        """香港的场次（hk.py），团体和成员的资料同样从这里取。"""
+        return self._load("hk").get("events", [])
+
+    def all(self) -> list[dict]:
+        return self._load("hub").get("events", []) + self.near()
 
     def meet(self, events: list[dict], stop: float) -> None:
         """各团和成员的主页、头像。一周看一次有没有换。"""
-        who, fresh = self._load("hub-who"), lambda s: time.time() - who.get(s, {}).get("t", 0) < 7 * 86400
+        who, fresh = self._load("hub-who"), lambda s: time.time() - who.get(s, {}).get("t", 0) < 7 * 86400 and "g" in who[s]
         todo = [s for e in events for s in e["slugs"].values()]
         for s in dict.fromkeys(todo):
             todo += who.get(s, {}).get("m", [])
@@ -153,10 +161,10 @@ class Hub:
                 d = _json(f"performers/{s}.json")
             except Exception as ex:
                 log.warning("台湾团体没读到：%s", type(ex).__name__)
-                who[s] = {**who.get(s, {}), "t": int(time.time()) - 6 * 86400}
+                who[s] = {"g": 0, **who.get(s, {}), "t": int(time.time()) - 6 * 86400}
                 continue
             m = [x["slug"] for x in d.get("members") or [] if isinstance(x, dict) and x.get("slug")]
-            who[s] = {"n": tidy_name(d["name"], d.get("type") == "group"), "u": link(d), "f": d.get("avatarImage") or "", "t": int(time.time()), **({"m": m} if m else {}), **({"no": 1} if d.get("archived") else {})}
+            who[s] = {"n": tidy_name(d["name"], d.get("type") == "group"), "u": link(d), "f": d.get("avatarImage") or "", "t": int(time.time()), "g": int(d.get("type") == "group"), **({"m": m} if m else {}), **({"no": 1} if d.get("archived") else {})}
             todo += [x for x in m if not fresh(x) and x not in todo]
             n += 1
         if n:
@@ -202,11 +210,12 @@ class Hub:
     # ---- 海报和头像
     def crew(self, s: str, who: dict) -> list[str]:
         """这个团现在有谁；个人就是她自己。"""
-        return [m for m in who.get(s, {}).get("m", [s]) if m in who and not who[m].get("no")]
+        x = who.get(s, {})
+        return [m for m in x.get("m", [] if x.get("g") else [s]) if m in who and not who[m].get("no")]
 
     def posters(self, seconds: float = 20) -> int:
         """还没有的海报和头像取回来，过期的海报删掉。"""
-        events, who, stop = self._load("hub").get("events", []), self._load("hub-who"), time.time() + seconds
+        events, who, stop = self.all(), self._load("hub-who"), time.time() + seconds
         want = {f"{pid(e)}.{x}": u for e in events for x, u in (("jpg", e["card"]), ("webp", e["poster"])) if u.startswith(IMG)}  # 小图放列表，大图放详情
         want |= {f"a_{face(who[m])}.jpg": who[m]["f"] for e in events for s in e["slugs"].values() for m in self.crew(s, who) if face(who[m])}
         for f in [*self.dir.glob("t_*"), *self.dir.glob("a_tw*")]:
@@ -248,13 +257,16 @@ class Hub:
             tint = json.loads(self.store.meta(f"pic-tint:{p}") or "{}").get("tint") if p else None
             out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card")}, "who": {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")},
                         **({"pic": p} if p and self.dir and (self.dir / f"{p}.jpg").exists() else {}), **({"big": 1} if p and self.dir and (self.dir / f"{p}.webp").exists() else {}), **({"tint": tint} if tint else {})})
+        for e in map(hk.today, self.near()):
+            if not any(same_event(e, r) for r in rows):
+                out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}})
         return out
 
     def cast(self, events: list[dict]) -> dict:
         """各团成员，和微博那边一样的格式：[主页, 名字, 罗马字, 颜色, 头像, 队]。"""
         who, out = self._load("hub-who"), {}
         mine = {u for e in events for u in (e.get("who") or {}).values()}
-        for e in self._load("hub").get("events", []):
+        for e in self.all():
             for s in e["slugs"].values():
                 if (u := who.get(s, {}).get("u")) in mine and (crew := self.crew(s, who)):
                     out[u] = {"m": [[who[m]["u"] or u, who[m]["n"], "", "", p if (p := face(who[m])) and self.dir and (self.dir / f"a_{p}.jpg").exists() else "", ""] for m in crew]}

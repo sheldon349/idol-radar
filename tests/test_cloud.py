@@ -53,6 +53,7 @@ class Cloud(unittest.TestCase):
                 mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
                                         "--cities", f"{self.dir}/cities.txt", "--pics", f"{self.dir}/pics"]), \
                 mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), mock.patch("radar.pics.Pics._get", return_value=None), mock.patch("radar.tw._json", side_effect=fail.get("hub") or OSError), \
+                mock.patch("radar.hk._get", side_effect=fail.get("hk") or OSError), mock.patch("radar.hk.Desk.listed", return_value=[]), \
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), mock.patch.object(sources, "showstart_all", return_value=[]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
@@ -513,6 +514,16 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("木苺FRUCTOSE", site["homes"])
         self.assertEqual(json.loads((self.dir / "site/cast.json").read_text("utf-8"))["https://www.instagram.com/kf/"]["m"][0][1], "甲子")
         self.assertIn("公演 Vol.1", (self.dir / "site/city.ics").read_text("utf-8"))
+
+    def test_hong_kong_shows_go_on_the_page_quietly(self):
+        (self.dir / "cities.txt").write_text("香港")
+        d = {"name": "某某Fes", "startDate": "2099-01-02T19:00:00+08:00", "location": {"name": "CHAMAME"}, "performer": [{"name": "Melty S"}], "organizer": {"name": "Reversi-アイドル計画"}, "offers": [{"name": "Normal", "price": 250}]}
+        web = lambda url: '"event_path":"A","event_start_date":"2099-01-02T11:00:00"' if url.endswith("/events") else f'<script type="application/ld+json">{json.dumps(d)}</script>'
+        for _ in range(2):
+            self.run_once({"BARK": "k" * 22}, hk=web)
+        self.assertFalse([t for t in self.pushed if "某某Fes" in t])
+        e = next(e for e in json.loads((self.dir / "site/state.json").read_text("utf-8"))["events"] if 800000 <= e["id"] < 900000)
+        self.assertEqual((e["title"], e["city"], e["start"], e["lineup"], e["prices"]), ("某某Fes", "香港", "19:00", ["Melty S"], [{"name": "普通票", "price": 250, "cur": "HK$"}]))
 
     def test_chosen_city_is_checked_more_often(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})

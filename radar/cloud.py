@@ -28,6 +28,7 @@ from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop
 from .pics import TINT, Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
+from .hk import Desk
 from .tw import Hub
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
@@ -540,6 +541,12 @@ class CloudEngine(Engine):
                 self._sleep(5)
         self._side("秀动·全国", self._poll_showstart_all)
         self._guard("秀动·场地", self.locate)
+        if self.due("hk", 1500):
+            self.last["hk"] = time.time()
+            try:
+                Desk(self.store).refresh()
+            except Exception as ex:
+                log.warning("香港场次这次没读到：%s", type(ex).__name__)
         if self.due("hub", 600):
             self.last["hub"] = time.time()
             try:
@@ -723,7 +730,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [engine.store.meta("hub"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

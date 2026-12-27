@@ -380,7 +380,7 @@ class Engine:
             if e.get("pv") != PARSER and not e.get("plan") and not e.get("moved") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)
                     or len({s["author"] for s in own if s["kind"] == "主催"}) > 1):
                 out.append(e)
-        return sorted(out, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))
+        return sorted(out, key=lambda e: (not bad_title(e["title"]), e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))  # 名字一看就不对的先读
 
     def no_pics(self) -> list[tuple[dict, dict]]:
         """以前收的、还不知道有没有海报的原帖：(场次, 来源)，推送的城市在前，日子近的在前。"""

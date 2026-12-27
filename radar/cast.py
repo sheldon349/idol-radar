@@ -215,9 +215,14 @@ def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = Fal
         for w in re.split(r"[、,，/&+\s;；]+", re.sub(rf"{_HEART}|\([^)]*\)|[^\w\s、,，/&+·・ー'.]", " ", part)):
             if not re.search(r"\w", w) or len(w) > 16 or re.fullmatch(r"\d+|成员|嘉宾|的|和|以及|SP|暂?无|没有|随机\S{0,3}|[待未][定公通]\S{0,3}|保密|神秘\S{0,3}|惊喜\S{0,3}|秘密|敬请期待|\S{0,4}(?:特典|切|演出|舞台|活动|时间|结束后?|开始|环节|到场|入场|合影|物贩)\S{0,4}|之?后|现场|均可", w):
                 continue
-            w = re.sub(rf"^(?:{_FLY.pattern})(?=\S)", "", w)
+            w = _bare_name(w)
             m = None if fly else _find(w, crew)
             got["here"].append(m["u"]) if m else got["guest" if fly else "plus"].append(w)
+
+
+def _bare_name(w: str) -> str:
+    """「飞行成员小啊橙」「练习生小兔」→ 名字。"""
+    return re.sub(rf"^(?:{_FLY.pattern}|练习生|研修生)(?=\w)", "", w)
 
 
 def _flights(s: str, guest: bool) -> list[tuple[str, bool]]:
@@ -708,6 +713,9 @@ class Cast:
                     x["near"] |= e.get("city") in near
         for x in self.soon.values():
             x["names"] += [x["nick"]] * bool(x.pop("nick"))
+        for u in self.soon:
+            if (raw := self.store.meta(f"seat:{u}")) and (new := {d: {k: [_bare_name(n) for n in v] if k in ("guest", "plus") else v for k, v in g.items()} for d, g in json.loads(raw).items()}) != json.loads(raw):
+                self._save(f"seat:{u}", new)  # 以前读的时候把「飞行成员」也当成了名字
         if self.store.meta("cast-tidy") != today.isoformat():  # 每天理一遍：名字相近的团，成员别记串了
             for u, x in self.soon.items():
                 mine = sides(*x["names"])

@@ -285,6 +285,14 @@ class Keeping(unittest.TestCase):
         got = self.cast.tell({"乙团Beta": "8"})["8"]
         self.assertEqual(([m[1] for m in got["m"]], got["g"], got["s"][self.day]["h"], [x[1] for x in got["s"][self.day]["p"]]), (["Nero"], 1, [0], ["Zephyr"]))
 
+    def test_words_in_front_of_a_name(self):
+        """「飞行成员小啊橙」「练习生小兔」：前面的说明不是名字，以前存下的也理干净。"""
+        got = who("12.27\n参演成员:莫莫、练习生小兔、飞行成员chiri、飞行成员小啊橙", CREW)["2026-12-27"]
+        self.assertEqual((got["h"], got["p"], got["g"]), (["莫莫"], ["小兔"], ["chiri", "小啊橙"]))
+        self.cast._save("seat:7", {self.day: {"here": ["1"], "plus": ["练习生小兔"], "guest": ["chiri", "飞行成员小啊橙"]}})
+        self.cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["甲团Alpha"]}], {"广州"})
+        self.assertEqual(self.cast._load("seat:7")[self.day], {"here": ["1"], "plus": ["小兔"], "guest": ["chiri", "小啊橙"]})
+
     def test_names_checked_by_hand(self):
         """账号名看不出是谁的，核对过的艺名优先；成员的名字不拆碎。"""
         self.cast.aka = {"51": ["优梨", "Yuri"]}

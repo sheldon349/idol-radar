@@ -277,6 +277,15 @@ class Keeping(unittest.TestCase):
         got = self.cast.tell({"乙团Beta": "8"})["8"]
         self.assertEqual(([m[1] for m in got["m"]], got["g"], got["s"][self.day]["h"], [x[1] for x in got["s"][self.day]["p"]]), (["Nero"], 1, [0], ["Zephyr"]))
 
+    def test_two_teams_with_one_short_name(self):
+        """两个团的成员账号都写「一骑-某某」：看简介里写的是哪一个。"""
+        self.cast.soon |= {"8": {"names": ["一骑OneKiss"], "days": [self.day], "near": False, "at": self.day}, "9": {"names": ["一骑HiSpark"], "days": [self.day], "near": False, "at": self.day}}
+        us = [user(61, "一骑-甲甲", bio="@一骑OneKiss 成员"), user(62, "一骑-乙乙", bio="所属一骑Hispark蜀国"), user(63, "一骑-丙丙", bio="所属一骑蜀国")]
+        got = {u["uid"]: {"a": u["name"]} for u in us}
+        self.assertEqual((self.cast._kin("8", ["一骑OneKiss"], us, got), self.cast._kin("9", ["一骑HiSpark"], us, got)), (["62"], ["61"]))
+        self.cast.keep("9", [her(63, "丙丙"), her(62, "乙乙")])
+        self.assertEqual(self.cast._kin("8", ["一骑OneKiss"], us, got), ["62", "63"])
+
     def test_the_official_picture_until_the_members_are_found(self):
         self.cast.soon["8"] = {"names": ["乙团Beta"], "days": [self.day], "near": False, "at": self.day}
         self.assertIn(("logo", "8"), self.cast.due())

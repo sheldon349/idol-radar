@@ -968,6 +968,8 @@ class Cast:
                         n, r = called(rest_[0] if rest_ and (self.homes.of(first) and not self.homes.of(rest_[0]) or sum(a.startswith(first) for a in self.near[home]) > 1) else first)  # 「鲸鱼汽水_花音」「Harumeku_柚希」是团名写在前面的
                         if n and len(n) < 15:
                             got[u["uid"]] = {"u": u["uid"], "a": u["name"], "n": n, "r": r, "c": colour(f"{u['bio']} {u['why']}"), "p": u.get("face") or "", **({"no": 1} if _BAN.search(u["bio"]) else {})}
+        for u in self._kin(home, [*names, own], users, got):
+            got.pop(u)
         sure = {u["uid"] for u in users if "成员" in f"{u['why']} {u['bio']}"}
         mine, no = sides(*names, own), json.loads(self.store.meta(f"odd:{home}") or "[]")
         known = {m["u"] for m in had}
@@ -1055,6 +1057,15 @@ class Cast:
         if _key(first) in mine or not any(_has(s, first) for s in mine) or any(_has(s, x) for s in mine for x in rest):
             return False
         return any(self.homes.of(x) not in (None, home) for x in rest)  # 「黑猫Zero_電流過載」也不是「Zero」的
+
+    def _kin(self, home: str, names: list[str], users: list[dict], got: dict) -> list[str]:
+        """「一骑当千OneKiss」「一骑当千HiSpark」的成员账号都写「一骑当千-某某」：简介里写着另一个团，或者已经在那边的，不算这边的。"""
+        mine, said = sides(*names), {u["uid"]: _key(f"{u['why']} {u['bio']}") for u in users}
+        kin = {h: s for h, v in self.soon.items() if h != home and (s := sides(*v["names"])) & mine}
+        both = {x for s in kin.values() for x in s & mine}
+        away = {x for s in kin.values() for x in s - mine if len(x) > 3 and not any(x in y for y in mine)}
+        return [u for u, m in got.items() if _key(split(unicodedata.normalize("NFKC", m["a"]), mine)[1]) in both and not any(s in said.get(u, "") for s in mine - both)
+                and (any(s in said.get(u, "") for s in away) or any(u == m2["u"] for h in kin for m2 in self.crew(h)))] if both else []
 
     def _alone(self, u: dict, names: list[str]) -> bool:
         """个人偶像、单独登台的成员，主页是她自己的，不是团的。"""

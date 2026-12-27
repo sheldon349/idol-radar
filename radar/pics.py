@@ -569,15 +569,15 @@ class Pics:
             note = None if max(swap) >= near or any(at.get(p, "") >= note["at"] for p in on) else note
         return {"tt_note": note if tt else None, **({"tt_was": had["was"], "tt_at": had["at"]} if tt and had.get("was") else {})}
 
-    def unread(self) -> list[str]:
-        """还没读过的图，和要放大看却还没有大图的。"""
+    def unread(self, again: bool | None = None) -> list[str]:
+        """还没读过的图，和要放大看却还没有大图的；以前读过、那时候没把要用的留下来的，排在后面（again：只要这些；False：不要这些）。"""
         out, old = [p for p in self.songs() if not notes(self.store, p)], []
         for e in self.order():
             mine = of(e)
             out += [p for p in mine if not notes(self.store, p)]
             out += [p for p in self.shown(e) if not self.large(p).exists()]
             old += [p for p in mine if (w := words(n := notes(self.store, p))) is None or "text" in n and "meet" not in n and many(w)]
-        return [p for p in dict.fromkeys(out + old) if self.store.meta(f"pic-try:{p}") != GONE]
+        return [p for p in dict.fromkeys(out + old if again is None else old if again else out) if self.store.meta(f"pic-try:{p}") != GONE]
 
     def loose(self) -> list[str]:
         """不跟着哪一场的图（主办只发了张图、团体行程里链接过去的）：可能是那天各团的特典时间。"""
@@ -620,7 +620,7 @@ class Pics:
             if larger is None:
                 larger = str(self.brain() or "")
             return larger
-        steps = iter([(self.unread, False, False), (self.loose, False, False), (self.rough, True, False), (lambda: self.stale(True) and self.stale(True, EYE if model() else PLAIN), True, True), (lambda: self.stale(False), False, True)])  # 新图都读完了，再把有时间表的放大细读，最后重读旧的
+        steps = iter([(lambda: self.unread(False), False, False), (self.loose, False, False), (lambda: self.unread(True), False, False), (self.rough, True, False), (lambda: self.stale(True) and self.stale(True, EYE if model() else PLAIN), True, True), (lambda: self.stale(False), False, True)])  # 新图都读完了，再把有时间表的放大细读，最后重读旧的
         eye = lambda: EYE if fine and model() else PLAIN
 
         def lost(p: str) -> None:
@@ -695,7 +695,7 @@ class Pics:
                 self.covers(min(25, seconds))
                 if py := ready(eye):
                     self.tints(py)
-                    if self.unread() or self.rough() or self.stale(True) or self.stale(False):
+                    if self.unread() or self.loose() or self.rough() or self.stale(True) or self.stale(False):
                         self.read(py, stop - time.time())
             except Exception as ex:
                 log.warning("图片这次没弄好：%s", type(ex).__name__)

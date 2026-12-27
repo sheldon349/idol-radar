@@ -312,6 +312,11 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.cover(self.events[0], self.store), self.b)  # 先看日子
         self.assertEqual(self.shelf.unread()[0], self.c)  # 没读过的先读，这些随后重读
         self.assertEqual(set(self.shelf.unread()), {self.a, self.b, self.c})
+        stray, seen = "0" * 32, []
+        self.store.meta("loose", json.dumps({stray: "2026-12-25T10:00:00"}))
+        with mock.patch.object(self.shelf, "_get", side_effect=lambda p, size, to: seen.append(p) or False), mock.patch.object(pics, "brain", return_value=None):
+            self.shelf.read("python", 20)
+        self.assertEqual(list(dict.fromkeys(seen)), [self.c, self.b, stray, self.a])  # 没读过的、要放大看的，再是散图，最后才重读
 
     def test_odd_picture_names_are_ignored(self):
         self.assertEqual(pics.of(event(sources=[{"kind": "主催", "pics": ["../../etc/passwd", "a b", self.a]}])), [self.a])

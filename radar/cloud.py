@@ -644,7 +644,7 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
     try:
         shelf.finish()
         shelf.covers()
-        if not engine.used and shelf.unread() and (py := ready(eye)):
+        if not engine.used and (shelf.unread(False) or shelf.loose()) and (py := ready(eye)):
             shelf.read(py, 25)
             shelf.covers(10)
         if (eye / "bin").exists():

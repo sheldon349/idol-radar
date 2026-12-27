@@ -176,7 +176,7 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <div class="row" id="rang" hidden><div><b>最近推送</b><small></small><small></small></div></div></div></div>
     <div id="bell" hidden><h2 class="h">推送</h2><p class="hint">新场次、开票提醒，以及时间、阵容和状态的变更。</p>
     <div class="cities" id="bellCity" role="group" aria-label="推送城市"></div><p><button class="go" id="bellGo">开启推送</button></p></div>
-    <div id="toHome" hidden><h2 class="h">添加到主屏幕</h2><p class="hint">添加后可直接打开，并以全屏显示。</p><p><button class="go" id="addHome">添加</button></p></div>
+    <div id="toHome" hidden><h2 class="h">添加到主屏幕</h2><p class="hint"></p><p><button class="go" id="addHome">添加</button></p></div>
     <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
@@ -687,10 +687,10 @@ function drawReport(){$('tell').hidden=!SAY;$('viaGit').hidden=SAY;$('report').h
 $('tell').onsubmit=run(async ev=>{ev.preventDefault();const b=$('tell').querySelector('button'),text=$('tellText').value.trim();if(text.length<2)return toast('请填写问题描述');b.disabled=true;b.textContent='正在提交';
   try{const r=await fetch('say',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,who:$('tellWho').value,site:$('tellSite').value,note:about().join('，')}),signal:AbortSignal.timeout?.(20000)}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'提交失败，请稍后重试');$('tell').reset();toast('已提交，感谢反馈')}
   finally{b.disabled=false;b.textContent='提交'}});
-// 添加到主屏幕：安卓和电脑的浏览器点一下就弹出确认；iPhone 只能由用户在分享菜单里添加，给出图示
-let offer;const UA=navigator.userAgent,pad=/Macintosh/.test(UA)&&navigator.maxTouchPoints>1,drawHome=()=>{$('toHome').hidden=!CLOUD||navigator.standalone||matchMedia('(display-mode:standalone)').matches||!(offer||phone||pad);$('toHome').querySelector('h2').textContent=phone||pad?'添加到主屏幕':'添加到桌面'};
+// 添加到主屏幕：浏览器给了安装许可的，点一下就弹出确认；iPhone 和没有给许可的，给出图示
+let offer;const UA=navigator.userAgent,pad=/Macintosh/.test(UA)&&navigator.maxTouchPoints>1,drawHome=()=>{$('toHome').hidden=!CLOUD||navigator.standalone||matchMedia('(display-mode:standalone)').matches;$('toHome').querySelector('h2').textContent=phone||pad?'添加到主屏幕':'添加到桌面';$('toHome').querySelector('.hint').textContent=phone||pad?'添加后可直接打开，并以全屏显示。':'添加后可从桌面直接打开，并使用独立窗口。'};
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();offer=ev;drawHome()});addEventListener('appinstalled',()=>{offer=null;$('toHome').hidden=true;toast('添加成功')});
-const howTo=()=>/MicroMessenger|Weibo|\bQQ\/|DingTalk/i.test(UA)?[['点按右上角的「···」'],['选择「在浏览器中打开」'],['在新页面中再次点按同一按钮']]:phone&&!droid||pad?[['点按「分享」','未显示时，先点按「···」','<path d="M12 15V3M8 6.500 12 2.500l4 4M8 10H6.500A1.500 1.500 0 0 0 5 11.500v8A1.500 1.500 0 0 0 6.500 21h11a1.500 1.500 0 0 0 1.500-1.500v-8a1.500 1.500 0 0 0-1.500-1.500H16"/>'],['选择「添加到主屏幕」','未显示时，向上滑动菜单','<rect x="3.500" y="3.500" width="17" height="17" rx="4.500"/><path d="M12 8v8M8 12h8"/>'],['点按右上角的「添加」']]:droid?[['打开浏览器菜单'],['选择「添加到主屏幕」'],['点按「添加」']]:[['点按地址栏右侧的安装图标'],['点按「安装」']];
+const howTo=()=>/MicroMessenger|Weibo|\bQQ\/|DingTalk/i.test(UA)?[['点按右上角的「···」'],['选择「在浏览器中打开」'],['在新页面中再次点按同一按钮']]:phone&&!droid||pad?[['点按「分享」','未显示时，先点按「···」','<path d="M12 15V3M8 6.500 12 2.500l4 4M8 10H6.500A1.500 1.500 0 0 0 5 11.500v8A1.500 1.500 0 0 0 6.500 21h11a1.500 1.500 0 0 0 1.500-1.500v-8a1.500 1.500 0 0 0-1.500-1.500H16"/>'],['选择「添加到主屏幕」','未显示时，向上滑动菜单','<rect x="3.500" y="3.500" width="17" height="17" rx="4.500"/><path d="M12 8v8M8 12h8"/>'],['点按右上角的「添加」']]:droid?[['打开浏览器菜单'],['选择「添加到主屏幕」'],['点按「添加」']]:/Firefox/.test(UA)?[['缩小浏览器窗口，露出桌面'],['将地址栏左侧的图标拖到桌面']]:/Macintosh/.test(UA)&&!/Chrom|Edg/.test(UA)?[['打开屏幕顶部的「文件」菜单'],['选择「添加到程序坞」'],['点按「添加」']]:[['点按地址栏右侧的安装图标',`未显示时，打开右上角菜单，选择「${/Edg\//.test(UA)?'更多工具」中的「应用':'投放、保存和分享'}」`],['点按「安装」']];
 $('addHome').onclick=run(async()=>{const o=offer;offer=null;if(o)return void await o.prompt();guide($('toHome').querySelector('h2').textContent,howTo())});
 const guide=(h,l)=>{enter();aimAt({how:`<div class="quiz how"><h3 id="goAsk">${h}</h3><ol>${l.map(([t,s,i])=>`<li><span>${t}${s?`<small>${s}</small>`:''}</span>${i?`<svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>`:''}</li>`).join('')}</ol><div><button data-ungo>关闭</button></div></div>`})};
 // 网页自带的推送：点一下就开。苹果规定 iPhone 要先添加到主屏幕，所以在 Safari 里给出图示

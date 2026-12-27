@@ -480,7 +480,7 @@ def venue_later(text: str) -> bool:
 
 
 def clean_venue(v: str | None) -> str | None:
-    v = re.sub(r"^(?:(?:演出|活动)?(?:地点|场地|会场|场馆|地址|venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
+    v = re.sub(r"^(?:[\u4e00-\u9fff]{0,4}(?:地点|场地|会场|场馆|地址)\s*:|(?:venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
     v = re.sub(r"^[@\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
     return None if re.match(r"(?:待|未)(?:通知|定|公开|公布|解禁|官宣)|TB[AD]\b", v, re.I) or _SENTENCE.search(v) else v or None
 
@@ -702,7 +702,8 @@ def clean_title(t: str) -> str:
     return t.strip(" ʚɞ◢◣◥◤")
 
 
-_NOISE = re.compile(r"^@|^\W*(?:已|全部|门票|预售票?)*(?:售罄|完售|sold\s*out)\W*$|^(?:无料|免费)入场|详情见|转发?[+➕&].{0,3}关|^[\d:.\-~/\s]+$")
+_NOISE = re.compile(r"^@|^\W*(?:已|全部|门票|预售票?)*(?:售罄|完售|sold\s*out)\W*$|^(?:无料|免费)入场|详情见|转发?[+➕&].{0,3}关|^[\d:.\-~/\s]+$|如下\W*$")
+_LEAVING = re.compile(r"场次后[^\n]{0,16}毕业|正式从[^\n]{1,24}毕业|将?于[^\n]{4,20}(?:正式)?(?:毕业|退团|脱退)[^\n]{0,8}\n[^\n]*(?:感谢|祝愿)")  # 成员毕业公告：里面提到的场次，主办另有自己的帖子
 _STOP = re.compile(r"\W*(?:%s)\W*(?:站|场|公演|篇)?\W*" % "|".join(CITIES))  # 「广州站」「广州公演」是巡演的一站，不是演出名
 _DECIDED = re.compile(r"[开開]催[决決]定\W*$")
 _OPENER = re.compile(r"^\W*[^\n]{0,14}(?:活动|演出|主催公演)(?:情报)?解禁\W*$")  # 「某某主催活动解禁」是开场白，演出名在下面
@@ -1048,6 +1049,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return []  # 返图、粉丝发的应援帖，里面的时间不是演出时间
 
     title = find_title(text)
+    if _LEAVING.search(text) and not _SHOW_WORD.search(title):
+        return []
     if _GOODS.search(title) or re.search(r"摄影(?:活动|大赛|比赛|征集)|作品征集|征稿", title):
         return []
     if not keep_schedule and (_SCHEDULE.search(title) or _SCHEDULE.search(next((l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)), ""))):

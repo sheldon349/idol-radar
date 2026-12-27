@@ -25,7 +25,7 @@ from . import sources
 from .parser import CITIES, find_end, find_perk, norm_name, split_names
 from .store import now
 from .pool import gap, key as plain_key
-from .tt import _SOLO, fit, match, moves, patch, read_tables, spelled, told, whose
+from .tt import _late, _pieces, _SOLO, fit, match, moves, patch, read_tables, spelled, told, whose
 
 log = logging.getLogger("radar")
 CDN = "https://wx1.sinaimg.cn"
@@ -372,6 +372,46 @@ def last(tt: list[dict]) -> dict:
     return {} if not ends else {"last": end} if sure else {"est": end}
 
 
+_BONUS = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?)(?:典?会?|典?會)(?:时间|時間|环节|環節|开始|開始|开场)?\W*$")
+_NOT_BONUS = re.compile(r"[平前]特|平行|券|须知|优先|免单|入场|区域|流程")
+
+
+def after(ev: dict, tt: list[dict], store=None) -> list | None:
+    """台上演完接着的终特：[几点开始, 几点结束]，没写结束的是 None。先看时间表上那一行，再看各团自己的，再看图上别处写的。"""
+    start = next((int(t[:2]) * 60 + int(t[3:]) for t in (ev.get("start"), ev.get("open")) if t), None)
+    done = last(tt)
+    end = done.get("last") or done.get("est") or (_late(int(ev["end"][:2]) * 60 + int(ev["end"][3:]), start) if ev.get("end") and start is not None else None)
+    if start is None:
+        return None
+
+    def fits(a: int, b: int | None) -> list | None:
+        a = _late(a, start)
+        b = b if b is None else _late(b, start) if _late(b, start) > a else b + 1440
+        return [a, b] if (a > start + 30 if end is None else end - 10 <= a <= end + 150) and (b is None or 30 <= b - a <= 360) else None
+    rows = [r for t in tt for r in t["rows"]]
+    for some in ([(r["a"], r.get("b")) for r in rows if r.get("rest") and re.search(r"特典|[终終后後]特|物[贩販]", r["n"])], [(r["pa"], r["pb"]) for r in rows if r.get("pa")]):
+        if ok := [x for x in (fits(*s) for s in some) if x]:
+            return [min(a for a, _ in ok), max((b for _, b in ok if b), default=None)]
+    if not store:
+        return None
+    _, m, d = map(int, ev["date"].split("-"))
+    own, found = {t["pic"] for t in tt}, []
+    for p in of(ev):
+        n = notes(store, p)
+        if not (w := words(n)) or p not in own and (not (fit := proof(ev, n)) or fit[0] or find_days(w) != {(m, d)}):
+            continue
+        ps = _pieces(n["rows"]) if n.get("rows") else [{**q, "y": i, "h": 1, "x": k, "r": k + 1} for i, l in enumerate(w) for k, q in enumerate(_pieces([[[0, 0, 100, 1], l, 1]]))]
+        for q in ps:
+            if "text" not in q or not _BONUS.search(q["text"]) or _NOT_BONUS.search(q["text"]):
+                continue
+            side = [x for x in ps if x is not q and abs(x["y"] - q["y"]) < 0.65 * max(q["h"], x["h"])]
+            right = min((x for x in side if x["x"] >= q["r"] - q["h"]), key=lambda x: x["x"], default=None)
+            left = max((x for x in side if x["r"] <= q["x"] + q["h"]), key=lambda x: x["r"], default=None)
+            down = min((x for x in ps if "a" in x and 0 < x["y"] - q["y"] < 2.6 * max(q["h"], x["h"]) and x["x"] < q["r"] and x["r"] > q["x"]), key=lambda x: x["y"], default=None)
+            found += [x for s in (right, down, left) if s and "a" in s and (x := fits(s["a"], s["b"]))][:1]
+    return max(found, key=lambda x: (x[1] is not None, x[1] or 0), default=None)
+
+
 def _hm(x: int) -> str:
     return f"{x // 60 % 24}:{x % 60:02d}"
 
@@ -642,7 +682,7 @@ class Pics:
         if dj := decks(tt, self.store):
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         tint = hues(self.store, c)[1] if c else []
-        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt)}
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt), **({"aft": aft} if (aft := after(e | more, tt, self.store)) else {})}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""

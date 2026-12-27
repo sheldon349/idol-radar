@@ -438,6 +438,32 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.last([{"rows": [row(n, a, None) for n, a in (("甲", 600), ("乙", 625), ("丙", 650))]}]), {"est": 675})
         self.assertEqual(pics.last([]), {})
 
+    def test_the_meet_and_greet_after_the_stage(self):
+        row = lambda n, a, b, **k: {"n": n, "a": a, "b": b, **k}
+        ev = {"id": 1, "title": "某某拼盘", "date": "2026-12-27", "start": "13:00", "open": "12:40", "end": None, "lineup": [], "sources": []}
+        acts = [row("甲", 780, 800, pa=820, pb=910), row("乙", 800, 960), row("丙", 960, 1000)]
+        self.assertIsNone(pics.after(ev, [{"rows": acts}]))
+        self.assertEqual(pics.after(ev, [{"rows": [*acts, row("特典会", 1010, 1130, rest=1)]}]), [1010, 1130])
+        self.assertEqual(pics.after(ev, [{"rows": [*acts, row("丁", 1000, 1020, pa=1030, pb=1100), row("戊", 1020, 1040, pa=1040, pb=1130)]}]), [1030, 1130])
+        self.assertEqual(pics.after({**ev, "start": "22:00"}, [{"rows": [row("甲", 1320, 1380), row("乙", 1380, 1440), row("终演后特典", 0, 120, rest=1)]}]), [1440, 1560])  # 过了零点
+
+        def read(*rows):
+            tt, note = [{"pic": "x", "rows": acts}], {"rows": [[b, s, 0.99] for b, s in rows], "size": [1000, 1400], "v": pics.READER}
+            store = mock.Mock(meta=lambda k: json.dumps(note) if k == "pic:x" else None)
+            with mock.patch.object(pics, "of", return_value=["x"]):
+                return pics.after(ev, tt, store)
+        self.assertEqual(read([[600, 100, 800, 140], "演後終特"], [[540, 160, 800, 190], "16:50-18:50"], [[10, 160, 300, 190], "同窗票¥130"]), [1010, 1130])  # 时间写在底下
+        self.assertEqual(read([[10, 900, 400, 940], "特典时间17：00-19：00"]), [1020, 1140])
+        self.assertEqual(read([[10, 900, 400, 940], "开场12:40开演13:00特典17:00"]), [1020, None])
+        self.assertEqual(read([[10, 900, 200, 940], "特典会"], [[600, 902, 800, 940], "17:00-19:00"]), [1020, 1140])  # 隔得远，同一行
+        for no in ("平特17:00-19:00", "特典券 17:00-19:00", "特典时间13:40-15:10"):  # 平特、卖券，还有台上没演完的
+            self.assertIsNone(read([[10, 900, 400, 940], no]), no)
+
+    def test_two_prints_of_one_timetable(self):
+        a, b = [{"a": 720, "b": 745, "n": "ReRa"}, {"a": 745, "b": 770, "n": "JADX"}], [{"a": 720, "b": 745, "n": "ReRa", "pa": 765, "pb": 855, "p": "A区"}]
+        tt.patch(a, b, {"ReRa", "JADX"})
+        self.assertEqual(a, [{"a": 720, "b": 745, "n": "ReRa", "pa": 765, "pb": 855, "p": "A区"}, {"a": 745, "b": 770, "n": "JADX"}])
+
     def test_dress_and_tidy(self):
         self.says(self.a, "2026.12.26")
         self.shelf.covers()

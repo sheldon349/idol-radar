@@ -418,7 +418,8 @@ class Cloud(unittest.TestCase):
             return json.loads((self.dir / "site/state.json").read_text("utf-8"))
         first = page(dt.datetime(2027, 1, 1, 0, 20))
         self.assertEqual([x["title"] for x in first["events"]], ["跨年公演", "元旦公演"])
-        self.assertEqual([x["title"] for x in page(dt.datetime(2027, 1, 1, 0, 51))["events"]], ["元旦公演"])
+        self.assertEqual([x["title"] for x in page(dt.datetime(2027, 1, 1, 2, 49))["events"]], ["跨年公演", "元旦公演"])  # 演完了还有终特
+        self.assertEqual([x["title"] for x in page(dt.datetime(2027, 1, 1, 2, 51))["events"]], ["元旦公演"])
         self.assertEqual([c["name"] for c in first["candidates"]], ["常出现的主办"])
 
     def test_open_app_page_is_used_until_direct_links_arrive(self):
@@ -617,6 +618,15 @@ class Cloud(unittest.TestCase):
                     fn()
         self.assertEqual(got, [3, 2])  # 先补要推送的城市，近的在前
         self.assertLess(names.index("补全详情"), len(names) - 6)
+
+    def test_last_night_stays_until_the_meet_and_greet_ends(self):
+        e, at = {"date": "2026-12-27", "start": "19:00", "end": "22:30"}, lambda h, m: dt.datetime(2026, 12, 28, h, m)
+        self.assertTrue(cloud.running(e, at(0, 20)))
+        self.assertFalse(cloud.running(e, at(0, 40)))
+        self.assertTrue(cloud.running({**e, "aft": [1370, 1500]}, at(0, 50)))
+        self.assertTrue(cloud.running({**e, "end": "00:30"}, at(2, 0)))
+        self.assertFalse(cloud.running({**e, "end": None, "start": "14:00"}, at(0, 1)))
+        self.assertFalse(cloud.running({**e, "start": None}, at(0, 1)))
 
     def test_running_out_of_time_never_skips_an_account(self):
         saved, polled = {}, set()

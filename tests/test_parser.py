@@ -608,6 +608,13 @@ class Details(unittest.TestCase):
         moved = parse_post("延期公告\n原定于2026年12月30日举办的「霜降之夜」因场地原因,现延期至2027年1月17日举办。\n📍广州·粤發Live", dt.datetime(2026, 12, 25, 12))
         self.assertEqual({e["date"]: e["status"] for e in moved}.get("2027-01-17"), None)
 
+    def test_a_farewell_notice_is_not_a_show(self):
+        at = dt.datetime(2026, 12, 26, 16)
+        note = "公告\n致各位粉丝:\n感谢大家一直以来对某团及成员小月@小月 的喜爱与支持。\n因其个人规划原因,经双方友好协商,她将于2026.12.27场次后正式从某团毕业。\n%s\n● 时间:2026.12.27 13:05\n● 地点:辽宁沈阳\n● 🎫🔗:网页链接\n毕业不是终点,而是新的起点。"
+        self.assertEqual(parse_post(note % "毕业场次公演信息如下:", at), [])
+        self.assertEqual(parse_post("【小月毕业公演】\n演出信息如下:\n时间:2026.12.27 13:05\n地点:沈阳某剧场\n票价:68元", at)[0]["title"], "小月毕业公演")
+        self.assertEqual(find_venue("📍沙龙地点:白驹餐厅(北京市朝阳区麦子店街道B209)"), "白驹餐厅(北京市朝阳区麦子店街道B209)")
+
     def test_running_order_in_the_text(self):
         head = "霜降mini Vol.12\n日期:2027.1.9 星期六\n地点:郑州市某商场1F舞台处\n"
         for rows in ("活动开始 :13:30\n1(银河Lovely) 13:30-13:50\n2(Kamizaku) 13:50-14:10\n3(Uomi)14:10-14:30\n特典会开始 14:40", "【13:20】:入场\n【13:30-13:50】:银河Lovely\n【13:50-14:10】:Kamizaku\n【14:10-14:30】:Uomi\n【14:30】:SP环节"):

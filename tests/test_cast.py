@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import called, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage
+from radar.cast import called, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -468,6 +468,16 @@ class Keeping(unittest.TestCase):
         cast.keep("5", [her(61, "诺", "Nono", a="诺Nono-StarEcho"), her(62, "小月", a="小月_ECHO"), her(63, "阿一", a="阿一")])
         cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["ECHO"]}])
         self.assertEqual([m["u"] for m in cast.crew("5")], ["62", "63"])
+
+    def test_when_a_group_meets_its_fans(self):
+        at = dt.datetime(2026, 12, 24, 0, 20)
+        for text, want in (("周日 12.27 北京某 Live (演出 12:10-12:25)\n(平特13:30-15:30)「皮衣」", {"2026-12-27": [[810, 930, "平", "", 730]]}),
+                           ("场次2:12.27 某某 in 武汉\n预计演出时间:14:00-14:20\n预计特典时间:场外平特+场内终特15:00-18:00", {"2026-12-27": [[900, 1080, "", "", 840]]}),
+                           ("12月27日(周天)\n特典:平特15:00-17:00/终特19:30-21:30", {"2026-12-27": [[900, 1020, "平", "", None], [1170, 1290, "终", "", None]]}),
+                           ("12.28 天津 (演出 16:40-17:00) 终特 18:30", {"2026-12-28": [[1110, None, "终", "", 1000]]}),
+                           ("12.31 特典时间:终特/23:30-01:00/场外F", {"2026-12-31": [[1410, 1500, "终", "场外F", None]]}),
+                           ("12.27 双日\nday2 平特 16:20-17:50", {}), ("12.27 特典券 30元 12:00-13:00", {}), ("平特 13:00-15:00", {})):
+            self.assertEqual(stands(text, at), want, text)
 
     def test_locked_home_falls_back_to_search(self):
         wb = mock.Mock()

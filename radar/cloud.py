@@ -25,7 +25,7 @@ from pathlib import Path
 from . import sources
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop_url
-from .pics import TINT, Pics, ready
+from .pics import TINT, Pics, after, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 from .hk import Desk
@@ -727,7 +727,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
-    events += [e for e in hub.events(rows) if e["date"] >= at[:10] or running(e, now())]
+    more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
+    events += [e for e in more if e["date"] >= at[:10] or running(e, now())]
     events.sort(key=lambda e: e["date"])
     lengths(engine.store, events)
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
@@ -806,15 +807,17 @@ def without(e: dict) -> dict:
 
 
 def running(e: dict, at: dt.datetime) -> bool:
-    """昨晚开始、过了零点还在演的。"""
-    end = e.get("last") or (int(e["end"][:2]) * 60 + int(e["end"][3:]) if e.get("end") else e.get("est") or e.get("fin") or 0)
-    return dt.datetime.fromisoformat(e["date"]) + dt.timedelta(minutes=end) > at
+    """昨晚开始、过了零点还在演，或者还在终特的。终特没写到几点的，算两小时。"""
+    mins = lambda t: int(t[:2]) * 60 + int(t[3:5])
+    begin = mins(t) if (t := e.get("start") or e.get("open")) else None
+    end = e.get("last") or (mins(e["end"]) + 1440 * (begin is not None and mins(e["end"]) < begin) if e.get("end") else e.get("est") or e.get("fin") or (begin or 0) + 120)
+    return begin is not None and dt.datetime.fromisoformat(e["date"]) + dt.timedelta(minutes=max(end + 120, (e.get("aft") or [0, 0])[1] or 0)) > at
 
 
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

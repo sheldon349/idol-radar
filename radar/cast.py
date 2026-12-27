@@ -324,6 +324,35 @@ def _heart(h: str) -> str | None:
     return HEARTS.get(h) or ("粉" if h in "💝💞💓💘" else None)
 
 
+_AT = r"([01]?\d|2[0-7]) ?: ?([0-5]\d)(?!\d)"
+_ON = re.compile(rf"(?:出演|演出|上台|登场|登台|LIVE|⏰|🕐)[^\d\n]{{0,10}}{_AT}", re.I)
+_STAND = re.compile(rf"(平行特典|[平终終]特(?:典会?)?|(?:终演后)?特典(?:时间|会)?)(?![^\d\n]*(?:券|元|¥))[^\d\n]{{0,12}}{_AT}(?:\s*(?:[-~–—]+|[至到])\s*{_AT})?(?:\s*[/,(]?\s*(场[内外][A-Za-z]?\d?区?|[A-Za-z]\d?区))?")
+
+
+def stands(text: str, at: dt.datetime) -> dict[str, list]:
+    """官号的演出情报里，自己哪天几点到几点特典：[开始, 结束, 平或终, 在哪, 几点上台]，没写的留空。"""
+    out, day, on = {}, None, None
+    text = unicodedata.normalize("NFKC", text).replace("﹕", ":")
+    text = re.sub(r"[\[【](0[1-9]|1[0-2])([0-2]\d|3[01])[\]】]", r"\1月\2日", text)
+    for line in re.sub(r"(场次?\s*\d)\s*:", r"\1 ", text).split("\n"):
+        if d := next((x for m in _DAY.finditer(line) if (x := _date(m, at)) and at.date() - dt.timedelta(days=2) <= x <= at.date() + dt.timedelta(days=40)), None):
+            day, on = d.isoformat(), None
+        elif re.match(r"\W*(?:day\s*\d|(?:周|星期)[一二三四五六日天])", line, re.I):  # 「day2 平特…」：是哪一天要往上对，不猜
+            day = None
+        if not day:
+            continue
+        cut = min((m.start() for m in re.finditer(r"平行特典|[平终終]特|特典", line)), default=len(line))
+        if m := _ON.search(line[:cut]):
+            on = int(m[1]) * 60 + int(m[2])
+        for m in _STAND.finditer(line):
+            a, b = int(m[2]) * 60 + int(m[3]), int(m[4]) * 60 + int(m[5]) if m[4] else None
+            a += 1440 if a < 360 else 0
+            b = b + 1440 if b is not None and b < a else b
+            if b is None or 20 <= b - a <= 360:
+                out.setdefault(day, []).append([a, b, kinds.pop() if len(kinds := {"终" if k in "终終" else k for k in re.findall(r"[平终終](?=特|行特)", line[m.start():m.start(2)])}) == 1 else "", m[6] or "", on])
+    return {d: v[:4] for d, v in out.items()}
+
+
 def finish(g: dict, crew: list[dict], now_in: set[str] = frozenset()) -> dict:
     """名单对到人：h 出席，x 缺席，q 说不准的，p 还没有账号的名字，g 飞行嘉宾，n 一共几位，hue 顺便推出来的应援色。now_in 是官号写明现在在团的。"""
     by = {m["u"]: m for m in crew}
@@ -550,7 +579,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
-EAR = 3  # 名单的读法改进了就加一，读过的行程重新读一遍
+EAR = 4  # 名单的读法改进了就加一，读过的行程重新读一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -800,6 +829,9 @@ class Cast:
         home, crew = p["uid"], self.crew(p["uid"])
         if not crew and home not in self.soon or (p := own_words(p)) is None or now() - p["at"] > dt.timedelta(days=12):
             return 0
+        if new := {d: {"at": p["at"].isoformat(), "v": v} for d, v in stands(p["text"], p["at"]).items()}:
+            old = self._load(f"stand:{home}")
+            self._save(f"stand:{home}", {d: x for d, x in sorted({**old, **{d: x for d, x in new.items() if x["at"] >= old.get(d, x)["at"]}}.items()) if d >= (now().date() - dt.timedelta(days=1)).isoformat()})
         names = [*names, *self.soon.get(home, {}).get("names", ()), p["author"]]
         got, book = seats(p["text"], p["at"], crew, names), self._load(f"seat:{home}")
         at, today, n = p["at"].isoformat(), (now().date() - dt.timedelta(days=1)).isoformat(), 0
@@ -1230,6 +1262,9 @@ class Cast:
                 x |= {k: [more(n, k == "p") for n in f[k]] for k in "pg" if f.get(k)}
                 days[d] = x | {k: f[k] for k in "nw" if f.get(k)} | {"k": g["k"]}
             out[h] = {"m": [row(m) for m in crew], **({"g": 1, "l": self._mark(h, have)} if len(crew) < 2 else {}), **({"s": days} if days else {})}  # g：是一个团，只是还没认全
+        for h in dict.fromkeys(homes.values()):  # t：自己写的特典时间
+            if t := {d: x["v"] for d, x in self._load(f"stand:{h}").items() if d >= today}:
+                out.setdefault(h, {"m": []})["t"] = t
         return out
 
     def faces(self) -> list[str]:

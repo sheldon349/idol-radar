@@ -631,6 +631,10 @@ def patch(rows: list[dict], more: list[dict], known: set) -> None:
     for r in rows:
         if r["n"] not in known and not r.get("rest") and not _SOLO.search(r["n"]) and (n := at.get(r["a"])) in known and n not in have:
             r["n"] = n
+    perks = {(r["a"], _key(r["n"])): r for r in more if r.get("pa")}
+    for r in rows:  # 这份只写了出场时间，那份还写了特典几点、在哪
+        if not r.get("pa") and (x := perks.get((r["a"], _key(r["n"])))):
+            r.update({k: x[k] for k in ("pa", "pb", "p") if x.get(k)})
 
 
 def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set) -> None:

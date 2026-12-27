@@ -41,5 +41,8 @@ jobs:
           # 打包工具会把环境变量全部写进程序，所以只留用得到的这几个
           env -i PATH="$PATH" HOME="$RUNNER_TEMP" CI=1 SOURCE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" REPO="$GITHUB_REPOSITORY" \
             RESEND_KEY="$RESEND_KEY" MAIL_TO="$MAIL_TO" "$RUNNER_TEMP/eo/node_modules/.bin/edgeone" makers deploy -n idol-radar -t "$TOKEN" -a overseas > "$RUNNER_TEMP/log" 2>&1 < /dev/null || code=$?
-          grep -viE "token|resend|mail" "$RUNNER_TEMP/log" | tail -40 || true
+          sed -E 's/\x1b\[[0-9;]*m//g; s/\?eo_token=[^ "]*//g' "$RUNNER_TEMP/log" | grep -viE "resend|mail" > "$RUNNER_TEMP/said" || true
+          tail -40 "$RUNNER_TEMP/said"
+          url=$(grep -oE "https://[a-z0-9.-]+\.edgeone\.[a-z]+" "$RUNNER_TEMP/said" | tail -1 || true)
+          if [ "$code" = 0 ]; then echo "::notice::已上线 $url"; else echo "::error::$(grep -v '^ *$' "$RUNNER_TEMP/said" | tail -6 | tr '\n' ' ' | cut -c1-600)"; fi
           exit $code

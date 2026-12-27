@@ -78,10 +78,10 @@ export async function makeKeys(store) {
 // 在 Mozilla 的推送服务上开一个临时地址，当成一台设备，从订阅到收到走一遍
 async function check(store, site) {
   const keys = await makeKeys(store), me = crypto.createECDH('prime256v1'); me.generateKeys();
-  const auth = crypto.randomBytes(16), ws = new WebSocket('wss://push.services.mozilla.com/', ['push-notification']), got = [], more = [];
+  const auth = crypto.randomBytes(16), ws = new WebSocket('wss://push.services.mozilla.com/'), got = [], more = [];
   ws.onmessage = m => { const d = JSON.parse(m.data); (more.shift() || (x => got.push(x)))(d); };
   const next = async kind => { for (;;) { const d = got.shift() || await Promise.race([new Promise(r => more.push(r)), sleep(15000).then(() => { throw Error(`等不到 ${kind}`); })]); if (d.messageType === kind) return d; } };
-  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(Error('推送服务连不上')); });
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = e => no(Error(`推送服务连不上 ${e.message || ''} ${e.error?.cause?.message || ''}`)); });
   ws.send(JSON.stringify({messageType: 'hello', uaid: '', use_webpush: true})); await next('hello');
   ws.send(JSON.stringify({messageType: 'register', channelID: crypto.randomUUID(), key: keys.pub}));
   const {pushEndpoint: endpoint} = await next('register');

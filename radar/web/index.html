@@ -74,7 +74,7 @@ html{--ring:transparent}.tab,input,textarea,select{--ring:var(--pinkt)}
 .names{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.names span,.names a,.names button{background:var(--fill);transition:transform .35s cubic-bezier(.32,.72,0,1);border-radius:18px;padding:7px 13px;font-size:14px;line-height:20px;overflow-wrap:anywhere;color:inherit;text-decoration:none}
 .tb li:has(a),.tb li:has(.to){position:relative;padding-right:64px}.tb li:has(.to){padding-right:44px}.tb .live:has(.to) .crew{width:calc(100% + 32px)}.to{display:inline;min-height:0;font-weight:inherit;text-align:left}.tb .to{padding:0;border-radius:0;background:none;overflow-wrap:anywhere}.tb .to::before{content:"";position:absolute;inset:0;border-radius:16px}.tb .to:active::before{background:rgb(255 92 152/.14)}.tb .to::after{content:"";position:absolute;right:-3px;top:calc(50% - 14px);width:28px;height:28px;background:var(--go) center/28px;transition:transform .2s}.tb .to:active::after{transform:translateX(3px)}.tb a::after{content:"微博";position:absolute;right:4px;top:calc(50% - 13px);padding:0 11px;border-radius:13px;font:600 12.5px/26px ui-rounded,"PingFang SC",sans-serif;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--soft)}.tb a{color:inherit;text-decoration:none}.tb a::before{content:"";position:absolute;inset:0;border-radius:16px}.tb a:active::before{background:rgb(255 92 152/.14)}.names a:active,.names button:active{opacity:.6;transform:scale(.95)}.names span:not(.fav){background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
 .soon{position:relative;display:flex;align-items:center;gap:14px;min-height:70px;margin:14px 0 0;padding:10px 20px;border-radius:28px;background:var(--fill);overflow:hidden}.soon:empty{display:none}.soon i{position:absolute;inset:0 auto 0 0;min-width:70px;border-radius:28px;background:rgb(255 92 152/.2)}
-.soon span{position:relative;flex:1}.soon span+span{flex:none;max-width:46%;text-align:right;font-size:15px;line-height:1.4}.soon small{display:block;font-size:13px;line-height:1.35;color:var(--soft)}.soon b{display:block;margin-top:2px;font:400 25px/1.15 var(--cute);color:var(--pinkt);white-space:nowrap}.soon b.nm{font:700 20px/1.35 ui-rounded,"PingFang SC","Noto Sans SC",sans-serif;overflow:hidden;text-overflow:ellipsis}.soon b.nm.two{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;font-size:16px;overflow-wrap:anywhere}
+.soon span{position:relative;flex:1}.soon span+span{flex:none;max-width:46%;text-align:right;font-size:15px;line-height:1.4}.soon small{display:block;font-size:13px;line-height:1.35;color:var(--soft)}.soon b{display:block;margin-top:2px;font:400 25px/1.15 var(--cute);color:var(--pinkt);white-space:nowrap}
 .from{font-size:13px;color:var(--soft);margin:18px 4px 14px}.from a{display:inline-block;padding:9px 0;margin:-6px 0}
 #goto{position:fixed;inset:0;z-index:8;display:grid;place-items:center;padding:20px}#goto[hidden]{display:none}.quiz{position:relative;width:min(320px,100%);box-sizing:border-box;padding:24px 20px 18px;border-radius:32px;background:var(--card);box-shadow:0 16px 40px rgb(84 40 76/.34);text-align:center}.quiz .fc{width:88px;margin:auto;font-size:32px}.quiz p{margin:14px 0 18px;font-size:17px;line-height:1.45;overflow-wrap:anywhere}.quiz>div{display:flex;gap:10px}.quiz>div>*{flex:1;min-height:48px;box-sizing:border-box;border-radius:24px;font-weight:700}.quiz button{background:var(--fill)}.quiz a{display:grid;place-items:center;background:var(--pink);color:#3a0f2a;text-decoration:none}
 #zoom{position:fixed;inset:0;z-index:7;overflow:auto;overscroll-behavior:contain}#zoom img{display:block;width:100%;min-height:0;margin:auto;cursor:zoom-in}#zoom.wide img{width:230%;max-width:none;cursor:zoom-out}#zoom .x{position:fixed;top:calc(12px + env(safe-area-inset-top));right:14px;z-index:1;background:var(--pink);color:#3a0f2a;font-weight:700}
@@ -325,21 +325,11 @@ let tab='tt',room='';
 const hallOf=(t,i)=>t.hall||`舞台 ${i+1}`,inHall=e=>e.tt.find((t,i)=>hallOf(t,i)===room)||e.tt[0];  // 几个场地同时演的，一次看一个
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 const perkOf=(e,s)=>Math.max(0,...(e.tt||[]).flatMap(t=>t.rows.map(r=>r.pb||0)),s&&e.perk?mins(e.perk)+(mins(e.perk)<s[0]?1440:0):0);
-// 倒计时：接下来最近的一件事还有多久。开票、入场、开演、台上是谁、散场，到哪步写哪步；底色按时间慢慢填满
+// 开票倒计时：底色按时间慢慢填满，到点就收起
 function soon(e){
-  if(/^(cancelled|postponed)$/.test(e.status))return '';
-  const now=nowMs(),c=clock(e),s=span(e),perk=perkOf(e,s),born=T(e.first_seen),on=d=>{const k=(utc(d)-today())/DAY;return k>=0&&k<3?['今天','明天','后天'][k]:`${+d.slice(5,7)}月${+d.slice(8,10)}日`},zero=T(e.date+'T00:00'),days=(utc(e.date)-today())/DAY;
-  const bar=(t,b,r,n='',f=0,nm)=>`<i style="width:${Math.round(Math.min(1,Math.max(0,f))*100)}%"></i><span><small>${t}</small><b${nm?` class="nm${nm>1?' two':''}"`:''}>${esc(b)}</b></span><span>${r}${n?`<small class="one">${esc(n)}</small>`:''}</span>`,part=(a,z)=>(now-a)/(z-a);
-  if(e.sale_at&&!onSale(e)){const z=T(e.sale_at);return bar('距开票',left(z-now),`${on(e.sale_at.slice(0,10))} ${esc(e.sale_at.slice(11,16))}`,e.shop,part(born,z))}
-  if(!s)return days>0?bar('距演出',`${days} 天`,on(e.date),'时间待公布',part(born,zero)):'';
-  const a=mins(e.open||e.start),z=zero+a*6e4;
-  if(c<a)return bar(e.open?'距入场':'距开演',days>1?`${days} 天`:left(z-now),`${on(e.date)} ${hm(a)}`,isFree(e)?'免费入场':e.sell?'已开票':'',part(born,z));
-  if(c<s[0])return bar('距开演',left((s[0]-c)*6e4),hm(s[0]),'正在入场',(c-a)/(s[0]-a));
-  const f=(c-s[0])/(s[1]-s[0]),up=onNow(e),nx=next1(e),end=`${s[2]?'':'预计 '}${till(s[1])}`;
-  if(up[0])return bar('正在演出',up.join('、'),nx?`接下来 ${hm(nx.a)}`:`${end} 散场`,nx?nx.n:'',f,up.length);
-  if(nx)return bar('接下来',nx.n,`${hm(nx.a)} 登台`,`${left((nx.a-c)*6e4)}后`,f,1);
-  if(c<s[1])return bar('距散场',left((s[1]-c)*6e4),`${end} 散场`,'',f);
-  return c<perk?bar('距特典会结束',left((perk-c)*6e4),`${till(perk)} 结束`,'',(c-s[1])/(perk-s[1])):''}
+  if(/^(cancelled|postponed)$/.test(e.status)||!e.sale_at||onSale(e))return '';
+  const now=nowMs(),z=T(e.sale_at),born=T(e.first_seen),k=(utc(e.sale_at.slice(0,10))-today())/DAY,day=k>=0&&k<3?['今天','明天','后天'][k]:`${+e.sale_at.slice(5,7)}月${+e.sale_at.slice(8,10)}日`;
+  return `<i style="width:${Math.round(Math.min(1,Math.max(0,(now-born)/(z-born)))*100)}%"></i><span><small>距开票</small><b>${left(z-now)}</b></span><span>${day} ${esc(e.sale_at.slice(11,16))}${e.shop?`<small class="one">${esc(e.shop)}</small>`:''}</span>`}
 const tick=e=>e&&$('soon')&&put('soon',soon(e));
 function detail(e){
   const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,app}=buyOf(e),post=postOf(e),note=!post&&e.who&&e.sources.find(s=>s.kind==='主催'),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';

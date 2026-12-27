@@ -148,7 +148,7 @@ def roster(names: list[str], users: list[dict], met: set[str] = frozenset(), own
 
 
 _HEART = "[" + "".join(HEARTS) + "]"
-_DAY = re.compile(r"(?<![\d.])(?<!\d:)(?:(?:20)?2\d(0[1-9]|1[0-2])([0-2]\d|3[01])|(?:(?:20)?2\d\s*[年/.\-]\s*)?(1[0-2]|0?[1-9])\s*[月/.]\s*(3[01]|[12]\d|0?[1-9]))(?!\d|\s*[-~–—]\s*\d|\s*[:点])")
+_DAY = re.compile(r"(?<![\d.])(?<!\d:)(?:(?:20)?2\d(0[1-9]|1[0-2])([0-2]\d|3[01])|(?:(?:20)?2\d\s*[年/.\-·]\s*)?(1[0-2]|0?[1-9])\s*[月/.·]\s*(3[01]|[12]\d|0?[1-9]))(?!\d|\s*[-~–—]\s*\d|\s*[:点])")
 _WHO = re.compile(r"^\W*(?:👩\S*|(?:本[场日次周])?\s*(?:出席|出勤|出演|参演|登场|出场|演出|到场|参加|参与)\s*(?:的?(?:成员|名单|人员|阵容|メンバー))?|成员|メンバー)\s*[::﹕丨|]\s*(.*)$"
                   rf"|^\W*(?:出席|出勤|出演|参演|登场|参加|参与)(?:成员|人员|メンバー)\s*((?:{_HEART}[\s\ufe0f]*){{2,}})$")
 _AWAY = re.compile(r"^\W*(?:本[场日次周])?\s*(?:缺席|请假|休演|缺勤|不出席)\s*(?:的?(?:成员|名单|人员))?\s*[::﹕丨|]\s*(.*)$")
@@ -333,7 +333,7 @@ def _heart(h: str) -> str | None:
 
 _AT = r"([01]?\d|2[0-7]) ?: ?([0-5]\d)(?!\d)"
 _WHEN = re.compile(rf"{_AT}(?:\s*(?:[-~–—]+|[至到])\s*{_AT})?|(?<!\d)(?<!\d[.:/\-])([01]\d|2[0-4])([0-5]\d)\s*[-~–—]+\s*([01]\d|2[0-7])([0-5]\d)(?![\d:])")
-_MEET = re.compile(r"平行特典?|[平终終前后後]特(?:典会?)?|(?:终演后)?特典会?|物[贩販]|见面会(?!日期|地点|服装)|📸|📷")
+_MEET = re.compile(r"祷告|平行特典?|[平终終前后後]特(?:典会?)?|(?:终演后)?特典会?|物[贩販]|见面会(?!日期|地点|服装)|📸|📷")
 _SHOW = re.compile(r"出演|演出|开演|闪耀|上台|登场|登台|舞台|见面(?!会|时间)|日期|💃|LIVE(?=\W*(?:时间|time)?\W*$)|⏰|🕐|🕰|🪩|🎶|🎤|🎵|(?<![\u4e00-\u9fff])时间(?=\W*$)", re.I)
 _TRADE = re.compile(r"券|元|¥|预约|预定|截止|排队|切|抽|价|贩售|发售|领取|上架")
 _SPOT = re.compile(r"[A-Za-z]\d{0,2}(?:区|桌|台)?|\d{1,2}[Ff]|.*(?:走廊|场[内外]|[内外][场部]|馆|楼|层|厅|室|店|区|桌|附近|门口|广场|舞台).*")
@@ -364,18 +364,28 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
     ahead, place = False, ""  # ahead：先写特典、后写上台的写法；place：先写了特典地点
     text = unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("\ufe0f", "")
     text = re.sub(r"[\[【](0[1-9]|1[0-2])([0-2]\d|3[01])[\]】]", r"\1月\2日", text)
+    text = re.sub(r"(?<!\d)(?<!\d[:.])([12]) (\d:[0-5]\d\s*[-~–—]\s*[12]\d:)", r"\1\2", text)  # 「1 5:20-15:40」
     text = _DOTS.sub(lambda m: f"{m[1]}:{m[2]}-{m[3]}:{m[4]}" if (int(m[3]) - int(m[1])) * 60 + int(m[4]) - int(m[2]) >= 10 else m[0], text)
-    text = re.sub(r"见面(?=时间)", "上台" if re.search(r"特典|[平终終前]特|物[贩販]|📷|📸", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
+    text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
     if re.search(r"💃\W*\d", text):  # 「💃 20.00-20.20」下一行「🕒 20.20-22.20」：一行上台，一行特典
         text = text.replace("🕒", "📷")
     clock = lambda h, m: int(h) * 60 + int(m) + (1440 if int(h) < 6 else 0)
     if len(text) < 240 and at.hour > 5 and not re.search(r"明[天日晚]|昨[天日晚]|下周", text) and not any(_date(m, at) for m in _DAY.finditer(text)):
         day = at.date().isoformat()  # 当天发的「特典时间 16:10-18:10」，不写日期就是今天
+    near_by = lambda x: x and at.date() - dt.timedelta(days=2) <= x <= at.date() + dt.timedelta(days=40)
+    week: dict[int, set] = {}
+    for m in _DAY.finditer(text):
+        if near_by(x := _date(m, at)):
+            week.setdefault(x.weekday(), set()).add(x.isoformat())
     for line in re.sub(r"(场次?\s*\d)\s*:", r"\1 ", text).split("\n"):
-        if m := next((m for m in _DAY.finditer(line) if line[m.end():m.end() + 1] != "の" and (x := _date(m, at)) and at.date() - dt.timedelta(days=2) <= x <= at.date() + dt.timedelta(days=40)), None):
+        if m := next((m for m in _DAY.finditer(line) if line[m.end():m.end() + 1] != "の" and near_by(_date(m, at))), None):
             day, on, said, ahead, place = _date(m, at).isoformat(), None, None, False, ""
-        elif re.match(r"\W*(?:day\s*\d|(?:周|星期)[一二三四五六日天])", line, re.I):  # 「day2 平特…」：是哪一天要往上对，不猜
-            day = None
+        elif m := re.match(r"\W*(?:day\s*\d|(?:周|星期)([一二三四五六日天]))", line, re.I):  # 「day2 平特…」：是哪一天要往上对，不猜；「周日 …」上面只写过一个周日的，就是那天
+            same = week.get("一二三四五六日".index(m[1].replace("天", "日")), ()) if m[1] else ()
+            if len(same) != 1:
+                day = None
+            elif day != min(same):
+                day, on, said, ahead, place = min(same), None, None, False, ""
         if not day:
             continue
         mine = out.setdefault(day, [])

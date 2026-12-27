@@ -658,6 +658,11 @@ class Details(unittest.TestCase):
     def test_points_are_not_a_price(self):
         self.assertEqual([p["price"] for p in self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n预售票125\n普通票2000积分兑换")["prices"]], [125])
 
+    def test_dates_with_middle_dots(self):
+        """「2026·12·26」和「2026.12.26」是一回事。"""
+        for s in ("演出日期:2026·12·26", "演出日期:2026・12・26", "演出日期:2026 • 12 • 26"):
+            self.assertEqual([d for _, d in find_event_dates(normalize(s), dt.date(2026, 12, 21))], [dt.date(2026, 12, 26)], s)
+
     def test_date_right_after_the_number(self):
         at = dt.datetime(2026, 12, 14, 17)
         e, = parse_post("【SP】\n星屑 同窗会 Vol.2 12.26\n\nTimetable:\n18:00 开场\n19:00-19:20 星屑 Mini Live\nAddress:\n广州市海珠区革新路新民八街36号\n本活动入场免费", at)

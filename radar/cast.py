@@ -1062,6 +1062,8 @@ class Cast:
         rest = re.split(r"[_\-—丨|]+", name)[1:]
         if any(_key(x) in full for x in rest) or _key(name) in full and not _ONE.search(u["why"]) and "个人" not in u["why"] + u["bio"]:
             return False
+        if any(len(k := _key(x)) > 3 and any(_key(n).startswith(k) for h, v in self.soon.items() if h != u["uid"] for n in v["names"]) for x in rest):  # 「星河kira_爱恋契约」：爱恋契约是另一个团，她是那边的成员
+            return True
         return bool(_ONE.search(u["why"]) or re.search(r"个人(?:势|偶像)", f"{u['why']} {u['bio']}")) or any(self.homes.of(x) not in (None, u["uid"]) for x in rest if len(x) > 2)
 
     def _look(self, wb, name: str, rest) -> list[dict]:

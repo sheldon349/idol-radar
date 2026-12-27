@@ -109,6 +109,16 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(json.loads(e.store.meta("leads")), [])
         self.assertNotIn(url, [x[1] for x in e.to_visit()])
 
+    def test_pictures_without_words_are_kept_for_later(self):
+        """只写了「分享图片」的帖子，图留着读；写了字的、已经是场次的不用；团体行程里链接过去的，写了字也看。"""
+        e = engine()
+        pic = lambda k: k * 30
+        e.loose(post(text="分享图片", bid="A", url="https://weibo.com/1/A", pics=[pic("a")]))
+        e.loose(post(text="今天的合照来啦，谢谢大家冒着大雨过来看我们，下次再见", bid="B", url="https://weibo.com/1/B", pics=[pic("b")]))
+        e.loose(post(text="今天的合照来啦，谢谢大家冒着大雨过来看我们，下次再见", bid="C", url="https://weibo.com/1/C", pics=[pic("c")]), True)
+        e.loose(post(text="分享图片", bid="D", url="https://weibo.com/1/D", pics=[pic("d")], at=now() - dt.timedelta(days=8)))
+        self.assertEqual(sorted(json.loads(e.store.meta("loose"))), [pic("a"), pic("c")])
+
     def test_the_time_before_it_changed_is_kept(self):
         e = engine()
         ev, day = self.show(e)

@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import called, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, called, joined, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -365,6 +365,8 @@ class Keeping(unittest.TestCase):
         wb.timeline.return_value = [self.post("【自我介绍】...全文", long=True, id="9"), self.post(f"演出情报 {self.md()}\n出席成员:❤️💙🩷")]
         self.cast.hear(wb.timeline.return_value[1])
         self.store.meta("hear-at:7", now().isoformat())
+        self.assertEqual(self.cast.due()[:2], [("ear", "7"), ("seat", "7")])  # 听法改进以后先重听一遍，然后照旧
+        self.store.meta("ear:7", str(EAR))
         self.assertEqual(self.cast.due()[0], ("seat", "7"))
         self.cast.do(wb, "seat", "7")
         s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
@@ -470,14 +472,43 @@ class Keeping(unittest.TestCase):
         self.assertEqual([m["u"] for m in cast.crew("5")], ["62", "63"])
 
     def test_when_a_group_meets_its_fans(self):
-        at = dt.datetime(2026, 12, 24, 0, 20)
+        at = dt.datetime(2026, 12, 24, 16, 25)
         for text, want in (("周日 12.27 北京某 Live (演出 12:10-12:25)\n(平特13:30-15:30)「皮衣」", {"2026-12-27": [[810, 930, "平", "", 730]]}),
                            ("场次2:12.27 某某 in 武汉\n预计演出时间:14:00-14:20\n预计特典时间:场外平特+场内终特15:00-18:00", {"2026-12-27": [[900, 1080, "", "", 840]]}),
                            ("12月27日(周天)\n特典:平特15:00-17:00/终特19:30-21:30", {"2026-12-27": [[900, 1020, "平", "", None], [1170, 1290, "终", "", None]]}),
                            ("12.28 天津 (演出 16:40-17:00) 终特 18:30", {"2026-12-28": [[1110, None, "终", "", 1000]]}),
                            ("12.31 特典时间:终特/23:30-01:00/场外F", {"2026-12-31": [[1410, 1500, "终", "场外F", None]]}),
-                           ("12.27 双日\nday2 平特 16:20-17:50", {}), ("12.27 特典券 30元 12:00-13:00", {}), ("平特 13:00-15:00", {})):
+                           ("📅26.12.27【某某 Fes】\n⏰14:20-14:40 📸15:00-16:30(又又6号馆D)", {"2026-12-27": [[900, 990, "", "又又6号馆D", 860]]}),
+                           ("12.27(日)\n⏰live时间:13:40-14:00\n📷特典时间:14:20-15:50 特典b桌\n12.27(日) 晚\n⏰live时间:21:00-21:20\n📷特典时间:19:00-20:30 前特场外走廊I", {"2026-12-27": [[860, 950, "", "B桌", 820], [1140, 1230, "前", "场外走廊I", 1260]]}),
+                           ("12.27 某某 Fes\n【演出时间】14:40 - 15:00\n【特典地点】聚一场6号馆E\n【特典时间】15:20 - 16:50", {"2026-12-27": [[920, 1010, "", "聚一场6号馆E", 880]]}),
+                           ("12.27\n⏰演出时间:19:00-21:00\n⌚️特典时间:21:30-\n🚩特典位置:孵化基地五楼", {"2026-12-27": [[1290, None, "", "孵化基地五楼", 1140]]}),
+                           ("2026.12.27\n📢演出:1340 - 1400\n📢物贩:1420 - 1550 场外平特E", {"2026-12-27": [[860, 950, "平", "场外E", 820]]}),
+                           ("12.27(周日)\n💃🏻: 12.20-12.40\n🕒: 13.30-15.30", {"2026-12-27": [[810, 930, "", "", 740]]}),
+                           ("12.27(天)\n⏰:11:20-11:40(舞台) /12:00-14:00(特典)", {"2026-12-27": [[720, 840, "", "", 680]]}),
+                           ("12.27\n⏰ 闪耀时间 15:20~15:40/见面时间 19:20~21:00", {"2026-12-27": [[1160, 1260, "", "", 920]]}),
+                           ("12.27\n见面时间:15:20-15:40\n特典时间:终特", {"2026-12-27": [[None, None, "终", "", 920]]}),
+                           ("12.27\n🎤演出时间:11:45-12:00\n📷特典时间:平特12.15-15.15 二楼咖啡厅\n 终特19.00-21.00 剧场前厅", {"2026-12-27": [[735, 915, "平", "二楼咖啡厅", 705], [1140, 1260, "终", "剧场前厅", 705]]}),
+                           ("12.27\n📸见面会时间:前特19:00-21:00\n演出时间:21:20-21:40", {"2026-12-27": [[1140, 1260, "前", "", 1280]]}),
+                           ("12.27\n终特时间:终特C区域20:15-22:15", {"2026-12-27": [[1215, 1335, "终", "C区", None]]}),
+                           ("-12.27-\n演出:18:55-19:20//特典:演出结束后", {"2026-12-27": [[None, None, "终", "", 1135]]}),
+                           ("今日特典会开始啦\n特典时间:16:10-18:10\n特典地点:4F", {"2026-12-24": [[970, 1090, "", "4F", None]]}),
+                           ("明日特典时间:16:10-18:10", {}), ("12.27\n每场特典前15-20分钟为团切时间\n特典券预售 13:00-15:00", {}),
+                           ("12.27 双日\nday2 平特 16:20-17:50", {}), ("12.27 特典券 30元 12:00-13:00", {}), ("昨天的平特 13:00-15:00", {})):
             self.assertEqual(stands(text, at), want, text)
+
+    def test_two_posts_about_one_day(self):
+        """周行程写了上台和地点，当天又发一条只写时间的：时间听新的，别的留着；没提到的那一段也留着。"""
+        old = [[900, 990, "平", "场外A", 860], [None, None, "终", "", 860]]
+        self.assertEqual(joined([[910, 1000, "", "", None]], old), [[910, 1000, "平", "场外A", 860], [None, None, "终", "", 860]])
+        self.assertEqual(joined([[1200, 1320, "终", "", None]], old), [[900, 990, "平", "场外A", 860], [1200, 1320, "终", "", 860]])
+
+    def test_the_schedule_under_a_groups_own_repost(self):
+        """团体把自己的行程又转发了一遍：底下的原文也要听。"""
+        day = now().date() + dt.timedelta(days=1)
+        self.cast.keep("7", CREW)
+        p = self.post(f"{day.month}.{day.day}\n演出时间:14:00-14:20\n特典时间:14:40-16:10")
+        self.cast.hear({**p, "via": p["author"], "said": {"author": p["author"], "at": now(), "text": "明天见", "url": "https://weibo.com/7/z"}})
+        self.assertEqual(json.loads(self.store.meta("stand:7"))[day.isoformat()]["v"], [[880, 970, "", "", 840]])
 
     def test_locked_home_falls_back_to_search(self):
         wb = mock.Mock()

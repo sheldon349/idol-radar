@@ -164,7 +164,7 @@ class Engine:
         self.cfg, self.store, self.save_config = cfg, store, save_config
         self.homes = Homes(store, cfg["weibo"]["accounts"])
         self.cast = Cast(store, self.homes)
-        self.cast.also = self.follow
+        self.cast.also, self.cast.loose = self.follow, self.loose
         self.home: dict[str, str] = {}     # 主催常驻的城市（GitHub 版）
         self.health: dict[str, dict] = {}
         self.delays: deque[float] = deque(maxlen=50)
@@ -622,6 +622,17 @@ class Engine:
         new = [[u, roles.get(u.split("/")[3], "微博")] for u in links if u.rpartition("/")[2] not in have and not self.store.meta(f"visit:{u.rpartition('/')[2]}") and u.split("/")[3] != p["uid"]]
         self.store.meta("leads", json.dumps([*want, *(x for x in new if x not in want)][-60:]))
 
+    def loose(self, p: dict, linked: bool = False) -> None:
+        """没写成场次的图：只写了「分享图片」的帖子，或者团体行程里链接过去的（linked）。说不定是那天各团的特典时间，有空读一读。"""
+        if not p.get("pics") or now() - p["at"] > dt.timedelta(days=6) or not linked and len(re.sub(r"分享图片|网页链接|\W", "", p["text"])) > 16:
+            return
+        if any(s["url"] == p["url"] for e in self.store.events() for s in e["sources"]):
+            return
+        since = (now() - dt.timedelta(days=9)).isoformat()
+        had = {k: v for k, v in json.loads(self.store.meta("loose") or "{}").items() if v > since}
+        if new := {x: p["at"].isoformat() for x in p["pics"][:5] if x not in had}:
+            self.store.meta("loose", json.dumps(dict(sorted({**had, **new}.items(), key=lambda x: x[1])[-90:])))
+
     def visit(self, wb: sources.Weibo, url: str, kind: str) -> int:
         """回头看一条原帖：改过的重读一遍，再看发帖人自己在评论区补了什么。"""
         self.store.meta(f"visit:{url.rpartition('/')[2]}", now().isoformat())
@@ -632,6 +643,7 @@ class Engine:
         p.update(long=False, url=url)
         self.store.meta("seeded:visit", "1")
         self._take_posts(wb, [p], "visit", lambda _: kind)
+        self.loose(p, True)
         says = []
         if p.get("talk") and (self.store.meta("talk_rest") or "") < now().isoformat():
             self._rest(0.6, 1.4)
@@ -1154,6 +1166,8 @@ class Engine:
                     self.ingest_roundup(lines, p, quiet, wb)
                 else:
                     self.ingest_post(p, kind, silent=quiet)
+                    if p.get("via") or kind in ("主催", "场地", "团体"):
+                        self.loose(p)
             except Exception as ex:  # 一条出错不连累其他的；撤销「看过」，下轮重试
                 log.warning("处理失败，下轮重试 %s：%s", p["url"], ex)
                 log.debug(traceback.format_exc())

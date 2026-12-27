@@ -459,6 +459,35 @@ class Shelf(unittest.TestCase):
         for no in ("平特17:00-19:00", "特典券 17:00-19:00", "特典时间13:40-15:10"):  # 平特、卖券，还有台上没演完的
             self.assertIsNone(read([[10, 900, 400, 940], no]), no)
 
+    def test_the_groups_own_times_settle_when_the_show_is_over(self):
+        """海报没写终特：几个团自己写的对得上，就用她们的；别的场次、前特不算。"""
+        ev = {"id": 1, "title": "某某拼盘", "date": "2026-12-27", "start": "13:00", "open": None, "end": None, "lineup": ["甲", "乙"], "sources": []}
+        rows = [{"rows": [{"n": "甲", "a": 780, "b": 800}, {"n": "乙", "a": 960, "b": 1000}]}]
+        own = [["乙", 1010, 1100, "", 960, False], ["甲", 1000, 1090, "终", 780, False]]
+        self.assertEqual(pics.after(ev, rows, None, own), [1000, 1100])
+        self.assertIsNone(pics.after(ev, rows, None, [["甲", 1010, 1100, "", 1200, False], ["乙", 1010, 1100, "前", 960, True], ["乙", 1010, 1100, "", None, False], ["甲", 830, 920, "平", 780, True], ["甲", None, None, "终", 780, True]]))
+        alone = {**ev, "start": "19:00", "lineup": ["甲"]}
+        self.assertEqual(pics.after(alone, [], None, [["甲", 1290, None, "", 1140, True]]), [1290, None])  # 单独公演，演完才特典
+        self.assertIsNone(pics.after({**alone, "lineup": ["甲", "乙"]}, [], None, [["甲", 1290, None, "", 1140, True]]))
+
+    def test_a_picture_of_nothing_but_perks(self):
+        """「After Live」：一格一组，名字底下写「14:00–15:30 A区」，在另一个馆办。"""
+        names, at = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"], ["14:00-15:30 A区", "14:20-15:50B区", "14:40-16:10 C区", "16:00-17:30 A区"]
+        rows = [[[60 + 300 * (i % 2), 200 + 200 * (i // 2), 200 + 300 * (i % 2), 235 + 200 * (i // 2)], n, 0.99] for i, n in enumerate(names)]
+        rows += [[[20 + 300 * (i % 2), 250 + 200 * (i // 2), 250 + 300 * (i % 2), 285 + 200 * (i // 2)], s, 0.99] for i, s in enumerate(at)]
+        rows += [[[100, 600, 300, 700], "12.27", 1.0], [[350, 600, 700, 640], "上海·某某6号馆", 1.0], [[350, 650, 700, 680], "长宁区长宁路823号又又中心B1楼", 1.0]]
+        note = pics.digest(rows, [700, 900])
+        self.assertEqual(len(note["meet"]), len(rows))
+        ev = {"id": 1, "title": "某某拼盘", "date": "2026-12-27", "start": "13:20", "open": None, "end": None, "lineup": names, "sources": [], "venue": "某某公园(上海市长宁区愚园路1398号B1层)"}
+        store = mock.Mock(meta=lambda k: json.dumps({"pic:" + "x" * 32: note, "loose": {"x" * 32: "2026-12-27T00:55:00"}}.get(k)))
+        table = [{"rows": [{"n": n, "a": 800 + 20 * i, "b": 820 + 20 * i} for i, n in enumerate(names[:3])]}]
+        more, site = pics.meets(ev, table, store)
+        self.assertEqual([(r["pa"], r["pb"], r["p"]) for r in table[0]["rows"]], [(840, 930, "A区"), (860, 950, "B区"), (880, 970, "C区")])
+        self.assertEqual((more, site), ([["丁团Delta", 960, 1050, "A区"]], "某某6号馆(长宁区长宁路823号又又中心B1楼)"))
+        self.assertEqual(pics.meets({**ev, "date": "2026-12-28"}, [], store), ([], ""))
+        self.assertEqual(pics.meets({**ev, "lineup": ["戊", "己", "庚"]}, [], store), ([], ""))
+        self.assertEqual(tt.read_perks([[[0, 50 * i, 300, 50 * i + 30], f"{12 + i}:00-{13 + i}:00 某某", 1.0] for i in range(5)], [700, 900]), [])  # 一场接一场的是演出
+
     def test_two_prints_of_one_timetable(self):
         a, b = [{"a": 720, "b": 745, "n": "ReRa"}, {"a": 745, "b": 770, "n": "JADX"}], [{"a": 720, "b": 745, "n": "ReRa", "pa": 765, "pb": 855, "p": "A区"}]
         tt.patch(a, b, {"ReRa", "JADX"})

@@ -183,6 +183,36 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     return out
 
 
+_AREA = re.compile(r"(?:(?:场[内外]|[内外][场部]|走廊|[平终終前]特)\s*)*[A-Za-z]\d?\s*(?:区域?|桌|台)?|(?:场[内外]|走廊)\S{0,4}")
+
+
+def many(text: list[str]) -> bool:
+    """写了三段以上一个钟头左右的时间：可能是特典时间表。"""
+    return sum(45 <= (_hm(m[3], m[4]) - _hm(m[1], m[2])) % 1440 <= 240 for s in text for m in _RANGE.finditer(_clean(s))) >= 3
+
+
+def read_perks(rows: list, size: tuple[int, int]) -> list[dict]:
+    """整张图只写特典时间的（名字底下「14:00–15:30 A区」）：每一段时间在哪办，四边各写着什么。"""
+    ps = _pieces(rows)
+    spans = [p for p in ps if p.get("b") is not None]
+    long = sorted((p for p in spans if 45 <= (p["b"] - p["a"]) % 1440 <= 240), key=lambda p: p["a"])
+    if len(long) < 3 or 3 * (len(spans) - len(long)) > len(long) or sum(y["a"] < x["b"] - 5 for x, y in zip(long, long[1:])) < 0.6 * (len(long) - 1):  # 一段接一段、不重叠的是演出
+        return []
+    out, mid = [], lambda q: (q["x"] + q["r"]) / 2
+    for p in sorted(long, key=lambda p: (p["y"], p["x"])):
+        wide = lambda q: 0.6 * max(p["r"] - p["x"], q["r"] - q["x"])
+        col, line = [q for q in ps if q is not p and abs(mid(q) - mid(p)) < wide(q) and abs(q["y"] - p["y"]) >= 0.6 * p["h"]], [q for q in ps if q is not p and abs(q["y"] - p["y"]) < 0.6 * p["h"]]
+        top, low = max((q["y"] for q in col if "a" in q and q["y"] < p["y"]), default=p["y"] - 9 * p["h"]), min((q["y"] for q in col if "a" in q and q["y"] > p["y"]), default=p["y"] + 9 * p["h"])
+        west, east = max((q["r"] for q in line if "a" in q and q["x"] < p["x"]), default=-1), min((q["x"] for q in line if "a" in q and q["x"] > p["x"]), default=1e9)
+        near = lambda some, far: [q["text"] for q in sorted((q for q in some if "text" in q and _name(q)), key=far)][:3]
+        spot = min((q for q in line if "text" in q and p["x"] < q["x"] < east and q["x"] - p["r"] < 4 * p["h"] and _AREA.fullmatch(q["text"])), key=lambda q: q["x"], default=None)
+        b = p["b"] if p["b"] > p["a"] else p["b"] + 1440
+        out.append({"a": p["a"], "b": b, "p": spot["text"] if spot else "",
+                    "up": near((q for q in col if top < q["y"] < p["y"]), lambda q: p["y"] - q["y"]), "down": near((q for q in col if p["y"] < q["y"] < low), lambda q: q["y"] - p["y"]),
+                    "left": near((q for q in line if west <= q["x"] < p["x"]), lambda q: -q["x"]), "right": near((q for q in line if p["x"] < q["x"] < east), lambda q: q["x"])})
+    return out
+
+
 def _cells(spans: list[dict], cols: list) -> list[dict]:
     """一行好几组、从左往右接着演的（一格一组），按读的顺序排成一栏；几个舞台并排的不是这样，时间会撞上。"""
     lines: dict[int, list] = {}

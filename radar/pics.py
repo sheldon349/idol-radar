@@ -361,7 +361,7 @@ class Pics:
         """成员的头像。换下来的、演完的，一起清掉。"""
         stop, want = time.time() + seconds, {self.face(p).name for p in pids}
         for f in self.dir.glob("a_*"):
-            if f.name not in want:
+            if f.name not in want and not f.name.startswith("a_tw"):
                 f.unlink()
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda p: time.time() < stop and self._get(p, "orj360", self.face(p)), [p for p in pids if not self.face(p).exists() and (self.store.meta(f"face-try:{p}") or "") < now().date().isoformat()]))
@@ -591,9 +591,9 @@ class Pics:
         keep = {p for e in events for p in of(e)} | set(self.songs())
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():
-            if f.stem not in show and not f.stem.startswith("a_"):
+            if f.stem not in show and not f.stem.startswith(("a_", "t_")):
                 f.unlink()
-        self.store.drop_meta([k for k in self.store.meta_keys("pic") if k.partition(":")[2] not in keep])
+        self.store.drop_meta([k for k in self.store.meta_keys("pic") if k.partition(":")[2] not in keep and not k.partition(":")[2].startswith("t_")])
 
 
 BRAIN = ("https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx",

@@ -25,9 +25,10 @@ from pathlib import Path
 from . import sources
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop_url
-from .pics import Pics, ready
+from .pics import TINT, Pics, ready
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
+from .tw import Hub
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
 log = logging.getLogger("radar")
@@ -539,6 +540,12 @@ class CloudEngine(Engine):
                 self._sleep(5)
         self._side("秀动·全国", self._poll_showstart_all)
         self._guard("秀动·场地", self.locate)
+        if self.due("hub", 600):
+            self.last["hub"] = time.time()
+            try:
+                Hub(self.store).refresh()
+            except Exception as ex:  # 只上网页、不推送，读不到就用上次的
+                log.warning("台湾场次这次没读到：%s", type(ex).__name__)
         if self.due("approvals", self.cfg["approvals"]["interval"]):
             self.last["approvals"] = time.time()
             for src in self.cfg["approvals"]["sources"]:
@@ -566,9 +573,11 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
             shelf.covers(10)
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
+            Hub(engine.store, shelf.dir).tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
         engine.cast.plan(engine.store.events(), set(engine.near))
         shelf.faces(engine.cast.faces(), 12 if engine.used else 20)
+        Hub(engine.store, shelf.dir).posters(8 if engine.used else 15)
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
@@ -632,20 +641,25 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+    hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
+    events += [e for e in hub.events(rows) if e["date"] >= at[:10] or running(e, now())]
+    events.sort(key=lambda e: e["date"])
     lengths(engine.store, events)
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
-    names = {n for e in events for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]}
+    names = {n for e in events if "who" not in e for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]}
     homes, solo = {n: u for n in sorted(names) if (u := engine.homes.of(n))}, {}
     for e in events:
-        for n in (r["n"] for t in e.get("tt", []) for r in t["rows"] if r["n"] not in homes):
+        for n in (r["n"] for t in e.get("tt", []) for r in t["rows"] if r["n"] not in homes and "who" not in e):
             if u := engine.homes.hers(n, e["id"]):
                 for x in {n, *(g for g in e["lineup"] if g not in homes and n.startswith(g + ":"))}:  # 时间表写「初雪:小雪生诞SP」，阵容里只写「初雪」
                     solo.setdefault(x, set()).add(u)
     for e in events:  # 同一个团写了两种名字的，留时间表上的那个
+        if "who" in e:
+            continue
         tt, one = {r["n"] for t in e.get("tt", []) for r in t["rows"]}, {}
         for n in sorted(e["lineup"], key=lambda n: n not in tt):
             if n in homes and not _SOLO.search(n):
@@ -653,7 +667,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         e["lineup"] = [n for n in e["lineup"] if n not in homes or _SOLO.search(n) or one[homes[n]] == n]
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
-    cast = engine.cast.tell(homes, have)
+    cast = {**engine.cast.tell(homes, have), **hub.cast(events)}
     for x in cast.values():
         for m in [*x["m"], *(m for s in x.get("s", {}).values() for m in [*s.get("g", ()), *s.get("p", ())])]:
             if m[4]:
@@ -709,7 +723,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [engine.store.meta("hub"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

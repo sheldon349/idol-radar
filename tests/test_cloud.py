@@ -52,7 +52,7 @@ class Cloud(unittest.TestCase):
         with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), \
                 mock.patch("sys.argv", ["x", "--state", f"{self.dir}/state", "--out", f"{self.dir}/site", "--accounts", f"{self.dir}/accounts.txt",
                                         "--cities", f"{self.dir}/cities.txt", "--pics", f"{self.dir}/pics"]), \
-                mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), mock.patch("radar.pics.Pics._get", return_value=None), \
+                mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), mock.patch("radar.pics.Pics._get", return_value=None), mock.patch("radar.tw._json", side_effect=fail.get("hub") or OSError), \
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), mock.patch.object(sources, "showstart_all", return_value=[]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
@@ -398,7 +398,7 @@ class Cloud(unittest.TestCase):
                             "lineup": [], "tags": []}, {"kind": "主催", "author": str(i), "url": f"https://weibo.com/{i}", "at": "", "delay": 0})
         seen, clock = [], [10**9]
         with mock.patch.object(e, "_poll_showstart_city", side_effect=lambda c: seen.append(c) or clock.__setitem__(0, clock[0] + 25) or 0), \
-                mock.patch.object(e, "_sleep"), mock.patch.object(sources, "showstart_all", return_value=[]), mock.patch.object(cloud.time, "time", side_effect=lambda: clock[0]):
+                mock.patch.object(e, "_sleep"), mock.patch.object(sources, "showstart_all", return_value=[]), mock.patch("radar.tw._json", side_effect=OSError), mock.patch.object(cloud.time, "time", side_effect=lambda: clock[0]):
             for _ in range(4):
                 e.scan_others()
                 clock[0] += 200
@@ -497,6 +497,22 @@ class Cloud(unittest.TestCase):
         self.assertGreater(len(polled), 60)
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {"checked": {"甲": 3, "乙": 3}, "health": {"微博·甲": {"ok": True}}})
         self.assertEqual(e.checked, {"甲": 3})  # 以前记错的，重新看
+
+    def test_taiwan_shows_go_on_the_page_quietly(self):
+        (self.dir / "cities.txt").write_text("台北")
+        d = {"slug": "x", "title": "公演 Vol.1", "date": "2099-01-02", "hostSlug": "h", "start": "2099-01-02T18:00:00", "venueSlugs": ["v"], "performers": [{"performers": [{"name": "木苺FRUCTOSE", "slug": "kiichigo_fructose"}]}]}
+        hub = {"index.json": {"generatedAt": "1"}, "events.json": {"items": [d]}, "events/x.json": d, "venues.json": {"items": [{"slug": "v", "name": "某音樂", "address": "臺北市某街1號"}]}, "hosts.json": {"items": []},
+               "performers/kiichigo_fructose.json": {"name": "木苺FRUCTOSE", "type": "group", "social": {"instagram": "https://www.instagram.com/kf/"}, "members": [{"slug": "a"}]}, "performers/a.json": {"name": "甲子", "type": "member"}}
+        self.run_once({"BARK": "k" * 22}, hub=hub.__getitem__)
+        self.pushed.clear()
+        self.run_once({"BARK": "k" * 22}, hub=hub.__getitem__)
+        self.assertEqual(self.pushed, [])
+        site = json.loads((self.dir / "site/state.json").read_text("utf-8"))
+        e = next(e for e in site["events"] if e["id"] >= 900000)
+        self.assertEqual((e["title"], e["city"], e["start"], e["who"]), ("公演 Vol.1", "台北", "18:00", {"木苺FRUCTOSE": "https://www.instagram.com/kf/"}))
+        self.assertNotIn("木苺FRUCTOSE", site["homes"])
+        self.assertEqual(json.loads((self.dir / "site/cast.json").read_text("utf-8"))["https://www.instagram.com/kf/"]["m"][0][1], "甲子")
+        self.assertIn("公演 Vol.1", (self.dir / "site/city.ics").read_text("utf-8"))
 
     def test_chosen_city_is_checked_more_often(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})

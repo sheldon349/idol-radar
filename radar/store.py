@@ -262,6 +262,8 @@ class Store:
         a["tags"] = list(dict.fromkeys([*(a.get("tags") or []), *(b.get("tags") or [])]))
         if a.get("out") or b.get("out"):
             a["out"] = {**(b.get("out") or {}), **(a.get("out") or {})}
+        if a.get("old") or b.get("old"):
+            a["old"] = {**(b.get("old") or {}), **(a.get("old") or {})}
         have = {s["url"] for s in a["sources"]}
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
         if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来

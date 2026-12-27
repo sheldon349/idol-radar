@@ -47,6 +47,19 @@ class Quit(unittest.TestCase):
         self.assertEqual(tt.quitters("我们因成员身体原因无法参加12.26的演出", self.L, "Astra"), ["Astra"])
         self.assertEqual(tt.quitters("我们的小A因身体不适无法参加12.26的演出", self.L, "Astra"), [])
 
+    def test_who_is_on_tonight(self):
+        """「仅1.2日」只算那天；经纪公司不是团；专场没写阵容也知道是谁。"""
+        e = {"date": "2027-01-01", "title": "起承转合", "sources": [], "lineup": ["DARENANO_ (仅1.2日)", "甲(仅1)", "空絵shiroi (仅跨年sp出演)", "银河系偶像事务所", "尼比鲁驻地球事务所", "MOD(24)"]}
+        self.assertEqual(tt.tonight(e), ["甲", "空絵shiroi", "尼比鲁驻地球事务所", "MOD(24)"])
+        self.assertEqual(tt.tonight({**e, "date": "2027-01-02"})[0], "DARENANO")
+        self.assertEqual([tt.tonight({**e, "day": d, "lineup": ["甲(DAY2)"]}) for d in ("DAY1", "DAY2", None)], [[], ["甲"], ["甲"]])
+        own = lambda title, who, kind="团体": tt.tonight({"date": "2027-01-01", "title": title, "lineup": [], "sources": [{"kind": kind, "author": who}]})
+        self.assertEqual(own("月に誓う、二人の歌 午前4時 2ND ANNIVERSARY ONEMANLIVE", "午前4時_official"), ["午前4時"])
+        self.assertEqual(own("ReNus&云梦 跨年twoman live", "ReNus_Official"), ["ReNus", "云梦"])
+        self.assertEqual(own("🍄MOGUMOGU生长计划16🍄", "MOGUMOGU_Official"), ["MOGUMOGU"])
+        self.assertEqual([own("KISS THE YEAR", "一骑当千OneKiss"), own("夏至 主催演出", "夏至Official"), own("黑塔生诞祭", "DOKICLUB_official", "主催")], [[], [], []])
+        self.assertEqual(tt.playing({**e, "out": {"甲": "u"}}), ["空絵shiroi", "尼比鲁驻地球事务所", "MOD(24)"])
+
 
 class Reader(unittest.TestCase):
     def fit(self, rows, ev=None, sole=True, groups=()):
@@ -322,7 +335,7 @@ class Shelf(unittest.TestCase):
         self.assertEqual(self.shelf.moved(self.events, []), [])  # 换上的图还没读
         self.learn(self.b, self.later(4))
         (e, what, url), = self.shelf.moved(self.events, [])
-        self.assertEqual((what, url), (f"时间表更新：{B} 17:20 → 17:24、{C} 17:40 → 17:44", "u1"))
+        self.assertEqual((what, url), (f"时间表已调整：{B} 17:20 → 17:24、{C} 17:40 → 17:44", "u1"))
         d = self.shelf.dress(ev, self.events, [])
         self.assertEqual((d["tt_was"], d["tt_note"]), ({B: 1040, C: 1060}, None))
         self.assertEqual(self.shelf.moved(self.events, []), [])  # 说过一次就好

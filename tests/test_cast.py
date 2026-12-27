@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -69,6 +70,18 @@ class Attendance(unittest.TestCase):
         got = who("12.27 演出\n出席成员：全员\n缺席成员：可可")["2026-12-27"]
         self.assertEqual((got["h"], got["x"]), (["莫莫", "琉璃", "云羽"], ["可可"]))
 
+    def test_one_letter_for_each_member(self):
+        crew = [her(1, "猫猫"), her(2, "稚七"), her(3, "bubu"), her(4, "噗"), her(5, "肘肘"), her(6, "夏夏")]
+        self.assertEqual(who("12.27\n出席成员：猫七bu噗肘", crew)["2026-12-27"]["h"], ["猫猫", "稚七", "bubu", "噗", "肘肘"])
+        self.assertEqual(who("12.27\n出席成员：猫夏天", crew)["2026-12-27"], {"p": ["猫夏天"]})  # 有一段对不上，就还是一个人的名字
+
+    def test_a_guest_still_to_be_named(self):
+        self.assertEqual(who("12.27\n出席成员：莫莫 琉璃\n飞行嘉宾：随机刷新🔄")["2026-12-27"], {"h": ["莫莫", "琉璃"]})
+
+    def test_absent_from_the_show_and_the_meeting(self):
+        self.assertEqual(who("由于可可持续高烧仍未康复，明日的演出与特典会也将缺席")["2026-12-26"], {"h": ["莫莫", "琉璃", "云羽"], "x": ["可可"]})
+        self.assertEqual((who("12.26\n可可缺席演出后的特典会"), who("可可因身体不适，今天的特典会将缺席")), ({}, {}))
+
     def test_the_last_heart_tells_her_colour(self):
         crew = [*CREW[:3], her(4, "可可")]
         got = who("12.27\n出席成员:❤️💙🩷💜", crew)["2026-12-27"]
@@ -96,7 +109,7 @@ class Keeping(unittest.TestCase):
 
     def test_official_post_reaches_the_page(self):
         self.assertEqual(self.cast.hear(self.post(f"{self.md()} 演出\n出席成员：莫莫、琉璃\n飞行嘉宾：@小夜Yoru_乙团")), 1)
-        self.cast._save("face:小夜yoru乙团", {}), self.cast.keep("8", [her(11, "小夜", "Yoru", "紫", "小夜Yoru_乙团"), her(12, "小昼", a="小昼_乙团")])
+        self.cast._save("her:小夜yoru乙团", {}), self.cast.keep("8", [her(11, "小夜", "Yoru", "紫", "小夜Yoru_乙团"), her(12, "小昼", a="小昼_乙团")])
         got = self.cast.tell({"甲团Alpha": "7", "乙团": "8"})
         s = got["7"]["s"][self.day]
         self.assertEqual((s["h"], s["g"], s["k"]), ([0, 1], [["11", "小夜", "Yoru", "紫", "p11", "乙团"]], "https://weibo.com/7/a"))
@@ -133,14 +146,88 @@ class Keeping(unittest.TestCase):
     def test_a_guest_by_an_odd_account_name(self):
         wb = mock.Mock()
         wb.users.return_value = [user(21, "忧郁的俊狐", "乙团女子偶像团体成员", "已毕业")]
-        self.assertEqual(self.cast.do(wb, "face", "7|忧郁的俊狐"), 1)
+        self.assertEqual(self.cast.do(wb, "face", "7|@忧郁的俊狐"), 1)
         self.assertEqual({k: self.cast.face("忧郁的俊狐")[k] for k in "unt"}, {"u": "21", "n": "忧郁的俊狐", "t": "乙团"})
+
+    def test_a_plain_name_needs_the_group(self):
+        """同名的陌生人不算；官号 @ 过的「名字_团名」才是她，还补进成员。"""
+        self.cast.hear(self.post(f"{self.md()}\n出席成员：莫莫、小绒、天使用户6502"))
+        self.assertEqual(self.cast._unknown("7"), ["+小绒", "+天使用户6502"])
+        self.assertEqual([x[1] for x in self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["p"]], ["小绒", "天使用户6502"])
+        wb = mock.Mock()
+        wb.timeline.return_value, wb.search.return_value = [self.post("今日看板娘", mentions=["甲团Alpha-小绒"])], []
+        wb.users.side_effect = lambda q: [user(31, "小绒", bio="美妆日常")] if q == "小绒" else [user(32, "甲团Alpha-小绒")] if q == "甲团Alpha-小绒" else []
+        self.assertEqual(self.cast.do(wb, "face", "7|+小绒"), 1)
+        self.assertEqual({k: self.cast.crew("7")[-1][k] for k in "un"}, {"u": "32", "n": "小绒"})
+        s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
+        self.assertEqual((s["h"], [x[1] for x in s["p"]]), ([0, 4], ["天使用户6502"]))
+
+    def test_members_whose_accounts_do_not_name_the_group(self):
+        """KiraNeko 的「前星Kirarin」：官号发应援色时 @ 的那几个。"""
+        wb = mock.Mock()
+        wb.timeline.return_value = [{**self.post("🖤@猫猫Kitana\n🤍@前星Kirarin\n📷@某某摄影", mentions=["猫猫Kitana", "前星Kirarin", "某某摄影"]), "uid": "8", "id": str(i)} for i in range(2)]
+        wb.search.return_value = []
+        wb.users.side_effect = lambda q: {"猫猫Kitana": [user(41, "猫猫Kitana")], "前星Kirarin": [user(42, "前星Kirarin", bio="很高兴认识你")]}.get(q, [])
+        self.assertEqual(self.cast.do(wb, "crew", "8"), 2)
+        self.assertEqual([(m["n"], m["r"]) for m in self.cast.crew("8")], [("猫猫", "Kitana"), ("前星", "Kirarin")])
+
+    def test_accounts_that_end_in_the_groups_initials(self):
+        """NoraNeko 的成员都叫「某某_NRNK」；搜不到账号的直接打开主页；观众起的「某某_乙团」不算。"""
+        wb = mock.Mock()
+        wb.timeline.return_value = [{**self.post("本月行程", mentions=["元宵Yosaki_NRNK", "木梓Azusa_NRNK", "招财猫_NRNK", "偶联剧场"]), "uid": "8"}]
+        wb.search.return_value = [{**self.post("看了演出", author="路人_乙团", mentions=[]), "uid": "77", "id": "2"}]
+        wb.users.side_effect = lambda q: {"元宵Yosaki_NRNK": [user(51, "元宵Yosaki_NRNK")], "招财猫_NRNK": [user(53, "招财猫_NRNK")], "路人_乙团": [user(77, "路人_乙团")]}.get(q, [])
+        wb.resolve.side_effect = lambda n: "52" if n == "木梓Azusa_NRNK" else None
+        wb.profile.side_effect = lambda u: user(u, "木梓Azusa_NRNK", bio="黄色担当木梓💛")
+        self.assertEqual(self.cast.do(wb, "crew", "8"), 3)
+        self.assertEqual({m["n"] for m in self.cast.crew("8")}, {"元宵", "木梓", "招财猫"})
+        self.assertEqual(self.store.meta("nick:8"), "_NRNK")
+        day = {"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["乙团"]}
+        self.assertEqual(self.cast.plan([day])["8"]["names"], ["乙团", "_NRNK"])
+
+    def test_the_teams_other_name_comes_first(self):
+        us = [user(1, "Harumeku_柚希", bio="长沙女子地下偶像团体Harumeku＿春意渐浓成员 ♡粉色担当柚希Aki♡")]
+        self.assertEqual([(m["n"], m["c"]) for m in roster(["春意渐浓"], us, {"Harumeku_柚希"})], [("柚希", "粉")])
+
+    def test_a_three_letter_team(self):
+        """「PON!」的成员要认证写着，或者官号 @ 过。"""
+        us = [user(1, "PON_ivy"), user(2, "小白_PON"), user(3, "小黑_PON", "PON!偶像团体成员"), user(4, "Pony_官网"), user(5, "爆爆_PonPonPick", "PonPonPick偶像团体成员")]
+        self.assertEqual([m["u"] for m in roster(["PON!"], us, {"PON_ivy"})], ["1", "3"])
+        self.assertEqual([m["n"] for m in roster(["PON!"], [user(6, "PON_Riri-勇者赞歌270101预约中-")], {"PON_Riri-勇者赞歌270101预约中-"})], ["Riri"])
+
+    def test_solo_idols_have_no_crew(self):
+        """个人偶像和单独登台的成员，不带出整团的人。"""
+        homes = mock.Mock(of=lambda n: "9" if n == "TakeBlue" else None)
+        cast = Cast(Store(":memory:"), homes, Path("nowhere"))
+        for name, why, names, want in (("梦沫Momoo_TakeBlue", "动漫博主", ["梦沫"], True), ("小塞壬kiki", "个人偶像小塞壬kiki", ["小塞壬kiki"], True), ("Dream-Reset", "偶像团体", ["Dream-Reset"], False), ("綾Aya_SAKASAMA", "SAKASAMA偶像团体成员", ["SAKASAMA"], False), ("Tako-StarDiary", "StarDiary偶像团体成员", ["Tako-StarDiary"], True)):
+            self.assertEqual(cast._alone(user(5, name, why), names), want, name)
+
+    def test_groups_with_similar_names(self):
+        """ECHO 的成员里不该有「诺Nono-StarEcho」。"""
+        homes = mock.Mock(of=lambda n: {"ECHO": "5", "StarEcho": "6"}.get(n))
+        cast = Cast(Store(":memory:"), homes, Path("nowhere"))
+        cast.keep("5", [her(61, "诺", "Nono", a="诺Nono-StarEcho"), her(62, "小月", a="小月_ECHO"), her(63, "阿一", a="阿一")])
+        cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["ECHO"]}])
+        self.assertEqual([m["u"] for m in cast.crew("5")], ["62", "63"])
 
     def test_locked_home_falls_back_to_search(self):
         wb = mock.Mock()
         wb.timeline.side_effect = sources.Locked("需要登录")
         wb.search.return_value = [self.post(f"演出情报 {self.md()}\n出席成员：全员"), self.post("别人写的", uid="99")]
         self.assertEqual(self.cast.do(wb, "seat", "7"), 1)
+
+    def test_a_new_book_fills_the_gaps(self):
+        """名单换了新的：缺的人补上，名字照新的写，自己找到的人和颜色留着。"""
+        dir = tempfile.TemporaryDirectory()
+        self.addCleanup(dir.cleanup)
+        book, store = Path(dir.name) / "b.json", Store(":memory:")
+        store.meta("crew:7", json.dumps([her(1, "花与心事", c="红"), her(9, "新人")]))
+        book.write_text(json.dumps({"7": [["1", "a1", "伽贝", "", "", "one"], ["2", "a2", "小绒", "", "蓝", "two"]], "8": [["3", "a3", "丙", "", "", "x"]]}), "utf-8")
+        cast = Cast(store, mock.Mock(), book)
+        self.assertEqual([(m["n"], m["c"]) for m in cast.crew("7")], [("伽贝", "红"), ("小绒", "蓝"), ("新人", "")])
+        self.assertEqual([m["n"] for m in cast.crew("8")], ["丙"])
+        cast.keep("7", cast.crew("7")[:1])
+        self.assertEqual(len(Cast(store, mock.Mock(), book).crew("7")), 1)
 
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("cast.json").read_text("utf-8"))

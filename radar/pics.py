@@ -375,7 +375,7 @@ class Pics:
                 new.update(at=now().isoformat(), was={n: a for n, (a, _) in diff.items()}, **{"from": None if said else had["pics"]})
                 some = "、".join(f"{n} {_hm(a)} → {_hm(b)}" for n, (a, b) in sorted(diff.items(), key=lambda x: x[1][1])[:4])
                 url = next((s["url"] for s in e["sources"] if s["kind"] != "揭示板" and tt[0]["pic"] in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]), e["sources"][0]["url"])
-                out.append((e, f"时间表更新：{some}" + (f" 等 {len(diff)} 组" if len(diff) > 4 else ""), url))
+                out.append((e, f"时间表已调整：{some}" + (f" 等 {len(diff)} 组" if len(diff) > 4 else ""), url))
             if new != had:
                 self.store.meta(f"tt:{e['id']}", json.dumps(new, ensure_ascii=False))
         ids = {str(e["id"]) for e in events}
@@ -389,7 +389,7 @@ class Pics:
             swap = [had.get("at") or "", *(s["pics_at"] for s in e["sources"] if s.get("pics_at") and on & set(s.get("pics") or []))]  # 提醒前不久刚换过图，说的就是那次
             near = (dt.datetime.fromisoformat(note["at"]) - dt.timedelta(hours=12)).isoformat()
             note = None if max(swap) >= near or any(at.get(p, "") >= note["at"] for p in on) else note
-        return {"tt_note": note, **({"tt_was": had["was"], "tt_at": had["at"]} if tt and had.get("was") else {})}
+        return {"tt_note": note if tt else None, **({"tt_was": had["was"], "tt_at": had["at"]} if tt and had.get("was") else {})}
 
     def unread(self) -> list[str]:
         """还没读过的图，和要放大看却还没有大图的。"""

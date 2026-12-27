@@ -1,13 +1,14 @@
 """时间表：把图上读到的字排成「几点、哪一组、特典几点在哪」。"""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import unicodedata
 from difflib import SequenceMatcher
 from functools import lru_cache
 
-from .parser import norm_name
+from .parser import clean_group, norm_name
 
 _T = r"(?<![\d:])([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
 _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
@@ -372,10 +373,46 @@ def quitting(text: str) -> str:
     return "\n".join(x for x in re.split(r"[\n。!！;；…]", text) if _QUIT.search(unicodedata.normalize("NFKC", x)))
 
 
+_NOTE = re.compile(r"\s*\(([^()]*)\)\s*$")
+_WHEN = r"(?:\d{1,2}\s*[./月]\s*\d{1,2}|(?<![\d./月])\d{1,2}(?![\d./月])(?=日|号|$|[、,/&+和~\-])|day\s*\d|(?:周|星期)[一二三四五六日天])"
+_OWN = re.compile(r"one\s*-?\s*man|专场|生诞|生日|周年|anniversary|毕业|卒业|(?<![a-z\d])(?:two|2)\s*-?\s*man(?![a-z])|双人", re.I)
+_MANY = re.compile(r"主催|拼盘|\bfes(?:tival)?\b|party|祭典|运动会|大会", re.I)
+
+
+def _only(name: str, date: str, day: str | None) -> str | None:
+    """「某团 (仅1.2日)」只在那一天的阵容里；括号里是别的说明就去掉。"""
+    m = _NOTE.search(name)
+    if not m or not (re.match(r"仅|只|限", m[1]) or re.fullmatch(rf"(?i)(?:{_WHEN}|[日号、,/&+和\s]|only|场|出演|出席|参加|限定)+", m[1]) and re.search(r"(?i)[日号./月周]|星期|only|day", m[1])):
+        return name
+    d, said = dt.date.fromisoformat(date), re.findall(rf"(?i){_WHEN}", m[1])
+    for w in said:
+        n = [int(x) for x in re.findall(r"\d+", w)]
+        if n == [d.month, d.day] or n == [d.day] and not re.match(r"(?i)day", w) or re.match(r"(?i)day", w) and (not day or n == [int(x) for x in re.findall(r"\d+", day)]) or w[-1] in "一二三四五六日天" and "一二三四五六日".index(w[-1].replace("天", "日")) == d.weekday():
+            break
+    else:
+        if said:
+            return None
+    return name[:m.start()].rstrip(" _-") or name
+
+
+def tonight(e: dict) -> list[str]:
+    """这一天上台的团：只来某一天的看日子，经纪公司的名字不算；一个团自己的专场没写阵容，也知道是谁。"""
+    names = [n for x in e.get("lineup") or () if (n := _only(x, e["date"], e.get("day"))) and not n.endswith("偶像事务所")]
+    title = e.get("title") or ""
+    if names or _MANY.search(title):
+        return list(dict.fromkeys(names))
+    for s in e.get("sources") or ():
+        me = re.sub(r"[\s_\-]*(?:女子|地下)*偶像(?:团体|组合|女团)$", "", clean_group(s["author"])) if s["kind"] == "团体" else ""
+        if len(_key(me)) > 1 and (_key(me) in _key(title) or _OWN.search(title)):
+            pair = re.search(rf"{re.escape(me)}\s*[&×xX]\s*([^\s&×]{{2,20}})|([^\s&×]{{2,20}})\s*[&×xX]\s*{re.escape(me)}", title, re.I) if re.search(r"(?i)(?<![a-z\d])(?:two|2)\s*-?\s*man(?![a-z])|双人", title) else None
+            return [me, *([clean_group(pair[1] or pair[2])] if pair else [])]
+    return []
+
+
 def playing(e: dict) -> list[str]:
     """阵容里还会来的。"""
     out = {_key(n) for n in e.get("out") or {}}
-    return [n for n in e["lineup"] if _key(n) not in out]
+    return [n for n in tonight(e) if _key(n) not in out]
 
 
 def quitters(text: str, names: list[str], me: str | None = None) -> list[str]:

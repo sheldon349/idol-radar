@@ -22,7 +22,7 @@ from . import sources
 from .cast import Cast
 from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, tt_talk, venue_city
 from .pool import Pool, people_in
-from .store import CST, Store, finer, fits, hall, now, own_words
+from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
@@ -533,7 +533,7 @@ class Engine:
                 todo = [x for x in todo if x[0]["date"] in days]
             else:
                 there = {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())} if p.get("said") else set()
-                todo = [x for x in todo if this(x[0])] or [x for x in todo if x[0]["date"] in there] or todo
+                todo = [x for x in todo if this(x[0])] or ([x for x in todo if x[0]["date"] in there] if there else todo)
                 if len(todo) > 1:
                     return  # 没说是哪一场，不下结论
             for d in {e["date"] for e, _ in todo}:  # 同一天有两场的，写了演出名才知道是哪场
@@ -560,7 +560,7 @@ class Engine:
                 hit = [e for e in mine if e["date"] in days]
             else:
                 there = {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())} if p.get("said") else set()
-                hit = [e for e in mine if any(s["url"] == p["url"] for s in e["sources"])] or [e for e in mine if e["date"] in there] or mine
+                hit = [e for e in mine if any(s["url"] == p["url"] for s in e["sources"])] or ([e for e in mine if e["date"] in there] if there else mine)  # 转发的是 24 日的表，就不关 31 日的事
                 if len({e["date"] for e in hit}) > 1:
                     kind, hit = "new", hit[:4]  # 没说是哪一天：不下结论，几场都回头看一眼
             if not hit or not self.store.is_new(f"tt:{said['url'].rpartition('/')[2]}:{norm_name(name)}"):
@@ -578,7 +578,7 @@ class Engine:
                 if kind == "moved" and note["at"] > had.get("at", "") and done < (said["at"] - dt.timedelta(hours=12)).isoformat():
                     self.store.patch(e["id"], tt_note=note)
                     if old < dt.timedelta(days=1) and (not had or said["at"] - dt.datetime.fromisoformat(had["at"]) > dt.timedelta(hours=12)):  # 几个团前后脚都在说，提醒一次
-                        self.notify_event("updated", [f"时间表有调整：详见 {who} 的微博"], e, {"kind": "团体", "url": said["url"]})
+                        self.notify_event("updated", [f"时间表已调整：以 {who} 的微博为准"], e, {"kind": "团体", "url": said["url"]})
 
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
@@ -936,9 +936,18 @@ class Engine:
         return hit or not p["cities"] or not ev.get("city") or ev["city"] in p["cities"], hit
 
     def notify_event(self, state: str, changes: list[str], ev: dict, src: dict) -> None:
+        self._was(state, changes, ev)
         ok, urgent = self.wants(ev)
         if ok:
             self.push(*self.message(state, changes, ev, src), urgent=urgent)
+
+    def _was(self, state: str, changes: list[str], ev: dict) -> None:
+        """改之前是什么，记在这一场里，网页上划掉给人看。"""
+        keys = {**{v: k for k, v in WATCHED.items()}, "日期": "date"}
+        if state == "updated" and (was := {keys[m[1]]: m[2] for c in changes if (m := re.match(r"(.+?)：(.+) → ", c)) and m[1] in keys}):
+            with self.store.lock:
+                had = next((e for e in self.store.events("") if e["id"] == ev["id"]), {}).get("old") or {}
+                self.store.patch(ev["id"], old={**had, **was})
 
     def ticket_link(self, ev: dict) -> str | None:
         sid = sources.showstart_id(ev)

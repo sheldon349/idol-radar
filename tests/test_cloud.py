@@ -162,10 +162,18 @@ class Cloud(unittest.TestCase):
         self.assertEqual(homes, {"初雪": "11", "初雪:小雪生诞SP": "11"})
 
     def test_a_group_that_left_is_marked(self):
-        e = {"lineup": ["Astra", "Astral", "Aunova"], "out": {"Astra": "u"}, "tt": [{"rows": [{"n": "Astra"}, {"n": "Astral"}, {"n": "AUNOVA"}, {"n": "合影", "rest": 1}]}]}
+        e = {"date": "2026-12-27", "lineup": ["Astra", "Astral", "Aunova"], "out": {"Astra": "u"}, "tt": [{"rows": [{"n": "Astra"}, {"n": "Astral"}, {"n": "AUNOVA"}, {"n": "合影", "rest": 1}]}]}
         got = cloud.without(e)
         self.assertEqual((got["lineup"], [r.get("off") for r in got["tt"][0]["rows"]]), (["Astral", "Aunova"], [1, None, None, None]))
-        self.assertEqual(cloud.without({"lineup": ["Aunova偶像"], "out": {"Aunova": "u"}})["lineup"], [])
+        self.assertEqual(cloud.without({"date": "2026-12-27", "lineup": ["Aunova偶像"], "out": {"Aunova": "u"}})["lineup"], [])
+
+    def test_what_it_was_before_is_published(self):
+        """原来的时间留给网页划掉；改回去了就不再划。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        ev = e.store.upsert({**BLANK, "title": "冬日公演", "date": (now() + dt.timedelta(days=3)).date().isoformat(), "city": "广州", "start": "20:30", "venue": "甲馆"}, {**SRC, "url": "https://weibo.com/1/R1"})[2]
+        e.notify_event("updated", ["开演时间：20:00 → 20:30", "场地：甲馆 → 乙馆"], ev, SRC)
+        cloud.publish(e, self.dir / "home", "")
+        self.assertEqual(json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"][0]["old"], {"start": "20:00"})
 
     def test_members_are_published_with_the_page(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True

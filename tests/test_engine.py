@@ -69,10 +69,31 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(e.store.events()[0]["tt_note"], {"by": said["author"], "at": said["at"].isoformat(), "url": said["url"]})
         self.assertIsNone(e.store.meta("visit:HOST"))  # 马上回头看主催的原帖
         (title, body, url, _), = e.sent
-        self.assertTrue(title.startswith("时间表有调整｜"))
+        self.assertTrue(title.startswith("时间表已调整｜"))
         self.assertEqual(url, said["url"])
         e.heed([{**weekly, "said": {**said, "author": "路人", "url": "https://weibo.com/8/FAN", "text": f"知道啦//@{said['author']}:{week}TT有调整，别记错时间哟"}}])
         self.assertEqual(len(e.sent), 1)  # 别人转了一遍，不再响一次
+
+    def test_a_repost_about_another_day(self):
+        """转发的是昨天那场的时间表说「tt有调整」：昨天的场次已经过了，不能算到她们剩下的那一场头上。"""
+        e = engine()
+        ev, day = self.show(e)
+        who, gone = ev["lineup"][0], now() - dt.timedelta(days=1)
+        old = post(text=f"某某偶像日 Vol.224\n日期:{gone.year}年{gone.month}月{gone.day}日\n演出排期:\n{who}|18:00-18:20", author="别的主催", id="wb:9", bid="O", url="https://weibo.com/7/O", via="别的主催")
+        e.heed([{**old, "said": {"author": f"{who}_Official", "at": now(), "text": "tt有调整，请注意", "url": "https://weibo.com/9/S"}}])
+        e.heed([{**old, "said": {"author": f"{who}_Official", "at": now(), "text": f"{who}因故无法出席本场活动", "url": "https://weibo.com/9/T"}}])
+        self.assertEqual((e.sent, e.store.events()[0].get("tt_note"), e.store.events()[0].get("out")), ([], None, None))
+
+    def test_the_time_before_it_changed_is_kept(self):
+        e = engine()
+        ev, day = self.show(e)
+        text = TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d"))
+        t = e.store.events()[0]["start"]
+        new = f"{int(t[:2]) + 1:02d}{t[2:]}"
+        self.assertNotIn("old", e.store.events()[0])
+        for _ in range(2):  # 同一条帖子再读一遍，还是原来的
+            e.ingest_post(post(text=text.replace(t, new).replace(t.lstrip("0"), new), bid="HOST", url="https://weibo.com/1/HOST"), "主催")
+        self.assertEqual(e.store.events()[0]["old"]["start"], t)
 
     def test_a_group_that_cannot_come(self):
         """主催转发自己的官宣说「某团因不可抗力无法出席本场活动」。"""

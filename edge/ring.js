@@ -114,7 +114,7 @@ if (process.argv[1] === import.meta.filename) {
   const [, , what, arg] = process.argv, site = process.env.SITE || 'https://idol-radar.edgeone.dev';
   try {
     const store = await open(process.env.TOKEN);
-    if (what === 'key') console.log((await makeKeys(store)).pub);
+    if (what === 'key') { console.log((await makeKeys(store)).pub); if (!await store.get('cursor', {consistency: 'strong'})) await store.setJSON('cursor', {n: Date.now()}); }  // 从这一刻起的都会发
     if (what === 'check') { await check(store, arg || site); console.log('推送自检通过'); }
     if (what === 'send') console.log(JSON.stringify(await send(store, JSON.parse(fs.readFileSync(arg, 'utf8')).rung || [], site) || '从下一条开始发送'));
     process.exit(0);

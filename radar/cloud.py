@@ -234,17 +234,23 @@ class CloudEngine(Engine):
             one["state"] = "new" if q["state"] == "new" else one["state"]
             one["changes"] += [c for c in q["changes"] if c not in one["changes"]]
         self.wave, self.rung = wait, [r for r in self.rung if t * 1000 - r["n"] < 18e5]
+        same: dict[tuple, list] = {}  # 连演几天、分几个厅，说的是同一件事：合成一条
         for q in sorted(say.values(), key=lambda q: events[q["id"]]["date"]):
-            e, sid = events[q["id"]], sources.showstart_id(events[q["id"]])
+            e = events[q["id"]]
+            same.setdefault((norm_name(e["title"]), *q["c"], q["state"], *([e["sale_at"]] if q["state"] == "sale" else [e.get("venue"), *sorted(q["changes"])])), []).append(q)
+        for all_ in same.values():
+            q, days = all_[0], [events[x["id"]] for x in all_]
+            e = days[0]
             if q["state"] == "sale":
                 left = (dt.datetime.fromisoformat(e["sale_at"]) - now()).total_seconds()
                 title, body = f"{max(1, round(left / 60))} 分钟后开票｜{e['title']}", "\n".join(x for x in (" ".join((q["c"][0], e["sale_at"][11:16], "开票")), e.get("ticket_hint") or "点按查看购票方式") if x)
             else:
                 gone = q["state"] == "new" and e.get("status") == "cancelled"
-                title, body, *_ = self.message("updated" if gone else q["state"], ["状态：取消"] if gone else q["changes"], e, q)
+                title, body, *_ = self.message("updated" if gone else q["state"], ["状态：取消"] if gone else q["changes"], e, q, list({d["date"]: d for d in days}.values()))
                 body = re.sub(r"\n?秀动编号 .*", "", body)
-                if sid:
-                    self.store.patch(e["id"], rang=sid)
+                for d in days:
+                    if i := sources.showstart_id(d):
+                        self.store.patch(d["id"], rang=i)
             n = max(int(t * 1000), self.rung[-1]["n"] + 1 if self.rung else 0)
             self.rung.append({"n": n, "id": e["id"], "c": q["c"], "t": title, "b": body, **({"s": 1} if q["state"] == "sale" else {})})
         return bool(self.rung)

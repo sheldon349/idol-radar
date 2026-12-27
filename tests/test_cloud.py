@@ -313,6 +313,16 @@ class Cloud(unittest.TestCase):
         self.assertEqual(len(e.rung), 1)
         self.assertEqual([r["id"] for r in e.dump()["rung"]], [i])
 
+    def test_one_bell_for_the_same_thing(self):
+        """连演两天、分两个厅的同名演出，一起官宣、一起开票，各只响一次；别的城市的另说。"""
+        e, sale = self.bell_engine(), (now() + dt.timedelta(minutes=20)).isoformat(timespec="minutes")
+        ids = [self.add(e, "跨年之夜", city=c, venue=v, sale_at=sale, date=(DAY + dt.timedelta(days=d)).isoformat()) for c, v, d in (("上海", "某某空间", 0), ("上海", "某某空间", 1), ("北京", "另一处剧场", 5))]
+        self.assertEqual(len(set(ids)), 3)
+        e.bells()
+        self.assertEqual(sorted((r["id"], r["c"][0], "s" in r) for r in e.rung), sorted([(ids[0], "上海", False), (ids[0], "上海", True), (ids[2], "北京", False), (ids[2], "北京", True)]))
+        two = next(r["t"] for r in e.rung if r["id"] == ids[0] and "s" not in r)
+        self.assertIn("、", two.split("｜")[1].split()[0])  # 两个日期都写上
+
     def test_bells_from_afar(self):
         """港澳台另外收来的：头一次收到的一批不响，之后新出现的才说。"""
         e = self.bell_engine()

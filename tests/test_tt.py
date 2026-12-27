@@ -573,5 +573,16 @@ class OldShows(unittest.TestCase):
         self.assertEqual(self.e.no_pics(), [])
 
 
+class Doors(unittest.TestCase):
+    def test_the_entry_time_is_not_an_act(self):
+        """名字在上、时间在下的排法，「入场 12:15-12:30」上面写的是场地。"""
+        rows = [[[103, 630, 451, 674], "上海 MAO Livehouse", .97], [[104, 689, 298, 720], "入场 12:15-12:30", .97]]
+        for i, (n, s) in enumerate((("甲团", "12:30-12:50"), ("乙团", "12:50-13:10"), ("丙团", "13:10-13:30"), ("丁团", "13:30-13:50"))):
+            y = 1300 + 170 * i
+            rows += [[[103, y, 300, y + 40], n, 1.0], [[104, y + 50, 290, y + 80], s, 1.0]]
+        t, = tt.read_tables(rows, (1500, 2600))
+        self.assertEqual([i[:2] for i in t["items"]], [[750, 770], [770, 790], [790, 810], [810, 830]])
+
+
 if __name__ == "__main__":
     unittest.main()

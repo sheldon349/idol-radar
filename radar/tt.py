@@ -219,7 +219,8 @@ def _mend(items: list) -> list:
 
 def _grid(ps: list[dict], dates: list) -> list[dict]:
     """一格一组：照片、名字、时间竖着摞。"""
-    spans = [p for p in ps if p.get("b") is not None]
+    door = lambda p: any("text" in q and q["n"] == p["n"] and -4 <= p["x"] - q["r"] < 1.5 * p["h"] and re.fullmatch(r"\W*(?:入场|入場|检票|签到|open|doors?)\W*", q["text"], re.I) for q in ps)
+    spans = [p for p in ps if p.get("b") is not None and not door(p)]  # 「入场 12:15-12:30」不是一组，别把上面的场地名配给它
     for p in spans:
         p["cx"], p["for"] = (p["x"] + p["r"]) / 2, _late(p["b"], p["a"]) - p["a"]
     for l in _lines(spans):  # 「16:40-17:00」读成「14:40-17:00」的，看左右两格

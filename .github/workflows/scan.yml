@@ -93,6 +93,18 @@ jobs:
         with:
           path: site
           retention-days: 1
+      - name: 备用线路
+        if: steps.scan.outputs.publish == 'true'
+        continue-on-error: true
+        run: |
+          mkdir page
+          cp site/index.html site/state.json site/cast.json page/
+          cd page
+          git init -q -b page
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "更新"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" page
+          for f in state.json cast.json index.html; do curl -s -m 10 -o /dev/null "https://purge.jsdelivr.net/gh/$GITHUB_REPOSITORY@page/$f" || true; done
   publish:
     needs: scan
     if: needs.scan.outputs.publish == 'true'

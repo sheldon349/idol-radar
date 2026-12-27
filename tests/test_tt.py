@@ -688,6 +688,24 @@ class OldShows(unittest.TestCase):
             self.e.ask_pics(wb, "https://weibo.com/22/BBB")
         self.assertEqual(self.e.no_pics(), [])
 
+    def test_whether_photos_are_allowed(self):
+        """主催原帖里写的记到场次上；还没写全的下回再看；有主催的，不拿团体自己的规矩当全场的。"""
+        film = lambda: [pics.film(e, self.e.store) for e in self.e.store.events()]
+        old = post(id="wb:9", uid="22", url="https://weibo.com/22/BBB", pics=[], text="1月3日 广州某场\n⚠️本场演出全场禁止摄影 ...全文")
+        self.e.keep_pics([old])
+        self.assertEqual((film(), self.e.no_cam()), ([[], []], ["https://weibo.com/11/AAA", "https://weibo.com/22/BBB"]))
+        self.e.keep_pics([{**old, "text": "1月3日 广州某场\n⚠️本场演出全场禁止摄影\n⭕️安可环节摄影允许"}])
+        self.assertEqual((film()[1], self.e.no_cam()), ([[0, "全场禁止摄影"], [1, "安可环节可摄影"]], ["https://weibo.com/11/AAA"]))
+        first = self.e.store.events()[0]
+        self.e.store.patch(first["id"], sources=[*first["sources"], self.src("团体", "33/CCC")])
+        self.e.keep_pics([{**old, "url": "https://weibo.com/33/CCC", "text": "全程允许摄影"}])
+        self.assertEqual(film()[0], [])
+        self.e.store.patch(first["id"], sources=[self.src("团体", "33/CCC")])
+        self.e.keep_pics([{**old, "url": "https://weibo.com/33/CCC", "text": "全程允许摄影"}])
+        self.assertEqual(film()[0], [[1, "全程可摄影"]])
+        self.e.keep_pics([{**old, "url": "https://weibo.com/33/CCC", "text": "改过了，没有再写"}])  # 帖子改了就按改过的
+        self.assertEqual(film()[0], [])
+
 
 class Doors(unittest.TestCase):
     def test_the_entry_time_is_not_an_act(self):

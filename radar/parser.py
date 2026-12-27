@@ -321,6 +321,86 @@ def find_perk(text: str, start: str | None, end: str | None = None) -> str | Non
     return f"{(base + late) // 60:02d}:{(base + late) % 60:02d}" if (z - base) % 1440 + 10 < late <= 1020 else None
 
 
+_SHOT = {"攝影": "摄影", "撮影": "摄影", "拍照": "摄影", "照相": "摄影", "攝像": "摄像", "錄像": "录像", "录影": "录像", "錄影": "录像", "錄音": "录音", "録画": "录像", "録音": "录音", "拍攝": "拍摄"}
+_LENS = r"(?:摄影|攝影|撮影|摄像|攝像|录像|錄像|录影|錄影|录音|錄音|拍照|照相|拍摄|拍攝|录制|录屏|録画|録音)(?![区票师券集展棚日位机权]|设备|器材|作品|内容|素材|会(?!场))"
+_LENSES = _LENS + r"(?:\s*(?:以?及|或者?|[、/和与&+])?\s*" + _LENS + ")*"
+_BAN = r"(?:禁止|严禁|谢绝|不可以?(?!抗)|不得|不允许|不准|请勿|禁(?=摄影|撮影)|[🚫❌🈲]\ufe0f?(?=\s*" + _LENS + "))"
+_LET = r"(?:(?<!未经)(?<!不)允许|(?<![不否许])可以?(?![能惜爱])|⭕\ufe0f?(?=\s*" + _LENS + "))"
+_SOLE = r"(?:[仅只](?:限|能|可以?|允许))"
+_CAM = re.compile(rf"(?P<sole>{_SOLE})|(?P<ban>{_BAN})|(?P<let>{_LET})|(?P<lens>{_LENSES})", re.I)
+_SAYS = re.compile(r"\s*(?:行为)?\s*(?:均|一律|全程|全面)?\s*:?\s*(?:(?P<ban>禁止|不可|NG(?![a-z])|[🚫❌✕✖×🈲])|(?P<let>允许|许可|可(?![能惜爱])|OK(?![a-z])|自由|[⭕🆗]))", re.I)
+_STAGE = re.compile(r"本场|演出|公演|活动|观众|现场|全场|全程|本番|舞台|live|开场|会场|环节|(?<![a-z])(?:mc|part|encore)(?![a-z])|安可|第.首|最后", re.I)
+_ASIDE = re.compile(r"切聊|切时|物贩|手合|合影|团切|拍立得|接单|电话|商品|周边|视频券|代切|第三视角|抽|投稿|上传|是否|能否|打卡|感谢(?!.{0,2}配合)|[?？]")
+
+
+def find_cam(text: str, day: str | None = None, ref: dt.date | None = None, host: bool = True) -> list[list]:
+    """演出时能不能拍：[[能不能, 「仅开场至第一次MC环节可摄影」], …]。特典会上的规矩不算。
+    一条写了好几天的：各天有各天的说法就用那天的；只写了一处的，主催的算每一天，团体的行程只算写着的那天。"""
+    text, got, head, at = normalize(text), [], "", 0
+    for line in text.split("\n"):
+        if re.match(r"\W*(?:【[^】]*】|\S{2,12}(?:须知|规则|规定|守则|事项))\W*$", line):
+            head = line
+        for part in re.split(r"[。;；]|[!！](?!\s*[/、])", line):
+            if not re.search(_LENS + "|(?:摄影|拍摄|录像|摄像)(?:区|设备|器材)|禁摄", part) or _ASIDE.search(part) or re.search("特典|成员|切" if not _STAGE.search(part) else "特典", part + head) and not re.search(r"演出|公演|本场|本番|舞台|(?<![a-z])live", part, re.I):
+                continue
+            got += [(at, x) for x in _cams(part)]
+        at += len(line) + 1
+    days = find_event_dates(text, ref) if day and ref else []
+    if len({d for _, d in days}) > 1:
+        mine = [(max(((p, d) for p, d in days if p <= a), default=(0, None))[1], x) for a, x in got]
+        if not host or len({d for d, _ in mine}) > 1:
+            mine = [(d, x) for d, x in mine if d and d.isoformat() == day]
+        got = mine
+    out = []
+    for _, x in got:
+        if x not in out:
+            out.append(x)
+    return out[:4]
+
+
+def _cams(s: str) -> list[list]:
+    """一句话里说的几条。"""
+    if m := re.search(r"[仅只](?:可|限|能|允许)[于在][^,，]{0,6}(?:摄影|拍摄)区[^,，(]{0,14}", s):
+        return [[1, m[0].strip()]]
+    if m := re.search(r"(?:禁止|严禁|不可|不得|请勿)(携带[^,，(]{0,12}(?:摄影|拍摄|录像|摄像)(?:设备|器材))", s):
+        return [[0, "禁止" + m[1]]]
+    if "禁摄" in s and not re.search(_LENS, s):
+        return [[0, "禁止摄影"]]
+    out, i, last = [], 0, 0
+    while m := _CAM.search(s, i):
+        i = m.end()
+        if m["lens"]:  # 「Special Part 摄影允许」
+            if not (v := _SAYS.match(s, i)):
+                continue
+            ok, how, shots, i = not v["ban"], "", m["lens"], v.end()
+        else:  # 「全场禁止任何形式的摄影、录像」
+            if not (v := re.compile(r"([^,，:：]{0,16}?)(" + _LENSES + ")").match(s, i)):
+                continue
+            how = re.sub(r"^(?:任何|一切|所有|各种|以|非官方|未经|进行|自由|自行|随意|的|形式|人员|允许|许可|授权|方式|全场|全程|\s)+|(?:进行|来|的|\s)+$", "", v[1])
+            if how and not re.match("在|于|使用|用|手持|手机", how):
+                if not m["ban"] or _CAM.search(how):
+                    continue
+                how = ""
+            ok, shots, i = not m["ban"], v[2], v.end()
+        pre = re.split(r"[,，]", s[last:m.start()])
+        pre = pre[-2] if len(pre) > 1 and not re.search(r"\w", pre[-1]) and re.search(r"(?:期间|环节|时|中|段|部分)\s*$", pre[-2]) else pre[-1]
+        pre = re.sub(r"^(?:[^\w“「『]|[①-⑳]|\d{1,2}[.、)])+", "", pre)
+        pre = re.sub(r"^(?:本场|本次|此次|本(?!番))?(?:演出|活动|公演|live(?![a-z]))?(?:现场|期间|过程中|中(?!场))?(?:[^\w“「『])*", "", pre, flags=re.I)
+        pre = re.sub(r"(?:均|都|一律|全面|将|请|(?:^|(?<=\W))(?:观众|粉丝)|[:：\s])+$", "", pre)
+        sole, last = bool(m["sole"]) or pre.startswith("仅"), i
+        if who := re.match(r"的(?:出演|演出|参演)?(?:团体|组合|艺人)(?:\s*[为有是]?\s*[:：]\s*(.+))?", s[i:]):  # 「禁止摄影的团体为: A / B」
+            if not who[1] and not pre:
+                continue
+            pre, i = "、".join(x.strip() for x in re.split(r"\s*[/、]\s*", who[1]) if x.strip()) if who[1] else pre + "团体", len(s) if who[1] else i
+        elif len(pre) > 30 or re.search(_BAN, pre) or not m["lens"] and ok and not _STAGE.search(s) and not pre or not (_STAGE.search(s) or re.search(r"区|前排|后排|手机|相机", s) or len(s.strip()) <= (20 if not ok else 12)):
+            continue
+        shots = "、".join(dict.fromkeys(_SHOT.get(x, x) for x in re.findall(_LENS, shots)))
+        gap = " " if re.search(r"[A-Za-z0-9]$", pre) else ""
+        note = re.match(r"\s*\(([^()]*(?:仅|限|除|区|手机|相机)[^()]*)\)", s[i:])
+        out.append([int(ok), f"{pre}{gap}{'' if ok else '禁止'}{('仅限' if m['sole'].endswith('限') else '仅可') if m['sole'] else '可' if ok else ''}{how}{shots}" + (f"（{note[1]}）" if note and len(note[1]) <= 18 else "")])
+    return out
+
+
 def find_end(text: str, start: str | None, whole: bool = False) -> str | None:
     """帖子里写明的散场时间：「END 18:00」「14:00-19:00」、排期表最后一组下台、终演后特典开始。start 是这一场的开场或开演；whole 是说写的是整场，不是自己上台那一段。"""
     if not start:

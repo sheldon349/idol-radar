@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .cast import Cast
-from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_event_dates, find_guests, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_cam, find_event_dates, find_guests, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -139,6 +139,13 @@ def pics_of(p: dict) -> dict:
     """帖子里的图，编辑过的记下最后一次编辑的时间。没图也记下空的，表示看过了。"""
     edited = p.get("made") and p["at"] > p["made"]
     return {"pics": p["pics"][:9], **({"pics_at": p["at"].isoformat()} if edited else {})} if "pics" in p else {}
+
+
+def cam_of(p: dict, day: str, kind: str) -> dict:
+    """帖子里写的能不能拍。没写也记下空的，表示看过了；只取到前半截的不算看过。"""
+    if "text" not in p or re.search(r"(?:\.{3}|…)\s*全文\s*$", p["text"]):
+        return {}
+    return {"cam": find_cam(p["text"], day, (p.get("made") or p["at"]).date(), kind != "团体")}
 
 
 def voices(p: dict) -> list[tuple[str, str]]:
@@ -387,12 +394,16 @@ class Engine:
         out = [(e, s) for e in self.store.events() for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "") and "pics" not in s]
         return sorted(out, key=lambda x: (x[0].get("city") not in self.cfg["push"]["cities"], any(s.get("pics") for s in x[0]["sources"]), x[0]["date"], x[1]["kind"] != "主催"))
 
+    def no_cam(self) -> list[str]:
+        """还没看过写没写能不能拍的原帖，日子近的在前。"""
+        return list(dict.fromkeys(s["url"] for e in sorted(self.store.events(), key=lambda e: e["date"]) for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "") and "cam" not in s))
+
     def keep_pics(self, posts: list[dict]) -> None:
         """看主页、关注流、搜索时，旧帖的图也一起带回来了，顺手记到场次上。"""
-        got = {p["url"].rpartition("/")[2]: pics_of(p) for p in posts if p.get("url") and "pics" in p}
+        got = {p["url"].rpartition("/")[2]: p for p in posts if p.get("url") and "pics" in p}
         with self.store.lock:
             for e in self.store.events() if got else ():
-                new = [{**s, **x} if s["kind"] != "揭示板" and (x := got.get((s["url"] or "").rpartition("/")[2])) and (x["pics"] or "pics" not in s) else s for s in e["sources"]]
+                new = [{**s, **(pics_of(p) if p["pics"] or "pics" not in s else {}), **cam_of(p, e["date"], s["kind"])} if s["kind"] != "揭示板" and (p := got.get((s["url"] or "").rpartition("/")[2])) else s for s in e["sources"]]
                 if new != e["sources"]:
                     self.store.patch(e["id"], sources=new)
 
@@ -406,7 +417,8 @@ class Engine:
             if self.store.spare(f"pics:{url}", 3):
                 raise
             p = None  # 试了三回都打不开
-        self.keep_pics([{"url": url, "pics": (p or {}).get("pics") or []}])
+        p = p or {"at": now(), "text": "", "pics": []}
+        self.keep_pics([{**p, "url": url, "text": re.sub(r"(?:\.{3}|…)\s*全文\s*$", "", p["text"])}])
         return 0
 
     @staticmethod
@@ -464,7 +476,7 @@ class Engine:
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
-        ev["sources"] = [{**s, **pics_of(p)} if s["url"] == src["url"] else s for s in ev["sources"]]
+        ev["sources"] = [{**s, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in ev["sources"]]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
@@ -738,7 +750,7 @@ class Engine:
         day = [e for e in found if target and e["date"] == target["date"]]
         mine = next((e for e in day if same_event({**target, "start": None, "detail_url": None}, e)), day[0] if day else None)  # 一条帖子里同一天有两场，只并对得上的那场
         for e in found:
-            e["pv"] = PARSER
+            e["pv"], heard = PARSER, {**src, **cam_of(post, e["date"], kind)}
             day = [x for x in self.store.events(e["date"]) if x["date"] == e["date"] and x.get("city") in (None, e["city"])]
             alone = not target and sum(x["date"] == e["date"] for x in found) == 1
             if kind == "团体" and e["start"] and not e["open"] and not any(same_event(x, e) for x in day):  # 团体写的是自己几点上台，不是另一场
@@ -751,10 +763,10 @@ class Engine:
             other = bool(was) and any(post["author"] in {s["author"] for s in x["sources"]} or post["url"] not in {s["url"] for s in was[0]["sources"]} for x in same)
             if alone and len(was) == 1 and was[0] not in same and not other:  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
                 self.store.patch(was[0]["id"], title=e["title"])
-                _, changes, ev = self.store.upsert(e, src, was[0]["id"])
+                _, changes, ev = self.store.upsert(e, heard, was[0]["id"])
                 state, changes = "updated", [f"演出名：{e['title']}", *changes]
             else:
-                state, changes, ev = self.store.upsert(e, src, into if e is mine else self._planned(e, post) or (self._listed(e, post) if alone and kind in ("主催", "团体") else None))
+                state, changes, ev = self.store.upsert(e, heard, into if e is mine else self._planned(e, post) or (self._listed(e, post) if alone and kind in ("主催", "团体") else None))
             self.store.learn_groups(e["lineup"])
             out.append(ev)
             if state != "same" and (not silent or ev.get("told") and any(c.startswith("状态") for c in changes)):  # 说过的场次取消了，多晚看到都要说
@@ -1248,6 +1260,8 @@ class Engine:
                     for ev in self.to_reread()[:5]:
                         yield "补全详情", lambda ev=ev: self.reread(wb, ev)
                     for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问
+                        yield "补全详情", lambda u=u: self.ask_pics(wb, u)
+                    for u in self.no_cam()[:6]:
                         yield "补全详情", lambda u=u: self.ask_pics(wb, u)
                 if not a:
                     break

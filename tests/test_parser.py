@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (clean_title, clean_venue, extract_links, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -787,6 +787,43 @@ class Details(unittest.TestCase):
                 e, = parse_post(head + body, dt.datetime(2026, 12, 20), keep_schedule=True)
                 self.assertEqual((e["end"], e.get("perk")), want)
 
+
+class Camera(unittest.TestCase):
+    """能不能拍：写法都来自真实的公告。"""
+
+    def says(self, text, *want):
+        self.assertEqual(find_cam(text), [list(w) for w in want], text)
+
+    def test_whole_show(self):
+        self.says("⚠️本场演出全场禁止摄影摄像及录音!", (0, "全场禁止摄影、摄像、录音"))
+        self.says("🚫本场演出全程禁止摄影摄像，谢谢配合！🚫", (0, "全程禁止摄影、摄像"))
+        self.says("本场演出禁止非官方人员一切形式摄影摄像行为 感谢配合", (0, "禁止摄影、摄像"))
+        self.says("❗️演出禁止摄影 录像统一由场地方负责❗️", (0, "禁止摄影、录像"))
+        self.says("全程允许录影录像（仅限后方安全区）。", (1, "全程可录像（仅限后方安全区）"))
+
+    def test_parts_of_a_show(self):
+        self.says("⚠️本番环节禁止摄影录像录音\n⭕️Special Part摄影允许", (0, "本番环节禁止摄影、录像、录音"), (1, "Special Part 可摄影"))
+        self.says("⭕️仅开场至第一次MC环节摄影允许\n⚠️本场演出后续环节禁止摄影录像录音", (1, "仅开场至第一次MC环节可摄影"), (0, "后续环节禁止摄影、录像、录音"))
+        self.says("撮影可 録画不可", (1, "可摄影"), (0, "禁止录像"))
+        self.says("摄影可 录像不可", (1, "可摄影"), (0, "禁止录像"))
+
+    def test_gear_and_groups(self):
+        self.says("※本场活动仅可于摄影区架设器材设备", (1, "仅可于摄影区架设器材设备"))
+        self.says("-禁止携带手机以外的摄影设备入场(包括单反相机、运动相机等)", (0, "禁止携带手机以外的摄影设备"))
+        self.says("本活动设官方摄影，观众仅限手持设备拍摄，禁止使用三脚架", (1, "仅限手持设备拍摄"))
+        self.says("禁止摄影摄像的出演团体为：甲团 / 乙团! / Primulav。\n其他允许摄影摄像的出演组合，具体拍摄规则请通过各出演团体的SNS确认。", (0, "甲团、乙团!、Primulav 禁止摄影、摄像"), (1, "其他团体可摄影、摄像"))
+
+    def test_things_that_are_not_about_the_show(self):
+        for x in ("摄影票:¥98(限10张)【12.24 晚20:00开票】", "4.特典会禁止摄影，摄像，录音；", "特典会全程禁止任何形式的摄影摄像录音", "3.电话特典严格遵循特典规则，严禁录制。", "【特典规则】\n1.禁止录音录像",
+                  "*拍摄团切的时间为特典会的前10分钟，请需要拍摄团切的粉丝提前到达物贩处", "1.【拍摄舞台照片/视频，发布任意平台】get手机合影一枚", "关于是否可摄影、应援物等将另行公告", "感谢允许全场录制~", "现场有可以拍照打卡的圣诞树", "30秒动画摄影券10"):
+            self.says(x)
+
+    def test_which_day(self):
+        ref, both = dt.date(2026, 12, 25), "12月31日 跨年第一夜\nOPEN 18:00\n1月1日 新年第一场\nOPEN 13:00\n"
+        self.assertEqual([find_cam(both + "⚠️全场禁止摄影", d, ref) for d in ("2026-12-31", "2027-01-01")], [[[0, "全场禁止摄影"]]] * 2)  # 主催写在最后的，两天都算
+        self.assertEqual([find_cam(both + "⚠️全场禁止摄影", d, ref, False) for d in ("2026-12-31", "2027-01-01")], [[], [[0, "全场禁止摄影"]]])  # 团体的行程，写在哪一天下面就是哪一天
+        own = "12月31日 跨年第一夜\n全场禁止摄影\n1月1日 新年第一场\n全程允许摄影"
+        self.assertEqual([find_cam(own, d, ref) for d in ("2026-12-31", "2027-01-01")], [[[0, "全场禁止摄影"]], [[1, "全程可摄影"]]])
 
 if __name__ == "__main__":
     unittest.main()

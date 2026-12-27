@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, find_end, find_perk, norm_name, split_names
+from .parser import CITIES, find_cam, find_end, find_perk, norm_name, split_names
 from .store import now
 from .pool import gap, key as plain_key
 from .tt import _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -350,6 +350,17 @@ def meets(ev: dict, tt: list[dict], store) -> tuple[list[list], str]:
         if w in rows and not rows[w].get("pa"):
             rows[w].update({"pa": s["a"], "pb": s["b"], **({"p": s["p"]} if s["p"] else {})})
     return [[w, s["a"], s["b"], s["p"]] for w, s in best[0] if w not in rows], _site(best[1], ev.get("venue") or "") if best[1] else ""
+
+
+def film(ev: dict, store) -> list[list]:
+    """演出时能不能拍：听主催和场地的，没有主催的听团体的；帖子里没写的，看海报上写没写。"""
+    own = [s for s in ev["sources"] if "weibo.com/" in (s.get("url") or "") and s["kind"] in ("主催", "场地", "微博", "团体")]
+    if any(s["kind"] == "主催" for s in own):
+        own = [s for s in own if s["kind"] != "团体"]
+    own.sort(key=lambda s: s.get("at") or "", reverse=True)
+    own.sort(key=lambda s: RANK.get(s["kind"], 4))
+    on_pic = lambda: next(filter(None, (find_cam("\n".join(x for x in words(notes(store, p)) or () if re.search(r"本场|演出|公演|全场|全程|活动|观众", x))) for s in own for p in s.get("pics") or [])), [])
+    return next((s["cam"] for s in own if s.get("cam")), None) or on_pic()
 
 
 _DECK = re.compile(r"\W*DJ\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", re.I)
@@ -729,8 +740,8 @@ class Pics:
         if dj := decks(tt, self.store):
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         some, site = meets(e | more, tt, self.store)
-        tint = hues(self.store, c)[1] if c else []
-        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt), **({"aft": aft} if (aft := after(e | more, tt, self.store, [*own, *([n, a, b, "", None, True] for n, a, b, _ in some)])) else {}), **({"meet": some} if some else {}), **({"site": site} if site else {})}
+        tint, cam = hues(self.store, c)[1] if c else [], film(e, self.store)
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"cam": cam} if cam else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt), **({"aft": aft} if (aft := after(e | more, tt, self.store, [*own, *([n, a, b, "", None, True] for n, a, b, _ in some)])) else {}), **({"meet": some} if some else {}), **({"site": site} if site else {})}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""

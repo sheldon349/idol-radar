@@ -732,7 +732,7 @@ def lengths(store: Store, events: list[dict]) -> None:
         if long := new or (mins(e["end"]) - a) % 1440 if a is not None and (new or e.get("end")) else 0:
             past.append((e["id"], hosts(e), len(tonight(e)), long))
     for e in events:
-        if not e.get("last") and not e.get("end") and (z := guess(e, [p[1:] for p in past if p[0] != e["id"]])):
+        if not e.get("last") and not e.get("end") and not e.get("est") and (z := guess(e, [p[1:] for p in past if p[0] != e["id"]])):
             e["est"] = z
 
 
@@ -751,7 +751,7 @@ def without(e: dict) -> dict:
 
 def running(e: dict, at: dt.datetime) -> bool:
     """昨晚开始、过了零点还在演的。"""
-    end = e.get("last") or (int(e["end"][:2]) * 60 + int(e["end"][3:]) if e.get("end") else e.get("fin") or 0)
+    end = e.get("last") or (int(e["end"][:2]) * 60 + int(e["end"][3:]) if e.get("end") else e.get("est") or e.get("fin") or 0)
     return dt.datetime.fromisoformat(e["date"]) + dt.timedelta(minutes=end) > at
 
 

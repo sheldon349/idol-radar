@@ -427,6 +427,17 @@ class Shelf(unittest.TestCase):
             self.shelf.tints("py")
         self.assertEqual(self.shelf.dress(self.events[0], self.events, [])["tint"], ["#ffb0a0"])
 
+    def test_when_the_stage_ends(self):
+        row = lambda n, a, b, **k: {"n": n, "a": a, "b": b, **k}
+        acts = [row("甲", 940, 960), row("乙", 960, 980), row("丙", 980, 1000)]
+        self.assertEqual(pics.last([{"rows": acts}]), {"last": 1000})
+        self.assertEqual(pics.last([{"rows": [*acts, row("特典会", 1000, 1200, rest=1)]}]), {"last": 1000})
+        self.assertEqual(pics.last([{"rows": [*acts, row("换气时间", 1000, 1010, rest=1), row("跨年SP环节", 1010, 1030, rest=1), row("终演后特典", 1030, 1100, rest=1)]}]), {"last": 1030})
+        self.assertEqual(pics.last([{"rows": [*acts, row("丁", 1000, None)]}]), {"est": 1020})  # 最后一组只写了上台时间
+        self.assertEqual(pics.last([{"rows": [*acts, row("丁", 1000, None)]}, {"rows": [row("戊", 1000, 1080)]}]), {"last": 1080})  # 另一个场地演得更晚
+        self.assertEqual(pics.last([{"rows": [row(n, a, None) for n, a in (("甲", 600), ("乙", 625), ("丙", 650))]}]), {"est": 675})
+        self.assertEqual(pics.last([]), {})
+
     def test_dress_and_tidy(self):
         self.says(self.a, "2026.12.26")
         self.shelf.covers()

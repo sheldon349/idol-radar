@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from . import hk
 from .parser import is_other, is_overground, norm_name, same_event
+from .pics import last
 from .sources import http
 from .store import Store, now
 
@@ -207,7 +208,7 @@ class Hub:
                 "shop": shop, "sell": int(bool(buy and shop)), "status": "cancelled" if d.get("cancelled") else None, "tags": ["免费"] if prices and not any(p["price"] for p in prices) else [], "detail_url": None,
                 "sources": [src("主催", hosts.get(d.get("hostSlug") or "", {}).get("name") or "主办", url), src("资料", "地下偶像資訊站", page)], "starred": False,
                 "poster": d.get("bannerImage") or "", "card": d.get("bannerImageWebp") or d.get("bannerImage") or "", "slugs": {self.name(p): p["slug"] for p in who if p["slug"]},
-                **({"tt": [{"pic": None, "rows": sorted(rows, key=lambda r: r["a"]), "said": 1}], "last": max(r.get("b") or r["a"] for r in acts)} if len(acts) > 1 else {}), **({"perk": _clock(max(perks) % 1440)} if perks else {})}
+                **({"tt": [{"pic": None, "rows": sorted(rows, key=lambda r: r["a"]), "said": 1}], **last([{"rows": rows}])} if len(acts) > 1 else {}), **({"perk": _clock(max(perks) % 1440)} if perks else {})}
 
     # ---- 海报和头像
     def crew(self, s: str, who: dict) -> list[str]:

@@ -354,10 +354,22 @@ def halls(ev: dict, tt: list[dict], store) -> None:
             t["hall"] = next((x for x in w if plain_key(x) == plain_key(names[j])), names[j])
 
 
-def last(tt: list[dict]) -> int | None:
-    """最后一组几点下台。"""
-    ends = [r["b"] for t in tt for r in t["rows"] if r["b"] and not r.get("rest")]
-    return max(ends, default=None)
+_FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])")
+
+
+def last(tt: list[dict]) -> dict:
+    """台上几点结束：最后的跨年、合影、返场也算，特典不算。最后一组只写了几点上台的，按这场一组多久来估，记成 est。"""
+    ends, sure = [], True
+    for t in tt:
+        rows = [r for r in t["rows"] if not r.get("rest") or _FINALE.search(r["n"]) and not re.search(r"特典|物[贩販]", r["n"])]
+        acts = sorted((r for r in rows if not r.get("rest")), key=lambda r: r["a"])
+        ends += [(r["b"], True) for r in rows if r.get("b")]
+        if len(acts) > 2 and not acts[-1].get("b"):
+            long = sorted([r["b"] - r["a"] for r in acts if r.get("b")] or [y["a"] - x["a"] for x, y in zip(acts, acts[1:])])
+            ends.append((acts[-1]["a"] + min(60, max(10, long[len(long) // 2])), False))
+    if ends:
+        end, sure = max(ends)
+    return {} if not ends else {"last": end} if sure else {"est": end}
 
 
 def _hm(x: int) -> str:
@@ -630,7 +642,7 @@ class Pics:
         if dj := decks(tt, self.store):
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         tint = hues(self.store, c)[1] if c else []
-        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **({"last": z} if (z := last(tt)) else {})}
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt)}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""

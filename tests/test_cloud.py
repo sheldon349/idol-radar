@@ -467,6 +467,25 @@ class Cloud(unittest.TestCase):
         self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7", "7"])
         self.assertEqual(sorted(e.store.meta_keys("sale:")), ["sale:7", "sale:8"])
 
+    def test_poster_from_the_ticket_page(self):
+        """帖子里没有海报的，封面用秀动页上的那张。"""
+        page = r'<script>({detail:{title:"某\"公演\"",poster:"https:\u002F\u002Fs2.showstart.com\u002Fimg\u002F2026\u002Fa_1.0x0.jpg",site:{poster:"https:\u002F\u002Fs2.showstart.com\u002Fb.png"}}})</script>'
+        art = sources.parse_showstart_art(page)
+        self.assertEqual((art, sources.parse_showstart_art("<p>页面不存在</p>")), ("https://s2.showstart.com/img/2026/a_1.0x0.jpg", ""))
+        e, day = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}), (cloud.now() + cloud.dt.timedelta(days=3)).date().isoformat()
+        for i in (7, 8):
+            e.store.upsert({"title": f"公演{i}", "day": None, "date": day, "city": "广州", "start": None, "open": None, "venue": None, "prices": [], "lineup": [], "tags": [], "ticket_url": f"https://www.showstart.com/event/{i}"},
+                           {"kind": "秀动", "author": "秀动", "url": f"https://www.showstart.com/event/{i}", "at": cloud.now().isoformat(), "delay": 0})
+        with mock.patch.object(sources, "showstart_page", side_effect=lambda s: ([], {"tiers": [], "art": art if s == "7" else ""})), mock.patch.object(e, "_sleep"):
+            e.locate()
+        shelf, got = cloud.Pics(e.store, self.dir / "pp"), []
+        with mock.patch("radar.tw.http", lambda u, *a, **k: got.append(u) or (None, b"\xff\xd8\xff...")):
+            cloud.Hub(e.store, shelf.dir).posters()
+        self.assertEqual(sorted(got), [f"{art}?imageMogr2/thumbnail/{n}x" for n in (1280, 640)])
+        cloud.publish(e, self.dir / "home", "", [], shelf)
+        a, b = sorted(json.loads((self.dir / "home" / "state.json").read_text("utf-8"))["events"], key=lambda x: x["title"])
+        self.assertEqual((a["big"], (self.dir / "home" / "p" / f"{a['pic']}.jpg").exists(), "pic" in b), (1, True, False))
+
     def test_ticket_page_fills_in_tiers_and_closing_time(self):
         page = lambda when, *tiers: f'<p>演出时间：<!-- -->{when}</p><div class="buy">' + "".join(f"<button><span>￥{t}</span></button>" for t in tiers) + "</div>"
         sale = sources.parse_showstart_sale(page("12月26日 18:30-12月27日 00:10", "0 普通票（免费预约）", "128 VIP", "0.01 摄影票", "298 SVIP票【严禁未成年人购票】"))

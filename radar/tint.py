@@ -55,9 +55,21 @@ def tints(im: Image.Image) -> list[str]:
     return out or [hexed(.85 - .135 * dark, .018, 310)]  # 黑白海报配一点灰紫
 
 
+def lighten(path: str) -> None:
+    """售票页上的原图常常好几兆：列表用的缩到 640 宽，点开看的缩到 1280 宽。"""
+    for ext, most, side, kind in ((".jpg", 300_000, (640, 1600), "JPEG"), (".webp", 1_500_000, (1280, 2800), "WEBP")):
+        if os.path.exists(path + ext) and os.path.getsize(path + ext) > most:
+            im = Image.open(path + ext).convert("RGB")
+            im.thumbnail(side)
+            im.save(path + ".part", kind, quality=80)
+            os.replace(path + ".part", path + ext)
+
+
 if __name__ == "__main__":
     for pid in sys.argv[2:]:
         try:
+            if pid.startswith("t_"):
+                lighten(os.path.join(sys.argv[1], pid))
             print(json.dumps({"pid": pid, "tint": tints(Image.open(os.path.join(sys.argv[1], pid + ".jpg")))}), flush=True)
         except Exception as ex:
             print(f"{pid} {type(ex).__name__}", file=sys.stderr)

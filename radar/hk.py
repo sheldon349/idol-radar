@@ -18,6 +18,7 @@ from .store import Store, now
 
 log = logging.getLogger("radar")
 HZ = "https://www.hz-event.com"
+IMG = "https://s1.hz-event.com/"  # 主办放在活动页上的海报
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; idol-calendar)"}
 FIRST = 800000  # 编号从这里开始，和别处来的场次错开
 ROOM = "茶豆 Chamame Livehouse（观塘道368号波顿科创中心1楼A室）"
@@ -100,8 +101,10 @@ class Desk:
         clock = lambda t: t[:16] if t else ""
         prices = [{"name": ticket(o["name"]), "price": int(o["price"]), "cur": "HK$", "from": clock(o.get("validFrom")), "to": clock(o.get("validThrough")), **({"out": 1} if (o.get("availability") or "").endswith("SoldOut") else {})}
                   for o in d.get("offers") or [] if o.get("price") is not None]
-        return self.make(f"hz:{path}", html.unescape(d["name"]), d["startDate"][:10], _time((d.get("doorTime") or "")[10:]), _time(d["startDate"][10:]), (d.get("location") or {}).get("name") or "", prices, names, f"{HZ}/events/{path}", "Hz Event", host,
+        made = self.make(f"hz:{path}", html.unescape(d["name"]), d["startDate"][:10], _time((d.get("doorTime") or "")[10:]), _time(d["startDate"][10:]), (d.get("location") or {}).get("name") or "", prices, names, f"{HZ}/events/{path}", "Hz Event", host,
                          status="cancelled" if (d.get("eventStatus") or "").endswith("Cancelled") else None)
+        art = d.get("image")
+        return made | ({"poster": art, "card": art} if isinstance(art, str) and art.startswith(IMG) else {})
 
     # ---- 核对过的
     def listed(self) -> list[dict]:

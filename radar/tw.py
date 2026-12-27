@@ -18,13 +18,14 @@ from urllib.parse import urlparse
 
 from . import hk
 from .parser import is_other, is_overground, norm_name, same_event
-from .pics import last
-from .sources import http
+from .pics import cover, last
+from .sources import http, showstart_id
 from .store import Store, now
 
 log = logging.getLogger("radar")
 API = "https://idolinfohub.com/api/v1/"
 IMG = "https://images.idolinfohub.com/"
+ART = (IMG, hk.IMG, "https://s2.showstart.com/")  # 海报从这几处取
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; idol-calendar)", "Accept": "application/json"}
 FIRST = 900000  # 编号从这里开始，和别处来的场次错开
 CUR = {"NTD": "NT$", "TWD": "NT$", "HKD": "HK$", "MOP": "MOP$", "JPY": "JP¥"}
@@ -219,7 +220,7 @@ class Hub:
     def posters(self, seconds: float = 20) -> int:
         """还没有的海报和头像取回来，过期的海报删掉。"""
         events, who, stop = self.all(), self._load("hub-who"), time.time() + seconds
-        want = {f"{pid(e)}.{x}": u for e in events for x, u in (("jpg", e["card"]), ("webp", e["poster"])) if u.startswith(IMG)}  # 小图放列表，大图放详情
+        want = {f"{pid(e)}.{x}": u for e in [*events, *self.sold()] for x, u in (("jpg", e["card"]), ("webp", e["poster"])) if u.startswith(ART)}  # 小图放列表，大图放详情
         want |= {f"a_{face(who[m])}.jpg": who[m]["f"] for e in events for s in e["slugs"].values() for m in self.crew(s, who) if face(who[m])}
         for f in [*self.dir.glob("t_*"), *self.dir.glob("a_tw*")]:
             if f.name not in want:
@@ -230,23 +231,45 @@ class Hub:
                 return 0
             try:
                 _, body = http(x[1], {"User-Agent": AGENT["User-Agent"]}, timeout=15)
-                if len(body) < 3_000_000 and (body[:3] == b"\xff\xd8\xff" or body[:4] == b"RIFF" or body[:4] == b"\x89PNG"):
+                if len(body) < 9_000_000 and (body[:3] == b"\xff\xd8\xff" or body[:4] == b"RIFF" or body[:4] == b"\x89PNG"):
                     (self.dir / x[0]).write_bytes(body)
                     return 1
             except Exception as ex:
-                log.warning("台湾图片没取到：%s", type(ex).__name__)
+                log.warning("图片没取到：%s", type(ex).__name__)
             return 0
         with ThreadPoolExecutor(6) as pool:
             return sum(pool.map(one, [x for x in want.items() if not (self.dir / x[0]).exists()]))
 
     def tints(self, python: str, version: int) -> None:
-        todo = [p for e in self._load("hub").get("events", []) if (p := pid(e)) and (self.dir / f"{p}.jpg").exists() and json.loads(self.store.meta(f"pic-tint:{p}") or "{}").get("v") != version]
+        """取主色，顺便把太大的图缩小。"""
+        heavy = lambda p: any((f := self.dir / f"{p}.{x}").exists() and f.stat().st_size > n for x, n in (("jpg", 300_000), ("webp", 1_500_000)))
+        todo = list(dict.fromkeys(p for e in [*self.all(), *self.sold()] if (p := pid(e)) and (self.dir / f"{p}.jpg").exists() and (heavy(p) or json.loads(self.store.meta(f"pic-tint:{p}") or "{}").get("v") != version)))
         if not todo:
             return
         r = subprocess.run([python, "-I", str(Path(__file__).with_name("tint.py")), str(self.dir.resolve()), *todo], capture_output=True, text=True, encoding="utf-8", timeout=40,
                            env={"HOME": tempfile.gettempdir(), "PYTHONIOENCODING": "utf-8"})
         for x in map(json.loads, r.stdout.splitlines()):
             self.store.meta(f"pic-tint:{x['pid']}", json.dumps({"v": version, "tint": x["tint"]}))
+
+    # ---- 售票页上的海报
+    def sold(self) -> list[dict]:
+        """帖子里没有海报的场次，用秀动页上的那张。"""
+        return [x for e in self.store.events((now() - dt.timedelta(days=1)).date().isoformat()) if not cover(e, self.store) and (x := self.art(e))]
+
+    def art(self, e: dict) -> dict | None:
+        u = json.loads(self.store.meta(f"sale:{showstart_id(e)}") or "{}").get("art")
+        return {"card": f"{u}?imageMogr2/thumbnail/640x", "poster": f"{u}?imageMogr2/thumbnail/1280x"} if u else None
+
+    def flyer(self, e: dict) -> dict:
+        return self.look(x) if (x := self.art(e)) else {}
+
+    def look(self, e: dict) -> dict:
+        """网页上用的封面：图号、有没有大图、主色。"""
+        p = pid(e)
+        if not p or not self.dir or not (self.dir / f"{p}.jpg").exists():
+            return {}
+        tint = json.loads(self.store.meta(f"pic-tint:{p}") or "{}").get("tint")
+        return {"pic": p, **({"big": 1} if (self.dir / f"{p}.webp").exists() else {}), **({"tint": tint} if tint else {})}
 
     # ---- 放上网页
     def events(self, rows: list[dict]) -> list[dict]:
@@ -256,13 +279,11 @@ class Hub:
         for e in self._load("hub").get("events", []):
             if {(e["date"], norm_name(e["title"])), (e["date"], (e["city"], e["start"]))} & have:
                 continue
-            p = pid(e)
-            tint = json.loads(self.store.meta(f"pic-tint:{p}") or "{}").get("tint") if p else None
             out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card")}, "who": {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")},
-                        **({"pic": p} if p and self.dir and (self.dir / f"{p}.jpg").exists() else {}), **({"big": 1} if p and self.dir and (self.dir / f"{p}.webp").exists() else {}), **({"tint": tint} if tint else {})})
+                        **self.look(e)})
         for e in map(hk.today, self.near()):
             if not any(same_event(e, r) for r in rows):
-                out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}})
+                out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}, **self.look(e)})
         return out
 
     def adopt(self, events: list[dict], homes: dict[str, str], known: dict) -> None:

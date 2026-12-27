@@ -398,11 +398,18 @@ def parse_showstart_sale(html: str) -> dict:
     return out
 
 
+def parse_showstart_art(html: str) -> str:
+    """场次页的海报。"""
+    m = re.search(r'\bdetail:\{title:"(?:[^"\\]|\\.)*",poster:"(https:[^"]+?\.(?:jpe?g|png|webp))"', html)
+    art = m[1].replace("\\u002F", "/") if m else ""
+    return art if re.match(r"https://s\d\.showstart\.com/img/[\w./-]+$", art) else ""
+
+
 def showstart_page(sid: str) -> tuple[list, dict]:
-    """场次页：场地在哪，几点散场，各种票多少钱。"""
+    """场次页：场地在哪，几点散场，各种票多少钱，海报在哪。"""
     r, body = http(f"https://www.showstart.com/event/{sid}", {"User-Agent": UA_DESKTOP})
     html = decode(r, body)
-    return parse_showstart_spot(html), parse_showstart_sale(html)
+    return parse_showstart_spot(html), {**parse_showstart_sale(html), "art": parse_showstart_art(html)}
 
 
 def showstart_hosts(url: str) -> list[str]:

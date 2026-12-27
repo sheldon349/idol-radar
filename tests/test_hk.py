@@ -54,6 +54,17 @@ class HongKong(unittest.TestCase):
         self.assertEqual(self.read(), 0)
         self.assertEqual([e["id"] for e in self.events()], [a["id"], b["id"]])
 
+    def test_poster(self):
+        """活动页上有海报的，封面就用它；别处的图不取。"""
+        self.web = {"ONE": show(image=hk.IMG + "posters/1.jpg"), "TWO": show(name="另一场", startDate="2099-02-01T19:00:00+08:00", image="https://example.com/2.jpg")}
+        self.read()
+        hub, got = tw.Hub(self.store, Path(self.tmp.name)), []
+        with mock.patch.object(tw, "http", lambda u, *a, **k: got.append(u) or (None, b"\xff\xd8\xff...")):
+            hub.posters()
+        self.assertEqual(set(got), {hk.IMG + "posters/1.jpg"})
+        a, b, c = hub.events([])
+        self.assertEqual((a["big"], (hub.dir / f"{a['pic']}.jpg").exists(), "pic" in b, "pic" in c), (1, True, False, False))
+
     def test_changes(self):
         """改时间、改票价跟着变；网站读不到就用上次的。"""
         self.read()

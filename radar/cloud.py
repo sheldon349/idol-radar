@@ -369,14 +369,15 @@ class CloudEngine(Engine):
         """秀动每一场的页面都写着场地坐标、散场时间和各种票的价格。没读过的先读，常去的城市、日子近的在前；读过的每天再看几页。"""
         stop, mine, today = time.time() + seconds, set(self.cfg["push"]["cities"]), now().date().isoformat()
         ids = list(dict.fromkeys(s for e in sorted(self.store.events(), key=lambda e: (e.get("city") not in mine, e["date"])) if (s := sources.showstart_id(e))))
-        read = {s: json.loads(self.store.meta(f"sale:{s}") or "{}").get("at") for s in ids}
+        seen = {s: json.loads(self.store.meta(f"sale:{s}") or "{}") for s in ids}
+        read = {s: x.get("at") if "art" in x else None for s, x in seen.items()}
         for sid in [s for s in ids if not read[s]] + [s for s in ids if read[s] and read[s] != today][:6]:
             if time.time() > stop:
                 break
             spot, sale = sources.showstart_page(sid)
             if spot or self.store.meta(f"spot:{sid}") is None:
                 self.store.meta(f"spot:{sid}", json.dumps(spot, ensure_ascii=False))
-            self.store.meta(f"sale:{sid}", json.dumps({**sale, "at": today}, ensure_ascii=False))
+            self.store.meta(f"sale:{sid}", json.dumps({"art": "", **sale, "at": today}, ensure_ascii=False))
             self.price(sid, sale)
             self._sleep(1)
         self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
@@ -647,13 +648,14 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         if not engine.used and (shelf.unread(False) or shelf.loose()) and (py := ready(eye)):
             shelf.read(py, 25)
             shelf.covers(10)
+        hub = Hub(engine.store, shelf.dir)
+        hub.posters(8 if engine.used else 15)
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
-            Hub(engine.store, shelf.dir).tints(str(eye / "bin" / "python"), TINT)
+            hub.tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
         engine.cast.plan(engine.store.events(), set(engine.near))
         shelf.faces(engine.cast.faces(), 12 if engine.used else 20)
-        Hub(engine.store, shelf.dir).posters(8 if engine.used else 15)
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
@@ -728,6 +730,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
     more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
+    events = [e if e.get("pic") else {**e, **hub.flyer(e)} for e in events]
     events += [e for e in more if e["date"] >= at[:10] or running(e, now())]
     events.sort(key=lambda e: e["date"])
     lengths(engine.store, events)

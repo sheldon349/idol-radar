@@ -261,8 +261,8 @@ const onNow=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.of
 // 台上是谁：名单和头像在 cast.json 里，这一天谁出席、谁缺席、哪位是飞行嘉宾，照官方微博写的
 let W={};const GLOW={红:'#ee5566',橙:'#ff9a4d',黄:'#ffd147',绿:'#6fcf86',蓝:'#4c78e8',水:'#62cfe6',紫:'#a67be0',粉:'#f78fbf',白:'#f4f2f7',黑:'#4a4450',灰:'#a9a7b3',棕:'#a9785a',银:'#c9ced8',金:'#e6bd4f',青:'#3fbfb0'};
 const homeOf=(e,n)=>(e.who||S.homes||{})[n],siteOf=u=>!/^http/.test(u)?'微博':['Instagram','Facebook','Threads','YouTube'].find(n=>u.includes(n.toLowerCase()+'.com'))||(/(twitter|\/x)\.com/.test(u)?'X':'主页');
-const castOf=(e,n)=>{const x=(W.m||{})[homeOf(e,n)];if(!x)return;const s=(x.s||{})[e.date]||{},one=(m,o)=>({u:m[0],n:m[1],r:m[2],c:m[3],p:m[4],t:m[5]||'',...o}),own=(l,o)=>(l||[]).map(i=>one(x.m[i],o)),sure=!!(s.h||s.p),said=new Set([...s.h||[],...s.x||[],...s.q||[]]);
-  return {list:[...sure?own(s.h):x.m.map(m=>one(m)),...(s.p||[]).map(m=>one(m)),...(s.g||[]).map(m=>one(m,{fly:1}))],away:own(s.x),maybe:sure?own(s.q):[],sp:s.sp,alone:!x.m[1],rest:sure?x.m.filter((_,i)=>!said.has(i)).map(m=>one(m)):[],sure:sure||!x.m[1],wear:s.w,num:s.n,link:s.k}};
+const castOf=(e,n)=>{const x=(W.m||{})[homeOf(e,n)];if(!x)return;const s=(x.s||{})[e.date]||{},one=(m,o)=>({u:m[0],n:m[1],r:m[2],c:m[3],p:m[4],t:m[5]||'',...o}),own=(l,o)=>(l||[]).map(i=>one(x.m[i],o)),sure=!!(s.h||s.p),solo=!x.g&&!x.m[1],said=new Set([...s.h||[],...s.x||[],...s.q||[]]);if(x.g&&!sure)return;
+  return {list:[...sure?own(s.h):x.m.map(m=>one(m)),...(s.p||[]).map(m=>one(m)),...(s.g||[]).map(m=>one(m,{fly:1}))],away:own(s.x),maybe:sure?own(s.q):[],sp:s.sp,alone:solo,rest:sure?x.m.filter((_,i)=>!said.has(i)).map(m=>one(m)):[],sure:sure||solo,wear:s.w,num:s.n,link:s.k}};
 // 这一场别的环节里有她：团体名单上没有，可她是「某某生日SP」的嘉宾，照样在场
 const seenAt=(e,n)=>{const o=new Map();for(const a of new Set([...e.lineup,...(e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.off).map(r=>r.n))])){const x=a!==n&&(W.m||{})[homeOf(e,a)],s=x&&(x.s||{})[e.date];if(s)for(const u of [...(s.h||[]).map(i=>x.m[i][0]),...[...s.p||[],...s.g||[]].map(m=>m[0])])if(u&&!o.has(u))o.set(u,a)}return o};
 // 七种跳法，挨着的两个人不一样；每次打开都重新分配，跳着跳着还会换

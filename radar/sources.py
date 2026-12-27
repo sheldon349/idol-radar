@@ -156,7 +156,7 @@ class Weibo:
 
     @staticmethod
     def _user(u: dict) -> dict:
-        return {"uid": str(u.get("id") or ""), "name": u.get("screen_name") or "", "fans": u.get("followers_count"), "why": u.get("verified_reason") or "", "bio": u.get("description") or "",
+        return {"uid": str(u.get("id") or ""), "name": u.get("screen_name") or "", "fans": u.get("followers_count"), "why": html_lib.unescape(u.get("verified_reason") or ""), "bio": html_lib.unescape(u.get("description") or ""),
                 "sex": u.get("gender") or "", "face": m[1] if (m := re.search(r"/([0-9A-Za-z]{20,40})\.(?:jpg|gif|png)", str(u.get("avatar_hd") or u.get("profile_image_url") or ""))) else ""}
 
     def resolve(self, name: str) -> str | None:

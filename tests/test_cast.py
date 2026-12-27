@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import HEXES, Cast, _has, colour, finish, roll, roster, seats, shades, split, sides
+from radar.cast import HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -38,6 +38,12 @@ class Roster(unittest.TestCase):
             user(6, "甲团的饭", bio="看甲团"), user(7, "甲团Alpha", "偶像团体")], own="7")
         self.assertEqual([(m["n"], m["r"], m["c"], m["p"]) for m in got], [("莫莫", "Momo", "红", "p1"), ("Ruri", "", "", "p2"), ("云羽", "Kumoha", "粉", "p3")])
 
+    def test_who_says_so_herself(self):
+        """简介写着「某团黄色担当」、官号 @ 过的，都是成员；短的团名单独拿来搜。"""
+        got = roster(["甲团Alpha"], [user(1, "癞皮", bio="唱跳团体甲团Alpha黄色担当"), user(2, "路人", bio="甲团Alpha 莫莫担当"), user(3, "甲团Alpha_绫夏Ayana", bio="coser"), user(4, "甲团Alpha_图图", bio="coser")], {"甲团Alpha_绫夏Ayana"})
+        self.assertEqual([(m["n"], m["c"]) for m in got], [("癞皮", "黄"), ("绫夏", "")])
+        self.assertEqual((briefs(["骸時鏡夢GaijiKyoumu"]), briefs(["StarHoney"])), (["骸時鏡夢", "GaijiKyoumu"], []))
+
     def test_a_short_team_name_inside_a_word(self):
         self.assertEqual([_has("rever", x) for x in ("夏夏_forever", "昭昭_Rever", "昭昭Rever", "reverse")], [False, True, True, False])
         self.assertEqual(split("千璃Cheri-G-FO4CE", sides("G-FO4CE")), ("千璃Cheri", "G-FO4CE"))
@@ -54,6 +60,12 @@ class Colour(unittest.TestCase):
         p = {"text": "❤️@莫莫_甲团Alpha 💙@琉璃_甲团Alpha", "uid": "9", "mentions": []}
         self.assertEqual({(a, c) for a, c, _ in shades(p, crew, "7")}, {("莫莫_甲团Alpha", "红"), ("琉璃_甲团Alpha", "蓝")})
 
+
+    def test_a_row_of_hearts_then_a_row_of_accounts(self):
+        t = "🩷 ❤ 🩵\n成员:\n@甲 @乙\n@丙\n解释权归官方"
+        self.assertEqual(_ranks(t), [("甲", "粉"), ("乙", "红"), ("丙", "水")])
+        self.assertEqual((_ranks("🩷❤🩵\n@甲 @乙"), _ranks("今天🩷❤🩵好开心\n@甲 @乙 @丙")), ([], []))
+        self.assertEqual(signed("♥担当——莓兔Miyori", her(1, "莓兔", "Miyori")), "红")
 
     def test_a_table_of_members_or_her_own_words(self):
         """一人一个颜色排在一起的是成员表；自我介绍里写的「应援色」是她自己说的。"""
@@ -235,8 +247,43 @@ class Keeping(unittest.TestCase):
     def test_a_guest_by_an_odd_account_name(self):
         wb = mock.Mock()
         wb.users.return_value = [user(21, "忧郁的俊狐", "乙团女子偶像团体成员", "已毕业")]
+        wb.timeline.return_value = []
         self.assertEqual(self.cast.do(wb, "face", "7|@忧郁的俊狐"), 1)
         self.assertEqual({k: self.cast.face("忧郁的俊狐")[k] for k in "unt"}, {"u": "21", "n": "忧郁的俊狐", "t": "乙团"})
+        wb.timeline.return_value = [{**self.post("🦊暮雨kureame个人行程🦊\n12.24 某团飞行"), "uid": "21"}]
+        self.cast.do(wb, "face", "7|@忧郁的俊狐")
+        self.assertEqual([self.cast.face("忧郁的俊狐")[k] for k in "nr"], ["暮雨", "Kureame"])
+
+    def test_the_stage_name_behind_an_odd_account(self):
+        p = lambda t, uid="21": {"uid": uid, "text": t}
+        for u, posts, want in ((user(21, "忧忧休眠中zzZ", "Lumina偶像团体成员唯一Yuii"), [], ("唯一", "Yuii")), (user(21, "天使用户6502", "", "水優yua💧这场雨"), [], ("水優", "yua")),
+                               (user(21, "九鳥九"), [p("🐦鳩九(Hatoku)\n🐦176.5cm")], ("鳩九", "Hatoku")), (user(21, "死人切片"), [p("可以叫我银溪或口魔力\nb站:银溪_Yix")], ("银溪", "Yix")),
+                               (user(21, "路人"), [p("暮雨kureame个人行程", "22"), p("今天粤發Live"), p("圣诞Merry"), p("圣诞Merry")], ("", "")), (user(21, "某某"), [p("甲团Alpha的个人行程")], ("", ""))):
+            self.assertEqual(stage(u, posts, lambda s: "Alpha" in s), want, u["name"])
+
+    def test_a_team_whose_members_are_not_known_yet(self):
+        """官号只写了名字：照着名单显示；后来找到账号，再补成员。"""
+        self.cast.soon["8"] = {"names": ["乙团Beta"], "days": [self.day], "near": False, "at": self.day}
+        self.assertEqual(self.cast.hear({**self.post(f"{self.md()}\n出席成員:Nero、Zephyr"), "uid": "8"}), 1)
+        self.assertEqual(self.cast.hear({**self.post(f"{self.md()}\n出席成员: 已经知道了吧"), "uid": "8"}), 0)
+        got = self.cast.tell({"乙团Beta": "8"})["8"]
+        self.assertEqual((got["m"], got["g"], [x[1] for x in got["s"][self.day]["p"]]), ([], 1, ["Nero", "Zephyr"]))
+        self.assertEqual(self.cast._unknown("8"), ["+Nero", "+Zephyr"])
+        wb = mock.Mock()
+        wb.users.side_effect = lambda q: [user(41, "Nero_乙团Beta")] if "Nero" in q else []
+        wb.timeline.return_value = wb.search.return_value = []
+        wb.resolve.return_value = None
+        self.assertEqual(self.cast.do(wb, "face", "8|+Nero"), 1)
+        got = self.cast.tell({"乙团Beta": "8"})["8"]
+        self.assertEqual(([m[1] for m in got["m"]], got["g"], got["s"][self.day]["h"], [x[1] for x in got["s"][self.day]["p"]]), (["Nero"], 1, [0], ["Zephyr"]))
+
+    def test_two_kinds_of_pink_and_signs(self):
+        crew = [her(1, "不渝", c="红"), her(2, "愛咪", c="粉"), her(3, "小乱", c="粉"), her(4, "噜噜", c="水")]
+        self.assertEqual({k: v for k, v in finish({"dots": ["❤", "🩷", "💝"]}, crew, {"1", "2", "4"}).items()}, {"h": ["1", "2", "3"]})
+        self.assertEqual(finish({"dots": ["❤", "💝"]}, crew)["q"], ["2", "3"])
+        crew = [her(1, "崎夏"), her(2, "蓝莓"), her(3, "梨夏"), her(4, "小奏")]
+        f = finish({"dots": ["🍐", "🃏", "🐥"]}, crew)
+        self.assertEqual((sorted(f["h"]), f["x"]), (["1", "3", "4"], ["2"]))
 
     def test_a_guest_the_official_account_introduced(self):
         """名单里只写了名字：官号介绍她的时候 @ 过谁，就是谁。"""

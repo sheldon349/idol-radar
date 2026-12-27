@@ -37,10 +37,11 @@ jobs:
           mail=; if [ -n "$RESEND_KEY" ] && [ -n "$MAIL_TO" ]; then mail=--say; fi
           python3 -m radar.cloud --shell edge/site $mail
           cd edge
+          export SOURCE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" REPO="$GITHUB_REPOSITORY"
+          python3 -c 'import json,os; print("export default "+json.dumps({k: os.environ.get(k, "") for k in ("SOURCE", "REPO", "RESEND_KEY", "MAIL_TO")}))' > settings.js
           code=0
-          # 打包工具会把环境变量全部写进程序，所以只留用得到的这几个
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP" CI=1 SOURCE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" REPO="$GITHUB_REPOSITORY" \
-            RESEND_KEY="$RESEND_KEY" MAIL_TO="$MAIL_TO" "$RUNNER_TEMP/eo/node_modules/.bin/edgeone" makers deploy -n idol-radar -t "$TOKEN" -a overseas > "$RUNNER_TEMP/log" 2>&1 < /dev/null || code=$?
+          # 打包工具可能把环境变量写进程序，所以只留它自己要用的
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" CI=1 "$RUNNER_TEMP/eo/node_modules/.bin/edgeone" makers deploy -n idol-radar -t "$TOKEN" -a overseas > "$RUNNER_TEMP/log" 2>&1 < /dev/null || code=$?
           sed -E 's/\x1b\[[0-9;]*m//g; s/\?eo_token=[^ "]*//g' "$RUNNER_TEMP/log" | grep -viE "resend|mail" > "$RUNNER_TEMP/said" || true
           tail -40 "$RUNNER_TEMP/said"
           url=$(grep -oE "https://[a-z0-9.-]+\.edgeone\.[a-z]+" "$RUNNER_TEMP/said" | tail -1 || true)

@@ -1,4 +1,5 @@
 import {shelf} from '../relay.js';
+import SET from '../settings.js';
 // 问题反馈：发到邮箱。同一个地址十分钟内最多三条
 const say = (status, error) => new Response(JSON.stringify(error ? {error} : {ok: true}), {status, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store'}});
 const host = u => { try { return new URL(u).host } catch { return '' } };
@@ -12,8 +13,8 @@ async function often(ip) {
   return false;
 }
 
-export async function onRequestPost({request, env}) {
-  if (!env.RESEND_KEY || !env.MAIL_TO) return say(503, '反馈功能暂未开放');
+export async function onRequestPost({request}) {
+  if (!SET.RESEND_KEY || !SET.MAIL_TO) return say(503, '反馈功能暂未开放');
   if (host(request.headers.get('origin')) !== host(request.url)) return say(403, '请在网页内提交');
   let d;
   try {
@@ -27,8 +28,8 @@ export async function onRequestPost({request, env}) {
   if (await often(request.headers.get('eo-connecting-ip') || request.eo?.clientIp)) return say(429, '提交过于频繁，请稍后再试');
   try {
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', signal: AbortSignal.timeout?.(10000),
-      headers: {Authorization: `Bearer ${env.RESEND_KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'idol-radar'},
-      body: JSON.stringify({from: '地偶雷达 <onboarding@resend.dev>', to: [env.MAIL_TO], subject: `问题反馈：${line(text, 30)}`,
+      headers: {Authorization: `Bearer ${SET.RESEND_KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'idol-radar'},
+      body: JSON.stringify({from: '地偶雷达 <onboarding@resend.dev>', to: [SET.MAIL_TO], subject: `问题反馈：${line(text, 30)}`,
         text: [text, d.who && `联系方式：${line(d.who, 80)}`, `—\n${line(d.note, 200)}`].filter(Boolean).join('\n\n')})});
     if (r.ok) return say(200);
     console.log('发信失败', r.status);

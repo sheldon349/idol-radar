@@ -674,7 +674,9 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         e["lineup"] = [n for n in e["lineup"] if n not in homes or _SOLO.search(n) or one[homes[n]] == n]
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
-    cast = {**engine.cast.tell(homes, have), **hub.cast(events)}
+    crews = engine.cast.tell(homes, have)
+    hub.adopt(events, homes, crews)
+    cast = {**crews, **hub.cast(events)}
     for x in cast.values():
         for m in [*([[0, 0, 0, 0, x["l"]]] if x.get("l") else []), *x["m"], *(m for s in x.get("s", {}).values() for m in [*s.get("g", ()), *s.get("p", ())])]:
             if m[4]:

@@ -104,6 +104,16 @@ class HongKong(unittest.TestCase):
         for e in rows:
             self.assertTrue(e["lineup"] and e["prices"] and e["ticket_url"].startswith("https://") and e["start"], e["title"])
 
+    def test_links_for_a_show_first_seen_on_weibo(self):
+        """微博上先看到的香港场次，团体的主页照名册补；在微博有成员资料的，用微博的。"""
+        hub = tw.Hub(self.store)
+        hub._save("hub-who", {"meltys-official": {"n": "Melty S", "u": "https://www.instagram.com/meltys_official/", "g": 1, "m": ["a"]}, "a": {"n": "甲", "u": "https://www.instagram.com/a/", "f": ""}})
+        ev = [{"id": 1, "city": "香港", "lineup": ["Melty S", "乙团", "丙团"]}, {"id": 2, "city": "广州", "lineup": ["Melty S"]}]
+        with mock.patch.object(tw.hk, "Desk", lambda s: self.desk):
+            hub.adopt(ev, {"乙团": "8", "丙团": "9"}, {"8": {"m": [["1", "丁", "", "", 0]]}})
+        self.assertEqual((ev[0]["who"], "who" in ev[1]), ({"Melty S": "https://www.instagram.com/meltys_official/", "乙团": "8", "丙团": "9"}, False))
+        self.assertEqual([m[1] for m in hub.cast(ev)["https://www.instagram.com/meltys_official/"]["m"]], ["甲"])
+
 
 if __name__ == "__main__":
     unittest.main()

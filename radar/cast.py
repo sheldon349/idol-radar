@@ -724,7 +724,7 @@ class Cast:
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
         sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-on:{norm_name(a)}", 24 * 4)]
         song.sort(key=lambda u: not self.solo[u]["near"])
-        return [*(("seat", u) for u in list(dict.fromkeys([*vague, *seat]))[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:1]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:8]), *(("hue", u) for u in lone[:1])]
+        return [*(("seat", u) for u in list(dict.fromkeys([*vague, *seat]))[:3]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
 
     def _faceless(self, home: str) -> bool:
         """还没认出成员的团，先用官号自己的头像。"""

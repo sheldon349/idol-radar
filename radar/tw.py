@@ -92,7 +92,7 @@ class Hub:
     """资料站的一份副本，放在 store 的 meta 里：hub 是整理好的场次，hub-id 是编号，hub-who 是各团和成员的主页、头像。"""
 
     def __init__(self, store: Store, folder: Path | None = None, book: Path = Path(__file__).with_name("hub.json")):
-        self.store, self.dir = store, folder
+        self.store, self.dir, self.more = store, folder, set()
         b = json.loads(book.read_text("utf-8"))
         self.hosts, self.groups, self.no = set(b["hosts"]), set(b["groups"]), set(b["no"])
 
@@ -138,7 +138,9 @@ class Hub:
             n = sum(old.get(e["slug"]) != e for e in out)
         else:
             out, n = had["events"], 0
-        self.meet(out + self.near(), stop)
+        desk = hk.Desk(self.store)
+        also = {s: s for e in self.store.events(now().date().isoformat()) if e.get("city") in ("香港", "澳门") for x in e["lineup"] if (s := desk.team(x)[1])}  # 微博上先看到的香港场次
+        self.meet([*out, *self.near(), {"slugs": also}], stop)
         return n
 
     def near(self) -> list[dict]:
@@ -262,12 +264,25 @@ class Hub:
                 out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}})
         return out
 
+    def adopt(self, events: list[dict], homes: dict[str, str], known: dict) -> None:
+        """微博上先看到的香港场次：在微博没有成员资料的团，照整理好的名册补上主页。"""
+        who, desk = self._load("hub-who"), hk.Desk(self.store)
+        for e in events:
+            if "who" in e or e.get("city") not in ("香港", "澳门"):
+                continue
+            e["who"] = {}
+            for n in dict.fromkeys([*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]):
+                _, slug, ig = desk.team(n)
+                if u := homes.get(n) if known.get(homes.get(n), {}).get("m") else who.get(slug, {}).get("u") or ig and f"https://www.instagram.com/{ig}/" or homes.get(n):
+                    e["who"][n] = u
+                    self.more |= {slug} - {""}
+
     def cast(self, events: list[dict]) -> dict:
         """各团成员，和微博那边一样的格式：[主页, 名字, 罗马字, 颜色, 头像, 队]。"""
         who, out = self._load("hub-who"), {}
         mine = {u for e in events for u in (e.get("who") or {}).values()}
-        for e in self.all():
-            for s in e["slugs"].values():
+        for slugs in [*(e["slugs"].values() for e in self.all()), self.more]:
+            for s in slugs:
                 if (u := who.get(s, {}).get("u")) in mine and (crew := self.crew(s, who)):
                     out[u] = {"m": [[who[m]["u"] or u, who[m]["n"], "", "", p if (p := face(who[m])) and self.dir and (self.dir / f"a_{p}.jpg").exists() else "", ""] for m in crew]}
         return out

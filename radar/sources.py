@@ -242,6 +242,7 @@ class Weibo:
         return {"id": f"wb:{b.get('id') or bid}:{edits}", "bid": bid, "uid": uid, "author": user.get("screen_name") or "",
                 "at": at, "made": made, "text": html_to_text(raw), "links": extract_links(raw), "raw": raw,
                 "bio": f"{user.get('verified_reason') or ''} {user.get('description') or ''}".strip(),
+                "hall": re.findall(r'containerid(?:=|%3D)100808[^>]*>(?:<span class=[\'"]?url-icon.*?</span>)?\s*<span class="surl-text">([^<]{2,30})</span>', raw),  # 发在哪个超话
                 "mentions": re.findall(r">@([^<\s]{2,30})</a>", raw), "long": bool(b.get("isLongText")),
                 "pics": [str(p.get("pid") or "") for p in b.get("pics") or [] if isinstance(p, dict)] or [str(p) for p in b.get("pic_ids") or []] or Weibo._still(b.get("page_info") or {}),
                 "public": not (b.get("visible") or {}).get("type"), "talk": int(b.get("comments_count") or 0),

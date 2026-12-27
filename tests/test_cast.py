@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage
+from radar.cast import called, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -183,6 +183,12 @@ class Attendance(unittest.TestCase):
         self.assertEqual(who("由于可可持续高烧仍未康复，明日的演出与特典会也将缺席")["2026-12-26"], {"h": ["莫莫", "琉璃", "云羽"], "x": ["可可"]})
         self.assertEqual((who("12.26\n可可缺席演出后的特典会"), who("可可因身体不适，今天的特典会将缺席")), ({}, {}))
 
+    def test_a_role_with_a_little_picture_inside(self):
+        """「浅粉色🐾熊熊担当」「应援担当花色:粉色」。"""
+        me = {"u": "1", "n": "熊喵啾啾", "r": "", "a": "熊喵啾啾_甲团Alpha"}
+        for t, want in (("所属@某某Official\n@甲团Alpha 浅粉色🐾熊熊担当", "粉"), ("应援担当花色:粉色🐾", "粉"), ("今天的粉色✨裙子担当", ""), ("我是蓝色,喜欢粉色🐾熊熊", "")):
+            self.assertEqual(self_shade({"text": t}, me, []), want, t)
+
     def test_the_last_heart_tells_her_colour(self):
         crew = [*CREW[:3], her(4, "可可")]
         got = who("12.27\n出席成员:❤️💙🩷💜", crew)["2026-12-27"]
@@ -256,8 +262,10 @@ class Keeping(unittest.TestCase):
 
     def test_the_stage_name_behind_an_odd_account(self):
         p = lambda t, uid="21": {"uid": uid, "text": t}
-        for u, posts, want in ((user(21, "忧忧休眠中zzZ", "Lumina偶像团体成员唯一Yuii"), [], ("唯一", "Yuii")), (user(21, "天使用户6502", "", "水優yua💧这场雨"), [], ("水優", "yua")),
-                               (user(21, "九鳥九"), [p("🐦鳩九(Hatoku)\n🐦176.5cm")], ("鳩九", "Hatoku")), (user(21, "死人切片"), [p("可以叫我银溪或口魔力\nb站:银溪_Yix")], ("银溪", "Yix")),
+        for u, posts, want in ((user(21, "忧忧休眠中zzZ", "Lumina偶像团体成员唯一Yuii"), [], ("唯一", "Yuii")), (user(21, "天使用户6502", "", "水優yua💧这场雨"), [], ("", "")),
+                               (user(21, "忧郁的俊狐"), [{**p("快乐"), "hall": ["暮雨Kureame"]}, {**p("某某的号", "22"), "hall": ["别人Other"]}, {**p("甲团"), "hall": ["甲团Alpha"]}], ("暮雨", "Kureame")),
+                               (user(21, "糖糖Tokiho"), [{**p("一"), "hall": ["糖糖Tokiho"]}, {**p("二"), "hall": ["别人Other"]}, p("糖糖的个人行程")], ("", "")), (user(21, "糖糖Tokiho"), [p("糖糖的个人行程")], ("", "")),
+                               (user(21, "九鳥九"), [p("🐦鳩九(Hatoku)\n🐦176.5cm")], ("鳩九", "Hatoku")), (user(21, "死人切片"), [p("可以叫我银溪或口魔力\nb站:银溪_Yix")], ("", "")),
                                (user(21, "路人"), [p("暮雨kureame个人行程", "22"), p("今天粤發Live"), p("圣诞Merry"), p("圣诞Merry")], ("", "")), (user(21, "某某"), [p("甲团Alpha的个人行程")], ("", ""))):
             self.assertEqual(stage(u, posts, lambda s: "Alpha" in s), want, u["name"])
 
@@ -276,6 +284,14 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.do(wb, "face", "8|+Nero"), 1)
         got = self.cast.tell({"乙团Beta": "8"})["8"]
         self.assertEqual(([m[1] for m in got["m"]], got["g"], got["s"][self.day]["h"], [x[1] for x in got["s"][self.day]["p"]]), (["Nero"], 1, [0], ["Zephyr"]))
+
+    def test_names_checked_by_hand(self):
+        """账号名看不出是谁的，核对过的艺名优先；成员的名字不拆碎。"""
+        self.cast.aka = {"51": ["优梨", "Yuri"]}
+        self.cast._save("her:天使用户6502", {"s": 1, "u": "51", "a": "天使用户6502", "n": "水優", "r": "yua", "c": "", "p": "p51"})
+        self.assertEqual([self.cast.face("天使用户6502")[k] for k in "unr"], ["51", "优梨", "Yuri"])
+        self.assertFalse(self.cast._raw("天使用户6502"))
+        self.assertEqual([called(x) for x in ("噗I噗", "YN桑", "熊喵啾啾", "又又Coyuyu", "小圆moka")], [("噗I噗", ""), ("YN桑", ""), ("熊喵啾啾", ""), ("又又", "Coyuyu"), ("小圆", "moka")])
 
     def test_two_teams_with_one_short_name(self):
         """两个团的成员账号都写「一骑-某某」：看简介里写的是哪一个。"""
@@ -467,6 +483,8 @@ class Keeping(unittest.TestCase):
         for k, day in book.pop("bye").items():
             self.assertRegex(f"{k} {day}", r"^\d+\|\d+ 20\d\d-\d\d-\d\d$")
             self.assertIn(k.split("|")[0], book)
+        for u, x in book.pop("aka").items():
+            self.assertTrue(u.isdigit() and len(x) == 2 and x[0], x)
         for h, crew in book.items():
             self.assertTrue(h.isdigit() and len(crew) > 1)
             for m in crew:

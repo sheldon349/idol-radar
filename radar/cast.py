@@ -75,6 +75,8 @@ def briefs(names: list[str]) -> list[str]:
 def called(s: str) -> tuple[str, str]:
     """「又又Coyuyu」→ (又又, Coyuyu)；只有一种写法的，后一个是空的。"""
     s = re.sub(r"[^\w\s'.·・ー〜~&]", "", unicodedata.normalize("NFKC", s)).strip(" _-.·")
+    if re.fullmatch(r"[\u3040-\u30ff\u4e00-\u9fff]+[A-Za-z][\u3040-\u30ff\u4e00-\u9fff]+|[A-Za-z]+[桑酱醬君]", s):  # 「噗I噗」「YN桑」拆开就不是她了
+        return s, ""
     cn = "".join(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]+", s))
     en = " ".join(re.findall(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\d'.]*", s))
     return (cn, en) if cn and en else (cn or en or s, "")
@@ -373,9 +375,9 @@ _NAMED_TAG = re.compile(rf"({_HEART})\s*([\w·]{{1,12}})\s*:?\s*@([\w·\-]+)")
 _TAG = re.compile(rf"({_HEART})(?:\s*[(（]?[\u4e00-\u9fff]{{1,2}}色?[)）]?)?[^\w@\n]{{0,6}}(?:(?:研修生|微博|weibo)\s*[:：]?\s*)?@([\w·\-]+)", re.I)
 
 
-_LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|推し|メンバー)\s*(?:代表|应援)?(?:色|颜色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
-_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕銀紅綠黃藍]|薄荷)色?系?担(?:当|成员|研修|(?=\W|$))")
-_NOT_ME = re.compile(r"想[当做成]|一[天日]|不是|曾|[前原]|毕业|喜欢|推|如果|假如|变成|临时|代班|哪|什么|双|恭喜|生日快乐|应该|适合")
+_LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|推し|メンバー)\s*(?:代表|应援|担当)?(?:色|颜色|花色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
+_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕銀紅綠黃藍]|薄荷)(?:色?系?|色[^\w\s]{{1,3}}[\u4e00-\u9fff]{{1,4}})担(?:当|成员|研修|(?=\W|$))")
+_NOT_ME = re.compile(r"想[当做成]|一[天日]|今[天日]的|不是|曾|[前原]|毕业|喜欢|推|如果|假如|变成|临时|代班|哪|什么|双|恭喜|生日快乐|应该|适合")
 
 
 def self_shade(p: dict, me: dict, crew: list[dict]) -> str:
@@ -558,26 +560,31 @@ def once(posts: list[dict], uid: str, mine: set[str]) -> str:
 
 
 _TWO = r"[\u3040-\u30ff\u4e00-\u9fff]{1,4}\s*[A-Za-z][a-z]{1,11}"  # 「暮雨kureame」「鳩九(Hatoku)」
-_STAGE = (re.compile(rf"({_TWO}|[\w·]{{2,8}})的?(?:个人|本周|近期)行程", re.I), re.compile(rf"^\W*({_TWO})\W*$", re.I | re.M), re.compile(rf"(?:姓名|艺名|名字|name)\s*:\s*\W?({_TWO}|[\w·]{{2,8}})\W*$", re.I | re.M),
-          re.compile(r"(?:可以|请)?叫我([\u3040-\u30ff\u4e00-\u9fff]{2,4})(?=$|[^\w]|或|就|吧|哦|呀)", re.M))
+_STAGE = (re.compile(rf"({_TWO}|[\w·]{{2,8}})的?(?:个人|本周|近期)行程", re.I), re.compile(rf"^\W*({_TWO})\W*$", re.I | re.M), re.compile(rf"(?:姓名|艺名|名字|name)\s*:\s*\W?({_TWO}|[\w·]{{2,8}})\W*$", re.I | re.M))
 
 
 _NOT_HER = re.compile(r"周[一二三四五六日天]|星期|今[天日晚]|明[天日]|本周|\d月|^(?:所属|来自|隶属|成员|前|现|喜欢|合作|商务|禁止|关闭|关注|感谢|每天|颜值|圣诞|元旦|新年|生日|我|你|这|那)|(?:live|livehouse|fes|vol|idol|idols|day|sp|bgm|ootd|vlog|cos|dm|merry|happy|project|studio)$", re.I)
 
 
 def stage(u: dict, posts: list[dict], taken=lambda name: False) -> tuple[str, str]:
-    """账号起了怪名字的，她的艺名叫什么：「忧郁的俊狐」自己写着「暮雨kureame个人行程」，认证写着「Lumina偶像团体成员唯一Yuii」。"""
+    """账号起了怪名字的，她的艺名叫什么：认证写着「Lumina偶像团体成员唯一Yuii」，「忧郁的俊狐」发在「暮雨Kureame」超话。简介和「叫我某某」可能是换过的、随口的名字，不算。"""
     flat = lambda s: re.sub(r"(?<=[\u3040-\u30ff\u4e00-\u9fff])\s*\(\s*([A-Za-z]+)\s*\)", r"\1", unicodedata.normalize("NFKC", s or "")).replace("\ufe0f", "")
     good = lambda s: s and not taken(s) and not _NOT_HER.search(s) and _key(s) != _key(u["name"])
     pair = {_key(a + b) for p in posts for a, b in re.findall(r"([\u3040-\u30ff\u4e00-\u9fff]{1,4})\s*[((]\s*([A-Za-z]+)\s*[))]", p["text"])}
     if (m := re.search(r"成员\s*[:·]?\s*([\w·'.]{2,16})$", flat(u.get("why")).strip())) and good(m[1]):
         return called(m[1])
-    if (m := re.match(rf"\W*({_TWO})(?=\W|$)", flat(u.get("bio")))) and good(m[1]):
-        return called(m[1])
-    mine = [flat(p["text"]) for p in posts if str(p["uid"]) == u["uid"] and not p.get("via")]
+    own = [p for p in posts if str(p["uid"]) == u["uid"] and not p.get("via")]
+    halls = [flat(x).strip() for p in own for x in p.get("hall") or ()]
+    if any(_key(x) == _key(u["name"]) for x in halls):  # 账号名就是艺名
+        return "", ""
+    if hall := Counter(x for x in halls if re.fullmatch(_TWO, x, re.I) and good(x) and _key(x) != _key(team_of(u.get("why")))):
+        return called(hall.most_common(1)[0][0])
+    if all(called(u["name"])):  # 「糖糖Tokiho」这样的已经像个艺名，只听认证和超话的
+        return "", ""
+    mine = [flat(p["text"]) for p in own]
     for i, rule in enumerate(_STAGE):
         hits = Counter(_key(x) for t in mine for x in dict.fromkeys(m[1] for m in rule.finditer(t)) if good(x))
-        if hits and (i != 1 or hits.most_common(1)[0][1] > 1 or hits.most_common(1)[0][0] in pair):  # 单独一行的，写过两次才算
+        if hits and (i != 1 or hits.most_common(1)[0][0] in pair):  # 单独一行的，「鳩九(Hatoku)」这样写才算
             best = hits.most_common(1)[0][0]
             said = next(x for t in mine for m in rule.finditer(t) if _key(x := m[1]) == best)
             full = next((x for t in mine for x in re.findall(_TWO.replace(r"\s*", r"[\s_]*"), t, re.I) if _key(x).startswith(best)), said)  # 「叫我银溪」，别处写「银溪_Yix」
@@ -601,6 +608,7 @@ class Cast:
     def __init__(self, store, homes, book: Path = Path(__file__).with_name("cast.json")):
         self.store, self.homes = store, homes
         self.book = json.loads(book.read_text("utf-8")) if book.exists() else {}
+        self.aka = self.book.pop("aka", {})  # 账号名看不出是谁、核对过艺名的：uid → [名字, 罗马字]
         self.at: dict[str, tuple[str, str]] | None = None  # 账号 → (团, uid)
         self.soon: dict[str, dict] = {}
         self.tags: dict[str, list[str]] = {}
@@ -747,7 +755,7 @@ class Cast:
     def _raw(self, name: str) -> bool:
         """以前照账号名存下来的嘉宾，艺名还没找过。"""
         x = self._load(f"her:{norm_name(name)}") or self._load(f"face:{norm_name(name)}")
-        return bool(x) and "s" not in x and x.get("n") == x["a"].strip("_-") and not all(called(x["a"]))
+        return bool(x) and x.get("s") != 2 and x["u"] not in self.aka and not re.search(r"[_\-]", x["a"].strip("_-"))
 
     def _unknown(self, home: str) -> list[str]:
         """名单里写了、还不知道账号的人。"""
@@ -1037,6 +1045,10 @@ class Cast:
         return 1
 
     def face(self, name: str, home: str = "") -> dict | None:
+        x = self._known(name, home)
+        return {**x, "n": self.aka[x["u"]][0], "r": self.aka[x["u"]][1]} if x and x["u"] in self.aka else x
+
+    def _known(self, name: str, home: str) -> dict | None:
         """名单里的名字、@ 的账号是谁：先看认识的成员，再看以前查过的。写了 home 的是这个团自己的人。"""
         if home and (x := self._load(f"her:{home}|{norm_name(name)}")):
             return x
@@ -1171,12 +1183,12 @@ class Cast:
             return 0
         her, team = split(unicodedata.normalize("NFKC", u["name"]), sides(*names))
         n, r = (u["n"], u["r"]) if "n" in u else called(re.split(r"[_\-]", her)[0]) if team or re.search(r"[_\-]", u["name"].strip("_-")) else (u["name"].strip("_-"), "")
-        odd = "n" not in u and not team and not re.search(r"[_\-]", u["name"].strip("_-")) and not all(called(u["name"]))
+        odd = "n" not in u and not team and not re.search(r"[_\-]", u["name"].strip("_-"))
         if odd:
             rest()
             a, b = stage(u, self._posts(wb, u), lambda s: bool(self.homes.of(s)))
             n, r = (a, b) if a else (n, r)
-        self._save(f"her:{key}", {"s": 1, "u": u["uid"], "a": u["name"], "n": n, "r": r, "c": colour(f"{u['bio']} {u['why']}"), "p": u.get("face") or "", "t": team_of(u["why"]), **({"no": 1} if _BAN.search(u["bio"]) else {})})
+        self._save(f"her:{key}", {"s": 2, "u": u["uid"], "a": u["name"], "n": n, "r": r, "c": colour(f"{u['bio']} {u['why']}"), "p": u.get("face") or "", "t": team_of(u["why"]), **({"no": 1} if _BAN.search(u["bio"]) else {})})
         crew = self.crew(home)
         if own and u["uid"] not in {m["u"] for m in crew} and team:  # 名单里有她，账号也写着这个团：补进成员
             self.keep(home, [*crew, {"u": u["uid"], "a": u["name"], "n": n, "r": r, "c": colour(f"{u['bio']} {u['why']}"), "p": u.get("face") or "", **({"no": 1} if _BAN.search(u["bio"]) else {})}])

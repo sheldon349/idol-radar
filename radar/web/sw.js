@@ -22,3 +22,7 @@ addEventListener('fetch',e=>{const q=e.request,u=new URL(q.url);if(q.method!=='G
   if(/\.(json|ics)$/.test(u.pathname))return;
   const k=q.mode==='navigate'?'./':q,v=k==='./'&&u.searchParams.get('v'),net=own(q).then(async r=>{if(r.ok)try{await (await caches.open('v1')).put(k,r.clone())}catch{}return r});e.waitUntil(net.catch(()=>0));
   e.respondWith(Promise.race([net,wait(4000).then(()=>{throw 0})]).catch(()=>caches.match(k).then(async r=>{if(r)slow=Date.now();if(v&&!(r&&(await r.clone().text()).includes(`data-ver="${v}"`)))r=await shell(v).catch(()=>r);return r||fetch(q)})))});
+// 收到推送：显示出来；点开直接到那一场
+addEventListener('push',e=>{let d={};try{d=e.data.json()}catch{}e.waitUntil(registration.showNotification(d.t||'地偶雷达',{body:d.b||'',icon:'icon-192.png',tag:d.g||'radar',renotify:true,data:d.h||''}))});
+addEventListener('notificationclick',e=>{e.notification.close();const h=/^new=/.test(e.notification.data)?e.notification.data+'&n':e.notification.data||'';
+  e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{const c=l.find(c=>c.visibilityState==='visible')||l[0];if(!c)return clients.openWindow('./'+(h&&'#'+h));if(h)c.postMessage({go:h});return c.focus()}))});

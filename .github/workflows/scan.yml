@@ -22,6 +22,7 @@ jobs:
       pages: read
     outputs:
       publish: ${{ steps.scan.outputs.publish }}
+      bells: ${{ steps.scan.outputs.bells }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -119,3 +120,26 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+  notify:
+    needs: [scan, publish]
+    if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.bells == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - id: key
+        env:
+          TOKEN: ${{ secrets.EDGEONE_TOKEN }}
+        run: if [ -n "$TOKEN" ]; then echo "on=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.key.outputs.on
+        uses: actions/checkout@v7
+      - name: 发送网页推送
+        if: steps.key.outputs.on
+        env:
+          TOKEN: ${{ secrets.EDGEONE_TOKEN }}
+        run: |
+          git fetch -q --depth 1 origin state
+          git show FETCH_HEAD:state.json > "$RUNNER_TEMP/state.json"
+          npm ci --prefix edge --no-audit --no-fund --loglevel=error
+          node edge/ring.js send "$RUNNER_TEMP/state.json"

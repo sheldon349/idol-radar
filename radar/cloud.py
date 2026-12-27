@@ -33,7 +33,7 @@ from .tw import Hub
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
 log = logging.getLogger("radar")
-KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn", "rang")  # 每次都是新机器，这些要接着用
+KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn", "rang", "wave", "rung")  # 每次都是新机器，这些要接着用
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
@@ -111,6 +111,8 @@ class CloudEngine(Engine):
         self.sent: list[dict] = []  # 发出去、还没见到回执的
         self.hush = False  # Secrets 里另写了城市或团体：推了哪一场不放到网页上
         self.rang: dict = {}  # 最近推的那一条：什么时候、说的什么、手机收到没有。网页的设置里看得到
+        self.wave: list[dict] = []  # 网页推送：等着说的，不分城市
+        self.rung: list[dict] = []  # 整理好、最近半小时的，由另一个任务发给订阅了这个城市的设备
         self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
         self.found = False
         self.about, self.sent_lock, self.hits_lock, self.settling = threading.local(), threading.Lock(), threading.Lock(), threading.Lock()
@@ -187,6 +189,8 @@ class CloudEngine(Engine):
     def _add(self, q: dict) -> None:
         with self.queue_lock:
             self.queue.append(q)
+            if "id" in q:
+                self.wave.append({**q, "at": time.time()})
 
     def _moved(self, old: int, new: int | None, told: bool, was: bool = False) -> None:
         """场次合并或删掉了，等着推的跟着改。两场里有一场已经说过，就不再当新场次说一遍。"""
@@ -198,6 +202,52 @@ class CloudEngine(Engine):
             for q in [*self.queue, *(q for m in self.sent for q in m["q"]), *(q for x in self.flying.values() for q in x if new)]:
                 if q.get("id") == old:
                     q["id"] = new
+            self.wave = [{**q, "id": new if q["id"] == old else q["id"]} for q in self.wave if q["id"] != old or new and not (told and q["state"] == "new")]
+
+    # ------------------------------------------------------------ 网页推送
+
+    def bells(self, far: list[dict] = ()) -> bool:
+        """这次要说的整理成一条条通知：哪个城市、说什么、点开哪一场。还不知道城市的留一天。返回半小时内有没有要发的。far：港澳台另外收来的场次。"""
+        events, t, wait, say = {e["id"]: e for e in [*self.store.events(), *far]}, time.time(), [], {}
+        had = self.store.meta("bell-far")  # 第一次收来的都算说过
+        for e in far:
+            if self.store.is_new(f"bell:{e['id']}") and had and e.get("status") != "cancelled" and e["date"] >= now().date().isoformat():
+                self.wave.append({"id": e["id"], "state": "new", "changes": [], "kind": "主催", "url": next((s["url"] for s in e["sources"]), ""), "at": t})
+        if far and not had:
+            self.store.meta("bell-far", "1")
+        for e in events.values():
+            left = (dt.datetime.fromisoformat(e["sale_at"]) - now()).total_seconds() if e.get("sale_at") and e.get("status") != "cancelled" else 0
+            if 0 < left <= 1800 and self.store.is_new(f"bell:{e['id']}:{e['sale_at']}"):
+                self.wave.append({"id": e["id"], "state": "sale", "changes": [], "kind": "", "url": "", "at": t})
+        for q in self.wave:
+            if not (e := events.get(q["id"])):
+                continue
+            if not (at := [e["city"]] if e.get("city") else self.towns(e)):
+                wait += [q] if t - q["at"] < 86400 else []
+                continue
+            if q["state"] == "new" and t - q["at"] > 3600 and self._stale(e):  # 等到知道城市，已经不新了
+                continue
+            q["changes"] = [c for c in q["changes"] if c != "秀动上架" or e.get("rang") != sources.showstart_id(e)]
+            if q["state"] == "updated" and not q["changes"]:
+                continue
+            one = say.setdefault((q["id"], q["state"] == "sale"), {**q, "changes": [], "c": at})  # 同一场只说一条
+            one["state"] = "new" if q["state"] == "new" else one["state"]
+            one["changes"] += [c for c in q["changes"] if c not in one["changes"]]
+        self.wave, self.rung = wait, [r for r in self.rung if t * 1000 - r["n"] < 18e5]
+        for q in sorted(say.values(), key=lambda q: events[q["id"]]["date"]):
+            e, sid = events[q["id"]], sources.showstart_id(events[q["id"]])
+            if q["state"] == "sale":
+                left = (dt.datetime.fromisoformat(e["sale_at"]) - now()).total_seconds()
+                title, body = f"{max(1, round(left / 60))} 分钟后开票｜{e['title']}", "\n".join(x for x in (" ".join((q["c"][0], e["sale_at"][11:16], "开票")), e.get("ticket_hint") or "点按查看购票方式") if x)
+            else:
+                gone = q["state"] == "new" and e.get("status") == "cancelled"
+                title, body, *_ = self.message("updated" if gone else q["state"], ["状态：取消"] if gone else q["changes"], e, q)
+                body = re.sub(r"\n?秀动编号 .*", "", body)
+                if sid:
+                    self.store.patch(e["id"], rang=sid)
+            n = max(int(t * 1000), self.rung[-1]["n"] + 1 if self.rung else 0)
+            self.rung.append({"n": n, "id": e["id"], "c": q["c"], "t": title, "b": body, **({"s": 1} if q["state"] == "sale" else {})})
+        return bool(self.rung)
 
     # ------------------------------------------------------------ 回执
 
@@ -638,12 +688,12 @@ class Places:
         return None
 
 
-def shell(out: Path, repo: str, own: bool = False, say: bool = False) -> str:
+def shell(out: Path, repo: str, own: bool = False, say: bool = False, push: str = "") -> str:
     """网页本身，不含数据。own：放在自己的域名上给大家用的那一份；say：能在网页里直接提交反馈。"""
     out.mkdir(parents=True, exist_ok=True)
     for f in ("icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "icon-mask.png", "kuaile.woff2", "kuaile-OFL.txt", "manifest.webmanifest"):
         shutil.copy(WEB / f, out / f)
-    extra = (" data-own" if own else "") + (" data-say" if own and say else "")
+    extra = (" data-own" if own else "") + (" data-say" if own and say else "") + (f' data-push="{push}"' if own and re.fullmatch(r"[\w-]{80,}", push) else "")
     (out / "sw.js").write_text((WEB / "sw.js").read_text("utf-8").replace("%REPO%", repo).replace("%OWN%", extra), "utf-8")
     page = (WEB / "index.html").read_text("utf-8")
     ver = hashlib.sha256(page.encode()).hexdigest()[:10]  # 桌面图标打开的旧网页靠它知道有新版
@@ -667,7 +717,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         return None if not at else next((c for c in at if c in cities), at[0])
     rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
     where = Places(engine.store)
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
@@ -783,12 +833,13 @@ def main() -> None:
     ap.add_argument("--test", action="store_true")  # 只发一条测试推送
     ap.add_argument("--shell", default="")  # 只生成网页本身，放到自己的域名上
     ap.add_argument("--say", action="store_true")
+    ap.add_argument("--push", default="")  # 网页推送的公钥
     ap.add_argument("--minutes", type=float, default=3.2)  # 连同准备和发布，要在下一次触发（5 分钟）之前跑完
     a = ap.parse_args()
     if a.test:
         return ring()
     if a.shell:
-        return print(shell(Path(a.shell), os.environ.get("GITHUB_REPOSITORY", ""), True, a.say))
+        return print(shell(Path(a.shell), os.environ.get("GITHUB_REPOSITORY", ""), True, a.say, a.push))
     env, state = os.environ, Path(a.state)
     state.mkdir(parents=True, exist_ok=True)
     path = state / "state.json"
@@ -847,6 +898,7 @@ def main() -> None:
         log.info("扫描完成：%d 场（此前 %d 场），%d 个来源正常，%d 个异常", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         look(engine, shelf, eye)
+        bells = engine.bells(Hub(store).events(store.events()))
         print_ = fingerprint(engine, shelf)
         ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt), shelf, read_groups(groups_txt))
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
@@ -856,7 +908,7 @@ def main() -> None:
             saved.update(print=print_, ver=ver, live=at, published=time.time())
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
-                f.write(f"publish={'true' if go else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
+                f.write(f"publish={'true' if go else 'false'}\nbells={'true' if bells else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
     except Exception:
         log.error("扫描中断\n%s", traceback.format_exc())
         raise SystemExit(1) from None

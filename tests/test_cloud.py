@@ -2,6 +2,8 @@ import datetime as dt
 import json
 import logging
 import os
+import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -253,17 +255,88 @@ class Cloud(unittest.TestCase):
 
     def test_page_for_its_own_domain(self):
         """给大家用的那一份：同一个版本号，只多两个标记；备用线路取回来的网页也补上标记。"""
+        key = "K" * 87
         for own in (False, True):
             with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/idol-radar"}):
-                ver = cloud.shell(self.dir / f"w{own}", "someone/idol-radar", own, own)
+                ver = cloud.shell(self.dir / f"w{own}", "someone/idol-radar", own, own, key)
         mine, theirs = ((self.dir / f"w{own}/index.html").read_text("utf-8") for own in (False, True))
         self.assertIn(f'data-cloud="https://github.com/someone/idol-radar" data-ver="{ver}"', mine)
-        self.assertEqual(theirs.replace(" data-own data-say data-ver=", " data-ver="), mine)
+        self.assertEqual(theirs.replace(f' data-own data-say data-push="{key}" data-ver=', " data-ver="), mine)
         a, b = ((self.dir / f"w{own}/sw.js").read_text("utf-8") for own in (False, True))
         self.assertTrue("repo='someone/idol-radar'" in a and "%" + "REPO%" not in a + b and "%" + "OWN%" not in a + b)
-        self.assertIn("' data-own data-say data-ver='", b)
+        self.assertIn(f"' data-own data-say data-push=\"{key}\" data-ver='", b)
         icons = [i["src"] for i in json.loads((self.dir / "wTrue/manifest.webmanifest").read_text("utf-8"))["icons"]]  # 添加到主屏幕要用的图标都在
         self.assertTrue(len(icons) > 3 and all((self.dir / "wTrue" / i).exists() for i in icons))
+
+    def bell_engine(self):
+        e = cloud.CloudEngine(cloud.build_config(ENV, {}, "", "", ""), Store(":memory:"), {})
+        e.store.meta("told", "1")
+        return e
+
+    def add(self, e, title, **kw):
+        at = now().isoformat()
+        state, changes, ev = e.store.upsert({**BLANK, "title": title, "date": DAY.isoformat(), "start": "18:00", **kw}, {**SRC, "at": at})
+        e.notify_event(state, changes, ev, SRC)
+        return ev["id"]
+
+    def test_bells_for_everyone(self):
+        """网页推送：不管自己只推哪些城市，每个城市的都整理出来；同一场只说一条，没城市的先等着。"""
+        e = self.bell_engine()
+        a = self.add(e, "甲演出", city="广州", venue="某某空间")
+        b = self.add(e, "乙演出", venue="另一处")
+        self.assertTrue(e.bells())
+        self.assertEqual([(r["id"], r["c"]) for r in e.rung], [(a, ["广州"])])
+        self.assertTrue(e.rung[0]["t"].startswith("新场次｜") and "广州 甲演出" in e.rung[0]["t"] and "某某空间" in e.rung[0]["b"])
+        self.assertEqual([q["id"] for q in e.wave], [b])
+        e.store.patch(b, city="上海")
+        ev = next(x for x in e.store.events() if x["id"] == a)
+        e.notify_event("updated", ["开演：18:00 → 18:30"], ev, SRC)
+        e.notify_event("updated", ["状态：取消"], ev, SRC)
+        self.assertTrue(e.bells())
+        self.assertEqual({(r["id"], r["t"].split("｜")[0]) for r in e.rung[1:]}, {(a, "状态"), (b, "新场次")})
+        self.assertIn("18:00 → 18:30", next(r["b"] for r in e.rung[1:] if r["id"] == a))
+        self.assertEqual((len({r["n"] for r in e.rung}), e.wave), (3, []))
+        for r in e.rung:
+            r["n"] -= 31 * 60 * 1000
+        self.assertFalse(e.bells())  # 半小时以前的不再发
+        self.assertEqual(e.rung, [])
+
+    def test_bells_before_sale(self):
+        """开票前半小时提醒一次；存档里也带着，下次接着用。"""
+        e = self.bell_engine()
+        i = self.add(e, "丙演出", city="成都", sale_at=(now() + dt.timedelta(minutes=20)).isoformat(timespec="minutes"))
+        e.wave = []
+        self.assertTrue(e.bells())
+        self.assertEqual([(r["id"], r["c"], r["s"], r["t"].split("｜")[1]) for r in e.rung], [(i, ["成都"], 1, "丙演出")])
+        self.assertRegex(e.rung[0]["t"], r"^(19|20) 分钟后开票")
+        e.bells()
+        self.assertEqual(len(e.rung), 1)
+        self.assertEqual([r["id"] for r in e.dump()["rung"]], [i])
+
+    def test_bells_from_afar(self):
+        """港澳台另外收来的：头一次收到的一批不响，之后新出现的才说。"""
+        e = self.bell_engine()
+        far = [{**BLANK, "id": 900001, "title": "台北的演出", "date": DAY.isoformat(), "city": "台北", "start": "18:00", "status": None, "sources": [{**SRC, "at": ""}]}]
+        self.assertFalse(e.bells(far))
+        more = [*far, {**far[0], "id": 800001, "title": "香港的演出", "city": "香港"}]
+        self.assertTrue(e.bells(more))
+        self.assertEqual([(r["id"], r["c"]) for r in e.rung], [(800001, ["香港"])])
+        self.assertTrue(e.rung[0]["t"].endswith("香港 香港的演出"))
+        e.bells(more)
+        self.assertEqual(len(e.rung), 1)
+
+    def test_a_bell_follows_a_merged_show(self):
+        e = self.bell_engine()
+        i = self.add(e, "丁演出", city="广州")
+        e._moved(i, 99, False)
+        self.assertEqual([q["id"] for q in e.wave], [99])
+        e._moved(99, 7, True)
+        self.assertEqual(e.wave, [])  # 并进去的那场已经说过
+
+    @unittest.skipUnless(shutil.which("node"), "没有 node")
+    def test_sending_bells(self):
+        r = subprocess.run(["node", str(Path(__file__).with_name("ring.mjs"))], capture_output=True, text=True, timeout=60)
+        self.assertEqual((r.returncode, r.stdout.split()[-1:]), (0, ["ok"]), r.stderr[-600:])
 
     def test_test_push(self):
         sent = []

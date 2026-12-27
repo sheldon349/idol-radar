@@ -26,8 +26,15 @@ jobs:
           python-version: "3.12"
       - name: 准备
         if: steps.key.outputs.on
-        run: npm i --prefix "$RUNNER_TEMP/eo" edgeone@1.7.15 --no-audit --no-fund --loglevel=error
+        env:
+          TOKEN: ${{ secrets.EDGEONE_TOKEN }}
+        run: |
+          npm i --prefix "$RUNNER_TEMP/eo" edgeone@1.7.15 --no-audit --no-fund --loglevel=error
+          npm ci --prefix edge --no-audit --no-fund --loglevel=error
+          key=$(node edge/ring.js key 2> "$RUNNER_TEMP/why") || echo "::warning::推送暂未开放：$(head -1 "$RUNNER_TEMP/why")"
+          echo "PUSH=$key" >> "$GITHUB_ENV"
       - name: 上线
+        id: up
         if: steps.key.outputs.on
         env:
           TOKEN: ${{ secrets.EDGEONE_TOKEN }}
@@ -35,7 +42,7 @@ jobs:
           MAIL_TO: ${{ secrets.MAIL_TO }}
         run: |
           mail=; if [ -n "$RESEND_KEY" ] && [ -n "$MAIL_TO" ]; then mail=--say; fi
-          python3 -m radar.cloud --shell edge/site $mail
+          python3 -m radar.cloud --shell edge/site $mail --push "$PUSH"
           cd edge
           export SOURCE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" REPO="$GITHUB_REPOSITORY"
           python3 -c 'import json,os; print("export default "+json.dumps({k: os.environ.get(k, "") for k in ("SOURCE", "REPO", "RESEND_KEY", "MAIL_TO")}))' > settings.js
@@ -45,5 +52,17 @@ jobs:
           sed -E 's/\x1b\[[0-9;]*m//g; s/\?eo_token=[^ "]*//g' "$RUNNER_TEMP/log" | grep -viE "resend|mail" > "$RUNNER_TEMP/said" || true
           tail -40 "$RUNNER_TEMP/said"
           url=$(grep -oE "https://[a-z0-9.-]+\.edgeone\.[a-z]+" "$RUNNER_TEMP/said" | tail -1 || true)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           if [ "$code" = 0 ]; then echo "::notice::已上线 $url"; else echo "::error::$(grep -v '^ *$' "$RUNNER_TEMP/said" | tail -6 | tr '\n' ' ' | cut -c1-600)"; fi
           exit $code
+      - name: 推送自检
+        if: steps.up.outputs.url && env.PUSH
+        continue-on-error: true
+        env:
+          TOKEN: ${{ secrets.EDGEONE_TOKEN }}
+        run: |
+          for i in 1 2 3; do  # 刚上线的那几秒，有的节点还是旧的
+            if node edge/ring.js check "${{ steps.up.outputs.url }}" > "$RUNNER_TEMP/said" 2>&1; then echo "::notice::推送自检通过"; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::推送自检未通过：$(tail -1 "$RUNNER_TEMP/said" | cut -c1-300)"

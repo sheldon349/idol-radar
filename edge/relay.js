@@ -2,6 +2,15 @@ import SET from './settings.js';  // 上线时生成
 // 数据和图片由扫描程序放在 GitHub。这里替访客去取，取到的在附近的节点留一会儿，下一位直接用
 const TYPE = {json: 'application/json; charset=utf-8', ics: 'text/calendar; charset=utf-8', jpg: 'image/jpeg', webp: 'image/webp'};
 export const shelf = () => caches.open('radar').catch(() => null);
+// 同一个地址十分钟内最多几次
+export async function often(what, request, most) {
+  const box = await shelf(), key = `https://radar.cache/${what}/${encodeURIComponent(request.headers.get('eo-connecting-ip') || request.eo?.clientIp || 'x')}`;
+  if (!box) return false;
+  const r = await box.match(key).catch(() => null), n = r?.ok ? +await r.text() || 0 : 0;
+  if (n >= most) return true;
+  await box.put(key, new Response(String(n + 1), {headers: {'cache-control': 's-maxage=600'}})).catch(() => {});
+  return false;
+}
 const wait = ms => ({signal: AbortSignal.timeout?.(ms)});
 
 async function fetchFrom(name, ttl) {

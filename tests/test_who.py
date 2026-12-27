@@ -85,6 +85,19 @@ class Find(unittest.TestCase):
         self.assertEqual((self.homes.seek(wb, k), self.homes.of("Nova")), (0, None))
         self.assertNotIn(k, self.homes.due())  # 半个月后再找
 
+    def test_a_namesake_who_never_plays_is_not_the_home(self):
+        self.store.patch(self.store.events()[0]["id"], lineup=["花丸hanamaru"])
+        wb = mock.Mock()
+        wb.users.return_value, wb.resolve.return_value, wb.profile.return_value = [user(6, "花丸hanamaru", "动漫宅", "184")], None, user(6, "")
+        wb.timeline.return_value = [{"text": "抽奖送签名照"}]
+        k = self.homes.due()[0]
+        self.assertEqual((self.homes.seek(wb, k), self.homes.of("花丸hanamaru")), (0, None))
+        wb.timeline.return_value = [{"text": "明天的特典会见"}]
+        self.homes.known.pop("花丸hanamaru", None)
+        self.assertEqual((self.homes.seek(wb, k), self.homes.of("花丸hanamaru")), (1, "6"))
+        self.homes.known["花丸hanamaru"] = "-6"  # 名单里写明不是她
+        self.assertIsNone(self.homes.of("花丸hanamaru"))
+
     def test_birthday_star_belongs_to_one_show(self):
         eid = self.store.events()[0]["id"]
         self.store.patch(eid, lineup=["甲团", "小夜生日SP"])
@@ -116,7 +129,7 @@ class Find(unittest.TestCase):
 
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("homes.json").read_text("utf-8"))
-        self.assertTrue(len(book) > 300 and all(u.isdigit() and k for k, u in book.items()))
+        self.assertTrue(len(book) > 300 and all(u.lstrip("-").isdigit() and k for k, u in book.items()))
 
 
 if __name__ == "__main__":

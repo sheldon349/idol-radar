@@ -120,7 +120,8 @@ class Homes:
 
     def of(self, name: str) -> str | None:
         for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name)), f"{_bare(name)}公式"))):  # 阵容里有时写的是「某团_Official」「某团公式」
-            if uid := self._note(k).get("uid") or self.known.get(k):
+            uid, sure = self._note(k).get("uid"), self.known.get(k) or ""
+            if uid := (uid if sure != f"-{uid}" else None) or (sure if sure[:1] != "-" else None):  # 名单里写「-编号」：找到的这个不是她
                 return uid
         return self.of(whose(name)) if whose(name) != name else None
 
@@ -164,6 +165,14 @@ class Homes:
         notes, old = {k: self._note(k) for k in [*self.want(), *self.stars]}, (now() - dt.timedelta(days=15)).isoformat()
         return sorted((k for k, x in notes.items() if x.get("at", "") < old), key=lambda k: "as" not in notes[k])
 
+    def _stage(self, wb, uid: str) -> bool:
+        """只是名字一样，认证和简介都没提偶像：看看最近发的是不是演出的事。主页锁着的不算错。"""
+        try:
+            posts = wb.timeline(uid)
+        except Exception:
+            return True
+        return not posts or any(_STAGE.search(p.get("text") or "") for p in posts)
+
     def seek(self, wb, k: str) -> int:
         x, name, one = self._note(k), self.want().get(k), self.stars.get(k)
         uid = wb.resolve(x["as"]) if x.get("as") else None
@@ -174,6 +183,8 @@ class Homes:
             if (not got or got[0] == 2) and (one := wb.resolve(f"{name}_Official")):  # 有的账号搜不到，但名字猜得到
                 got = max(got or (0, None), _best(name, [{**wb.profile(one), "uid": one}, *users]) or (0, None))
             uid = got and got[-1]
+            if uid and got[0] == 2 and not got[1] and not self._stage(wb, uid):
+                uid = None
         if uid:
             self._found(k, uid)
             return 1

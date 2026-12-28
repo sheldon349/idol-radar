@@ -328,7 +328,7 @@ def first_words(p: dict) -> dict | None:
 _ROLL = re.compile(r"成员\s*(?:微博|介绍|名单|一览|账号|阵容)|现(?:役|体制)|メンバー|\bmembers?\b", re.I)
 
 
-_STAFF = re.compile(r"official|offical|公式|官方|剧场|摄影|摄像|抽奖|live\s*house|studio|工作室|事务所|企划", re.I)
+_STAFF = re.compile(r"official|offical|公式|官方|剧场|摄影|摄像|抽奖|live\s*house|studio|工作室|事务所|会社|企划", re.I)
 
 
 def roll(p: dict, crew: list[dict]) -> list[str]:
@@ -348,21 +348,24 @@ _NOT_HERS = re.compile(r"[✈🛫🛩]|飞行|嘉宾|助演|客演|毕业|卒业
 
 
 def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, str]]:
-    """官号置顶的成员表，一行一位：「💛@甲_某团」「红色担当🔮@乙」，或者上一行写「丙|桃色担当」下一行是账号 → [(账号, 颜色, 小图标)]。
+    """官号置顶的成员表，一行一位：「💛@甲_某团」「红色担当🔮@乙」「丙(粉色):@丙_某团」，或者上一行写「丁|桃色担当」下一行是账号 → [(账号, 颜色, 小图标)]。
     颜色有三种以上，或者三位以上的账号里都写着团名（mine），才算一张表，不是随手点名。飞行的、毕业了的不在里面。"""
     lines, best, run, pend, off, blank = unicodedata.normalize("NFKC", text).replace("\ufe0f", "").split("\n"), [], [], "", False, 0
     for line in [*lines, "#", "#"]:
         ats = re.findall(r"@([\w·\-]+)", line)
+        if not ats and re.match(r"\W*(?:诞生日|生日|MBTI|身高)\s*:", line, re.I):
+            continue
+        tint = re.search(r"\(([\u4e00-\u9fff]{1,6}色)\)\s*:?\s*@", line)
         role, hearts = _ROLE.search(line), {_heart(h) for h in re.findall(_HEART, line)}
-        c = hue(role[1]) if role else ""
+        c = hue((role or tint)[1]) if role or tint else ""
         c = hearts.pop() if len(hearts) == 1 and (not c or c in "青银金") else c  # 「青色担当💙」：排名单的时候用的是那颗心
         if len(ats) > 1 and len(two := _TAG.findall(line)) == len(ats):  # 一行好几位，各带一颗心
             run, pend, blank = [*run, *((a, HEARTS[h], "") for h, a in two if not off)], "", 0
             continue
-        if len(ats) == 1 and not (blank and run and not c and not any(s in _key(ats[0]) for s in mine)):  # 空了一行才写的「📷@某某」是工作人员
+        if len(ats) == 1 and not (blank and run and not c and not tint and not any(s in _key(ats[0]) for s in mine)):  # 空了一行才写的「📷@某某」是工作人员
             blank = 0
             sign = next((x for x in line.partition("@")[0] if unicodedata.category(x) == "So" and x not in _HEART and x not in "✨⭐🌟👩📖☁🎤💃"), "")
-            if not off and not _NOT_HERS.search(re.sub(r"@\S+", "", line)) and not _OFFICIAL.search(ats[0]) and not _STAFF.search(ats[0]) and (c or pend or sign or not line.partition("@")[0].strip() or len(line.partition("@")[0].strip()) < 3 and any(s in _key(ats[0]) for s in mine)):
+            if not off and not _NOT_HERS.search(re.sub(r"@\S+", "", line)) and not _OFFICIAL.search(ats[0]) and not _STAFF.search(ats[0]) and (c or pend or sign or tint or not line.partition("@")[0].strip() or len(line.partition("@")[0].strip()) < 3 and any(s in _key(ats[0]) for s in mine)):
                 run.append((ats[0], c or pend, sign))
             pend = ""
             continue
@@ -858,13 +861,14 @@ class Cast:
             store.meta("cast-book", v)
 
     def _merge(self) -> None:
-        """核对过的名单换了新的：以前自己找到的留着，缺的补上，名字照核对过的写。"""
+        """核对过的名单换了新的：以前自己找到的留着，缺的补上，名字和颜色照核对过的写；官号的成员表上读到的颜色不动。"""
         for home, rows in self.book.items():
             if not (raw := self.store.meta(f"crew:{home}")):
                 continue
             had, new = {m["u"]: m for m in json.loads(raw)}, [dict(zip(_ROW, x)) for x in rows]
             off = json.loads(self.store.meta(f"off:{home}") or "[]")  # 官号的成员表上已经没有的
-            self.keep(home, [*({**m, **{k: v for k, v in had.pop(m["u"], {}).items() if v and k not in "nr"}} for m in new if m["u"] not in off or m["u"] in had), *had.values()])
+            told = self.on(home) if "#3" in (self.store.meta(f"top:{home}") or "") else ()
+            self.keep(home, [*({**m, **{k: v for k, v in had.pop(m["u"], {}).items() if v and k not in ("nrc" if m["c"] and m["u"] not in told else "nr")}} for m in new if m["u"] not in off or m["u"] in had), *had.values()])
 
     # ---- 存取
     def _load(self, k: str) -> dict:
@@ -1109,11 +1113,13 @@ class Cast:
         self.store.meta(f"hear-at:{home}", now().isoformat())
         name = re.sub(r"[!！](?!\w)", "", self.soon[home]["names"][0])
         every = self._own(wb, home, [name, "出席成员"], rest)
-        first, mine = every[:1], sides(*self.soon[home]["names"])
-        if (self.store.meta(f"shut:{home}") or "") >= now().isoformat() and "#3" not in (self.store.meta(f"top:{home}") or ""):  # 主页锁着，看不到置顶：搜一次
+        first, mine, when = every[:1], sides(*self.soon[home]["names"]), lambda p: p["said"]["at"] if p.get("said") else p.get("made") or p["at"]
+        if (shut := (self.store.meta(f"shut:{home}") or "") >= now().isoformat()) and "#3" not in (self.store.meta(f"top:{home}") or ""):  # 主页锁着，看不到置顶：搜一次
             rest()
             more = [p for p in wb.search(f"{name} 成员 置顶") if p["uid"] == home and not p.get("said")]
             first = [p for p in [*more, *every] if enrolled(p["text"], mine)][:1] or [p for p in more if p.get("long")][:1] or first
+        elif not shut and len(every) > 2 and not every[1].get("said") and when(every[1]) < when(every[2]):  # 第二条比下一条还旧：也是置顶的
+            first = every[:2]
         self._pinned(wb, home, first, rest, {a for p in every[1:] for a in p.get("mentions") or () if not p.get("said")})
         for p in every:
             self.songs(p)
@@ -1163,18 +1169,20 @@ class Cast:
         return out
 
     def _pinned(self, wb, home: str, first: list[dict], rest, met: set[str] = frozenset()) -> None:
-        """置顶的那条常写着现在的成员。改过才重看一次。"""
+        """置顶的那条常写着现在的成员。改过才重看一次；它不是成员表，才看第二条，那条要有「成员微博」这样的标题。"""
         if not first:
             self.store.meta(f"top:{home}", "-#3")
-        for p in first:
-            mark = f"{p['id']}@{p['at'].isoformat()}#3"
-            if self.store.meta(f"top:{home}") == mark:
+        marks = [f"{p['id']}@{p['at'].isoformat()}#3" for p in first]
+        seen = [m for m in (self.store.meta(f"top:{home}") or "").split() if m in marks]
+        for p, mark in zip(first, marks):
+            if mark in seen or mark != marks[0] and self._load("roll").get(home, {}).get("t") == first[0]["at"].isoformat():
                 continue
             if p["long"]:
                 rest()
                 p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions")}}
-            self.store.meta(f"top:{home}", mark)
-            us = self._enrol(wb, home, p, met, rest) or roll(p, self.crew(home))
+            seen.append(mark)
+            self.store.meta(f"top:{home}", " ".join(seen))
+            us = (mark == marks[0] or _ROLL.search(p["text"])) and self._enrol(wb, home, p, met, rest) or mark == marks[0] and roll(p, self.crew(home))
             if us:
                 self._save("roll", {**self._load("roll"), home: {"t": p["at"].isoformat(), "u": us}})
 
@@ -1223,7 +1231,7 @@ class Cast:
             return []
         if len(us) > 2 and len(gone) <= len(us):
             crew = [m for m in crew if m not in gone]
-            self.store.meta(f"off:{home}", json.dumps([m["u"] for m in gone]))
+            self.store.meta(f"off:{home}", json.dumps(sorted({*json.loads(self.store.meta(f"off:{home}") or "[]"), *(m["u"] for m in gone)} - {*us})))
         self.keep(home, crew)
         return us
 
@@ -1387,15 +1395,15 @@ class Cast:
             elif her != "1":
                 got[u]["n"], got[u]["r"] = called(her)
         self.store.meta(f"odd:{home}", json.dumps(no))
-        seen = {u["uid"] for u in users}
-        crew = []
+        seen, firm = {u["uid"] for u in users}, {x[0] for x in self.book.get(home, ()) if x[4]} | self.on(home)
+        crew, part = [], lambda a: split(unicodedata.normalize("NFKC", a), mine)[0]
         for m in had:
             new = got.pop(m["u"], None)
             if not new and m["u"] in seen:  # 搜到了账号，可是已经不像成员了
                 if (u := next(u for u in users if u["uid"] == m["u"])) and (u["name"] != m["a"] or _GONE.search(f"{u['why']} {u['bio']}")) and not split(unicodedata.normalize("NFKC", u["name"]), mine)[1]:
                     continue
                 new = {**m, "p": u["face"] or m["p"]}
-            crew.append({**m, **{k: v for k, v in (new or {}).items() if v and (k not in "nr" or m["a"] != new["a"])}} if new else m)
+            crew.append({**m, **{k: v for k, v in (new or {}).items() if v and (not m["c"] or m["u"] not in firm if k == "c" else k not in "nr" or part(m["a"]) != part(new["a"]))}} if new else m)  # 核对过的、官号的成员表上的应援色，不听简介的；账号里她的名字没变，照原来的写
         off = json.loads(self.store.meta(f"off:{home}") or "[]") if self.on(home) else []  # 官号的成员表上已经没有的
         self.keep(home, crew := [m for m in [*crew, *got.values()] if m["u"] not in off or m["a"] in met])
         self._vote(home, crew, [v for p in self.read.pop(home, ()) for v in shades(p, crew, home)])  # 翻过的微博里顺便看看应援色

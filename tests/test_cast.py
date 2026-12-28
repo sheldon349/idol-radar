@@ -375,9 +375,11 @@ class Keeping(unittest.TestCase):
         want = [("甲甲_星团", "红", ""), ("乙乙_星团", "蓝", ""), ("丙丙_星团", "粉", "")]
         for text in ("【✪ 星团 ✪】\n某某事务所所属偶像团体,为您带来闪光!\n\n红色担当@甲甲_星团\n青色担当💙@乙乙_星团\n粉色担当@丙丙_星团\n\n特典规则:网页链接\n摄影@某某",
                      "♡成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团 (见习)\n✈️@客人_外团 (飞行成员)\n♡行程", "❤️@甲甲_星团 💙@乙乙_星团 🩷@丙丙_星团",
-                     "甲甲|红色担当\n@甲甲_星团\n\n乙乙|蓝色担当\n@乙乙_星团\n\n丙丙|桃色担当\n@丙丙_星团\n━━━\n暂休成员\n丁丁|紫色担当"):
+                     "甲甲|红色担当\n@甲甲_星团\n\n乙乙|蓝色担当\n@乙乙_星团\n\n丙丙|桃色担当\n@丙丙_星团\n━━━\n暂休成员\n丁丁|紫色担当",
+                     "❤️@甲甲_星团\n诞生日：02.29\n💙@乙乙_星团\n诞生日：05.12\nMBTI：INFP\n🩷@丙丙_星团\n诞生日：07.22", "甲（红色）：@甲甲_星团\n乙（深蓝色）：@乙乙_星团\n丙（粉色）：@丙丙_星团"):
             self.assertEqual(enrolled(text, {"星团"}), want, text)
-        self.assertEqual([a for a, *_ in enrolled("🥕@甲甲_星团\n☁️@乙乙_星团\n🧀@丙丙_星团\n👾@丁丁_星团", {"星团"})], ["甲甲_星团", "乙乙_星团", "丙丙_星团", "丁丁_星团"])
+        self.assertEqual([a for a, *_ in enrolled("🥕@甲甲_星团\n☁️@乙乙_星团\n🧀@丙丙_星团\n👾@丁丁_星团\n❓@星团会社大好专", {"星团"})], ["甲甲_星团", "乙乙_星团", "丙丙_星团", "丁丁_星团"])
+        self.assertEqual(enrolled("甲（红色）：@某星的甲\n乙（烟草色）：@某星的乙\n丙（粉色）：@某星的丙\n丁（银色）：@某星的丁"), [("某星的甲", "红", ""), ("某星的乙", "", ""), ("某星的丙", "粉", ""), ("某星的丁", "银", "")])
         self.assertEqual(enrolled("🐱@甲甲_星团\n🦦@乙乙_星团\n🖤@丙丙_星团", {"星团"}), [("甲甲_星团", "", "🐱"), ("乙乙_星团", "", "🦦"), ("丙丙_星团", "黑", "")])
         for text in ("🐱@甲甲\n🦦@乙乙\n🐰@丙丙", "毕业成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团", "出席成员:\n🐱@甲甲_星团\n🦦@乙乙_星团\n🐰@丙丙_星团"):
             self.assertEqual(enrolled(text, {"星团"}), [], text)
@@ -594,6 +596,39 @@ class Keeping(unittest.TestCase):
         self.assertNotIn(("bye", "7"), self.cast.due())
         self.assertIsNone(self.cast.who("莫莫Momo_甲团Alpha"))
 
+    def test_the_table_comes_second(self):
+        """置顶了两条，成员表是第二条：第一条不是成员表才看它，而且比下一条旧、全文里有「成员微博」这样的标题。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [], "near": True, "at": self.day}}
+        ago = lambda d: now() - dt.timedelta(days=d)
+        table = self.post("【成员微博】\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha", id="t", made=ago(30), at=ago(9))
+        song, day = self.post("新歌", id="s", made=ago(40), at=ago(40)), self.post("谢谢大家", id="d", made=ago(1), at=ago(1))
+        wb = mock.Mock()
+        read = lambda *posts: (self.store.meta("top:7", ""), self.store.meta("off:7", "[]"), self.store.meta("roll", "{}"), self.cast.keep("7", CREW), setattr(wb.timeline, "return_value", list(posts)), self.cast._seat(wb, "7", lambda: None), len(self.cast.crew("7")))[-1]
+        self.assertEqual(read(song, table, day), 3)
+        self.assertEqual(self.store.meta("top:7").count("#3"), 2)
+        with mock.patch.object(self.cast, "_enrol") as again:
+            self.cast._seat(wb, "7", lambda: None)
+        again.assert_not_called()
+        old = {**day, "made": ago(60), "at": ago(60)}
+        self.assertEqual(read(song, table, {**old, "said": {"author": old["author"], "at": ago(1), "text": "", "url": ""}}), 3)
+        wb.full_text = lambda p: {"text": table["text"]}
+        self.assertEqual(read(song, {**table, "text": "【演出预定】 ...全文", "long": True}, day), 3)
+        self.assertEqual(read(song, {**table, "made": ago(0), "at": ago(0)}, day), 4)
+        self.assertEqual(read(song, {**table, "text": table["text"].replace("成员微博", "本周演出")}, day), 4)
+        self.store.meta("shut:7", (now() + dt.timedelta(days=1)).isoformat())
+        with mock.patch.object(self.cast, "_pinned") as pinned, mock.patch.object(self.cast, "_own", return_value=[song, table, day]):
+            self.store.meta("top:7", "x#3")
+            self.cast._seat(wb, "7", lambda: None)
+        self.assertEqual(pinned.call_args[0][2], [song])
+        self.store.meta("shut:7", "")
+        self.assertEqual(read({**table, "id": "u", "text": table["text"] + "\n💛@可可Koko_甲团Alpha"}, table, day), 4)
+        self.cast._seat(wb, "7", lambda: None)
+        self.assertEqual(len(self.cast.crew("7")), 4)
+        wb.full_text = lambda p: {"text": "成员微博\n🩷@莫莫Momo_甲团Alpha\n🩷@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha"}
+        with mock.patch.object(self.cast, "_enrol", return_value=[]):
+            read({**song, "long": True}, day, day)
+        self.assertEqual(self.cast._load("roll")["7"]["u"], ["1", "2", "3"])
+
     def test_back_on_the_table(self):
         self.cast.bye["7|1"] = (now().date() - dt.timedelta(days=60)).isoformat()
         self.assertFalse(self.cast._back("7", "1", now() - dt.timedelta(days=50)))
@@ -635,6 +670,38 @@ class Keeping(unittest.TestCase):
         self.assertEqual([m["n"] for m in cast.crew("8")], ["丙"])
         cast.keep("7", cast.crew("7")[:1])
         self.assertEqual(len(Cast(store, mock.Mock(), book).crew("7")), 1)
+
+    def test_a_new_book_corrects_the_old_store(self):
+        """改正过的应援色盖掉库里的旧颜色，官号两个月内的成员表上读到的不动；表上去掉的人，再读几遍、换了名单也不回来；核对过的颜色不听简介的，自己找到的人听；账号后半截改了，名字不变。"""
+        dir = tempfile.TemporaryDirectory()
+        self.addCleanup(dir.cleanup)
+        book, store = Path(dir.name) / "b.json", Store(":memory:")
+        store.meta("crew:7", json.dumps([her(1, "莫莫", c="黄"), her(2, "琉璃", c="蓝")]))
+        store.meta("crew:8", json.dumps([her(1, "莫莫", c="黄"), her(2, "琉璃", c="蓝")]))
+        store.meta("crew:9", json.dumps([her(1, "莫莫", c="黄")]))
+        ago = lambda d: (now() - dt.timedelta(days=d)).isoformat()
+        for h in "89":
+            store.meta(f"top:{h}", "wb:1:0@x#3")
+        store.meta("roll", json.dumps({"8": {"t": ago(20), "u": ["1"]}, "9": {"t": ago(90), "u": ["1"]}}))
+        rows = [["1", "莫莫_甲团Alpha", "莫莫", "", "橙", "x"], ["2", "琉璃_甲团Alpha", "琉璃", "", "", "x"], ["3", "云羽_甲团Alpha", "云羽", "", "粉", "x"], ["4", "旧人_甲团Alpha", "旧人", "", "绿", "x"]]
+        load = lambda **more: (book.write_text(json.dumps({"7": rows, "8": rows, "9": rows, **more}), "utf-8"), Cast(store, mock.Mock(of=lambda n: None), book))[1]
+        cast = load()
+        self.assertEqual([[(m["n"], m["c"]) for m in cast.crew(h)][:2] for h in "78"], [[("莫莫", "橙"), ("琉璃", "蓝")], [("莫莫", "黄"), ("琉璃", "蓝")]])
+        self.assertEqual(cast.crew("9")[0]["c"], "橙")
+        cast.soon = {"7": {"names": ["甲团Alpha"]}}
+        table = self.post("成员微博\n🧡@莫莫_甲团Alpha\n💙@琉璃_甲团Alpha\n🩷@云羽_甲团Alpha")
+        for _ in range(2):
+            cast._enrol(mock.Mock(), "7", table, set(), lambda: None)
+        self.assertEqual([m["n"] for m in load(**{"9": rows[:1]}).crew("7")], ["莫莫", "琉璃", "云羽"])
+        cast._enrol(mock.Mock(users=lambda q: [user(4, q)]), "7", {**table, "text": table["text"] + "\n💚@旧人_甲团Alpha"}, set(), lambda: None)
+        self.assertEqual(store.meta("off:7"), "[]")
+        wb = mock.Mock()
+        cast.keep("7", [*cast.crew("7"), {**her(5, "可可", c="橙"), "a": "可可_甲团Alpha"}, her(6, "六六", "Sati", a="66Sati_甲团Alpha"), her(8, "无曲", "Kina")])
+        wb.users.return_value = [user(1, "莫莫_甲团Alpha", "甲团Alpha偶像团体成员", "橙黄色担当"), user(5, "可可_甲团Alpha", "甲团Alpha偶像团体成员", "紫色担当"), user(6, "66Sati_甲团Alpha_备战0103", "甲团Alpha偶像团体成员"), user(8, "無名Nana_甲团Alpha", "甲团Alpha偶像团体成员")]
+        wb.timeline.return_value = wb.search.return_value = []
+        cast._crew(wb, "7", lambda: None)
+        self.assertEqual([(m["c"], m["p"]) for m in cast.crew("7") if m["u"] in "15"], [("橙", "p1"), ("紫", "p5")])
+        self.assertEqual([(m["n"], m["r"], m["a"][-4:]) for m in cast.crew("7") if m["u"] in "68"], [("六六", "Sati", "0103"), ("無名", "Nana", "lpha")])
 
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("cast.json").read_text("utf-8"))

@@ -1669,7 +1669,7 @@ class Cast:
                         continue
                     crew.append(m)
             if m:
-                if m["c"] in _LIKE and c in _LIKE[m["c"]]:  # 自我介绍里写的「青色💚」，表上只放了 💚
+                if c and m["c"] in _LIKE and c in _LIKE[m["c"]]:  # 自我介绍里写的「青色💚」，表上只放了 💚
                     c, sign = "", _BEAT[c]
                 m.update({k: v for k, v in (("c", c), ("s", sign)) if v})
                 us.append(m["u"])
@@ -1697,7 +1697,7 @@ class Cast:
         for a, c in rows:
             k = f"seek:{home}|{norm_name(a)}"
             m = next((m for m in crew if norm_name(m["a"]) == norm_name(a)), None)
-            if m and c in _LIKE and m["c"] in _LIKE[c]:  # 介绍里写的是「青色💚」
+            if m and m["c"] and c in _LIKE and m["c"] in _LIKE[c]:  # 介绍里写的是「青色💚」
                 m["s"], m["c"], new = _BEAT[m["c"]], c, new + 1
             elif m and c and not m["c"] and all(x["c"] != c for x in crew):
                 m["c"], new = c, new + 1

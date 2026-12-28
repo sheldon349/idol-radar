@@ -277,6 +277,14 @@ class Pipeline(unittest.TestCase):
             self.assertEqual([e.find_home(wb, k), e.find_home(wb, k)], [0, 0])
         self.assertEqual((wb.users.call_count, e.sent, k in e.homes.due()), (1, [], True))
 
+    def test_one_group_read_wrong_does_not_stop_the_others(self):
+        e = engine()
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "do", side_effect=[KeyError(""), 3, sources.Blocked("HTTP 432"), 3]) as do:
+            with self.assertLogs("radar", "WARNING"):
+                self.assertEqual(e.find_cast(None, "ear", "1"), 0)
+            self.assertEqual([e.find_cast(None, "ear", x) for x in "234"], [3, 0, 0])  # 被拦了才歇一个小时
+        self.assertEqual(do.call_count, 3)
+
     def test_links_for_several_days(self):
         e = engine()
         d1, d2 = (now() + dt.timedelta(days=n) for n in (3, 4))
@@ -722,6 +730,7 @@ class Web(unittest.TestCase):
 
     def test_nanjing_road_is_in_shanghai(self):
         self.assertEqual(find_city("新世界树剧场 (南京西路2-68号)"), "上海")
+        self.assertEqual((find_city("沈阳中街盛京龙城商场内二楼"), find_city("某馆(沈阳路2号)"), find_city("天津街某馆")), ("沈阳", None, None))
         self.assertIsNone(find_city("某剧场（南京东路100号）"))
         self.assertEqual((find_city("南京 1865 创意园"), find_city("北京路步行街 广州某馆")), ("南京", "广州"))
         e = engine()

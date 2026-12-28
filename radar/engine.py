@@ -1515,8 +1515,10 @@ class Engine:
         try:
             return self.homes.seek(wb, k)
         except Exception as ex:
-            log.info("团体主页下次再找：%s", ex)
-            self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
+            ours = isinstance(ex, (LookupError, TypeError, AttributeError))
+            log.log(logging.WARNING if ours else logging.INFO, "团体主页下次再找：%s %s", k, repr(ex), exc_info=ours)
+            if not ours:
+                self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
             return 0
 
     def cast_due(self) -> list[tuple[str, str]]:
@@ -1532,8 +1534,9 @@ class Engine:
         try:
             return self.cast.do(wb, what, x, lambda: self._rest(0.4, 1))
         except Exception as ex:
-            log.info("成员资料下次再找：%s", ex)
-            if not isinstance(ex, sources.Locked):
+            ours = isinstance(ex, (LookupError, TypeError, AttributeError))  # 这一个团没读明白，别的团照常找
+            log.log(logging.WARNING if ours else logging.INFO, "成员资料下次再找：%s %s", x, repr(ex), exc_info=ours)
+            if not ours and not isinstance(ex, sources.Locked):
                 self.store.meta("cast_rest", (now() + dt.timedelta(hours=1)).isoformat())
             return 0
 

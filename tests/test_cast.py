@@ -581,6 +581,15 @@ class Keeping(unittest.TestCase):
         self.cast._pinned(wb, "7", [{**p, "id": "c", "at": now() - dt.timedelta(days=70)}], lambda: None)
         self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("莫莫", "红"), ("琉璃", "紫"), ("旧人二", "")])  # 两个月没改过的表，只补颜色
 
+    def test_a_colour_with_no_heart_of_its_own(self):
+        """青、银、金没有自己的心：表上那一行没画心、或者她还没有颜色，都照样读。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo", c="青"), her(2, "琉璃", "Ruri", c="银"), her(3, "云羽", "Kumoha")])
+        self.cast._pinned(mock.Mock(**{"users.return_value": [], "resolve.return_value": None}), "7", [self.post("【成员微博】\n❤️@可可Koko_甲团Alpha\n🐰@莫莫Momo_甲团Alpha\n🤍@琉璃Ruri_甲团Alpha\n🐱@云羽Kumoha_甲团Alpha\n\n特典规则", at=now())], lambda: None)
+        self.assertEqual([(m["n"], m["c"], m.get("s", "")) for m in self.cast.crew("7")], [("莫莫", "青", "🐰"), ("琉璃", "银", "🤍"), ("云羽", "", "🐱")])
+        self.assertEqual(self.cast._admit(mock.Mock(), "7", [("云羽Kumoha_甲团Alpha", "金")], lambda: None), 1)
+        self.assertEqual(self.cast.crew("7")[2]["c"], "金")
+
     def test_words_for_her_own_colour(self):
         """「みどり担当」「黄色担当💛」是她的颜色；「我是某某的黑色担当」说的是她推的人。"""
         me = {**her(1, "莫莫", "Momo"), "c": ""}

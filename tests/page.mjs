@@ -19,7 +19,7 @@ const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:
 
 // 推送先到、网页还没更新：按同一段编号里最大的比（港台的编号从八十万起）
 for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],true]])
-  assert.equal(page(state(...ids.map(id=>show({id}))),{m:{}},{hash:'#new=699'}).due(),want);
+  assert.equal(page(state(...ids.map(id=>show({id}))),{m:{}},{hash:'#new=699',now:'2027-01-23T15:00:00'}).due(),want);
 
 // 有一组当天没有任何在籍成员：照样画得出来
 {const e=show({who:{甲团:'7',乙团:'8'}}),m={7:{m:[['1','甲一','','红','','','2027-01-17']]},8:{m:[['2','乙一','','蓝','']]}};

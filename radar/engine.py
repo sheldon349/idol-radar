@@ -220,6 +220,7 @@ class Engine:
         self.delays: deque[float] = deque(maxlen=50)
         self.stop = threading.Event()
         self._warned: set[str] = set()
+        self.slips: dict[str, str] = {}  # 这次运行里哪几步出过错
         self.locked: dict[str, float] = {}  # 主页要登录才能看的账号 → 发现时间
         self.word_no: dict[str, int] = {}
         self.login: sources.Weibo | None = None  # 只拿来看锁着的主页的小号（GitHub 版）
@@ -797,16 +798,19 @@ class Engine:
     def heed(self, posts: list[dict]) -> None:
         """团体或主催说「周六 TT 有调整」：记到那一场上，并马上回头去看主催的原帖。"""
         for p in posts:
-            s = p.get("said") or p
-            if p.get("said"):
-                self.cast.hear(p)
-            for who, words in voices(p):
-                if kind := tt_talk(words):
-                    self._heed(who, words, kind, s, p)
-                if say := quitting(words):
-                    self._quit(who, say, s, p)
-                if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
-                    self._lens(who, words, cam, s, p)
+            self.soft("转发的话", self._hearken, p)
+
+    def _hearken(self, p: dict) -> None:
+        s = p.get("said") or p
+        if p.get("said"):
+            self.cast.hear(p)
+        for who, words in voices(p):
+            if kind := tt_talk(words):
+                self._heed(who, words, kind, s, p)
+            if say := quitting(words):
+                self._quit(who, say, s, p)
+            if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
+                self._lens(who, words, cam, s, p)
 
     def _quit(self, who: str, say: str, said: dict, p: dict) -> None:
         """「Aunova 因不可抗力无法出席本场活动」：主催或那个团自己说的，记到那一场上。"""
@@ -1680,6 +1684,21 @@ class Engine:
     def _warn(self, name: str, h: dict) -> None:
         self.push(f"信息源异常：{name}", f"连续 {h['fails']} 次获取失败：{h['msg']}", urgent=True)
 
+    strict = False  # 测试时打开：错了就停下来
+
+    def soft(self, what: str, fn, *a, back=None):
+        """一步出错不连累后面的：记下来，跳过它接着做。连着好几次运行都错的，才说。"""
+        try:
+            return fn(*a)
+        except Exception as ex:
+            if self.strict:
+                raise
+            at = traceback.extract_tb(ex.__traceback__)[-1]
+            self.slips[f"扫描·{what}"] = f"{type(ex).__name__}（{Path(at.filename).name} 第 {at.lineno} 行）"  # 存档是公开的，只写错在哪里
+            log.warning("%s 出错，先跳过：%s", what, self.slips[f"扫描·{what}"])
+            log.debug(traceback.format_exc())
+            return back
+
     def _guard(self, name: str, fn) -> float:
         """跑一次采集，返回失败后需要额外等多久（指数退避，最多 30 分钟）。"""
         try:
@@ -1696,12 +1715,12 @@ class Engine:
         seeded, since = self.store.meta(f"seeded:{channel}"), self.store.meta("rules_at") or ""
         n = again = 0
         limited = False
-        self.keep_pics(posts)
+        self.soft("旧帖的图", self.keep_pics, posts)
         self.heed(posts)
         for p in posts:
-            self.homes.learn(p)
-            self.cast.learn(p)
-        self.meet(posts)
+            self.soft("认主页", self.homes.learn, p)
+            self.soft("认成员", self.cast.learn, p)
+        self.soft("记名字", self.meet, posts)
         for p in reversed(posts):
             if p.get("made") and p["at"] - p["made"] > dt.timedelta(days=1) and not self.store.met(p["id"]):
                 p = {**p, "born": p["made"]}  # 早就发了、最近才改过的，头一次看到也不算新消息
@@ -1786,7 +1805,7 @@ class Engine:
                 yield "微博搜索·各地", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
             # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
             fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
-            self.cast.plan(self.store.events(), set(self.near if self.public else self.cfg["push"]["cities"]))  # 谁快要演了，排队之前就要知道
+            self.soft("排期", self.cast.plan, self.store.events(), set(self.near if self.public else self.cfg["push"]["cities"]))  # 谁快要演了，排队之前就要知道
             lost = {u for _, s in self.no_pics() if (u := s["url"].split("weibo.com/")[1].split("/")[0]) and not self.store.meta(f"album:{u}")}  # 缺海报的先看一次主页
             edge = (now() + dt.timedelta(days=2)).date().isoformat()
             near = {u for u, x in self.cast.soon.items() if any(d <= edge for d in x.get("days", ()))}  # 这两天就要演的：禁摄规则、临时改动都在这时候说
@@ -1833,7 +1852,7 @@ class Engine:
     def chores(self, wb: sources.Weibo, lost: set):
         """看主页以外的活。前几样最要紧，先做完；后面几样每样做一件、轮着来，时间不够也样样都有进展。"""
         def each(rows, fn):
-            for x in rows():  # 轮到了再排，前面做的可能又多了几场
+            for x in self.soft("排活", rows, back=[]):  # 轮到了再排，前面做的可能又多了几场
                 yield "补全详情", lambda x=x: fn(wb, *x)
 
         def details() -> list:

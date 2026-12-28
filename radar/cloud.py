@@ -41,7 +41,12 @@ from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 log = logging.getLogger("radar")
 KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn", "rang", "wave", "rung", "heard")  # 每次都是新机器，这些要接着用
 NODE = threading.Lock()  # 几件事同时要用 ring.js 时，只装一次它要的东西
-PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
+CURE = {"微博小号": "请在浏览器重新登录小号，把新的 Cookie 填入 GitHub 的 WEIBO_COOKIE。", "微博关注流": "请在浏览器重新登录小号，把新的 Cookie 填入 GitHub 的 WEIBO_COOKIE。"}
+# 有期限的钥匙：哪天到期、叫什么、怎么换、去哪里换
+DUE = (("2027-12-25", "定时触发的钥匙", "请在 GitHub 重新生成，再填入 cron-job.org 的任务。", "https://github.com/settings/personal-access-tokens"),
+       ("2027-12-27", "网站上线的钥匙", "请在 EdgeOne 重新生成 API Token，再填入 GitHub 的 EDGEONE_TOKEN。", "https://console.tencentcloud.com/edgeone/makers"))
+SECRETS = lambda: f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', '')}/settings/secrets/actions"
+PRIVATE = ("批文·", "微博小号", "微博关注流", "扫描·")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
 HURRY = 15  # 有了新消息，再过多少秒就收尾，先更新网页
@@ -169,7 +174,34 @@ class CloudEngine(Engine):
         """一次运行里不管几处掉线，合成一条。这会儿已经好了的不说。"""
         down, self.down = [n for n in dict.fromkeys(self.down) if self.health[n]["fails"]], []
         if down:
-            super()._warn(down[0] + (f" 等 {len(down)} 处" if len(down) > 1 else ""), self.health[down[0]])
+            how = next((v for k, v in CURE.items() if any(n.startswith(k) for n in down)), "")
+            h = self.health[down[0]]
+            super()._warn(down[0] + (f" 等 {len(down)} 处" if len(down) > 1 else ""), {**h, "msg": f"{h['msg']}\n{how}".strip()})
+
+    def own_up(self) -> None:
+        """这次运行里哪几步出过错。接连五次都错的，跟掉线一样说一声。"""
+        for n in {k for k in self.health if k.startswith("扫描·")} | self.slips.keys():
+            self._mark(n, n not in self.slips, self.slips.get(n, ""))
+        self.tell_down()
+
+    def look_after(self, saved: dict, event: str) -> None:
+        """没有人盯着也要一直跑下去：定时停了、钥匙快到期了，提前说一声。"""
+        t, idle = time.time(), time.time() - saved.get("ran", time.time())
+        if event == "workflow_dispatch":
+            saved.pop("idle", None)
+        elif event == "schedule" and idle > 5400 and not saved.get("idle"):  # 外面的定时五分钟一次，隔了一个半小时才等到 GitHub 自己的
+            saved["idle"] = not self.push("信息源异常：定时触发", f"已有 {idle / 3600:.0f} 小时没有按时触发，扫描变慢。\n请登录 cron-job.org 查看任务是否仍开启。", "https://console.cron-job.org/jobs")
+        saved["ran"] = t
+        for day, what, how, url in DUE:
+            left = (dt.date.fromisoformat(day) - now().date()).days
+            if 0 <= left <= 14 and not self.store.meta(f"due:{day}") and not self.push(f"地偶雷达｜{what} {left} 天后到期" if left else f"地偶雷达｜{what}今天到期", how, url):
+                self.store.meta(f"due:{day}", "1")
+        if m := re.search(r"(?:^|[;\s])ALF=(?:\d+_)?(\d{10})\b", self.cfg["weibo"]["cookie"]):  # 登录信息里写着能用到什么时候
+            left = (int(m[1]) - t) / 86400
+            if left > 4:
+                self.store.drop_meta(["due:login"])
+            elif left > 0 and not self.store.meta("due:login") and not self.push(f"地偶雷达｜微博小号 {left:.0f} 天后需重新登录" if left >= 1 else "地偶雷达｜微博小号今天需重新登录", CURE["微博小号"], SECRETS()):
+                self.store.meta("due:login", "1")
 
     def check_blank(self) -> None:
         """打得开，里面却什么都没有，也是掉线。单个账号、小城市可能真的没有，全都没有才算。"""
@@ -711,7 +743,7 @@ class CloudEngine(Engine):
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
         jobs, streak, down = self.weibo_jobs(wb), 0, set()
         while time.time() < deadline and not self.late():  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
-            job = next(jobs, None)
+            job = self.soft("看微博", next, jobs, None)
             if not job:
                 return
             name, fn = job
@@ -903,13 +935,14 @@ def online(page: str) -> str:
 
 def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
     """这一轮新来的海报和时间表。有新消息就只取海报，让网页早点更新，时间表下一轮再读。"""
-    brief = bool(engine.used or engine.rush)
-    try:
-        shelf.finish()
-        shelf.covers()
+    brief, soft = bool(engine.used or engine.rush), engine.soft
+
+    def tables() -> None:
         if not brief and (shelf.unread(False) or shelf.loose()) and (py := ready(eye)):
             shelf.read(py, 25)
             shelf.covers(10)
+
+    def rest() -> None:
         hub = Hub(engine.store, shelf.dir)
         hub.posters(5 if brief else 15)
         if (eye / "bin").exists():
@@ -917,16 +950,20 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
             shelf.originals(str(eye / "bin" / "python"), engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool(), 6 if brief else 20)
             hub.tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
+
+    def people() -> None:
         engine.cast.heed(lambda q: written(notes(engine.store, q)))
         engine.cast.plan(engine.store.events(), set(engine.near))
         shelf.faces([*engine.cast.faces(), *(m["p"] for h in sorted(Desk(engine.store).weibo) for m in engine.cast.crew(h) if m.get("p"))], 6 if brief else 20, str(eye / "bin" / "python") if (eye / "bin").exists() else "")
+
+    def moved() -> None:
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
         if left := len(shelf.unread()):
             log.info("待识别图片 %d 张", left)
-    except Exception as ex:
-        log.warning("图片处理失败：%s", engine.scrub(f"{type(ex).__name__} {ex}"))
+    for what, step in (("收图", shelf.finish), ("封面", shelf.covers), ("读图", tables), ("图片", rest), ("成员照片", people), ("时间表变动", moved)):
+        soft(what, step)
 
 
 class Places:
@@ -1078,6 +1115,42 @@ def fold(rows: list[dict]) -> list[dict]:
                         "lineup": list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
                         "sources": [*{s["url"]: s for e in (x, *more, a) for s in e["sources"]}.values()][::-1], "was": [w for e in (a, x, *more) for w in (*(e.get("was") or ()), *(() if e is a else (f"{e['id']}|{e['first_seen']}",)))]}
     return [new.get(e["id"], e) for e in rows if e["id"] not in gone]
+
+
+def put_out(engine: CloudEngine, out: Path, *a) -> tuple[str, str]:
+    """生成网页。哪一场的数据坏了，就把那一场先放一边，别的照常更新。"""
+    store = engine.store
+
+    def works(ids: set[int]) -> bool:
+        store.aside = every - ids
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                publish(engine, Path(d), *a)
+            return True
+        except Exception:
+            return False
+
+    def broken(ids: list[int]) -> list[int]:  # 对半分着找
+        if works(set(ids)):
+            return []
+        half = len(ids) // 2
+        return ids if len(ids) == 1 else broken(ids[:half]) + broken(ids[half:])
+    try:
+        return publish(engine, out, *a)
+    except Exception as ex:
+        if engine.strict:
+            raise
+        log.error("生成网页出错，找是哪一场\n%s", traceback.format_exc())
+        every, why = {e["id"] for e in store.events("")}, ex
+    try:
+        if not works(set()):
+            raise why
+        bad = broken(sorted(every))
+        store.aside = set(bad)
+        engine.slips["扫描·生成网页"] = f"{type(why).__name__}（场次 {'、'.join(map(str, bad[:5]))}）"
+        return publish(engine, out, *a)
+    finally:
+        store.aside = set()
 
 
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
@@ -1308,11 +1381,13 @@ def main() -> None:
     before = len(store.events())
     page = engine.page.partition("#")[0]
     try:
+        soft = engine.soft
+        soft("到期提醒", engine.look_after, saved, env.get("GITHUB_EVENT_NAME", ""))
         if before and not store.meta("told"):
             engine.catch_up(first=True)
-        engine.prune()
-        engine.flush()  # 上次没发出去的
-        engine.remind_sales(1800)  # 定时不准，提前量放宽到半小时
+        soft("清理", engine.prune)
+        soft("推送", engine.flush)  # 上次没发出去的
+        soft("开票提醒", engine.remind_sales, 1800)  # 定时不准，提前量放宽到半小时
         engine.rush = 0.0
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
@@ -1324,14 +1399,14 @@ def main() -> None:
         shelf.pool, shelf.models, shelf.enough = engine.pool, Path("models"), engine.late
         had = {f.name for f in shelf.dir.iterdir()}
         shelf.begin(eye, a.minutes * 60 - 10)
-        engine.scan_weibo(time.time() + a.minutes * 60)
+        soft("微博", engine.scan_weibo, time.time() + a.minutes * 60)
         side.join(300)
-        engine.check_blank()
-        engine.settle_plans()
-        engine.shop_pages()
-        engine.catch_up(first=not store.meta("told"))
-        engine.remind_sales(1800)
-        engine.flush()
+        soft("核对", engine.check_blank)
+        soft("并场", engine.settle_plans)
+        soft("购票页", engine.shop_pages)
+        soft("补推", engine.catch_up, not store.meta("told"))
+        soft("开票提醒", engine.remind_sales, 1800)
+        soft("推送", engine.flush)
         engine.tell_down()
         if not cfg["push"]["bark_key"]:
             engine.queue = []
@@ -1343,30 +1418,35 @@ def main() -> None:
             saved["hello"] = not engine.push("地偶雷达推送已开启", f"当前共 {n} 场，新场次将推送到这里。", page)
         log.info("扫描完成：%d 场（此前 %d 场），%d 个来源正常，%d 个异常", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
-        look(engine, shelf, eye)
+        soft("图片", look, engine, shelf, eye)
         over.set()
         for x in aside:
             x.join(130)
-        engine.adopt()
+        soft("回执", engine.adopt)
         again = bool(engine.rush) and time.time() - engine.last.get("again", 0) > 600  # 提前收尾的，马上接着看完
         engine.last["again" if engine.rush else "full"] = time.time() if again or not engine.rush else engine.last["again"]
-        engine.flush()
-        bells = engine.bells(Hub(store).events(store.events())) and engine.rung[-1]["n"] > engine.last.get("chime", 0)
+        soft("推送", engine.flush)
+        bells = soft("网页推送", lambda: engine.bells(Hub(store).events(store.events()))) and engine.rung[-1]["n"] > engine.last.get("chime", 0)
         print_ = fingerprint(engine, shelf)
-        ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), near, shelf, read_groups(Path(a.groups).read_text("utf-8") if Path(a.groups).exists() else ""))
+        ver, at = put_out(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), near, shelf, read_groups(Path(a.groups).read_text("utf-8") if Path(a.groups).exists() else ""))
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push"
                                              or saved.get("live") and online(page) not in ("", saved["live"]))  # 上次发布那一步没成
         if go:
             saved.update(print=print_, ver=ver, live=at, published=time.time())
+        engine.own_up()
+        saved.pop("crash", None)
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(f"publish={'true' if go else 'false'}\nbells={'true' if bells else 'false'}\nagain={'true' if again else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
     except Exception:
         log.error("扫描中断\n%s", traceback.format_exc())
+        saved["crash"] = saved.get("crash", 0) + 1
+        if saved["crash"] in (3, 300):  # 再隔一天说一次
+            engine.push("信息源异常：扫描程序", "连续三次没有跑完，网页暂停更新。点按查看记录。", f"https://github.com/{env.get('GITHUB_REPOSITORY', '')}/actions")
         raise SystemExit(1) from None
     finally:  # 中途出错也要存：已经推送过的不能下次再推一遍
-        keep = {k: saved[k] for k in ("hello", "print", "ver", "live", "published") if k in saved}
+        keep = {k: saved[k] for k in ("hello", "print", "ver", "live", "published", "ran", "idle", "crash") if k in saved}
         path.write_text(json.dumps({**engine.dump(), **keep}, ensure_ascii=False, indent=1), "utf-8")
         store.tidy()
 

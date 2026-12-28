@@ -54,6 +54,10 @@ jobs:
         with:
           path: models
           key: rec-eef444829dbb
+      - name: 一直开着
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: for f in scan tickets edge; do gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$f.yml/enable" --silent || true; done  # 公开仓库六十天没人改代码，定时任务会被自动停掉；重新启用一次就从头计时
       - name: 盯票程序在不在
         continue-on-error: true
         run: |

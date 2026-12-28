@@ -128,6 +128,7 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
+        self.aside: set[int] = set()  # 数据坏了、先放一边的
         self.moved = lambda old, new, told, was=False: None  # 场次 old 并进 new（或删掉）时告诉外面
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
@@ -364,7 +365,7 @@ class Store:
         since = now().date().isoformat() if since is None else since
         with self.lock:
             rows = self.db.execute("SELECT * FROM events WHERE date>=? ORDER BY date, id", (since,)).fetchall()
-        return [dict(json.loads(r["data"]), id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows]
+        return [dict(json.loads(r["data"]), id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows if r["id"] not in self.aside]
 
     def _right_date(self, e: dict) -> str:
         """总表写错过日期、已经按主催原帖改正的场次，总表再发一遍也不变回去。"""

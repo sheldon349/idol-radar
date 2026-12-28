@@ -126,6 +126,57 @@ class Cloud(unittest.TestCase):
         self.assertEqual(len(d["events"]), 2)
         self.assertEqual(json.loads((self.dir / "state/state.json").read_text("utf-8"))["round_no"], 6)
 
+    def test_one_broken_step_does_not_stop_the_rest(self):
+        """没有人盯着也要一直跑：哪一步出错就跳过哪一步，哪一场坏了就把哪一场先放一边。连着五次都错的才说。"""
+        self.posts += [self.other("甲公演", 31), self.other("乙公演", 32)]
+        self.run_once(ANON)
+        page = lambda: {e["title"] for e in json.loads((self.dir / "site/state.json").read_text("utf-8"))["events"]}
+        whole, real = page(), cloud.Places.of
+        self.assertGreater(len(whole), 2)
+
+        def of(places, e):
+            if "乙公演" in e["title"]:
+                raise KeyError("坏数据")
+            return real(places, e)
+        self.posts.append(self.other("丙公演", 33))
+        with mock.patch.object(cloud.Engine, "strict", False), mock.patch.object(cloud.Places, "of", of), mock.patch.object(cloud.CloudEngine, "settle_plans", side_effect=KeyError("x")), \
+                mock.patch("radar.cast.Cast.learn", side_effect=TypeError("y")):
+            log = self.run_once(ANON)[0]
+            self.assertEqual({t for t in page() if "公演" in t} ^ {t for t in whole if "公演" in t}, {t for t in whole if "乙公演" in t} | {t for t in page() if "丙公演" in t})
+            self.assertTrue(any("丙公演" in t for t in page())); self.assertIn("并场 出错", log)
+            for _ in range(4):
+                self.run_once(ANON)
+            self.assertEqual(sum("信息源异常" in t for t in self.pushed), 1); self.assertIn("处", self.pushed[-1])
+        self.run_once(ANON)
+        saved = json.loads((self.dir / "state/state.json").read_text("utf-8"))
+        self.assertTrue(all(h["ok"] for n, h in saved["health"].items() if n.startswith("扫描·"))); self.assertTrue(any("乙公演" in t for t in page()))
+        self.assertNotIn("扫描·", (self.dir / "site/state.json").read_text("utf-8"))
+
+    def test_runs_that_never_finish_are_told(self):
+        self.run_once(ANON)
+        with mock.patch.object(cloud.Engine, "strict", False), mock.patch.object(cloud, "fingerprint", side_effect=RuntimeError):
+            for _ in range(5):
+                self.assertRaises(SystemExit, self.run_once, ANON)
+        self.assertEqual(self.pushed.count("信息源异常：扫描程序"), 1)
+        self.run_once(ANON); self.assertNotIn("crash", json.loads((self.dir / "state/state.json").read_text("utf-8")))
+
+    def test_looking_after_itself(self):
+        """定时停了、钥匙和小号的登录快到期了，各说一次；恢复以后再停，会再说。"""
+        e, saved = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22, "WEIBO_COOKIE": f"SUB=a; ALF=02_{int(time.time()) + 3 * 86400 + 60}"}, {}, ""), Store(":memory:"), {}), {}
+        e.push = lambda title, body="", url="", *a, **k: said.append(title) or []
+        said: list = []
+        e.look_after(saved, "workflow_dispatch"); e.look_after(saved, "schedule")
+        self.assertEqual(said, ["地偶雷达｜微博小号 3 天后需重新登录"])
+        for _ in range(2):
+            saved["ran"] -= 3 * 3600; e.look_after(saved, "schedule")
+        self.assertEqual(said[1:], ["信息源异常：定时触发"])
+        e.look_after(saved, "workflow_dispatch"); saved["ran"] -= 3 * 3600; e.look_after(saved, "schedule")
+        self.assertEqual(said[2:], ["信息源异常：定时触发"])
+        day = lambda n: (now() + dt.timedelta(days=n)).date().isoformat()
+        with mock.patch.object(cloud, "DUE", ((day(9), "某把钥匙", "这样换", "https://x.test"), (day(40), "另一把", "", ""), (day(-3), "旧的", "", ""))):
+            e.look_after(saved, "schedule"); e.look_after(saved, "schedule")
+        self.assertEqual(len(said), 4); self.assertRegex(said[3], r"^地偶雷达｜某把钥匙 9 天后到期$")
+
     def other(self, title, n, **kw):
         kw = {"city_hint": "上海", **kw}
         return post(text=TEXT.replace("Nemuless IDOL World~暮れ明けDay&Night~", title).replace(" / ", f"x{n} / z{n}"), id=f"wb:{n}", uid="9020801408", **kw)

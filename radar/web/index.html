@@ -33,7 +33,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #d93b78}
 html{--ring:transparent}.tab,input,textarea,select{--ring:var(--pinkt)}
 .chips{display:flex;gap:8px;overflow-x:auto;margin-inline:calc(-1*max(16px,env(safe-area-inset-left)));padding:14px max(16px,env(safe-area-inset-left)) 4px;scrollbar-width:none}
 .chips{gap:0;margin-left:-9px;padding:2px max(16px,env(safe-area-inset-left)) 0 0}.chips button{flex:none;background:none;padding:0 9px;font-size:14px;color:var(--soft)}.chips [aria-pressed=true]{color:var(--pinkt);font-weight:700}.chips b{display:inline-block;min-width:20px;margin-left:2px;padding:0 6px;border-radius:10px;background:var(--pink);font-size:12px;line-height:20px;color:#3a0f2a;text-align:center}
-.cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 0 0}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--line);white-space:nowrap}#cityChips{grid-template-columns:repeat(6,1fr);gap:8px 6px}#cityChips.few{grid-template-columns:repeat(5,1fr)}#mapPick{display:flex;max-width:480px;gap:6px}#mapPick button{flex:1 1 auto;padding:0 8px}#cityChips p{grid-column:1/-1;margin:6px 4px 0;font-size:14px;color:var(--soft)}#cityChips .l3{font-size:13px}#cityChips .l4{font-size:min(15px,3vw)}#cityChips.few .l4{font-size:min(15px,3.5vw)}#cityChips button{position:relative}#cityChips i{position:absolute;top:-6px;right:-2px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--pinkt);color:var(--card);font:700 14px/1 sans-serif}#cityChips .own{position:relative;display:grid}#cityChips .own .cut{position:absolute;top:-14px;right:-10px;width:38px;height:38px;min-height:0;border:0;background:none}#cityChips .cut i{top:8px;right:8px;box-shadow:0 0 0 2px var(--card)}#cityChips .more{display:grid;place-items:center;color:var(--pinkt)}.more svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.more[aria-expanded=true] svg{transform:rotate(45deg)}.cities [aria-pressed=true],.cities [aria-current]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:700}
+.cities{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 0 0}.cities button{padding:0;font-size:15px;background:var(--card);border:2px solid var(--line);white-space:nowrap}#cityChips{grid-template-columns:repeat(6,1fr);gap:8px 6px}#cityChips.few{grid-template-columns:repeat(5,1fr)}#cityChips p{grid-column:1/-1;margin:6px 4px 0;font-size:14px;color:var(--soft)}#cityChips .l3{font-size:13px}#cityChips .l4{font-size:min(15px,3vw)}#cityChips.few .l4{font-size:min(15px,3.5vw)}#cityChips button{position:relative}#cityChips i{position:absolute;top:-6px;right:-2px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--pinkt);color:var(--card);font:700 14px/1 sans-serif}#cityChips .own{position:relative;display:grid}#cityChips .own .cut{position:absolute;top:-14px;right:-10px;width:38px;height:38px;min-height:0;border:0;background:none}#cityChips .cut i{top:8px;right:8px;box-shadow:0 0 0 2px var(--card)}#cityChips .more{display:grid;place-items:center;color:var(--pinkt)}.more svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.more[aria-expanded=true] svg{transform:rotate(45deg)}.cities [aria-pressed=true],.cities [aria-current]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:700}
 .date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3}.up{--y:env(safe-area-inset-top)}.date small{font-size:17px;color:var(--soft)}
 .day{margin-bottom:18px}.day .date{font-size:27px;gap:9px;margin-top:6px}.day .date small{font:600 14px/1 ui-rounded,"PingFang SC","Noto Sans SC",sans-serif}
 .rod{--ink:#54284c;--on:#fff;display:flex;align-items:center;gap:12px;position:relative;min-height:99px;margin-bottom:14px;padding-right:4px;border-radius:49px;background:var(--t);color:var(--ink);box-shadow:0 6px 16px -6px rgb(var(--s)/var(--sa,.55))}
@@ -104,17 +104,17 @@ a{color:var(--pinkt);overflow-wrap:anywhere}
 .sh .date{top:0;background:var(--bg);margin:0;padding:18px 6px 10px;align-items:center}.sh .date:before{content:"";position:absolute;top:8px;left:50%;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:var(--line)}.sh .date button{margin-left:auto;font:700 15px/1 ui-rounded,"PingFang SC",sans-serif}
 section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row a:not(.home),details li a,.hint a{display:inline-block;padding:10px 0}.row a:not(.home){margin:-10px 0}.hint a{margin:-10px 0}
-.hint{color:var(--soft);font-size:15px;margin:0 0 12px}.hint.lead{color:var(--ink);font-size:16.5px;font-weight:600;line-height:1.5;margin:6px 0 12px}#bellHow{color:var(--pinkt);font-weight:600}
+.hint{color:var(--soft);font-size:15px;margin:0 0 12px}
 .row{display:flex;gap:8px;align-items:center;background:var(--card);border-radius:18px;padding:10px 12px 10px 16px;margin-bottom:8px}
 .row>div{flex:1}.row small{display:block;color:var(--soft);font-size:13px}.row button{flex:none}
 .list{background:var(--card);border-radius:22px;padding:2px 16px;margin-bottom:12px}.list .row{position:relative;background:none;border-radius:0;margin:0;padding:12px 0;min-height:50px}.list .row+.row{border-top:1px solid var(--line)}.list .row>div{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}.list .row b{flex:1 1 60%;font-weight:600}.list .row a{display:inline;margin:0;padding:0;color:inherit;text-decoration:none}.list .row a::before{content:"";position:absolute;inset:0 -16px}.list .row a:active::before{background:rgb(255 92 152/.14)}.list .row:has(a)::after{content:"";flex:none;width:6px;height:6px;margin:0 3px;border:solid var(--soft);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
-.set .row{min-height:58px;padding:9px 0}.one1{max-width:480px;margin-bottom:20px}label.row{font-weight:400;cursor:pointer}label.row>div{flex:1}[role=switch]{flex:none;appearance:none;-webkit-appearance:none;width:54px;height:32px;min-height:0;margin:0;padding:3px;border:0;border-radius:16px;background:var(--calm);cursor:pointer;transition:background .25s}[role=switch]::before{content:"";display:block;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgb(84 40 76/.25);transition:transform .35s cubic-bezier(.32,.72,0,1)}[role=switch]:checked{background:var(--pink)}[role=switch]:checked::before{transform:translateX(22px)}.set .row b{flex:none}.set .row small{font-size:14px;margin-left:auto;text-align:right;overflow-wrap:anywhere}.set #rang small+small{flex:100%;text-align:left}
+.set{max-width:560px;padding-top:0;margin-top:22px;overflow:hidden}.set>*,.list.set .row+.row{border:0;box-shadow:0 -1px var(--line)}.set .row,.opt{min-height:62px;padding:11px 0}.opt{display:grid;grid-template-columns:1fr auto minmax(68px,auto);gap:4px 8px;align-items:center;margin:0;cursor:auto}label.opt{cursor:pointer}.opt b{font-weight:600}.opt>:nth-child(2):not(:has(~a,~button)){grid-column:2/-1}.opt>:is(a,button,input,select){justify-self:end}.opt small{grid-column:1/-1;font-size:14px;line-height:1.45;font-weight:600;color:var(--soft)}.opt .must{color:var(--pinkt)}[role=switch]{flex:none;appearance:none;-webkit-appearance:none;position:relative;width:54px;height:32px;min-height:0;margin:0;padding:3px;border:0;border-radius:16px;background:var(--calm);cursor:pointer;transition:background .25s}[role=switch]::after{content:"";position:absolute;inset:-7px}[role=switch]::before{content:"";display:block;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgb(84 40 76/.25);transition:transform .35s cubic-bezier(.32,.72,0,1)}[role=switch]:is(:checked,[aria-checked=true]){background:var(--pink)}[role=switch]:is(:checked,[aria-checked=true])::before{transform:translateX(22px)}.set .row b{flex:none}.set .row small{font-size:14px;font-weight:600;margin-left:auto;text-align:right;overflow-wrap:anywhere}.set #rang small+small{flex:100%;text-align:left}
 label{display:block;font-weight:700;margin:16px 0 5px}
 input,textarea,select{width:100%;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:10px 14px;min-height:46px}
 ::placeholder{color:var(--soft);opacity:1}
 textarea{min-height:130px;resize:vertical}.trap{display:none}#tell input{margin-top:8px}
 .how{max-height:calc(100dvh - 40px);overflow-y:auto}.how h3{margin:0;font:400 25px/1.2 var(--cute)}.how p{margin:8px 0 0;font-size:15.5px;font-weight:600;line-height:1.45;color:var(--pinkt)}.how ol{list-style:none;margin:12px 0 16px;padding:0;text-align:left;counter-reset:how}.how li{display:flex;align-items:center;gap:12px;min-height:54px;font-size:16px;line-height:1.35;counter-increment:how}.how li::before{content:counter(how);flex:none;width:30px;font:400 18px/30px var(--cute);text-align:center;border-radius:15px;background:var(--fill);color:var(--pinkt)}.how li span{flex:1}.how small{display:block;font-size:13px;color:var(--soft)}.how svg{flex:none;width:28px;height:28px;fill:none;stroke:var(--pinkt);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.cal2{display:flex;gap:8px;max-width:480px;margin:12px 0 20px}.cal2 select{flex:1;min-width:0;width:auto;padding:0 42px 0 18px;border-radius:23px;appearance:none;-webkit-appearance:none;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.500 1.500 6 6l4.500-4.500' fill='none' stroke='%23ff5c98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 17px center/12px no-repeat}.cal2 button,.cal2 a{flex:none;min-width:92px;padding:0 20px;border-radius:23px;justify-content:center}.cal2 .go{background:var(--pink);color:#3a0f2a;font-weight:700;box-shadow:0 4px 0 #d93b78}
+.opt select{width:auto;max-width:132px;min-height:40px;padding:0 34px 0 16px;border:0;border-radius:20px;appearance:none;-webkit-appearance:none;font-weight:600;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.500 1.500 6 6l4.500-4.500' fill='none' stroke='%23ff5c98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 13px center/11px no-repeat;field-sizing:content}.opt .go{display:grid;place-items:center;min-height:40px;padding:0 18px;border-radius:20px;background:var(--pink);color:#3a0f2a;font-weight:700;text-decoration:none;box-shadow:none}
 .pair{display:flex;gap:8px}.pair input{flex:1}.pair select{width:104px;flex:none}
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(340px,calc(100% - 28px));background:var(--card);border-radius:34px;display:flex;padding:6px;box-shadow:0 4px 0 var(--line),0 10px 30px rgb(84 40 76/.22);z-index:5}
 nav button{flex:1;height:56px;background:none;border-radius:28px;color:var(--soft);font-size:13px;padding:0;display:grid;place-content:center;justify-items:center;line-height:1.3}
@@ -169,18 +169,21 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <p><button class="go" id="pGo">识别并添加</button></p>
   </section>
   <section id="v-set" hidden>
-    <div class="cl me"><h2 class="h">推送</h2><p class="hint lead">购票上架、新场次、开票提醒，以及时间、阵容和状态的变更。</p>
-    <div class="list set"><div class="row"><div><b><a data-gh="/edit/main/cities.txt">推送城市</a></b><small id="pushTo"></small></div></div>
-    <div class="row"><div><b><a data-gh="/edit/main/groups.txt">关注的团体</a></b><small id="pushWho"></small></div></div>
-    <div class="row"><div><b><a data-gh="/actions/workflows/test.yml">发送测试</a></b><small>检查手机能否收到</small></div></div>
-    <div class="row" id="rang" hidden><div><b>最近推送</b><small></small><small></small></div></div></div></div>
-    <div id="bell" hidden><h2 class="h">推送</h2><p class="hint lead">购票上架、新场次、开票提醒，以及时间、阵容和状态的变更。</p>
-    <p class="hint" id="bellHow" hidden></p><p class="cal2"><select id="bellFor" aria-label="推送城市"></select><button class="go" id="bellGo">开启</button></p></div>
-    <div id="toHome" hidden><h2 class="h">添加到主屏幕</h2><p class="hint"></p><p><button class="go" id="addHome">添加</button></p></div>
-    <h2 class="h">场次显示</h2><p class="hint">开启后，时间待公布的场次仅在「待公布」和「收藏」中显示。</p>
-    <div class="list set one1"><label class="row" for="tuck"><div><b>隐藏待公布场次</b></div><input type="checkbox" role="switch" id="tuck"></label></div>
-    <h2 class="h">系统日历</h2><p class="hint">订阅后，场次会自动显示在 iPhone 日历中。</p>
-    <p class="cal2"><select id="icsFor" aria-label="订阅的城市"></select><a class="home go" id="ics">订阅</a></p><p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
+    <div class="list set">
+    <div class="row cl me"><div><b><a data-gh="/edit/main/cities.txt">推送城市</a></b><small id="pushTo"></small></div></div>
+    <div class="row cl me"><div><b><a data-gh="/edit/main/groups.txt">关注的团体</a></b><small id="pushWho"></small></div></div>
+    <div class="row cl me"><div><b><a data-gh="/actions/workflows/test.yml">发送测试</a></b><small>检查手机能否收到</small></div></div>
+    <div class="row cl me" id="rang" hidden><div><b>最近推送</b><small></small><small></small></div></div>
+    <div class="opt" id="bell" hidden><b>推送</b><select id="bellFor" aria-label="推送城市"></select><button role="switch" id="bellGo" aria-label="推送"></button><small>购票上架、新场次、开票提醒，以及时间、阵容和状态的变更</small><small class="must" id="bellHow" hidden>请先添加到主屏幕，再从主屏幕打开并开启推送</small></div>
+    <div class="opt" id="toHome" hidden><b></b><button class="go" id="addHome">添加</button><small></small></div>
+    <div class="opt"><b>系统日历</b><select id="icsFor" aria-label="订阅的城市"></select><a class="go" id="ics">订阅</a><small>订阅后，场次会自动显示在 iPhone 日历中</small></div>
+    <div class="opt"><b>默认地图</b><select id="mapPick" aria-label="默认地图"></select></div>
+    <label class="opt" for="tuck"><b>隐藏待公布场次</b><input type="checkbox" role="switch" id="tuck"><small>开启后，仅在「待公布」和「收藏」中显示</small></label>
+    <div class="row cl" id="viaGit"><div><b><a id="report" target="_blank" rel="noreferrer">问题反馈</a></b><small>通过 GitHub 提交</small></div></div></div>
+    <form id="tell" class="cl" hidden><textarea id="tellText" maxlength="1000" aria-label="问题描述" placeholder="问题反馈：请描述遇到的问题，并写明相关场次或团体"></textarea>
+    <input id="tellWho" maxlength="80" aria-label="联系方式（选填）" placeholder="联系方式（选填）"><input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <p><button class="go">提交</button></p></form>
+    <p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
     <label for="bark">Bark 链接</label><input id="bark" autocomplete="off" placeholder="https://api.day.app/你的密钥/">
@@ -191,12 +194,6 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <div class="lo"><h2 class="h">微博登录</h2><p class="hint" id="cookieState"></p>
     <label for="cookie">Cookie</label><input id="cookie" type="password" autocomplete="off">
     <p style="display:flex;gap:8px"><button class="go" id="cookieSave">保存</button><button id="cookieClear">清除</button></p></div>
-    <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
-    <div class="cl"><h2 class="h">反馈</h2>
-    <form id="tell" hidden><textarea id="tellText" maxlength="1000" aria-label="问题描述" placeholder="请描述遇到的问题，并写明相关场次或团体"></textarea>
-    <input id="tellWho" maxlength="80" aria-label="联系方式（选填）" placeholder="联系方式（选填）"><input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
-    <p><button class="go">提交</button></p></form>
-    <div class="list set" id="viaGit"><div class="row"><div><b><a id="report" target="_blank" rel="noreferrer">问题反馈</a></b><small>通过 GitHub 提交</small></div></div></div></div>
     <div class="lo"><h2 class="h">信息源状态</h2><div id="health"></div></div>
   </section>
 </main>
@@ -333,7 +330,7 @@ const maps=e=>{const k=encodeURIComponent,s=e.spot,g=goal(e),name=k(s?.[2]||g),o
    :`<div class="maps"><label class="to">${FOLD}<select data-maps aria-label="打开地图"><optgroup label="选择手机中的地图">${Object.keys(MAPS).map(m=>`<option value="${m}" data-url="${url(m)}">${MAPS[m][0]}地图</option>`).join('')}</optgroup></select></label></div>`};
 document.addEventListener('change',ev=>{const s=ev.target;if(!s.matches('[data-maps]')||!s.value)return;const m=s.value,u=s.selectedOptions[0].dataset.url;s.selectedIndex=-1;
   if(phone)location.href=u;else open(u,'_blank','noreferrer');setTimeout(()=>{if(pick){ask=m;drawSheet()}},400)});
-const drawMap=()=>put('mapPick',[...Object.keys(MAPS),''].map(m=>`<button data-usemap="${m}" aria-pressed="${m?mem('map')===m:!MAPS[mem('map')]}">${m?MAPS[m][0]:'每次选择'}</button>`).join(''));
+const drawMap=()=>{put('mapPick',[...Object.keys(MAPS),''].map(m=>`<option value="${m}">${m?MAPS[m][0]:'每次选择'}</option>`).join(''));$('mapPick').value=MAPS[mem('map')]?mem('map'):''};$('mapPick').onchange=()=>mem('map',$('mapPick').value);
 let tab='tt',room='';
 const hallOf=(t,i)=>t.hall||`舞台 ${i+1}`,inHall=e=>e.tt.find((t,i)=>hallOf(t,i)===room)||e.tt[0];  // 几个场地同时演的，一次看一个
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
@@ -502,7 +499,7 @@ function turn(d){
 
 // 换内容：先记下屏幕上有什么、在哪，换好、滚到位，再动。前后都有的滑到新位置，新来的淡入，走掉的淡出
 let moving=[];const settle=()=>{for(const a of moving)a.cancel();moving=[]};
-function parts(){const m=new Map(),flat=x=>x.matches('#cityChips,.own,#stageChips,#list,.day,.g,.duo,#orgs,#cands,#mapPick')?[...x.children].flatMap(flat):[x],s=document.querySelector('main>section:not([hidden])');
+function parts(){const m=new Map(),flat=x=>x.matches('#cityChips,.own,#stageChips,#list,.day,.g,.duo,#orgs,#cands')?[...x.children].flatMap(flat):[x],s=document.querySelector('main>section:not([hidden])');
   for(const x of [...s.children].flatMap(flat)){const r=box(x);if(!r.width)continue;const on=r.bottom>-40&&r.top<innerHeight+40,d=x.dataset,c=on&&x.hasAttribute('aria-pressed')&&getComputedStyle(x);
     m.set(d.pick||x.tagName==='ARTICLE'?'场'+(d.pick||x.querySelector('.star').dataset.star):x.className==='cal'?`历${city}/${stage}`:x.id||(x.closest('#cityChips')&&!x.matches('.cut')&&(d.city??d.cut??d.pin)!=null?'城'+(d.city??d.cut??d.pin):Object.keys(d)[0]?JSON.stringify(d):view+x.textContent.slice(0,40)),{x,r,on,wrap:x.parentNode.className,c:c&&{backgroundColor:c.backgroundColor,borderColor:c.borderColor,color:c.color}})}
   return m}
@@ -718,20 +715,20 @@ $('tell').onsubmit=run(async ev=>{ev.preventDefault();const b=$('tell').querySel
   try{const r=await fetch('say',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,who:$('tellWho').value,site:$('tellSite').value,note:about().join('，')}),signal:AbortSignal.timeout?.(20000)}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'提交失败，请稍后重试');$('tell').reset();toast('已提交，感谢反馈')}
   finally{b.disabled=false;b.textContent='提交'}});
 // 添加到主屏幕：浏览器给了安装许可的，点一下就弹出确认；iPhone 和没有给许可的，给出图示
-let offer;const UA=navigator.userAgent,pad=/Macintosh/.test(UA)&&navigator.maxTouchPoints>1,drawHome=()=>{$('toHome').hidden=!CLOUD||navigator.standalone||matchMedia('(display-mode:standalone)').matches;$('toHome').querySelector('h2').textContent=phone||pad?'添加到主屏幕':'添加到桌面';$('toHome').querySelector('.hint').textContent=phone||pad?'添加后可直接打开，并以全屏显示。':'添加后可从桌面直接打开，并使用独立窗口。'};
+let offer;const UA=navigator.userAgent,pad=/Macintosh/.test(UA)&&navigator.maxTouchPoints>1,drawHome=()=>{$('toHome').hidden=!CLOUD||navigator.standalone||matchMedia('(display-mode:standalone)').matches;$('toHome').querySelector('b').textContent=phone||pad?'添加到主屏幕':'添加到桌面';$('toHome').querySelector('small').textContent=phone||pad?'添加后可直接打开，并以全屏显示':'添加后可从桌面直接打开，并使用独立窗口'};
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();offer=ev;drawHome()});addEventListener('appinstalled',()=>{offer=null;$('toHome').hidden=true;toast('添加成功')});
 const iosTo=()=>{const svg=d=>`<path d="${d}"/>`,send=svg('M12 15V3M8 6.500 12 2.500l4 4M8 10H6.500A1.500 1.500 0 0 0 5 11.500v8A1.500 1.500 0 0 0 6.500 21h11a1.500 1.500 0 0 0 1.500-1.500v-8a1.500 1.500 0 0 0-1.500-1.500H16'),home='<rect x="3.500" y="3.500" width="17" height="17" rx="4.500"/><path d="M12 8v8M8 12h8"/>',ring='<circle cx="12" cy="12" r="10"/>',v=+(UA.match(/Version\/(\d+)/)||[])[1],end=['点按右上角的「添加」'];
   if(phone&&v>=26)return [['点按右下角的「···」','底部已有「共享」图标时可跳过',ring+'<path stroke-width="2.600" d="M7.500 12h.01M12 12h.01M16.500 12h.01"/>'],['选择「共享」','',send],['点按「查看更多」','在最下方一排的右侧',ring+svg('M8 10.500l4 4 4-4')],['选择「添加到主屏幕」','',home],end];
   return [[phone&&v?'点按底部的「共享」':'点按浏览器的「共享」','',send],['选择「添加到主屏幕」',v<26?'未显示时，向上滑动菜单':'未显示时，先点按「查看更多」',home],end]};
 const howTo=()=>/MicroMessenger|Weibo|\bQQ\/|DingTalk/i.test(UA)?[['点按右上角的「···」'],['选择「在浏览器中打开」'],['在新页面中再次点按同一按钮']]:phone&&!droid||pad?iosTo():droid?[['打开浏览器菜单'],['选择「添加到主屏幕」'],['点按「添加」']]:/Firefox/.test(UA)?[['缩小浏览器窗口，露出桌面'],['将地址栏左侧的图标拖到桌面']]:/Macintosh/.test(UA)&&!/Chrom|Edg/.test(UA)?[['打开屏幕顶部的「文件」菜单'],['选择「添加到程序坞」'],['点按「添加」']]:[['点按地址栏右侧的安装图标',`未显示时，打开右上角菜单，选择「${/Edg\//.test(UA)?'更多工具」中的「应用':'投放、保存和分享'}」`],['点按「安装」']];
 $('tuck').checked=tuck;$('tuck').onchange=()=>{tuck=$('tuck').checked;mem('tuck',+tuck);if(S)drawEvents()};
-$('addHome').onclick=run(async()=>{const o=offer;offer=null;if(o)return void await o.prompt();guide($('toHome').querySelector('h2').textContent,howTo())});
+$('addHome').onclick=run(async()=>{const o=offer;offer=null;if(o)return void await o.prompt();guide($('toHome').querySelector('b').textContent,howTo())});
 const guide=(h,l,lead)=>{enter();aimAt({how:`<div class="quiz how"><h3 id="goAsk">${h}</h3>${lead?`<p>${lead}</p>`:''}<ol>${l.map(([t,s,i])=>`<li><span>${t}${s?`<small>${s}</small>`:''}</span>${i?`<svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>`:''}</li>`).join('')}</ol><div><button data-ungo>关闭</button></div></div>`})};
 // 网页自带的推送：点一下就开。苹果规定 iPhone 要先添加到主屏幕，所以在 Safari 里给出图示
 const PUSH=document.documentElement.dataset.push,able=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window,placed=()=>!!navigator.standalone||matchMedia('(display-mode:standalone)').matches;
 const bell=()=>{const b=mem('bell');return Array.isArray(b)?{}:b},tune=d=>mem('bell',{...bell(),...d}),picked=()=>{const c=bell().c;return c?.length?c:[city]},apple=()=>phone&&!droid||pad,far=()=>apple()&&!placed();  // far：苹果手机还没从主屏幕打开
 function drawBell(){if(!PUSH||!S)return;const b=bell(),c=picked(),v=c.join('、'),l=[...new Set(['',...c[1]?[v]:[],...BASE,...mine(),...S.towns||[],v])];$('bell').hidden=false;if(document.activeElement!==$('bellFor')){put('bellFor',l.map(x=>`<option value="${esc(x)}">${esc(x||'全国')}</option>`).join(''));$('bellFor').value=v}
-  $('bellGo').textContent=b.on?'关闭':'开启';$('bellGo').classList.toggle('go',!b.on);$('bellHow').hidden=!far()||!!b.on;$('bellHow').textContent=`请先将「地偶雷达」添加到主屏幕，再从主屏幕打开并开启推送。`}
+  $('bellGo').setAttribute('aria-checked',!!b.on);$('bellHow').hidden=!far()||!!b.on}
 let ringing;$('bellFor').onchange=()=>{tune({c:$('bellFor').value.split('、')});if(bell().on){clearTimeout(ringing);ringing=setTimeout(run(async()=>{await tellRing(await hook());toast('推送城市已更新')}),700)}};
 const tellRing=async(s,off)=>{const {endpoint,keys}=s.toJSON(),c=picked(),r=await fetch('push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(off?{endpoint,off}:{endpoint,keys,cities:c.filter(Boolean)}),signal:AbortSignal.timeout?.(20000)}).catch(()=>{throw Error('网络连接失败，请稍后重试')});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'操作失败，请稍后重试');tune(off?{on:false,sent:''}:{on:true,want:0,sent:endpoint+c})};
 const unblock=()=>{const back=['返回「地偶雷达」','推送将自动开启'],mac=/Macintosh/.test(UA)&&!/Chrom|Edg|Firefox/.test(UA);return phone&&!droid||pad?[['打开系统「设置」'],['选择「通知」'],['在列表中选择「地偶雷达」'],['打开「允许通知」'],back]:droid&&placed()?[['长按主屏幕上的「地偶雷达」'],['选择「应用信息」'],['打开「通知」'],back]:droid?[['点按地址栏左侧的图标'],['选择「权限」'],['将「通知」设为「允许」'],back]:mac?[['打开屏幕顶部的「Safari 浏览器」菜单','选择「设置」'],['选择「网站」中的「通知」'],['将此网站设为「允许」'],back]:[['点按地址栏左侧的图标'],['将「通知」设为「允许」'],['刷新页面','推送将自动开启']]};
@@ -742,15 +739,15 @@ async function hook(){const g=await navigator.serviceWorker.ready,key=Uint8Array
 async function ringOn(btn){
   if(!able()||far()){
     if(placed())throw Error('推送需要 iOS 16.4 或更高版本');
-    if(phone||pad)return /浏览器中打开/.test(howTo()[1][0])?guide('开启推送',howTo()):guide('开启推送',[...howTo(),['从主屏幕打开「地偶雷达」','在「设置」的「推送」中点按「开启」']],`${droid?'':pad?'iPad ':'iPhone '}需要先将「地偶雷达」添加到主屏幕，才能开启推送。`);
+    if(phone||pad)return /浏览器中打开/.test(howTo()[1][0])?guide('开启推送',howTo()):guide('开启推送',[...howTo(),['从主屏幕打开「地偶雷达」','在「设置」中打开「推送」']],`${droid?'':pad?'iPad ':'iPhone '}需要先将「地偶雷达」添加到主屏幕，才能开启推送。`);
     throw Error('此浏览器暂不支持推送，可在设置中订阅系统日历')}
   tune({c:picked()});  // 记下这时选的，之后切换首页的城市不影响推送
   // 选过「不允许」以后，网页不能再询问，只能在系统里打开：给出图示，打开后回来就自动开启
   if(Notification.permission==='denied'){tune({want:1});return guide('开启推送',unblock())}
   if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted'){drawBell();throw Error('尚未允许发送通知')}
-  const t=btn.textContent;btn.disabled=true;btn.textContent='正在开启';
+  btn.disabled=true;btn.setAttribute('aria-checked',true);
   try{await tellRing(await hook());(await navigator.serviceWorker.ready).showNotification('推送已开启',{body:`${picked().map(c=>c||'全国').join('、')}的新场次与开票提醒将发送到此设备`,icon:'icon-192.png',tag:'hello'}).catch(()=>{});toast('推送已开启')}
-  finally{btn.disabled=false;btn.textContent=t;drawBell()}}
+  finally{btn.disabled=false;drawBell()}}
 $('bellGo').onclick=run(async()=>{if(!bell().on)return ringOn($('bellGo'));const s=await (await navigator.serviceWorker.ready).pushManager.getSubscription();if(s){await tellRing(s,1);await s.unsubscribe()}tune({on:false});drawBell();toast('推送已关闭')});
 // 每次打开对一遍：地址换了、城市没存上的重新存；在系统里关掉了通知的，这里也显示为关闭
 async function checkRing(){if(!PUSH||!able())return;const b=bell();if(!b.on){if(b.want&&Notification.permission==='granted'&&!$('bellGo').disabled){if(aiming())leave();run(()=>ringOn($('bellGo')))()}return}
@@ -800,7 +797,6 @@ const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，�
 
 document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[data-keep]');if(g){if(g.dataset.keep)mem('map',g.dataset.keep);ask='';drawSheet();drawMap();document.querySelector('.maps a,.maps select')?.focus({preventScroll:true});return}
   const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
-  if('usemap' in d){mem('map',d.usemap);glide(drawMap);document.querySelector(`[data-usemap="${d.usemap}"]`).focus({preventScroll:true})}
   if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
   if(d.pick){if(!pick)enter();ask='';pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
   if('shut' in d||'unzoom' in d||'uncast' in d||'ungo' in d)leave();

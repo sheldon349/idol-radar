@@ -1378,10 +1378,10 @@ class Keeping(unittest.TestCase):
         """当天的「平特开始啦,在五楼B区」没有日期、没有「出席」：也要听；只知道在哪的，写地方。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
         wb = mock.Mock()
-        today = now().date().isoformat()
+        noon = now().replace(hour=15, minute=0); today = noon.date().isoformat()
         for text, kept, shown in (("平特开始啦,在五楼B区", 1, 1), ("特典会开始啦\n📍场外走廊D", 1, 1), ("谢谢大家", 0, 0)):
             self.store.meta("stand:7", "{}")
-            wb.timeline.return_value = [self.post(text, id="n", made=now(), at=now())]
+            wb.timeline.return_value = [self.post(text, id="n", made=noon, at=noon)]  # 凌晨发的不当作今天
             self.cast._seat(wb, "7", lambda: None)
             self.assertEqual(len(json.loads(self.store.meta("stand:7") or "{}").get(today, {}).get("v", [])), kept, text)
             self.assertEqual(len(self.cast.tell({"甲团Alpha": "7"})["7"].get("t", {}).get(today, [])), shown, text)

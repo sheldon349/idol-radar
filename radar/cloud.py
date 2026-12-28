@@ -934,7 +934,7 @@ def premieres(engine: CloudEngine, events: list[dict], rows: list[dict], homes: 
     for e in sorted((e for e in events if "who" not in e and e["id"] in raw and e.get("status") != "cancelled"), key=lambda e: (e["date"], e.get("start") or "99")):
         up = lambda n: first.get(who(n), "9") < e["date"] or days.get(who(n), e["date"]) != e["date"] or engine.cast.before(who(n), e["date"]) or who(n) in done
         lines = [x for s in raw[e["id"]]["sources"] for p in s.get("pics") or () for x in written(notes(engine.store, p)) or ()]
-        if new := firsts({**e, "sources": raw[e["id"]]["sources"]}, homes, days, up, lines):
+        if new := list(dict.fromkeys([*(e.get("new") or ()), *firsts({**e, "sources": raw[e["id"]]["sources"]}, homes, days, up, lines)])):  # 核对过写在更正表里的也算
             e["new"] = new
             done |= {who(n) for n in new}
 

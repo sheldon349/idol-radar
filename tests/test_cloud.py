@@ -272,6 +272,9 @@ class Cloud(unittest.TestCase):
         got = {x["title"]: x for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]}
         self.assertEqual((got["首场"]["new"], got["次场"].get("new")), (["丁团", "戊团"], None))
         self.assertFalse(any("new" in x for v in got.values() for x in v["sources"]))
+        e.store.patch(next(x["id"] for x in e.store.events() if x["title"] == "首场"), new=["乙团", "丁团"])  # 核对过写在更正表里的，和认出来的合在一起
+        cloud.publish(e, self.dir / "home", "")
+        self.assertEqual(next(x["new"] for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"] if x["title"] == "首场"), ["乙团", "丁团", "戊团"])
 
     def test_push_does_not_wait_for_the_scan_to_end(self):
         self.run_once(ANON)

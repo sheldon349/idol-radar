@@ -145,6 +145,9 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     照片底下写时间的那种，名字可能在上面也可能在下面，先都带着（"grid"），由 fit 对着阵容挑。"""
     width = size[0]
     ps = _stack(_pieces(rows))
+    for q in ps:
+        if re.fullmatch(r"\s*(?:场[外内])?[口0]区\s*", q.get("text", "")):
+            q["text"] = _seen(q["text"])
     lines = _lines(ps)
     for n, l in enumerate(lines):
         for p in l:
@@ -263,14 +266,14 @@ def _share(items: list, spans: list[dict], ps: list[dict]) -> None:
         n = len(items)
         while n and (not items[n - 1][3] or items[n - 1][3][0] == p["a"]):
             n -= 1
-        for i in items[n:] if n < len(items) else ():
+        for i in [*(i for i in items[:n] if not i[3] and _ZONE.fullmatch(i[4].strip())), *items[n:]]:  # 前面的组没有平特、终特那一栏却写着「F区」：也是散场后
             i[3], i[4] = [p["a"], p["b"]], i[4] or "终特"
         return
 
 
 def _seen(s: str) -> str:
     """「场外D区」读成「场外口区」「场冰A区」的。"""
-    return re.sub(r"^场(?=[A-Za-z]\d?区)", "", re.sub(r"(?<=[外内])口(?=区)", "D", re.sub(r"^场冰", "场外", s.strip())))
+    return re.sub(r"^场(?=[A-Za-z]\d?区)", "", re.sub(r"(?:(?<=[外内])|^)[口0](?=区$)", "D", re.sub(r"^场冰", "场外", s.strip())))
 
 
 _AREA = re.compile(r"(?:(?:场[内外]|[内外][场部]|走廊|[平终終前]特)\s*)*[A-Za-z]\d?\s*(?:区域?|桌|台)?|(?:场[内外]|走廊)\S{0,4}")
@@ -749,7 +752,22 @@ def fit(tables: list[dict], ev: dict, sole: bool, groups: list[str] = (), again:
                 r["n"] = groups.person(r["n"], not r.get("dim"))
             r["n"] = re.sub(r"(?<=[&+×])([A-Za-z]{3,})SP$", r"\1 SP", r["n"])  # 「ANNYX&AKANE SP」
             r["n"] = re.sub(r"(?i)(?<![a-z])sp ?part ?([\dli])$", lambda m: f"SP part{m[1] if m[1].isdigit() else 1}", re.sub(r"(?<![A-Za-z])(?:sP|Sp)(?![A-Za-z])", "SP", re.sub(r"(?i)生[口目曰](?= ?sp)", "生日", r["n"])))
+        _even(rows)
     return [t for rows in out if (t := [{k: v for k, v in r.items() if k not in ("dim", "else")} for r in rows if r["n"]])]
+
+
+def _even(rows: list[dict]) -> None:
+    """水印挡住一个数字，「17:10」读成「17:18」：别组的特典都一样长、都是整五分，就这一组不是，按一样长的算。"""
+    some = [r for r in rows if r.get("pa") is not None and r.get("pb") is not None]
+    odd = [r for r in some if r["pa"] % 5 or r["pb"] % 5]
+    long = {r["pb"] - r["pa"] for r in some if r not in odd}
+    if len(long) != 1 or not odd or len(some) < 4 * len(odd) + 1:
+        return
+    for r in odd:
+        k, was = ("pa", r["pa"]) if r["pa"] % 5 else ("pb", r["pb"])
+        want = r["pb"] - min(long) if k == "pa" else r["pa"] + min(long)
+        if sum(x != y for x, y in zip("%02d%02d" % divmod(was, 60), "%02d%02d" % divmod(want, 60))) == 1:
+            r[k] = want
 
 
 def patch(rows: list[dict], more: list[dict], known: set) -> None:

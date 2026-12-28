@@ -67,6 +67,25 @@ class Reader(unittest.TestCase):
     def fit(self, rows, ev=None, sole=True, groups=()):
         return tt.fit(tt.read_tables(rows, SIZE), ev or event(), sole, list(groups))
 
+    def test_a_watermark_over_the_last_digit(self):
+        rows = [{"a": 660 + 25 * i, "b": 685 + 25 * i, "n": f"团{i}", "pa": 700 + 25 * i, "pb": 800 + 25 * i} for i in range(6)]
+        want = rows[5]["pb"]
+        rows[5]["pb"] += 3
+        tt._even(rows)
+        self.assertEqual(rows[5]["pb"], want)
+        rows[5]["pb"] += 38  # 差得多的不是看错
+        tt._even(rows)
+        self.assertEqual(rows[5]["pb"], want + 38)
+
+    def test_only_an_area_means_after_the_show(self):
+        names = [A, B, C, D, "戊团Epsilon", "己团Zeta"]
+        rows = [cell(400, 40, "2026.12.26"), cell(650, 150, "平行特典会(场外)"), cell(900, 150, "终演后特典会(场内)")]
+        rows += [x for i, n in enumerate(names) for x in (cell(100, 200 + 60 * i, n), cell(400, 200 + 60 * i, f"17:{10 * i:02d}-17:{10 * i + 9:02d}"))]
+        rows += [cell(650, 200 + 60 * i, f"17:{30 + 5 * i}-18:{30 + 5 * i},{z}区") for i, z in ((0, "A"), (1, "C"), (3, "A"))]
+        rows += [cell(900, 200 + 60 * i, z) for i, z in ((2, "F区"), (4, "口区"), (5, "C区"))] + [cell(300, 640, "终演后特典会于19:00-21:00场内举行")]
+        got, = self.fit(rows, event(lineup=names))
+        self.assertEqual([(r["p"], r["pa"], r["pb"]) for r in got], [("A区", 1050, 1110), ("C区", 1055, 1115), ("F区", 1140, 1260), ("A区", 1065, 1125), ("D区", 1140, 1260), ("C区", 1140, 1260)])
+
     def test_plain_column(self):
         rows = [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-{17 + (i == 2)}:{20 * (i + 1) % 60:02d}") for i in range(3)]
         rows += [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, B, C))]

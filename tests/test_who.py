@@ -63,6 +63,14 @@ class Find(unittest.TestCase):
         self.assertEqual((self.homes.of("已知团"), self.homes.of("甲团")), ("77", None))
         self.assertEqual(self.homes.of("已知团_Official"), "77")
 
+    def test_a_show_the_group_posted_itself(self):
+        day = f"{now() + dt.timedelta(days=3):%Y-%m-%d}"
+        blank = {k: [] for k in ("prices", "tags")} | {k: None for k in ("day", "venue", "start", "open", "end")}
+        for i, (names, who) in enumerate(((["丙团"], "丙团_official"), (["mochi_x"], "Mochi_x"), (["丁团"], "某粉丝"))):
+            self.store.upsert({**blank, "title": f"自家{i}", "date": day, "city": "上海", "lineup": names}, {"kind": "团体", "author": who, "url": f"https://weibo.com/9{i}/Abc{i}"})
+        self.homes.want()
+        self.assertEqual([self.homes.of(n) for n in ("丙团", "mochi_x", "丁团")], ["90", "91", None])
+
     def test_a_passing_post_is_enough(self):
         self.homes.learn({"author": "甲团_Official", "uid": "5", "bio": "地下偶像团体", "mentions": ["Nova_Official", "某成员-Nova"]})
         self.assertEqual(self.homes.of("甲团"), "5")

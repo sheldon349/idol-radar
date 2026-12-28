@@ -132,7 +132,7 @@ class Homes:
     def want(self) -> dict[str, str]:
         """还不知道主页的团，演出近的在前。"""
         if self.lack is None:
-            self.lack, self.stars = {}, {}
+            self.lack, self.stars, own = {}, {}, {}
             for e in self.store.events():
                 names = [*(r[0] for r in tt_rows(self.store, e["id"])), *(e.get("lineup") or [])]
                 for n in names:
@@ -141,6 +141,11 @@ class Homes:
                 for n in map(_bare, names):
                     if (k := norm_name(n)) and len(k) > 1 and len(n) <= 24 and not is_rest(n) and not _SOLO.search(n) and k not in self.lack and not self.of(n):
                         self.lack[k] = n
+            for e in self.store.events((now() - dt.timedelta(days=90)).date().isoformat()) if self.lack else ():
+                own |= {k: m[1] for s in e.get("sources") or () if (m := re.match(r"https://weibo\.com/(\d+)/", s.get("url") or "")) and (k := norm_name(clean_group(s.get("author") or "")))
+                        and (_OFFICIAL.search(s["author"]) or k in map(norm_name, e.get("lineup") or ()))}
+            for k in own.keys() & self.lack.keys():  # 自己发过场次的团
+                self._found(k, own[k])
         return self.lack
 
     def _found(self, k: str, uid: str) -> None:

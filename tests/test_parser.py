@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop)
+from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -1495,6 +1495,48 @@ class Feasts(unittest.TestCase):
         self.says("1.5 某某生日SP特典券截止\n1.6 某某生日SP 拍立得贩售\n1.8 某某生日SP延期\n17:00 糖炒油栗生日SP\n【1/24の人生-某某生诞祭】")
 
 
+class Missed(unittest.TestCase):
+    """漏收过的写法。"""
+
+    def test_a_host_calling_for_acts(self):
+        """主催的招募帖：「某日主催某地地偶拼」加上场地，先占一场名字待公布的；没写场地的不收。"""
+        post_ = "2027.1.1主催杭州西投银泰商场地偶拼,报名私信\n\n无料场,不限语言\n演出地点:杭州西投银泰城1F中庭2号厅,室内舞台\n演出时间:预计下午\n特典时间:平特/终特均可,自行选择\n\n报名截止2026.11.27(周五) 22:00"
+        for t in (post_, post_.replace("地偶拼,报名私信", "地偶拼盘")):
+            e, = parse_plan(t, dt.datetime(2026, 11, 25, 18), "甲团Alpha", [])
+            self.assertEqual((e["date"], e["title"], e["city"], e["venue"], e["tags"]), ("2027-01-01", "甲团Alpha 主催演出（名字待公布）", "杭州", "西投银泰城1F中庭2号厅", ["免费"]))
+        e, = parse_plan("12.6主催杭州地偶女拼\n\n全中文有料场\n场地:ETA演艺活动中心(300人Livehouse,杭州市萧山区奥体AT天地负一层)\n演出时间:16- 20:00 \n特典时间:16- 22:00", dt.datetime(2026, 11, 20, 9), "甲团Alpha", [])
+        self.assertEqual((e["date"], e["city"], e["venue"], e["tags"]), ("2026-12-06", "杭州", "ETA演艺活动中心", []))
+        self.assertEqual(parse_plan("2027.1.1主催杭州地偶拼,报名私信", dt.datetime(2026, 11, 25, 18), "甲团Alpha", []), [])
+
+    def test_a_show_after_a_hyphen(self):
+        e, = host("🦷甲团Alpha One Man Live 珠海站开催🪽\n\n2027/1/1\n-珠海纵梦live house\n-无料入场\n\n更多情报即将解禁…", dt.datetime(2026, 12, 14, 15))
+        self.assertEqual((e["date"], e["title"], e["city"], e["venue"]), ("2027-01-01", "甲团Alpha One Man Live 珠海站", "珠海", "珠海纵梦live house"))
+
+    def test_her_day_told_in_a_sentence(self):
+        """公告的一句话里说的生日 SP、毕业 SP；「不另开毕业sp」、特典券能用到哪场，都不是演出。"""
+        at, says = dt.date(2026, 12, 12), lambda t: sorted((e["date"], e["title"]) for e in feasts(t, at, "甲团Alpha"))
+        self.assertEqual(says("成员小久将于 2026 年 12 月 26 日活动当天举办生日 SP,并在本场完成毕业。\n- 1 月 2 日|周周生日 SP\n- 1 月 9 日|甲团Alpha 毕业 SP"),
+                         [("2026-12-26", "甲团Alpha 小久生日SP"), ("2027-01-02", "甲团Alpha 周周生日SP"), ("2027-01-09", "甲团Alpha 毕业 SP")])
+        self.assertEqual(says("结合成员@小丙Ping_甲团Alpha 的身体状态:小丙Ping将在1月17日生日SP专场演出结束后,正式从甲团Alpha毕业。"), [("2027-01-17", "甲团Alpha 小丙Ping生日SP")])
+        for t in ("因个人原因,成员小丙将于1月17日毕业,不另开毕业sp。", "未使用的特典券即可于1月17日小丙生日SP场使用,逾期失效。"):
+            with self.subTest(t):
+                self.assertEqual(says(t), [])
+        self.assertEqual(says("🩷小丁Harena☆生日物贩\n贩售时间:12月21日-12月28日 22:00\n\n2027.01.09 聚8场\n小丁Harena@小丁Harena_甲团Alpha 生日特别公演"), [("2027-01-09", "甲团Alpha 小丁Harena 生日特别公演")])
+
+    def test_notice_is_not_a_show(self):
+        self.assertEqual(host("【甲团Alpha重要运营通知】\n小丙将在1月17日生日SP专场演出结束后,正式从甲团Alpha毕业,结束团体偶像活动。\n1月17日生日 SP,也将成为她的最后一次舞台。", dt.datetime(2026, 12, 23, 17)), [])
+
+    def test_routes_with_halls_in_brackets(self):
+        at = dt.date(2026, 12, 26)
+        got = [tuple(map(str, x)) for x in trips("🗒️未来行程更新在这里🔜\n\n12.31(1933)\n1.1 (聚8)\n1.9²(聚8➕新世界)\n1.16(聚8)\n1.17(yyt)\n1.24(mao)", at)]
+        self.assertEqual(got, [("2026-12-31", "上海", "1933老场坊"), ("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-09", "上海", "None"), ("2027-01-16", "上海", "聚一场8号馆"), ("2027-01-17", "上海", "育音堂"), ("2027-01-24", "上海", "MAO Livehouse")])
+        got = [tuple(map(str, x)) for x in trips("【12月31日·周四】【镜之日】\n📍杭州(具体时间地点请dm)\n\n参演成员|🤍❤️\n\n【1月2日·周六】【镜之日】\n📍宁波鼓楼站某某客厅\n\n参演成员|🤍💜", at)]
+        self.assertEqual(got, [("2026-12-31", "杭州", "None"), ("2027-01-02", "宁波", "None")])
+
+    def test_one_price_for_three(self):
+        self.assertEqual([(x["name"], x["price"]) for x in find_prices("🎫票务:\n未雨票 ¥77\n现世票 ¥97\n同窗共赴 两票三人(限预售) ¥140")], [("未雨票", 77), ("现世票", 97), ("两票三人", 140)])
+
+
 class Camera(unittest.TestCase):
     """能不能拍：写法都来自真实的公告。"""
 
@@ -1519,6 +1561,18 @@ class Camera(unittest.TestCase):
         self.says("⚠️后续环节禁止摄影录像录音\n❗️本场设有可摄见送环节", (0, "后续环节禁止摄影、录像、录音"), (1, "见送环节可摄影"))
         self.says("仅第一环节(MC为止)允许摄影 后续内容不可摄影 终演后见送", (1, "仅第一环节(MC为止)可摄影"), (0, "后续内容禁止摄影"))
         self.says("摄影可 录像不可", (1, "可摄影"), (0, "禁止录像"))
+
+    def test_said_again_before_the_show(self):
+        """临演前转发原帖补的一句：新说的在前，旧话里说同一段的换掉，「本番环节禁止」成了「本番其余环节」。"""
+        had, new = [[0, "本番环节禁止摄影、录像、录音"], [1, "Special Part 可摄影"]], [[1, "本番最后一首歌、SP 环节可摄影"]]
+        self.assertEqual(find_cam("2Man就在明天‼️ 📢:本番最后一首歌&sp环节可以摄影📷👌"), new)
+        self.assertEqual(relight(had, new), [new[0], [0, "本番其余环节禁止摄影、录像、录音"]])
+        self.says("2man就在明天!本番最后一首歌与SP环节摄影允许📷", (1, "本番最后一首歌与 SP 环节可摄影"))
+        self.says("明天的演出最后两首歌开放摄影", (1, "最后两首歌可摄影"))
+        self.says("安可环节解禁摄影📷", (1, "安可环节可摄影"))
+        self.says("本场sp环节允许摄影,本番禁摄", (1, "SP 环节可摄影"), (0, "本番禁止摄影"))
+        self.assertEqual(relight([[1, "全程可摄影"]], [[0, "全场禁止摄影"]]), [[0, "全场禁止摄影"]])
+        self.assertEqual((relight(had, []), relight([], new)), (had, new))
 
     def test_gear_and_groups(self):
         self.says("※本场活动仅可于摄影区架设器材设备", (1, "仅可于摄影区架设器材设备"))

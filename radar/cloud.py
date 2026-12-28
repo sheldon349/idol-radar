@@ -860,6 +860,7 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
             shelf.originals(str(eye / "bin" / "python"), engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool(), 6 if brief else 20)
             hub.tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
+        engine.cast.heed(lambda q: written(notes(engine.store, q)))
         engine.cast.plan(engine.store.events(), set(engine.near))
         shelf.faces(engine.cast.faces(), 6 if brief else 20, str(eye / "bin" / "python") if (eye / "bin").exists() else "")
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
@@ -1037,7 +1038,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         return None if not at else at[0] if at[0] in engine._crowd(e) else next((c for c in at if c in cities), at[0])
     rows, groups = fold([{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())]), engine.pool() if shelf else []
     where = Places(engine.store)
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold", "lens")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"], e.get("plan"))} for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)

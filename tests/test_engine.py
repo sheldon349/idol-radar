@@ -12,6 +12,7 @@ from radar import sources
 from radar.__main__ import lan_ips
 from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org
 from radar.parser import find_city
+from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
 from radar.store import Store, now
 from tests.test_parser import NEMULESS
@@ -200,6 +201,42 @@ class Pipeline(unittest.TestCase):
         later = now() + dt.timedelta(hours=5)
         with mock.patch("radar.engine.now", return_value=later):
             self.assertEqual(sorted(e.rota()), ["71", "74"])
+
+    def test_acts_on_stage_soon_are_looked_at_first(self):
+        """这两天就要演的团跟别的团一半一半地看：特典时间、临时改动都在这时候说。"""
+        e = engine()
+        e.homes.known = {f"团{i}": str(70 + i) for i in range(1, 7)}
+        for i in range(1, 7):
+            e.store.meta(f"glance:{70 + i}", (now() - dt.timedelta(hours=20 - i)).isoformat())
+        e.cast.soon = {u: {"names": ["x"], "days": [(now().date() + dt.timedelta(days=d)).isoformat()]} for u, d in (("75", 1), ("76", 0), ("71", 9))}
+        self.assertEqual(e.rota(), ["75", "71", "76", "72", "73", "74"])
+
+    def test_a_group_repeats_the_camera_rule(self):
+        """团体转发自己那条官宣，补一句「本番最后一首歌&sp环节可以摄影」：记到那一场上，后说的盖过先说的；别人转的、说不准哪一场的不算。"""
+        e, tomorrow = engine(), now().date() + dt.timedelta(days=1)
+        day = f"{tomorrow.month} / {tomorrow.day}"
+        first = post(text=f"【活动情报解禁】\n甲团 × 乙团 2Man Live\n{day}\nOP 18:30 / ST 19:00\n📍新世界树剧场 / 上海市黄浦区新世界城12楼\n⚠️本番环节禁止摄影录像录音\n⭕️Special Part摄影允许\n预售 ¥88", author="甲团_Official", uid="71", id="wb:1:0", at=now() - dt.timedelta(days=3))
+        e.homes.known = {"甲团": "71", "乙团": "72"}
+        e._take_posts(mock.Mock(), [first], "uid:71", lambda _: "主催")
+        said = lambda who, uid, words, h: {**first, "via": who, "said": {"author": who, "uid": uid, "at": now() - dt.timedelta(hours=h), "text": words, "url": f"https://weibo.com/{uid}/r{h}"}}
+        again = said("甲团_Official", "71", f"{tomorrow.month}.{tomorrow.day}就是2Man‼️ 📢:本番最后一首歌&sp环节可以摄影📷👌", 5)
+        wb = mock.Mock(timeline=mock.Mock(return_value=[again, said("路人", "9", "本番全场可以摄影", 4)]))
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear"):
+            e.glance(wb, "71")
+        [got] = e.store.events()
+        self.assertEqual(got["lens"]["v"], [[1, "本番最后一首歌、SP 环节可摄影"]])
+        self.assertEqual(film(got, e.store), [[1, "本番最后一首歌、SP 环节可摄影"], [0, "本番其余环节禁止摄影、录像、录音"]])
+        e.heed([said("甲团_Official", "71", "全场可以摄影", 9)])  # 更早说的不算
+        self.assertEqual(e.store.events()[0]["lens"]["v"], [[1, "本番最后一首歌、SP 环节可摄影"]])
+
+    def test_who_is_likely_to_post_next(self):
+        """第 32 场这两天就要演、主催还没发：办过前几场的主催，主页多看几次。"""
+        e, day = engine(), now().date()
+        row = lambda n, d, *src: {"title": f"她吃了那朵花·{n}", "date": (day + dt.timedelta(days=d)).isoformat(), "city": "北京", "venue": "某剧场", "start": "14:00", "lineup": [], "prices": [], "sources": list(src)}
+        host = {"kind": "主催", "author": "某事务所", "url": "https://weibo.com/77/abc", "at": now().isoformat(), "delay": 0}
+        for r in (row("叁拾壹", -3, host), row("叁拾贰", 3, {"kind": "秀动", "author": "秀动", "url": "https://www.showstart.com/event/1", "at": now().isoformat(), "delay": 0})):
+            e.store.upsert({k: v for k, v in r.items() if k != "sources"}, r["sources"][0])
+        self.assertEqual(e.awaited(), {"77"})
 
     def test_long_posts_are_read_again_by_better_rules(self):
         """读法改进以后，以前听过的长帖再取一遍全文；一次最多取三条。"""

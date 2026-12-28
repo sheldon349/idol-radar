@@ -1551,6 +1551,32 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
 
 _LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|(?:即日起|正式)[^\n]{0,16}(?:毕业|卒业|退团|离队|退出|脱退)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|结束[^\n,，。]{0,20}(?:兼任|飞行)", re.I)
 
+_FOLD = re.compile(r"(?:正式|并|将|决定|宣布|即日起)[^\n。!！,，]{0,14}解散(?!后|的|以前)|(?:终止|停止|结束)(?:现体制|现行体制|现体制的?|现行体制的?|团体|全部|一切)[^\n。!！,，]{0,6}(?:活动|演出)|结束现行?体制|现体制(?:正式)?(?:终了|結束|结束)")
+_NOTICE = re.compile(r"公告|通知|声明|告知|毕业|畢業|卒业|卒業|解散|暂休|休止")
+
+
+def folding(p: dict) -> str:
+    """「某团将在1月17日封箱演出结束后停止现体制活动」「将于1月1日进行最后一场演出并解散」：全团到哪天为止。换新体制继续的、各人去向不同的不算。"""
+    text = unicodedata.normalize("NFKC", p["text"])
+    if re.search(r"新体制|继续(?:活动|前行|以)|重新出发|移籍|转籍", text):  # 写了各人去向的，按各人的来
+        return ""
+    for line in text.split("\n"):
+        for s in re.split(r"(?<=[。!！])", line):
+            if not _FOLD.search(s) or re.search(r"特典券|退款|邮寄|兑换|毕业|畢業|卒业|卒業|退团|离队|退出|暂休|休养|(?<!全体)(?<!全)成员\s*@?[^\s,，]{1,16}?[^,，]{0,30}(?:因|将)", s):
+                continue  # 「某某将从某团毕业，结束团体偶像活动」：说的是一个人
+            days = [d for m in _DAY.finditer(s) if (d := _date(m, p["at"]))] or re.search("当[日天]|届时", s) and [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]
+            if days and max(days) >= p["at"].date():
+                return max(days).isoformat()
+    return ""
+
+
+def unwrap(lines: list[str]) -> str:
+    """图上读出来的字：一句话排成了几行的接回一行。"""
+    out, wide = "", max(map(len, lines), default=0)
+    for l in lines:
+        out += l + ("" if len(l) >= 0.75 * wide and not re.search(r"[。!！:：;；]\s*$", l) or re.search(r"[,，、]\s*$", l) else "\n")
+    return re.sub(r"(?<=\d) +(?=[年月日])|(?<=[年月]) +(?=\d)", "", out)
+
 
 def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
     """「飘飘Fuwari生日毕业典礼」「关于成员某某毕业的通知」：谁、哪天毕业的，{uid: 日期}。还没到的那天也先记下。"""
@@ -1569,6 +1595,9 @@ def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
             last.update({m["u"]: max(day, last.get(m["u"], day)) for m in crew if names(m) and re.search(names(m), s, re.I)})
     end = lambda u: (when.get(u) or last.get(u) or (p["at"].date() if when else max(days, default=p["at"].date()))).isoformat()
     ours = str(p["uid"]) == home
+    fold = folding(p) if ours else ""
+    if fold:
+        out = {m["u"]: fold for m in crew}
     if not days and not ours or not _LEAVE.search(text):
         return out
     for line in text.split("\n"):
@@ -1757,8 +1786,8 @@ class Cast:
 
     def farewell(self, p: dict) -> None:
         """路过的微博里写了谁毕业，记下是哪天。"""
-        if not _LEAVE.search(p["text"]):
-            return
+        if not _LEAVE.search(p["text"]) and not _FOLD.search(p["text"]):
+            return self.notice(p)
         near = {x[0] for a in (*(p.get("mentions") or ()), p.get("author") or "") if (x := self.who(a))} | {str(p["uid"])}
         lines = [norm_name(l) for l in p["text"].split("\n") if re.search(r"毕业|畢業|卒业|卒業", l)]
         said = {h for a in p.get("mentions") or () if len(n := norm_name(clean_group(a))) > 2 and any(n in l for l in lines) and (h := self.homes.of(a))}  # 「REIDOL 杏崎毕业SP」：只 @ 了团，团名和人名写在同一行
@@ -1766,11 +1795,37 @@ class Cast:
         said, at = self._load("bye-said"), p["at"].isoformat()
         if own := {k: at for k in found if k.startswith(f"{p['uid']}|") and at >= said.get(k, "")}:  # 一页微博新的在前：后来改过日子的，不让早先那条又改回去
             own.items() <= said.items() or self._save("bye-said", {**said, **own})
+        if not found:
+            self.notice(p)
         new = {k: d for k, d in found.items() if d != self.bye.get(k) and (k in own or not k.startswith(f"{p['uid']}|") and d > self.bye.get(k, ""))}  # 毕业 SP 之后常常还有最后一场：官号说的为准，别人说的只取更晚的
         if new:
             self.bye.update(new)
             self._save("bye", self.bye)
             self.at = None
+
+    def notice(self, p: dict) -> None:
+        """官号只写了「运营公告」四个字，内容都在图上：先记下是哪几张，图读完了再看说的是谁。"""
+        said = re.sub(r"#[^#\n]+#|@[\w·\-]+|网页链接|分享图片|\W", "", p["text"])
+        if p.get("via") or p.get("said") or not p.get("pics") or len(said) > 60 or not _NOTICE.search(p["text"]) or p["at"] < now() - dt.timedelta(days=60) or not self.crew(str(p["uid"])):
+            return
+        had = self._load("notices")
+        if p["url"] not in had:
+            had[p["url"]] = {"t": p["at"].isoformat(), "u": str(p["uid"]), "a": p["author"], "x": p["text"], "p": p["pics"][:4]}
+            self._save("notices", dict(sorted(had.items(), key=lambda x: x[1]["t"])[-60:]))
+
+    def heed(self, read) -> None:
+        """公告上的图读完了：把图上的字当成正文，再听一遍谁毕业、谁暂休。read：一张图上写的字，没读过是 None。"""
+        had = self._load("notices")
+        for url, x in had.items():
+            if x.get("d") or not (got := [w for q in x["p"] if (w := read(q)) is not None]) or len(got) < len(x["p"]) and x["t"] > (now() - dt.timedelta(days=2)).isoformat():
+                continue
+            text = "\n".join([x["x"], *map(unwrap, got)])
+            p = {"id": url, "uid": x["u"], "author": x["a"], "text": text, "at": dt.datetime.fromisoformat(x["t"]), "url": url, "mentions": re.findall(r"@([\w·\-]+)", text), "pics": []}
+            x["d"] = 1
+            self.farewell(p)
+            self.nap(p)
+        if had != self._load("notices"):
+            self._save("notices", had)
 
     def nap(self, p: dict) -> None:
         """官号发的暂休、回归通知。"""
@@ -2318,9 +2373,13 @@ class Cast:
         names, crew, got, today = self.soon[home]["names"], self.crew(home), {}, now().date()
         found = wb.search(f"{names[0]} 毕业 公告")
         rest()
-        for p in {(p["id"], p["text"]): p for p in [*found, *wb.search(f"{names[0]} 暂休")]}.values():
+        found += wb.search(f"{names[0]} 暂休")
+        rest()
+        for p in {(p["id"], p["text"]): p for p in [*found, *wb.search(f"{names[0]} 解散")]}.values():
             ours = str(p["uid"]) == home or bool(_LEAVE.search(p["text"])) and "公告" in p["text"] and any(self.homes.of(clean_group(a)) == home for a in p["mentions"])  # 事务所代发的，写明是哪个团
-            if not ours or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"])):
+            if str(p["uid"]) == home:
+                self.notice(p)
+            if not ours or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"]) or _FOLD.search(p["text"])):
                 continue
             if p["long"]:
                 rest()

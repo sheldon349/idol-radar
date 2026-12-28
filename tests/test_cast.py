@@ -125,6 +125,35 @@ class Leaving(unittest.TestCase):
                 self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
         self.assertEqual(leavers(self.post("甲团成员毕业公告\n即日起解除与成员@琉璃Ruri_甲团Alpha 的合作,正式从甲团脱退,不再参与任何公演。\n剩余成员将继续前行。", uid="7"), CREW, "7"), {"2": "2026-12-21"})
 
+    def test_the_whole_group_ends(self):
+        """「某日进行现体制的最后一场演出并解散」「正式终止团体活动」：全团到那天为止；换新体制继续的、只说一个人的不算。"""
+        us = lambda d: {"1": d, "2": d, "3": d, "4": d}
+        for s, want in (("【解散公告】\n甲团Alpha将在 2027年1月1日进行现体制的最后一场演出并解散。", us("2027-01-01")), ("甲团将于2027年1月15日,正式终止团体活动,并举办Final演出。\n成员 莫莫、琉璃 将从甲团 毕业。", us("2027-01-15")),
+                        ("经协商,甲团Alpha将在1月17日封箱演出结束后停止现体制活动。", us("2027-01-17")), ("甲团Alpha将于1月17日结束现体制,以新体制继续活动。", {}), ("甲团Alpha解散后的特典券可用到1月17日。", {}),
+                        ("甲团将于2027年1月3日起暂停活动,结束现体制。\n成员莫莫,将于2027年1月4日起移籍乙团;\n成员琉璃按原定计划于2027年1月17日举办毕业式;", {"2": "2027-01-17"}),
+                        ("决定:琉璃将在1月9日演出结束后,正式从甲团毕业,终止团体偶像相关活动。", {"2": "2027-01-09"})):
+            with self.subTest(s):
+                self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
+        self.assertEqual(leavers(self.post("乙团将在 2027年1月1日进行现体制的最后一场演出并解散。"), CREW, "7"), {})  # 别人说的不算
+
+    def test_a_notice_told_only_in_the_picture(self):
+        """官号只写「重要公告」，内容全在图上：图读完再听一遍，一句话排成几行的先接起来。"""
+        from radar.cast import unwrap
+        lines = ["甲团Alpha", "重要公告", "衷心感谢各位一直以来对甲团Alpha的陪伴与支持。", "因成员琉璃Ruri身体原因,经成员本人与运营组多次沟通商议", "后决定:琉璃 Ruri 将在1 月 9 日演出结束后,正式从 甲团Alpha毕", "业,终止团体偶像相关活动。"]
+        self.assertIn("琉璃 Ruri 将在1月9日演出结束后,正式从 甲团Alpha毕业,终止", unwrap(lines))
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); cast.keep("7", CREW)
+        t = now()
+        post = lambda text, uid="7", pics=("a" * 30,): {**self.post(text, uid=uid), "id": "wb:1:0", "url": f"u{len(text)}{uid}", "at": t, "pics": list(pics), "mentions": []}
+        for p in (post("【重要公告】"), post("【重要公告】", uid="9"), post("重要公告", pics=()), post("【通知】" + "今天的特典会在正门右侧进行请大家有序排队" * 4)):
+            cast.learn(p)
+        self.assertEqual([x["u"] for x in cast._load("notices").values()], ["7"])
+        cast.heed(lambda q: None)  # 图还没读
+        self.assertEqual(cast.bye, {})
+        day = (t + dt.timedelta(days=12)).date()
+        cast.heed(lambda q: [l.replace("1 月 9 日", f"{day.month} 月 {day.day} 日") for l in lines])
+        self.assertEqual(cast.bye, {"7|2": day.isoformat()})
+        self.assertEqual([x.get("d") for x in cast._load("notices").values()], [1])
+
     def test_a_former_member_leaves_the_page(self):
         with tempfile.TemporaryDirectory() as d:
             book = Path(d) / "cast.json"

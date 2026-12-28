@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, born, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names, stages
+from .parser import CITIES, born, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, relight, split_names, stages
 from .store import MEND, now
 from .pool import gap, key as plain_key
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -550,7 +550,8 @@ def film(ev: dict, store) -> list[list]:
     if fixed := [x["cam"] for s in own if "cam" in (x := MEND.get(s["url"].split("?")[0].rpartition("/")[2], {}).get(ev["date"], {}))]:  # 核对过的
         return fixed[0]
     on_pic = lambda: next(filter(None, (find_cam("\n".join(x for x in words(notes(store, p)) or () if re.search(r"本场|演出|公演|全场|全程|活动|观众", x))) for s in own for p in s.get("pics") or [])), [])
-    return next((s["cam"] for s in own if s.get("cam")), None) or on_pic()
+    had, late = next((s for s in own if s.get("cam")), {}), ev.get("lens") or {}
+    return relight(had.get("cam") or on_pic(), late["v"] if late.get("at", "") > (had.get("at") or "") else [])  # 后来补说的盖过原帖
 
 
 _DECK = re.compile(r"\W*DJ\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", re.I)
@@ -822,7 +823,11 @@ class Pics:
 
     def loose(self) -> list[str]:
         """不跟着哪一场的图（主办只发了张图、团体行程里链接过去的）：可能是那天各团的特典时间。"""
-        return [p for p in json.loads(self.store.meta("loose") or "{}") if PID.fullmatch(p) and not notes(self.store, p) and self.store.meta(f"pic-try:{p}") != GONE]
+        return [p for p in [*self.notices(), *json.loads(self.store.meta("loose") or "{}")] if PID.fullmatch(p) and not notes(self.store, p) and self.store.meta(f"pic-try:{p}") != GONE]
+
+    def notices(self) -> list[str]:
+        """团体官号的公告，内容只写在图上的：谁毕业、谁暂休。"""
+        return [p for x in json.loads(self.store.meta("notices") or "{}").values() if not x.get("d") for p in x["p"]]
 
     def songs(self) -> list[str]:
         """生日 SP 的歌单，上面写着请了谁。"""
@@ -997,7 +1002,7 @@ class Pics:
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""
         events = self.store.events((now() - dt.timedelta(days=1)).date().isoformat())  # 跨零点的还在演
-        keep = {p for e in events for p in of(e)} | set(self.songs()) | set(json.loads(self.store.meta("loose") or "{}"))
+        keep = {p for e in events for p in of(e)} | set(self.songs()) | set(self.notices()) | set(json.loads(self.store.meta("loose") or "{}"))
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():
             if f.stem.removeprefix("o_") not in show and not f.stem.startswith(("a_", "t_")):

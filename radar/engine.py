@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import hashlib
+import itertools
 import json
 import logging
 import random
@@ -33,7 +34,7 @@ ROLES = ("主催", "揭示板", "团体", "场地")
 MAX_ACCOUNTS = 500
 
 # 专门用来发现新主催的搜索词，每轮换一个。前几个是实测最容易搜出新账号的
-DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料", "PIKA Festival 偶像"] + [
+DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料", "PIKA Festival 偶像", "主催 报名私信 地偶"] + [
     f"{c} 地下偶像 拼盘" for c in "上海 北京 广州 深圳 成都 重庆 武汉 长沙 杭州 南京 西安 郑州 天津 沈阳 长春 哈尔滨 大连 "
     "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
 
@@ -94,6 +95,7 @@ def _solo(x: dict) -> bool:
 
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _SINGS = re.compile(r"歌手|唱作人")
+_NUMBER = re.compile(r"[\W_]*(?:vol|no|ver|第)?\W*(?:\d|[一二三四五六七八九十廿壹贰貳叁肆伍陆柒捌玖拾零]+\s*(?:$|[期场场回弹层夜]|\W))", re.I)  # 「某某·叁拾贰」「某某 Vol.12」：系列名后面的期数
 _IDOL = re.compile(r"偶像|地偶|idol|女团|主催|团体", re.I)
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
@@ -160,7 +162,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 46  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 47  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -791,6 +793,8 @@ class Engine:
                     self._heed(who, words, kind, s, p)
                 if say := quitting(words):
                     self._quit(who, say, s, p)
+                if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
+                    self._lens(who, words, cam, s, p)
 
     def _quit(self, who: str, say: str, said: dict, p: dict) -> None:
         """「Aunova 因不可抗力无法出席本场活动」：主催或那个团自己说的，记到那一场上。"""
@@ -836,6 +840,19 @@ class Engine:
                 return n
             names = [x for x in names if x != n]
         return None
+
+    def _lens(self, who: str, words: str, cam: list[list], said: dict, p: dict) -> None:
+        """「2Man 就在明天，本番最后一首歌&sp环节可以摄影」：转发原帖补的一句，记到那一场上，网页照新说的写。"""
+        if now() - said["at"] > dt.timedelta(days=7):
+            return
+        name, days = clean_group(who), {d.isoformat() for d in days_said(words, said["at"].date())}
+        with self.store.lock:
+            mine = [e for e in self.store.events(said["at"].date().isoformat()) if e.get("status") != "cancelled" and (not days or e["date"] in days)]
+            hit = [e for e in mine if p.get("said") and any(s["url"] == p["url"] for s in e["sources"])] or [e for e in mine if any(s["kind"] not in ("揭示板", "秀动", "团体") and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"]) or e.get("lineup") and len(e["lineup"]) < 4 and self._me(who, e["lineup"], strict=True)]
+            if len({e["date"] for e in hit}) == 1 == len(hit):  # 说不准是哪一场的，不动
+                e, had = hit[0], hit[0].get("lens") or {}
+                if said["at"].isoformat() > had.get("at", ""):
+                    self.store.patch(e["id"], lens={"at": said["at"].isoformat(), "url": said["url"], "v": cam})
 
     def _heed(self, who: str, words: str, kind: str, said: dict, p: dict) -> None:
         name, day, old = clean_group(who), said["at"].date(), now() - said["at"]
@@ -1179,7 +1196,11 @@ class Engine:
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(minutes=90)).isoformat()
-        return sorted((u for u in set(self.homes.known.values()) - mine - _SINGERS if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        line = sorted((u for u in set(self.homes.known.values()) - mine - _SINGERS if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        edge = (now() + dt.timedelta(days=2)).date().isoformat()
+        near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
+        rest = [u for u in line if u not in set(near)]
+        return [u for two in itertools.zip_longest(near, rest) for u in two if u]
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
         """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来。"""
@@ -1220,7 +1241,10 @@ class Engine:
 
     def _home_posts(self, wb: sources.Weibo, u: str, mark) -> list[dict]:
         """这个团自己发的帖。主页要登录才能看的，按团名搜，记住管用的搜法。"""
-        own = lambda posts: [p for p in posts if p["uid"] == u and not p.get("said")]
+        def own(posts: list[dict]) -> list[dict]:
+            self.heed([p for p in posts if p.get("said") and p["said"]["uid"] == u and now() - p["said"]["at"] < dt.timedelta(days=3)])  # 转发原帖补的一句：「最后一首歌可以摄影」「TT 有调整」
+            return [p for p in posts if p["uid"] == u and not p.get("said")]
+
         if (self.store.meta(f"shut:{u}") or "") < now().isoformat():
             try:
                 return own(wb.timeline(u))
@@ -1626,6 +1650,12 @@ class Engine:
                 return a["role"]
         return "微博"
 
+    def awaited(self) -> set[str]:
+        """这几天就要演、却还没见到主催原帖的场次，办过同系列前几场的主催。它们的主页多看几次，官宣一发就接得上。"""
+        rows, until, name = self.store.events(""), (now() + dt.timedelta(days=5)).date().isoformat(), lambda e: norm_name(_NUMBER.split(e["title"])[0])
+        bare = {k for e in rows if now().date().isoformat() <= e["date"] <= until and all(s["kind"] != "主催" for s in e["sources"]) and len(k := name(e)) >= 4}
+        return {m[1] for e in rows if name(e) in bare for s in e["sources"] if s["kind"] == "主催" and (m := re.search(r"weibo\.com/(\d+)/", s["url"] or ""))} if bare else set()
+
     def weibo_jobs(self, wb: sources.Weibo):
         """无限产出 (名字, 任务)，每轮以 (None, None) 结束。
 
@@ -1655,16 +1685,17 @@ class Engine:
                           key=lambda a: -999 * (a.get("uid") in lost) + checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
             # 要推送的城市的主催每轮都看，排在最前；其余的按多久没看排，最近办过演出的多看几次
             busy = {s["author"] for e in self.store.events() for s in e["sources"]}
-            mine, others = [a for a in rest if a.get("uid") in self.prefer], [a for a in rest if a.get("uid") not in self.prefer]
+            first_of = self.prefer | self.awaited()
+            mine, others = [a for a in rest if a.get("uid") in first_of], [a for a in rest if a.get("uid") not in first_of]
             others.sort(key=lambda a: -(round_no - checked.get(a["name"], -99)) * (2 if a["name"] in busy else 1) - 999 * (a.get("uid") in lost))
             batch = (mine + others)[:2 if wb.logged_in else self.batch]
             # 小号看多了会被拦一个小时，所以每轮只看几个：越久没用小号看过的越先，mine 的多看几次。轮不到的走搜索
-            wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (6 if a["uid"] in self.prefer else 1)
+            wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (6 if a["uid"] in first_of else 1)
             self.by_login = {a["uid"] for a in sorted((a for a in pinned + batch if a.get("uid") in self.locked), key=wait, reverse=True)[:self.login_left]}
             first = len(pinned) + max(min(5, len(batch) // 3), min(len(mine), len(batch)))
             # 要推送的城市，过一会儿再看一遍：关注流里有的，直接看公开主页，不多用小号；近一半的帖子定时在整点、半点发，这时候全都再看
             hot = now().minute % 30 < 5
-            began, twice = time.time(), [a for a in c["accounts"] if a.get("uid") in self.prefer - self.locked.keys() and (hot or a["uid"] in fed)] if now().hour in range(9, 24) else []
+            began, twice = time.time(), [a for a in c["accounts"] if a.get("uid") in first_of - self.locked.keys() and (hot or a["uid"] in fed)] if now().hour in range(9, 24) else []
             for i, a in enumerate([*pinned, *batch, None]):
                 if twice and i > first and (not a or time.time() - began > 90):
                     for b in twice:
@@ -1697,7 +1728,8 @@ class Engine:
                 checked[a["name"]] = round_no
                 yield f"微博·{a['name']}", lambda a=a: self._poll_account(wb, a)
             # 秀动有、但还没见到主催原帖的场次：拿演出名去微博反查，顺便认出是谁办的
-            for ev in [e for e in self.store.events() if not e.get("traced") and {s["kind"] for s in e["sources"]} == {"秀动"}][:1]:
+            soon, ago = (now() + dt.timedelta(days=5)).date().isoformat(), (now() - dt.timedelta(hours=8)).isoformat()  # 快演了还没见到的，隔几个小时再查一次
+            for ev in sorted((e for e in self.store.events() if {s["kind"] for s in e["sources"]} == {"秀动"} and (not e.get("traced") or e["date"] <= soon and (e.get("traced_at") or "") < ago)), key=lambda e: bool(e.get("traced")))[:1]:
                 yield "微博反查主办", lambda ev=ev: self._trace(wb, ev)
             self.round_no += 1
             yield None, None
@@ -1736,7 +1768,7 @@ class Engine:
             return 0
 
     def _trace(self, wb: sources.Weibo, ev: dict) -> int:
-        self.store.patch(ev["id"], traced=True)
+        self.store.patch(ev["id"], traced=True, traced_at=now().isoformat())
         word = re.sub(r"[^\w\s.]+", " ", ev["title"]).strip()[:30]
         try:
             found = wb.search(word)

@@ -263,6 +263,26 @@ class Pipeline(unittest.TestCase):
         self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团mou 行程", "某团mou 特典", "某团_Official", "某团mou 出席成员"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
+    def test_a_locked_page_under_another_spelling(self):
+        """阵容上写「甲团100%」，账号叫「甲团百分百」：照账号的写法把几个说法也搜一遍，搜到的行程照听，记住管用的那个。"""
+        e, say = engine(), post(text="甲团百分百 行程", author="甲团百分百-Official", uid="72", id="wb:5:0", secs=9 * 86400)
+        e.homes.known = {"甲团100%": "72"}
+        wb = mock.Mock(profile=mock.Mock(return_value={"name": "甲团百分百-Official"}), timeline=mock.Mock(side_effect=sources.Locked("要登录")))
+        wb.search.side_effect = lambda w: [say] if w == "甲团百分百 行程" else []
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+            e.glance(wb, "72")
+        self.assertEqual((e.store.meta("word:72"), [c.args[0]["id"] for c in hear.call_args_list]), ("甲团百分百 行程", ["wb:5:0"]))
+
+    def test_a_source_post_is_heard_again(self):
+        """早就收过的来源帖，当时还不认识成员：回头看原帖的时候再听一遍。"""
+        e, wb = engine(), mock.Mock()
+        self.show(e)
+        for _ in range(2):
+            wb.original.return_value = post(text="某团 行程", author="某团_Official", id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST")
+            with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+                e.visit(wb, "https://weibo.com/1/HOST", "团体")
+            self.assertEqual({c.args[0]["url"] for c in hear.call_args_list}, {"https://weibo.com/1/HOST"})
+
     def test_a_long_post_that_comes_back_cut_is_fetched_again(self):
         """轮流翻主页时没拿到全文的：下回再取，不拿半截的当名单听。"""
         e, cut = engine(), post(text=f"某团演出情报\n{DAY.year}.{DAY.month}.{DAY.day}\n地址:汉神购物广场 ...全文", long=True, author="某团_Official", uid="71", id="wb:9:0")
@@ -444,7 +464,9 @@ class Pipeline(unittest.TestCase):
 
     def test_the_ticket_code_is_a_picture_in_the_comments(self):
         """「🔗见评论区」，评论里只有一张小程序码：页面写明去哪里扫，后来贴了链接就换成链接。"""
-        for more, words, want in (("\n🔗见评论区", "今晚十点开", SCAN), ("", "门票⬇️", SCAN), ("", "今晚十点开", None), ("\n🔗见评论区", "时间表 1月30日", None)):
+        for more, words, want in (("\n🔗见评论区", "今晚十点开", SCAN), ("", "门票⬇️", SCAN), ("", "今晚十点开", None), ("\n🔗见评论区", "时间表 1月30日", None),
+                                 ("", "来咯来咯上票咯", SCAN), ("", "票来了!", SCAN), ("", "已开票", SCAN), ("", "出票一张,原价转让", None), ("", "帮朋友求票", None), ("", "明晚8点开票", None), ("", "上票价格表", None), ("", "票务🔗", SCAN), ("", "開票啦", SCAN),
+                                 ("", "周六开票", None), ("", "停止售票", None), ("", "票务问题加群", None), ("", "有人出票吗", None), ("", "暂未开票", None), ("", "已开票价", None)):
             e = engine()
             ev, day = self.show(e)
             e.store.patch(ev["id"], ticket_url=None, shop=None, ticket_hint=None)
@@ -459,6 +481,123 @@ class Pipeline(unittest.TestCase):
                     wb.comments.return_value = [says, {**says, "text": "门票 网页链接", "links": ["https://k.youshop10.com/a"], "pics": []}]
                     e.visit(wb, "https://weibo.com/1/HOST", "主催")
                     self.assertEqual([e.store.events()[0][k] for k in ("ticket_hint", "ticket_url")], [None, "https://k.youshop10.com/a"])
+
+    def talk(self, e, says, author="甲团Alpha", body="", kind="团体", **kw):
+        """发帖人在自己的帖子下面补了几句（一句晚一分钟），回头看一遍。"""
+        url, wb = "https://weibo.com/1/OWN", mock.Mock()
+        wb.original.return_value = post(text=body, author=author, id="wb:1:0", bid="OWN", url=url, talk=3, **{"secs": 40 * 86400, **kw})
+        wb.comments.return_value = [{"text": t, "at": at + dt.timedelta(minutes=i), "links": [], "pics": [], "url": url} for i, (t, at) in enumerate(says)]
+        with mock.patch("radar.engine.time.sleep"):
+            e.visit(wb, url, kind)
+        return e.store.events("")
+
+    def own(self, e, days=(6,), lineup=("甲团Alpha",), kind="团体", author="甲团Alpha", more=(), title="某市动漫展", **kw):
+        """一条帖子写了几天的演出，库里各有一场。"""
+        src = lambda k, a, u: {"kind": k, "author": a, "url": u, "at": (now() - dt.timedelta(days=40)).isoformat(), "delay": 0}
+        dates = [(now() + dt.timedelta(days=d)).date() for d in days]
+        for d in dates:
+            i = e.store.upsert({"title": title, "date": d.isoformat(), "city": "上海", "venue": None, "lineup": list(lineup), "prices": [], "tags": [], "status": None, **kw}, src(kind, author, "https://weibo.com/1/OWN"))[2]["id"]
+            e.store.patch(i, sources=[src(kind, author, "https://weibo.com/1/OWN"), *(src(*x) for x in more)])
+        return dates, "\n".join(f"{d:%Y.%m.%d} {title}" for d in dates)
+
+    def test_called_off_in_the_comments(self):
+        """「接主办通知，因不可抗力，本场活动取消」只补在自己的评论里：这一场只有她们、只有这一条来源，就是取消了。多早说的都算，刚说的才推送；重读原帖也不会变回去。"""
+        for ago, rings in ((0.01, 1), (30, 0)):
+            e = engine()
+            (d,), _ = self.own(e)
+            body = f"和小红一起逛某市动漫展\n#小偶像# #漫展#\n📆{d:%Y.%m.%d}📍上海·某会展中心 🕙10:00\n🎫B站 💰75 现场88 🔗评论区"
+            for _ in range(2):  # 第二遍不再响
+                x, = self.talk(e, [("票务🔗", now() - dt.timedelta(days=ago + 1)), ("接主办通知，因不可抗力，本场活动取消。\n小红哭泣😭", now() - dt.timedelta(days=ago))], body=body)
+            self.assertEqual((x["status"], [t.split("｜")[0] for t, *_ in e.sent]), ("cancelled", ["状态"] * rings))
+            e.store.patch(x["id"], pv=0)
+            e._reread(post(text=body, author="甲团Alpha", id="wb:1:0", url="https://weibo.com/1/OWN"), x, x["sources"][0])
+            self.assertEqual([y["status"] for y in e.store.events()], ["cancelled"])
+
+    def test_a_guest_cannot_call_off_the_whole_show(self):
+        """来演的团在自己评论里说取消、来不了：这一场还有别的团、或者别家也写过的，只算她们不来。来不了的是一位成员，不算。"""
+        host = ("主催", "主办甲", "https://weibo.com/2/HOST")
+        for lineup, more in ((("甲团Alpha", "乙团Beta"), ()), (("甲团Alpha",), (host,)), (("甲团Alpha", "乙团Beta"), (host,))):
+            for words, gone in (("很遗憾,因不可抗力,本场活动取消", True), ("因个人原因,我们无法出席本次活动", True), ("成员小红因身体原因取消本次演出", False), ("特典会因故取消", False), ("本场活动延期", False)):
+                e = engine()
+                _, body = self.own(e, lineup=lineup, more=more)
+                x, = self.talk(e, [(words, now() - dt.timedelta(days=20))], body=body)
+                self.assertEqual((x.get("status"), list(x.get("out") or [])), (None, ["甲团Alpha"] if gone else []), (words, lineup, more))
+        e = engine()
+        _, body = self.own(e)
+        self.assertEqual(self.talk(e, [("因个人原因,我们无法出席本次活动", now())], body=body)[0]["status"], "cancelled")  # 只有她们的，来不了就是没有了
+
+    def test_which_day_was_called_off(self):
+        """一条帖子写了几天：评论写着哪天就是哪天；没写、对不上，不下结论。过了的那天也算一天。"""
+        for days in ((3, 6), (-1, 6)):
+            for words, want in (("{b.month}.{b.day}的活动取消", [None, "cancelled"]), ("本场活动取消", [None, None]), ("{c.month}.{c.day}的活动取消", [None, None]), ("今天接到主办通知,活动取消", [None, None])):
+                e = engine()
+                (a, b), body = self.own(e, days)
+                got = self.talk(e, [(words.format(b=b, c=b + dt.timedelta(days=9)), now())], body=body)
+                self.assertEqual([x["status"] for x in got], want, (words, days))
+        e = engine()
+        (a,), body = self.own(e)
+        self.assertIsNone(self.talk(e, [(f"{a - dt.timedelta(days=9):%m.%d}的活动取消", now())], body=body)[0]["status"])  # 说的是别的日子
+        self.assertIsNone(self.talk(e, [("本场活动取消", now() - dt.timedelta(days=9))], body=body, secs=60)[0]["status"])  # 说完以后原帖又改过，听原帖的
+
+    def test_what_the_host_adds_in_the_comments(self):
+        """主催在评论里说售罄、延期、照常：照最后说的算；卖完的是周边、某一种票，还有现场票的，不算售罄。"""
+        for says, want, body in ((["票已售罄,感谢支持"], "soldout", ""), (["票已售罄", "追加50张,票的数量不多"], None, ""), (["票已售罄", "晚点加票"], None, ""), (["预售票售罄"], None, "\n现场票100"), (["VIP票售罄"], None, ""), (["团切已售罄"], None, ""), (["周边售罄,现在有票的都能入场"], None, ""),
+                                 (["本次演出延期,时间另行通知"], "postponed", ""), (["周边延期发货"], None, ""), (["本场演出因场地原因取消"], "cancelled", ""), (["活动取消", "刚跟场地确认,演出照常举行"], None, ""), (["票已售罄", "活动取消"], "cancelled", ""),
+                                 (["如演出取消,将全额退款"], None, ""), (["一旦发现,取消本次活动参与资格"], None, ""), (["活动会取消吗?"], None, ""), (["抽奖活动取消"], None, "")):
+            e = engine()
+            _, text = self.own(e, lineup=("甲团Alpha", "乙团Beta"), kind="主催", author="主办甲", title="某某偶像祭")
+            x, = self.talk(e, [(t, now() - dt.timedelta(hours=1)) for t in says], author="主办甲", body=text + body, kind="主催")
+            self.assertEqual((x["status"], x.get("out")), (want, None), says)
+        x, = self.talk(e, [("乙团Beta因故无法出席本场演出", now())], author="主办甲", body=text, kind="主催")
+        self.assertEqual((x["status"], list(x["out"])), (None, ["乙团Beta"]))
+
+    def test_only_the_whole_show_can_be_called_off(self):
+        """评论里有「取消」「售罄」「延期」的，多半在说别的：限购、返场、别的团、上一次、某一部、某一种票。一句话从头到尾说的就是这一场，才算。"""
+        def after(says, body="", title="某某偶像祭"):
+            e = engine()
+            (self.d,), text = self.own(e, lineup=("甲团Alpha", "乙团Beta"), kind="主催", author="主办甲", title=title)
+            x, = self.talk(e, [(t.format(d=self.d, late=self.d + dt.timedelta(days=9)), now() - dt.timedelta(hours=1)) for t in ([says] if isinstance(says, str) else says)], author="主办甲", body=text + body, kind="主催")
+            return x["status"], list(x.get("out") or [])
+        for t in ("本场取消限购", "本场活动取消限购,每人可买4张", "乙团Beta,演出取消", "返场活动取消", "集章活动取消", "满减活动取消", "圣诞活动取消", "上次活动取消的朋友,这次可以优先入场", "网传本场活动取消是谣言", "活动取消的话会退款吗",
+                  "活动取消的话会原路退款", "北京站演出取消,上海站照常", "第二部演出取消", "昼场演出取消", "购票须知:演出取消全额退款", "首批票售罄", "学生票已售罄", "双人票售罄", "A区门票售罄", "T恤延期发货", "演出延期10分钟", "演出延期到13:30开始", "{late.month}月{late.day}日的演出延期", "除夕那场演出取消"):
+            self.assertEqual(after(t)[0], None, t)
+        for t, want in (("某某偶像祭取消了,对不起大家", "cancelled"), ("活动已取消", "cancelled"), ("本场活动临时取消", "cancelled"), ("因场地方突发原因导致本场演出取消", "cancelled"), ("受不可抗力影响,本场演出取消举办", "cancelled"), ("【重要通知】原定於{d.month}月{d.day}日的活動取消", "cancelled"),
+                        ("原定{d.month}月{d.day}日的演出取消,改期至{late.month}月{late.day}日", "postponed"), ("本场演出延期至{late.month}月{late.day}日", "postponed"), ("门票已全部售罄", "soldout"), ("SOLD OUT!票已售罄", "soldout")):
+            self.assertEqual(after(t)[0], want, t)
+        for t in ("没有余票了哦", "不加票", "不会加票的", "不追加票了"):
+            self.assertEqual(after(["票已售罄", t])[0], "soldout", t)
+
+    def test_a_comment_rings_only_once(self):
+        """评论有时翻得到、有时翻不到：算过的那条不再算，售罄、加票不来回推送。"""
+        e, a, b = engine(), ("票已售罄", now() - dt.timedelta(hours=5)), ("追加50张门票", now() - dt.timedelta(hours=3))
+        _, body = self.own(e, kind="主催", author="主办甲", title="某某偶像祭", lineup=("甲团Alpha", "乙团Beta"))
+        got = [self.talk(e, says, author="主办甲", body=body, kind="主催")[0]["status"] for says in ([a], [a, b], [a], [a, b], [a])]
+        self.assertEqual((got, len(e.sent)), (["soldout", None, None, None, None], 2))
+
+    def test_the_others_still_play(self):
+        """只收到她们一条帖，评论里说来不了，先当取消；主催的帖后来才到（或早先分开存着的并过来），那就只是她们不来。"""
+        for split in (None, 0, 1):
+            e = engine()
+            (d,), body = self.own(e, title="某某偶像祭Vol.3")
+            x, = self.talk(e, [("因个人原因,我们无法出席本次活动", now() - dt.timedelta(hours=1))], body=body)
+            self.assertEqual(x["status"], "cancelled")
+            if split is None:
+                e.ingest_post(post(text=f"某某偶像祭Vol.3\n日期:{d:%Y.%m.%d}\n地点:上海某某剧场\nOPEN 13:00 START 13:30\n参演团体:甲团Alpha、乙团Beta、丙团Gamma\n预售票80元 现场票100元", author="主办甲", id="wb:77:0", bid="H", url="https://weibo.com/2/H", uid="2"), "主催", silent=False)
+            else:
+                i = e.store.upsert({"title": "别的名字", "date": d.isoformat(), "city": "上海", "venue": None, "lineup": ["乙团Beta", "丙团"], "prices": [], "tags": [], "status": None}, {"kind": "主催", "author": "主办甲", "url": "h", "at": "2026-12-01T00:00:00", "delay": 0})[2]["id"]
+                y = next(z for z in e.store.events() if z["id"] == i)
+                e.store.absorb(*((x, y) if split else (y, x)))
+            got, = e.store.events("")
+            self.assertEqual((got["status"], list(got["out"])), (None, ["甲团Alpha"]), split)
+
+    def test_shows_on_sale_are_looked_at_once_a_day(self):
+        """有购票链接、还有几天才演的：一天回头看一眼，取消常常只补在评论里。头一回收进来就是旧帖的，马上看。"""
+        e = engine()
+        self.own(e, ticket_url="https://www.showstart.com/event/9")
+        self.assertIn("https://weibo.com/1/OWN", [x[1] for x in e.to_visit()])
+        for hours, due in ((20, 0), (25, 1)):
+            e.store.meta("visit:OWN", (now() - dt.timedelta(hours=hours)).isoformat())
+            self.assertEqual("https://weibo.com/1/OWN" in [x[1] for x in e.to_visit()], bool(due))
 
     def test_an_ancient_comment_is_not_about_this_show(self):
         e = engine()

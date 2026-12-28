@@ -77,6 +77,21 @@ DEFAULTS = {
 
 MET = "拼"  # 照着几个团的行程占的位
 SCAN = "购票码见原帖评论"
+_POSTED = re.compile(r"\W*(?:(?:\d{1,2}[./月]\d{1,2}日?\W*)?票[务務](?:信息|链接|二维码|直通车)?|(?:来[咯了啦]|终于|现|已经?|正式|正在|\W)*(?:[开開上售]票(?:[了啦咯喽]|码|链接)?|票来[了啦咯]))\W*(?:查看图片|图片评论|网页链接|见图|如图|在[此这]里?)?\W*")  # 评论里贴购票码时就配这么一句：「来咯来咯上票咯」「票务🔗」；「明晚8点开票」「票务问题加群」都不是
+_SIDE = re.compile(r"特典|抽奖|开奖|签售|签名|签绘|合影|直播|物[贩販]|周边|预约|互动|福利|拍立得|[电寸团]切|投票|应援|报名|点单|订单|资格|开[票售][^,]{0,8}(?:取消|延|改)|取消[^,]{0,8}(?:开[票售]|预售)|照常|如期|正常(?:进行|举|演)")  # 说的不是整场演出
+_CAUSE = re.compile(r"(?:因|由于|受)(?!故)[^\n。!;…,]{0,20}?(?:原因|不可抗力|缘故|影响|问题)(?:原因|影响|因素|等|的)*")
+
+
+def _says(end: str, more: str = "") -> re.Pattern:
+    """一句话从头到尾说的就是整场演出：「接主办通知,因故,原定于1月2日的演出」+ end。夹了别的词的都不算：「本场取消限购」「乙团演出取消」「上次活动取消的」。"""
+    return re.compile(rf"(?:^|,|\s(?=[本此该原接因]))(?:[\W\d_年月日号很非常十分将现要的已经定于於原本后後]|(?:周|星期)[一二三四五六日天]|[今明后当][天日晚]|[上下]午|晚上|通知|公告|重要|紧急|接到?|[主举][办辦]方?|场地方?|遗憾|抱歉|对不起|因故|因此|所以|导致(?=[本此该原\d])|协商|沟通|商议|我们|我方|决定|不得不|不得已|只能|宣布|确[认定]|临时|突发|被迫|正式|全[部场]|均|都|[此该这][场次場]|[本整][场次个場]|演出|公演|活动|活動|场次|专场|生诞祭?|live|day{more})*{end}", re.I)
+
+
+_OFF = _says(r"(?:取消|中止)[了啦]?(?:举[办行]|进行|[本此该这][场次場]|\d+[./月]\d+日?|原定|的|演出|公演|活动|活動|场次|专场|公告|通知|のお知らせ)*(?<!的)(?=$|\W|并|请|敬|给|非常|感谢|后续)(?!\s*:)")
+_PUT_OFF = _says(r"(?:延期|改期)(?!\W{0,3}[至到]?\s*\d{1,2}:\d\d)(?![^\n]{0,6}(?:分钟|小时|\d分))(?=$|\W|[至到]|举[办行]|[了啦]|进行|公告|通知|另行|\d+[./月]\d)")
+_SOLD = _says(r"(?:售罄|完售|SOLD\s*OUT)", "|门票|票[务種种档]?|预售|所有|线上")
+_IFFY = re.compile(r"\?|吗|谣|误传|传[言闻]|网传|玩笑|骗你|须知|规则|不退不换|其[他余它][^\n]{0,8}(?:照常|正常|不变|继续)|第[一二三\d][部场]|(?:[昼夜早晚午]|(?<![\d今明当])日)[场場]|(?:不会|没有|并未|别)[^\n,]{0,6}取消|(?:如(?![期约图下上此])|若|倘|万一|一旦|要是|除(?!夕))[^\n]{0,24}(?:取消|中止|延期|改期)")  # 问句、辟谣、购票须知、只说其中一部的
+_AGAIN = re.compile(r"(?:演出|公演|活动|本场)[^\n,。]{0,8}(?:照常|如期|恢复|继续(?:举|进))|([加补放余]票|追加[^\n,。]{0,6}[票张]|票[^\n,。]{0,4}(?:追加|回流))")  # 演出照常；又有票了
 
 
 def same_org(a: str, b: str) -> bool:
@@ -89,11 +104,19 @@ def same_org(a: str, b: str) -> bool:
 
 
 _ALONE = re.compile(r"(?i)one[\s-]?man|two[\s-]?man|ワンマン|专场|off\s*会")  # 只有一两个团的场，别的团不会在这里
+_BYE = re.compile(r"(?i)(?:毕业|畢業|卒[业業])\s*(?:sp(?![a-z])|公演)|[最终終]{2}[场場]")  # 「某某毕业SP」「某团 最终场」
 def _solo(x: dict) -> bool:
-    """团体自己预告的「某某生日SP」，时间没定：多半是当天那场拼盘里的一段。写了在咖啡厅之类的，是自己办的。"""
-    return bool(str(x.get("act") or "").isdigit() and x.get("plan") and born(x["title"]) and (not x.get("venue") or stages(x["venue"]) and not re.search(r"冰室|咖啡|餐厅|酒馆|女仆|茶", x["venue"]))) and not (x.get("start") or x.get("open") or x.get("ticket_url") or x.get("status") == "cancelled" or _ALONE.search(x["title"]))
+    """团体自己预告的「某某生日SP」「某某毕业SP」，时间没定：多半是当天那场拼盘里的一段。写了在咖啡厅之类的，是自己办的。"""
+    return bool(str(x.get("act") or "").isdigit() and x.get("plan") and (born(x["title"]) or _BYE.search(x["title"]) and not re.search(r"巡[演回]|tour", x["title"], re.I)) and (not x.get("venue") or stages(x["venue"]) and not re.search(r"冰室|咖啡|餐厅|酒馆|女仆|茶", x["venue"]))) and not (x.get("start") or x.get("open") or x.get("ticket_url") or x.get("status") == "cancelled" or _ALONE.search(x["title"]))
 
 
+_MODERN = str.maketrans("員裡裏這見無獎參與來們號會緣遺請觀", "员里里这见无奖参与来们号会缘遗请观")
+_COMING = re.compile(r"全员|(?<!不)(?:出席|出勤|[出参]演|参[加与])|(?:来|跟|和)我们一起|在这[里儿]|(?<![再罕少])见面(?!会)|(?:[日号天晚六]|不|现场|来|live|mao)见(?![证識识过闻习到不])|本番|(?:演出|上台|特典)时间(?!表)", re.I)  # 官号转发一场的原帖时说的：「12.31 全员出席」「周六在这里~」「26号见!」
+_NOT_COMING = re.compile(r"抽|奖|恭喜|祝贺|评委|主持|观演|围观|助阵|助演|捧场|[去来]看|看看|取消|无法|无缘|缺席|(?:不|没|未)[能会再]?(?:出席|[出参]演|参[加与]|到场)|不在|退出|[延改]期|遗憾|抱歉|招募|报名|后援|粉丝|返图|感谢.{0,6}(?:到场|来)|圆满|昨[天日晚]|已?结束了|完售"
+                         r"|没[^\W_]{1,3}(?:出席|[出参]演|参[加与]|到场|见)|不[能会克便][^\W_]{0,5}(?:出席|[出参]演|参[加与]|到场|见)|见不[到了]|[退辞缺休停]演|欠席|缺勤|请假|休息|(?:[去来]不了|不[去来]了?)(?!的)|(?:可能|也许|或许)[^\W_]{0,3}(?:出席|[出参]演|参[加与]|来|去)"  # 「没办法参加」「可能出席」
+                         r"|转让|转票|[收出]票|[帮代]转|招聘|(?:特别|个人|个人名义|飞行)(?:出席|[出参]演|参[加与])|作为(?:观众|嘉宾|特邀)", re.I)  # 抽奖、道贺、去看演出、来不了的；只有一位成员去的
+_POLITE = re.compile(r"祝[^\n,。!~]{0,20}?(?:顺利|成功|快乐)|(?:链接|票|单|表|图|详情|信息|指路|预约|周边|视频)[^\w\n]{0,2}[都就也全]?在这[里儿]|在这[里儿]\s*(?:祝|感谢|谢|向|给大家|[和跟]大家说)|(?:欢迎|想要?|快来|踊跃|有意向?|各位|大家来?)[^\W_]{0,4}(?:出席|[出参]演|参[加与])|(?:出席|[出参]演|参[加与])(?:的(?:大家|各位|朋友|老师|团|姐妹)|名单(?:在这[里儿])?|团体)"
+                    r"|(?:观众|大家|[求给])全员|全员(?:[送赠免转可都签看])|(?:下[次回场]|改天|过[两几]天|有[机缘]会?|以后|将来)[^\n,。!]{0,8}见|(?:去年|往年|上[次回]|上一?场)[^\n。!]{0,12}|[和跟]我们一起[^\W_]{0,3}(?:支持|应援|关注|期待|转发|助力|给|为)", re.I)  # 说的不是自己来演：「祝某某首次出演顺利」「购票链接在这里」「欢迎大家参加」「下次见面」
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _SINGS = re.compile(r"歌手|唱作人")
 _NUMBER = re.compile(r"[\W_]*(?:vol|no|ver|第)?\W*(?:\d|[一二三四五六七八九十廿壹贰貳叁肆伍陆柒捌玖拾零]+\s*(?:$|[期场场回弹层夜]|\W))", re.I)  # 「某某·叁拾贰」「某某 Vol.12」：系列名后面的期数
@@ -163,7 +186,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 48  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 49  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -310,7 +333,7 @@ class Engine:
                 if e.get("plan") and e.get("act") != MET and (x := self.hers(all_, e) if e.get("act") else told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
                     self._yield(e, x)
                     n += 1
-            solid = [x for x in all_ if not x.get("plan") and (x.get("start") or x.get("open") or x.get("venue"))]
+            solid = [x for x in all_ if not x.get("plan") and (x.get("start") or x.get("open") or x.get("venue") or x.get("lent"))]
             for e in all_:  # 团体先发的生日预告，只说了哪天：正式的拼盘出来了，就并进去
                 if not e.get("plan") and e not in solid and born(e["title"]) and {s["kind"] for s in e["sources"]} == {"团体"} and e["lineup"] and not e.get("ticket_url") and not e["prices"] \
                         and (x := self.hers(solid, {**e, "act": self.homes.of(e["lineup"][0]) or "?"})):
@@ -325,7 +348,7 @@ class Engine:
 
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
-        today, said, want, n, known, named = now().date().isoformat(), {}, {}, 0, {}, {}
+        today, said, want, n, known, named, twice = now().date().isoformat(), {}, {}, 0, {}, {}, set()
         for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
             if (u := self.homes.of(x)) and x == clean_group(x):
                 known.setdefault(u, x)
@@ -337,10 +360,12 @@ class Engine:
             book = json.loads(self.store.meta(k) or "{}")
             book["name"] = self.cast.soon.get(k[5:], {}).get("names", [known.get(k[5:]) or book.get("name")])[0]  # 官号没了、由成员代发的，写团名
             if book.get("name") and not is_other(book["name"]) and not self._band(book["name"]):
-                for day, (city, spot, url, at) in book["days"].items():
+                for day, (city, spot, url, at, *more) in book["days"].items():
                     if day >= today:
-                        said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at)
-                        named[day, k[5:]] = book.get("what", {}).get(day, "")
+                        said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at, *more)  # more：一天跑两处的，另一个场地
+                        named[day, k[5:]], _, _ = (what := book.get("what", {}).get(day, "")).partition("\t")
+                        if len(stages(what)) > 1:  # 那天写了两个场馆
+                            twice.add((day, k[5:]))
         for x in self.store.events():  # 团体自己发的「1.16 某某生日SP」也是一条行程
             if _solo(x) and x.get("city"):
                 her = said.setdefault((x["date"], x["city"]), {}).setdefault(x["act"], (x["plan"][0], None, x["sources"][0]["url"], x["sources"][0]["at"]))
@@ -354,6 +379,10 @@ class Engine:
                     x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]
                     self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
                     n += 1
+                if (came := x.get("came")) and (rest := [m for m in x["lineup"] if m not in came]) and (off := {m for m in came if (u := self.homes.of(m)) and any(self.homes.of(o) == u for o in rest) or self._me(m, rest, strict=True)}):  # 自己说要来的，主办后来用另一种写法列上了：留主办写的
+                    x["lineup"], x["came"] = [m for m in x["lineup"] if m not in off], {m: v for m, v in came.items() if m not in off}
+                    self.store.patch(x["id"], lineup=x["lineup"], came=x["came"])
+                    n += 1
                 if x.get("met") and {*x["lineup"]} <= {*x["met"]} and (hers := [m for m in self.cast.whose(x["title"], x.get("plan")) if m not in x["lineup"]]):  # 寿星自己的团一定在
                     x["lineup"] = [*hers, *x["lineup"]]
                     self.store.patch(x["id"], lineup=x["lineup"])
@@ -366,34 +395,49 @@ class Engine:
                 self.store.patch(x["id"], lineup=x["lineup"], met=[*(x.get("met") or []), *new])
                 bill[x["id"]] = [*x["lineup"], *bill[x["id"]]]
                 n += 1
+
+            def less(w: tuple, done) -> tuple | None:
+                """一天跑两处的，这一处说定了（done），还剩另一处；只去一处的，就没有了。"""
+                left = [s for s in (w[1], *w[4:]) if s and s not in done]
+                return (w[0], left[0], *w[2:4], *left[1:]) if 0 < len(left) < len(w) - 3 else None
             mine = {(x["date"], x["city"], next(iter(stages(x.get("venue"))), x.get("venue"))): x for x in live if x.get("act") == MET}
-            bill = {x["id"]: [*x["lineup"], *self._drawn(x["id"])] for x in live}
-            for x in live:  # 官宣没写在哪座城市，来的团自己的行程里写了
-                if not x.get("city") and len(at := {city for (day, city), who in said.items() if day == x["date"] and any(self.homes.of(m) in who for m in bill[x["id"]])}) == 1:
-                    x["city"] = at.pop()
-                    self.store.patch(x["id"], city=x["city"])
-                    n += 1
-            for x in live:  # 补进去的团，行程里连场地也写了
-                if not x.get("venue") and x.get("met") and x.get("act") != MET and len(at := {w[1] for m in x["met"] if (w := said.get((x["date"], x.get("city")), {}).get(self.homes.of(m))) and w[1]}) == 1:
-                    x["venue"] = at.pop()
-                    self.store.patch(x["id"], venue=x["venue"])
+            bill = {x["id"]: [*x["lineup"], *(x.get("came") or ()), *self._drawn(x["id"])] for x in live}
+            team = {x["id"]: {u for m in bill[x["id"]] if (u := self.homes.of(m))} for x in live}
+            for x in live:
+                new = {}
+                if not x.get("city") and len(at := {city for (day, city), who in said.items() if day == x["date"] and team[x["id"]] & {*who}}) == 1:  # 官宣没写在哪座城市，来的团自己的行程里写了
+                    new["city"] = x["city"] = at.pop()
+                if x.get("act") != MET and x.get("status") != "cancelled" and x.get("city") and not x.get("venue"):  # 主办还没说在哪，来的团的行程里连场地也写了：「12.31(1933)」。那天还有别的场、写了两个场馆的团不算，几个团说得不一样的不算。只记在 lent，网页上先写着，海报和主办说了就听他们的
+                    at = {w[1] for u, w in said.get((x["date"], x.get("city")), {}).items() if w[1] and not w[4:] and (x["date"], u) not in twice and [x["id"]] == [y["id"] for y in live if y["date"] == x["date"] and y.get("act") != MET and u in team[y["id"]]]}
+                    if (at := at.pop() if len(at) == 1 else None) != x.get("lent"):
+                        new["lent"] = at
+                    x["venue"] = at
+                if new:
+                    self.store.patch(x["id"], **new)
                     n += 1
             for (day, city), who in sorted(said.items()):
                 near = [x for x in live if x["date"] == day and x.get("act") != MET and not _solo(x)]
                 here = [x for x in near if x.get("city") in (city, None)]
                 on = lambda uid, x: any(self.homes.of(m) == uid or norm_name(m) == norm_name(clean_group(who[uid][0])) for m in bill[x["id"]])
-                free, spots = {u: w for u, w in who.items() if not any(on(u, x) for x in near)}, {}
+                free, spots = {}, {}
+                for u, w in who.items():
+                    for x in near:
+                        w = less(w, stages(x.get("venue"))) if w and on(u, x) else w
+                    free |= {u: w} if w else {}
                 hosts = [x for x in here if x.get("plan") and x.get("city") == city and self._open(x, bill[x["id"]])]
                 if len(hosts) == 1:  # 事务所预告了自己办的一场，旗下的团行程里也写着那天去那座城市：去的就是这一场
                     x, kin = hosts[0], same_team(hosts[0]["plan"])
-                    if new := [u for u, w in free.items() if u in kin and not (w[1] and x.get("venue") and w[1] not in stages(x["venue"]))]:
-                        join(x, [clean_group(free.pop(u)[0]) for u in new])
+                    if new := [u for u, w in free.items() if u in kin and not (w[1] and x.get("venue") and not {w[1], *w[4:]} & {*stages(x["venue"])})]:
+                        join(x, [clean_group(free[u][0]) for u in new])
+                        free = {u: v for u, w in free.items() if (v := less(w, stages(x.get("venue"))) if u in new else w)}
                 for u in list(free):  # 行程里写了活动的名字：「参与年会汇报成员」，去的就是那天的年会
                     if len(there := [x for x in here if x.get("city") == city and x.get("status") != "cancelled" and not _ALONE.search(x["title"]) and not born(x["title"]) and clean_group(free[u][0]) not in (x.get("out") or ()) and is_the_one(named.get((day, u), ""), x["title"])]) == 1:
-                        join(there[0], [clean_group(free.pop(u)[0])])
-                for u, w in list(free.items()):
-                    if w[1]:
-                        spots.setdefault(w[1], []).append(u)
+                        w = free.pop(u)
+                        join(there[0], [clean_group(w[0])])
+                        free |= {u: v} if (v := less(w, stages(there[0].get("venue")))) else {}
+                for u, w in free.items():
+                    for s in (w[1], *w[4:]) if w[1] else ():
+                        spots.setdefault(s, []).append(u)
                 for spot, us in spots.items():
                     if there := [x for x in here if spot in stages(x.get("venue"))]:
                         x = there[0]
@@ -408,8 +452,7 @@ class Engine:
                         us = [*us, *more]
                     else:
                         continue
-                    for u in us:
-                        del free[u]
+                    free = {u: v for u, w in free.items() if (v := less(w, {spot}) if u in us else w)}
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场）
@@ -417,7 +460,8 @@ class Engine:
             for (day, city, spot), who in want.items():
                 who = sorted(who, key=lambda w: w[3], reverse=True)
                 names = [clean_group(w[0]) for w in who]
-                fold = sorted(x["id"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city and any(w[0] == said[day, city][x["act"]][0] for w in who))  # 寿星自己发的预告，说的就是这一场：网页上合成一条
+                fold = sorted(x["id"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city and any(w[0] == (o := said[day, city][x["act"]])[0] and (not o[4:] or spot in stages(x.get("venue"))) for w in who))  # 寿星自己发的预告，说的就是这一场：网页上合成一条；一天跑两处的，只算她写的那一处
+                feast = [f["title"] for u, w in said[day, city].items() if not w[4:] and any(w[0] == o[0] for o in who) and all(x["act"] != u for x in live if x["id"] in fold) for f in feasts(f"{int(day[5:7])}.{int(day[8:])} " + named.get((day, u), "").partition("\n")[0], dt.date.fromisoformat(day), w[0]) if not any(o[0] != w[0] and norm_name(clean_group(o[0])) in norm_name(f["title"]) for o in who)]  # 「1.10 上海 新世界树 生日sp」：行程里就写着是谁的什么场；写着别的团名的，过生日的是她们
                 near = {*map(norm_name, names)}
                 k = (day, city, spot) if (day, city, spot) in mine else next((k for k in mine if k[:2] == (day, city) and k not in want and len({*map(norm_name, mine[k]["lineup"])} & near) > 1), None)
                 if (x := mine.pop(k, None)) and k[2] != spot:  # 场地刚知道的，还是那一场
@@ -426,9 +470,9 @@ class Engine:
                 if not x:
                     x = self.store.upsert(_blank(title=f"{spot or city} 拼盘演出（名字待公布）", date=day, city=city, venue=spot, lineup=names, plan=names), src)[2]
                     n += 1
-                elif k[2] == spot and same_team(x["lineup"]) == same_team(names) and x["sources"][0]["url"] == src["url"] and (x.get("fold") or []) == fold:
+                elif k[2] == spot and same_team(x["lineup"]) == same_team(names) and x["sources"][0]["url"] == src["url"] and (x.get("fold") or []) == fold and (x.get("feast") or []) == feast:
                     continue
-                self.store.patch(x["id"], lineup=names, plan=names, fold=fold, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
+                self.store.patch(x["id"], lineup=names, plan=names, fold=fold, feast=feast, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
             for (day, city, spot), x in mine.items():
                 same = lambda y: spot in stages(y.get("venue")), lambda y: len({*map(norm_name, x["lineup"])} & {*map(norm_name, bill[y["id"]])}) > 1
                 if y := next((y for f in same for y in live if y["date"] == day and y.get("act") != MET and y.get("city") in (city, None) and f(y)), None):
@@ -441,7 +485,7 @@ class Engine:
     @staticmethod
     def _open(x: dict, bill: list[str]) -> bool:
         """这一场的阵容还没公布全。"""
-        return not (x.get("start") or x.get("open")) and x.get("status") != "cancelled" and len({*bill}) - len(x.get("met") or []) < 3 and not _ALONE.search(x["title"])
+        return not (x.get("start") or x.get("open")) and x.get("status") != "cancelled" and len({*bill} - {*(x.get("met") or ()), *(x.get("came") or ())}) < 3 and not _ALONE.search(x["title"])
 
     def _planned(self, e: dict, post: dict) -> int | None:
         """主催自己发的正式公告，说的是日程里占着位的哪一场。"""
@@ -487,7 +531,7 @@ class Engine:
 
     def _move(self, x: dict, day: str, post: dict, src: dict, silent: bool) -> dict:
         self.store.redate(x["id"], day)
-        self.store.patch(x["id"], status=None, moved=[*(x.get("moved") or []), x["date"]], moved_at=post["at"].isoformat())
+        self.store.patch(x["id"], status=None, off=None, moved=[*(x.get("moved") or []), x["date"]], moved_at=post["at"].isoformat())
         ev = {**x, "date": day, "status": None}
         if twin := next((y for y in self.store.events(day) if y["date"] == day and y["id"] != x["id"] and same_event(y, ev)), None):  # 新日子上早就有了
             ev = self.store.absorb(ev, twin)
@@ -754,6 +798,7 @@ class Engine:
             if ev["sources"] != had:
                 self.store.patch(ev["id"], sources=ev["sources"])
             took = {k: e[k] for k in ("start", "open", "end", "venue", "prices", "lineup", "sale_at", "status")}
+            took["status"] = took["status"] or (ev.get("off") or {}).get("st")  # 取消、延期只写在评论里的
             if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
                 keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())
                 took = {k: v for k, v in took.items() if k in keep or v and (not ev.get(k) and fits({**ev, **took}, k, v) or k == "lineup" and len(v) >= len(ev[k]) or k == "prices" and len(v) > len(ev[k]))}
@@ -804,6 +849,7 @@ class Engine:
         s = p.get("said") or p
         if p.get("said"):
             self.cast.hear(p)
+            self._comes(p)
         for who, words in voices(p):
             if kind := tt_talk(words):
                 self._heed(who, words, kind, s, p)
@@ -811,6 +857,26 @@ class Engine:
                 self._quit(who, say, s, p)
             if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
                 self._lens(who, words, cam, s, p)
+
+    def _comes(self, p: dict) -> None:
+        """官号转发这一场的原帖，写着「12月31日全员出席」「在这里见」：就是来演的，阵容里没有的补上，手写的场次也一样（见 store.mend）。"""
+        s, u, say = p["said"], p["said"].get("uid"), normalize(voices(p)[0][1]).translate(_MODERN)
+        if u == p["uid"] or now() - s["at"] > dt.timedelta(days=21) or not _COMING.search(_POLITE.sub(" ", say)) or _NOT_COMING.search(say) or "事务所" in s["author"] or is_other(s["author"]) \
+                or u not in self.homes.known.values() and u not in self.cast.soon or self.cast.one_of(u) or self.role_of(s) == "主催" and len(self.cast.crew(u)) < 2:
+            return
+        days = {d.isoformat() for d in days_said(say, s["at"].date())}
+        with self.store.lock:
+            mine = [e for e in self.store.events("") if any((x["url"] or "").split("?")[0] == p["url"] for x in e["sources"])]
+            for day in {e["date"] for e in mine if e["date"] in days or not days and len(mine) == 1}:
+                here = [e for e in mine if e["date"] == day >= now().date().isoformat() and e.get("status") != "cancelled" and not _ALONE.search(e["title"])]
+                names = {n: e for e in here for n in [*e["lineup"], *(e.get("came") or ()), *(e.get("out") or ()), *self._drawn(e["id"])]}
+                if any(self.homes.of(n) == u for n in names) or self._me(s["author"], [*names], strict=True):
+                    continue
+                if len(here) > 1:  # 一条帖子同一天有两场：说了在哪个场地才知道是哪场
+                    here = [e for e in here if stages(say).keys() & stages(e.get("venue")).keys()]
+                if len(here) == 1:
+                    name = self.cast.soon.get(u, {}).get("names", [clean_group(s["author"])])[0]
+                    self.store.patch(here[0]["id"], came={**(here[0].get("came") or {}), name: s["url"]})
 
     def _quit(self, who: str, say: str, said: dict, p: dict) -> None:
         """「Aunova 因不可抗力无法出席本场活动」：主催或那个团自己说的，记到那一场上。"""
@@ -822,7 +888,7 @@ class Engine:
             for e in self.store.events(max(day, now().date()).isoformat()):
                 if e.get("status") == "cancelled":
                     continue
-                names = list(dict.fromkeys([*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))
+                names = list(dict.fromkeys([*e["lineup"], *(e.get("came") or ()), *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))
                 host = any(s["kind"] not in ("揭示板", "秀动", "团体") and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"])
                 me = self._me(who, names, strict=True)
                 if gone := [n for n in quitters(say, names, me) if (host or n == me) and norm_name(n) not in norm_name(e["title"])] if host or me else []:
@@ -841,12 +907,64 @@ class Engine:
                     sure = [x for x in same if this(x[0])] or [x for x in same if norm_name(x[0]["title"]) in text]
                     todo = [x for x in todo if x not in same or len(sure) == 1 and x is sure[0]]
             for e, gone in todo:
-                had = e.get("out") or {}
-                if new := [n for n in gone if n not in had]:
-                    e["out"] = {**had, **dict.fromkeys(new, said["url"])}
-                    self.store.patch(e["id"], out=e["out"])
-                    if old < dt.timedelta(days=1):
-                        self.notify_event("updated", [f"阵容变更：{'、'.join(new)} 取消出演"], e, {"kind": "主催", "url": said["url"]})
+                self._gone(e, gone, said)
+
+    def _gone(self, e: dict, gone: list[str], said: dict) -> None:
+        had = e.get("out") or {}
+        if new := [n for n in gone if n not in had]:
+            e["out"] = {**had, **dict.fromkeys(new, said["url"])}
+            self.store.patch(e["id"], out=e["out"])
+            if now() - said["at"] < dt.timedelta(days=1):
+                self.notify_event("updated", [f"阵容变更：{'、'.join(new)} 取消出演"], e, {"kind": "主催", "url": said["url"]})
+
+    def _called_off(self, p: dict, url: str, says: list[dict], there: set[str]) -> None:
+        """发帖人在自己评论里补的「接主办通知，因不可抗力，本场活动取消」：记到这条帖子的那一场上。来演的团说的，只算她们不来；这一场只有她们、也只有这一条来源，才是整场取消。
+
+        there：这条帖子写过的日子，过了的也算。有几天的，要写明是哪天。"""
+        verdict: dict[int, tuple] = {}
+        ours = sorted({t for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) and len(t := normalize(e["title"]).strip()) > 2}, key=len, reverse=True)
+        for c in sorted(says, key=lambda c: c["at"]):
+            text, dated = normalize(c["text"]), lambda t: {d.isoformat() for d in days_said(t if re.search(r"[今明后][天日晚]的?\W*(?:演出|公演|活动|场|live|拼盘)", t, re.I) else re.sub(r"[今明后][天日晚]", "", t), c["at"].date())}  # 「今天接到通知」说的不是今天的演出
+            for t in ours:  # 「某某偶像祭取消了」：写的是这一场的名字
+                text = text.replace(t, "本场")
+            for i, line in enumerate(lines := re.split(r"[\n。!;…]", text)):
+                if _IFFY.search(why := _CAUSE.sub("因故", line)):
+                    continue
+                bare = ",".join(x for x in why.split(",") if not _SIDE.search(x))
+                quits, again = bool(quitting(bare)), _AGAIN.search(line)
+                st, m = next(((k, m) for k, pat, need in (("cancelled", _OFF, r"演出|公演|活[动動]|[场場](?!地)|生诞|live|因故"), ("postponed", _PUT_OFF, r"演出|公演|活[动動]|[场場](?!地)|生诞|live"), ("soldout", _SOLD, "票|🎫|🎟")) if (m := pat.search(bare)) and re.search(need, m[0], re.I)), (None, None))
+                if st == "cancelled" and re.search("延期|改期", bare[m.end():]):  # 「原定1.2的演出取消,改期至1.9」
+                    st = "postponed"
+                if st == "postponed" and p["at"] > c["at"] or st == "soldout" and (re.search(r"还有|余票|现场|[加补]票|追加|候补", text) or not find_status(p["text"] + "\n" + bare)):
+                    st = None  # 后来又改过原帖的，听原帖的；还有现场票的，不算售罄
+                if not (st or quits or again):
+                    continue
+                said = bare[: m.end()] if st else line  # 「延期至1月9日」「取消,1月9日的照常」：后面写的是别的日子
+                on = days & there if (days := dated(said)) else x if len(x := dated("\n".join([*(l for l in lines[:i] if not re.search("照常|如期", l)), said])) & there) == 1 else there if len(there) == 1 and p["at"] <= c["at"] and not re.search(r"(?<![\d.:/])\d{1,2}\s*[./月]\s*\d{1,2}(?![\d.:/])|(?<!\d)\d{1,2}号", said) else set()
+                hit = [e for e in self.store.events() if e["date"] in on and not e.get("plan") and e.get("status") != "cancelled" and c["at"].isoformat() > max(e.get("moved_at") or "", (e.get("off") or {}).get("at") or "") and any(s["url"] == url for s in e["sources"])]  # 上回看过、算过的评论不再算一遍
+                for e in hit if len({e["date"] for e in hit}) == len(hit) else ():  # 同一天有两场的，没说是哪一场
+                    src, had = next(s for s in e["sources"] if s["url"] == url), (verdict.get(e["id"]) or [(e.get("off") or {}).get("st")])[0]
+                    names = list(dict.fromkeys([*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))
+                    me, others = self._me(p["author"], names, strict=True), any(s["author"] != src["author"] and s["kind"] not in ("揭示板", "秀动", "获批") for s in e["sources"])
+                    own = bool(_ALONE.search(e["title"]) or hosted(p["author"], e["title"]) or born(e["title"]))
+                    alone = me and len(names) == 1 and not others and (len(e["sources"]) == 1 or own)
+                    whole = alone or src["kind"] in ("主催", "场地") and not (me and others)
+                    gone = quitters(bare, names, me) if quits else []
+                    hers = re.search("成员|队长|@", line) or any(n in line and norm_name(n) not in norm_name(e["title"]) for m_ in self.cast.crew(self.homes.of(p["author"]) or "") for n in (m_["n"], m_["r"]) if n)  # 来不了的是一位成员
+                    if gone and not alone:
+                        self._gone(e, [n for n in gone if whole or n == me], c)
+                    elif gone or st and not hers and not any(normalize(n) in bare[: m.start()] for n in names if n != me):  # 「乙团,演出取消」说的只是乙团
+                        if whole and not (st == "soldout" and (had or e.get("status"))):
+                            verdict[e["id"]] = ("cancelled" if gone else st, c, src, [me, c["url"]] if alone and not own and src["kind"] == "团体" else None)
+                        elif me and st == "cancelled":
+                            self._gone(e, [me], c)
+                    elif again and whole and had and (had == "soldout") == bool(again[1]) and not re.search(r"无法|不能|未能|没能|[不没无][^\n,]{0,4}(?:[加补放余]票|追加)", line):
+                        verdict[e["id"]] = (None, c, src, None)
+        for e in [e for e in self.store.events() if e["id"] in verdict]:
+            st, c, src, by = verdict[e["id"]]
+            self.store.patch(e["id"], status=st, off={"st": st, "at": c["at"].isoformat(), **({"by": by} if by and st == "cancelled" else {})})  # 原帖里没有写，以后重读原帖也照这个来；by：只凭她们一个团说的，见 store._rejoin
+            if e.get("status") != st and (now() - c["at"] < dt.timedelta(days=1) or e.get("told")):
+                self.notify_event("updated", ["状态：" + {"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(st, "照常")], {**e, "status": st}, {"kind": src["kind"], "url": url})
 
     def _me(self, who: str, names: list[str], strict: bool = False) -> str | None:
         """这些名字里哪个是 who。名字只是像、却各有各的主页的，是两个团：永昼Eternal、永恆劇場_ETERNAL。"""
@@ -917,11 +1035,11 @@ class Engine:
             soon = e["date"] <= (t.date() + dt.timedelta(days=1)).isoformat()
             mine = not self.cfg["push"]["cities"] or e.get("city") in self.cfg["push"]["cities"]
             rush = ticket and e.get("sale_at") and -1 < (dt.datetime.fromisoformat(e["sale_at"]) - t).total_seconds() / 3600 < 3
-            every = 8 if rush else (20 if mine else 60) if soon else (30 if mine else 360) if ticket else 0  # 隔几分钟看一次
+            every = 8 if rush else (20 if mine else 60) if soon else (30 if mine else 360) if ticket else 1440  # 隔几分钟看一次。买得到票的也一天看一眼：取消、延期常常只补在评论里
             own = sorted((s for s in e["sources"] if s["kind"] in ("主催", "团体", "微博", "场地") and "weibo.com/" in (s["url"] or "")), key=lambda s: s["kind"] != "主催")
-            for s in own[:3] if every else ():
+            for s in own[:3]:
                 last = self.store.meta(f"visit:{s['url'].rpartition('/')[2]}")
-                late = (t - dt.datetime.fromisoformat(last)).total_seconds() / 60 / every if last else 1e6 + bool(ticket and (e.get("sale_at") or "") > t.isoformat()) - (e["date"] > t.date().isoformat())
+                late = (t - dt.datetime.fromisoformat(last or s.get("at") or t.isoformat())).total_seconds() / 60 / every if last or every == 1440 else 1e6 + bool(ticket and (e.get("sale_at") or "") > t.isoformat()) - (e["date"] > t.date().isoformat())
                 if late >= 1:
                     out[s["url"]] = min(out.get(s["url"], ((2,), "", "")), ((not (mine or rush), -late), s["url"], s["kind"]))
         return sorted(out.values())
@@ -984,6 +1102,8 @@ class Engine:
             if (what := tt_talk(c["text"])) and c["at"] - p["at"] > dt.timedelta(hours=6):  # 刚贴出来就补的一句，说的就是这张图
                 self._heed(p["author"], c["text"], what, c, p)
         with self.store.lock:
+            if says:
+                self._called_off(p, url, says, {d for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) for d in (e["date"], *(e.get("moved") or ()))} | {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), (p.get("made") or p["at"]).date())})
             rows = [e for e in self.store.events() if any(s["url"] == url for s in e["sources"])]
             if more := [(c["pics"][0], c["at"].isoformat()) for c in says if c["pics"]]:
                 for e in rows:
@@ -996,11 +1116,12 @@ class Engine:
             self._sell(rows, links, {"kind": kind, "url": url}, new)
             asks = re.search(r"(?:票|🎫|🎟|🔗|链接|购买)[^\n。]{0,10}(?:见|在|看|戳)[^\n。]{0,4}评论", p["text"])
             for c in says if kind != "手动" else ():  # 购票的小程序码贴在评论里：扫码买，没有链接可以点
-                if c["pics"] and not ticket_links(c["text"], c["links"]) and (asks or re.search(r"[门购买]票|🎫|🎟", c["text"])) and not only_goods(c["text"]):
+                if c["pics"] and not ticket_links(c["text"], c["links"]) and (asks or re.search(r"[门购买]票|🎫|🎟", c["text"]) or len(c["text"]) < 40 and _POSTED.fullmatch(c["text"])) and not only_goods(c["text"]):
                     days = {d.isoformat() for d in days_said(re.sub(r"[今明][天日晚]", "", c["text"]), now().date())}  # 「今晚十点开」说的是开票
                     for e in self.store.events():
                         if any(s["url"] == url for s in e["sources"]) and (e["date"] in days or not days and len(rows) == 1) and "免费" not in (e.get("tags") or []) and not e.get("ticket_url") and not e.get("ticket_hint") and not e.get("plan"):
                             self.store.patch(e["id"], ticket_hint=SCAN)
+        self.cast.hear(p)  # 早就收过的来源帖不会再走一遍收帖：当时还不认识成员、后来改进了听法的，顺手再听
         return len(says)
 
     def _sell(self, rows: list[dict], links: dict[str, str], src: dict, new: set[str]) -> None:
@@ -1093,6 +1214,8 @@ class Engine:
             if len(was) == 1 and was[0]["date"] != new and same_event({**was[0], "date": new, "start": None, "detail_url": None}, found[0]) \
                     and not any(x["date"] == new and same_event(x, found[0]) for x in self.store.events(new)):
                 self.store.redate(was[0]["id"], new)
+                if was[0].get("status") == "postponed" and was[0].get("off"):  # 评论里先说了延期，现在原帖写上了新日子
+                    self.store.patch(was[0]["id"], status=None, off=None)
                 if not silent or was[0].get("told"):
                     self.notify_event("updated", [f"日期：{was[0]['date']} → {new}"], {**was[0], "date": new}, src)
         day = [e for e in found if target and e["date"] == target["date"]]
@@ -1272,7 +1395,10 @@ class Engine:
     def _home_posts(self, wb: sources.Weibo, u: str, mark) -> list[dict]:
         """这个团自己发的帖。主页要登录才能看的，按团名搜，记住管用的搜法。"""
         def own(posts: list[dict]) -> list[dict]:
-            self.heed([p for p in posts if p.get("said") and p["said"]["uid"] == u and now() - p["said"]["at"] < dt.timedelta(days=3)])  # 转发原帖补的一句：「最后一首歌可以摄影」「TT 有调整」
+            said, new = [p for p in posts if p.get("said") and p["said"]["uid"] == u], lambda p: now() - p["said"]["at"] < dt.timedelta(days=3)
+            self.heed([p for p in said if new(p)])  # 转发原帖补的一句：「最后一首歌可以摄影」「TT 有调整」
+            for p in said:
+                new(p) or self._comes(p)
             return [p for p in posts if p["uid"] == u and not p.get("said")]
 
         if (self.store.meta(f"shut:{u}") or "") < now().isoformat():
@@ -1283,12 +1409,13 @@ class Engine:
                 self._rest(0.4, 1)
         mark(hours=2)
         name = [*self.cast.soon.get(u, {}).get("names", ()), *sorted((k for k, v in self.homes.known.items() if v == u), key=len, reverse=True)][0]
-        tried, best = set(), []
-        for word in (f"{name} 特典", self.store.meta(f"word:{u}") or name, name, None, f"{name} 出席成员", f"{name} 偶像"):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半
-            if word is None and tried:  # 名单里的简称搜不到，用账号的全名
+        tried, best, call = set(), [], name
+        for word in ("{} 特典", self.store.meta(f"word:{u}") or "{}", "{}", None, "{} 特典", "{} 出席成员", "{} 行程", "{} 偶像"):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半
+            if word is None and tried:  # 名单里的简称搜不到，用账号的全名；往下也照她们自己的写法搜：阵容上写「甲团100%」，账号叫「甲团百分百」
                 self._rest(0.4, 1)
                 word = wb.profile(u)["name"]
-            if word and word not in tried:
+                call = clean_group(word) or name
+            if (word := (word or "").replace("{}", call)) and word not in tried:
                 if tried:
                     self._rest(0.4, 1)
                 tried.add(word)
@@ -1717,9 +1844,12 @@ class Engine:
         limited = False
         self.soft("旧帖的图", self.keep_pics, posts)
         self.heed(posts)
+        teams = {*self.homes.known.values(), *self.cast.soon}
         for p in posts:
             self.soft("认主页", self.homes.learn, p)
             self.soft("认成员", self.cast.learn, p)
+            if p["uid"] in teams:  # 主页锁着、只能搜到的，早就看过的那条也要记下行程
+                self.soft("记行程", self.cast.route, p)
         self.soft("记名字", self.meet, posts)
         for p in reversed(posts):
             if p.get("made") and p["at"] - p["made"] > dt.timedelta(days=1) and not self.store.met(p["id"]):

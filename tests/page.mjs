@@ -28,6 +28,26 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
 // 写明的结束时间已经包括终演后特典：不再往后加两小时
 {const P=page(state(),{m:{}},{now:'2027-01-23T20:00:00'}),f=o=>P.span(show({start:'19:00',last:1160,...o}));
   assert.deepEqual(f({end:'21:00',aft:[1170,1260]}),[1140,1160,1]);assert.deepEqual(f({end:'20:00'}),[1140,1200,1])}
+
+// 两个舞台不是同时开门的：看哪个舞台，就写哪个的入场和开演；一样的不另写
+{const t=(n,at)=>({pic:'',hall:n,rows:[{a:840,b:860,n:'甲团'}],...at&&{at}}),f=(...x)=>page(state(show({tt:[t('一厅',x[0]),t('二厅',x[1])]})),{m:{}});
+  let P=f(['11:10','11:40'],['11:30','12:00']);assert.match(P.detail(P.S.events[0]),/入场 11:10，开演 11:40/);P=f();assert.doesNotMatch(P.detail(P.S.events[0]),/<p class="mt">入场/)}
+
+// 主办还没出时间表：各团自己公布的上台时间写在她们的特典前面；出了时间表就不另外写
+const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'2027-01-23':[x]}}])),P=page(state(show({who:{甲团:'7',乙团:'8'},...e})),m,{now:'2027-01-23T12:00:00'});return P.detail(P.S.events[0]).replace(/<[^>]*>/g,'')};
+{const t=[[1060,1180,'','',865,885],[1090,1180,'终','',950]];
+  assert.match(words({},...t),/17:40–19:40甲团演出 14:25–14:45平特18:10–19:40乙团演出 15:50终特/);
+  assert.doesNotMatch(words({tt:[{pic:'x',rows:[{n:'丙团',a:840,b:860}]}]},...t),/演出 1/);
+  const m={7:{m:[],t:{'2027-01-23':[[900,960,'平','',865,885],[1060,1180,'终','',865,885]]}}},P=page(state(show({who:{甲团:'7'}})),m,{now:'2027-01-23T12:00:00'});  // 分两段特典的，只写一遍
+  assert.equal(P.detail(P.S.events[0]).split('<i>演出</i>').length,2)}
+
+// 总表整体顺延过，团还照旧表写着特典 19:40，那会儿别人还在演：听总表的终特 20:05。写明平特的、大半段都在终演以前的照旧
+{const tt=[{pic:'x',rows:[{n:'甲团',a:845,b:870},{n:'乙团',a:1110,b:1200},{n:'终演后特典',a:1205,b:1380,rest:1}]}];
+  for(const [a,z,k,want] of [[1180,1380,'','终特'],[1180,1320,'终','终特'],[1180,1380,'平','平特 19:40–23:00'],[900,1000,'','平特 15:00–16:40'],[1150,1220,'','平特 19:10–20:20'],[1210,1300,'终','终特 20:10–21:40']])
+    assert.equal(words({end:null,last:1200,aft:[1205,1380],tt},[a,z,k,'',845]).match(/甲团正在演出(.*?)18:30/)[1],want);
+  // 倒数第二组：刚下台就开特典，最后一组还在演，写的就是平特
+  const late=[{pic:'x',rows:[{n:'甲团',a:1120,b:1140},{n:'乙团',a:1150,b:1200},{n:'终演后特典',a:1205,b:1380,rest:1}]}];
+  assert.match(words({end:null,last:1200,aft:[1205,1380],tt:late},[1160,1300,'','',1120]),/甲团正在演出平特 19:20–21:40/)}
 // 过节：祝福、装扮和整页配色同一张日期表，按北京时间，过了换回平常的
 {const src=fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),js=src.split('<script id="fest">')[1].split('</script>')[0],els={wear:{innerHTML:''},tip:{innerHTML:''}},metas=[{content:'#ffd0e4'},{content:'#53295f'}];
   const document={querySelectorAll:()=>metas,getElementById:i=>els[i]??null,createElement:()=>({}),head:{append:e=>els[e.id]=e}},w={};new Function('window','document','fete',js)(w,document,()=>{});const F=w.fete,at=(d,h='12:00')=>Date.parse(`${d}T${h}:00+08:00`),days=(...l)=>l.map(d=>F.key(at(d))).join();
@@ -40,6 +60,7 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
   const heart=els.tip.innerHTML;assert.equal(F(at('2026-12-29')),'');assert.equal(els.wear.innerHTML,'');
   assert.match(F(at('2026-12-31')),/^跨年夜.*2027/);assert.match(els.wear.innerHTML,/path/);assert.match(els.feteCss.textContent,/--pink:hsl/);assert.notEqual(metas[0].content,'#ffd0e4');
   assert.match(F(at('2027-01-01')),/^元旦.*2027 年/);assert.match(els.wear.innerHTML,/2027/);
+  assert.match(F(at('2027-12-31')),/2028/);assert.match(F(at('2028-01-01')),/2028 年/);assert.match(els.wear.innerHTML,/2028/);  // 年份跟着日期走
   assert.equal(F(at('2027-01-04')),'');assert.equal(els.wear.innerHTML,'');assert.equal(els.feteCss.textContent,'');assert.match(els.tip.innerHTML,/#heart/);assert.deepEqual(metas.map(m=>m.content),['#ffd0e4','#53295f']);
   // 每个节日都有一句祝福、一套装扮、一个头顶图案和完整的配色
   const seen=new Set();for(let t=at('2027-01-01');t<at('2028-01-01');t+=864e5){const k=F.key(t);if(!k||seen.has(k))continue;seen.add(k);assert.match(F(t),/喵！.+～$/,k);for(const x of [els.wear.innerHTML,els.tip.innerHTML,els.feteCss.textContent])assert.ok(x&&!/undefined|NaN/.test(x),k)}

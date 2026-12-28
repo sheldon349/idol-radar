@@ -302,14 +302,10 @@ class Hub:
     # ---- 售票页上的海报
     def sold(self) -> list[dict]:
         """帖子里没有海报的场次，用秀动页上的那张。"""
-        return [x for e in self.store.events((now() - dt.timedelta(days=1)).date().isoformat()) if not cover(e, self.store) and (x := self.art(e))]
-
-    def art(self, e: dict) -> dict | None:
-        u = json.loads(self.store.meta(f"sale:{showstart_id(e)}") or "{}").get("art")
-        return {"card": f"{u}?imageMogr2/thumbnail/640x", "poster": f"{u}?imageMogr2/thumbnail/1280x"} if u else None
+        return [x for e in self.store.events((now() - dt.timedelta(days=1)).date().isoformat()) if not cover(e, self.store) and (x := ticket_art(e, self.store))]
 
     def flyer(self, e: dict) -> dict:
-        return self.look(x) if (x := self.art(e)) else {}
+        return self.look(x) if (x := ticket_art(e, self.store)) else {}
 
     def look(self, e: dict) -> dict:
         """网页上用的封面：图号、有没有大图、主色。"""
@@ -408,6 +404,12 @@ def people(e: dict) -> list[dict]:
         for p in x.get("performers") or ([x] if x.get("name") else []):
             out.setdefault(p["name"], {"name": p["name"], "slug": p.get("slug") or ""})
     return list(out.values())
+
+
+def ticket_art(e: dict, store: Store) -> dict | None:
+    """秀动页上的那张海报：小图放列表，大图放详情。"""
+    u = json.loads(store.meta(f"sale:{showstart_id(e)}") or "{}").get("art")
+    return {"card": f"{u}?imageMogr2/thumbnail/640x", "poster": f"{u}?imageMogr2/thumbnail/1280x"} if u else None
 
 
 def pid(e: dict) -> str:

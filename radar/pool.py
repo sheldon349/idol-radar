@@ -36,6 +36,7 @@ def gap(x: str, y: str) -> float:
     return row[-1] / max(len(x), len(y), 1)
 
 
+@lru_cache(50000)
 def tidy(name: str) -> str:
     """去掉「(仅27)」「9.」「_公式」这些不是名字的。"""
     name = re.sub(r"(?<=[A-Za-z])[(（](?=[A-Za-z]+$)", " ", name)  # 「Neo♡Pop」的爱心读成了半个括号

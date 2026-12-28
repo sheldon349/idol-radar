@@ -101,6 +101,7 @@ def next_sale(e: dict) -> tuple[str | None, list[str]]:
 
 def mend(e: dict) -> dict:
     """核对过的值直接写上：cut 是这天不来的团，drop 是认错过的那个值（以后换了别的值照收），fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪，ends 是各组终特在哪，cam 是这一天能不能拍（帖子和海报说的是另一场的，写 []；见 pics.film）。演出名里写着生日的标「生诞」。"""
+    off: set[str] = set()
     for s in e.get("sources") or ():
         book = MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {})
         if s.get("rows") and any(s["rows"] == fix.get("rows") for when, fix in book.items() if when[:10] != e.get("date")):
@@ -116,8 +117,10 @@ def mend(e: dict) -> dict:
             s.update({k: fix[k] for k in ("spots", "ends") if k in fix})
             e.update({k: None for k, v in fix.get("drop", {}).items() if e.get(k) == v})
             if cut := set(map(norm_name, fix.get("cut", ()))):
-                e["lineup"] = [n for n in e["lineup"] if norm_name(n) not in cut]
+                e["lineup"], off = [n for n in e["lineup"] if norm_name(n) not in cut], off | cut
             e["tags"] = list(dict.fromkeys([*(e.get("tags") or []), *fix.get("tags", ())]))
+    if e.get("came") and e.get("lineup"):  # 官号转发原帖说自己要来的（见 engine._comes）：原帖、更正表里都没写，也算在内
+        e["lineup"] = [*e["lineup"], *(n for n in e["came"] if norm_name(n) not in {*off, *map(norm_name, e["lineup"])})]
     if born(e.get("title")) and "生诞" not in (e.get("tags") or []):
         e["tags"] = [*(e.get("tags") or []), "生诞"]
     return e
@@ -300,7 +303,8 @@ class Store:
         if new.get("perk") and (src["kind"] == "主催" or src["kind"] == "团体" and not old.get("perk")):
             old["perk"] = new["perk"]
         sole = not late and src["kind"] in ("主催", "团体", "场地") and any(s["url"] == src["url"] for s in old["sources"]) and all(s["url"] == src["url"] or s["kind"] in ("揭示板", "秀动", "获批") for s in old["sources"])  # 只有这一条原帖，现在改过了
-        if len(new["lineup"]) > len(old["lineup"]) or sole and len(new["lineup"]) >= max(2, 0.6 * len(old["lineup"])):
+        had = [n for n in old["lineup"] if n not in (old.get("came") or ())]
+        if len(new["lineup"]) > len(had) or sole and len(new["lineup"]) >= max(2, 0.6 * len(had)):
             old["lineup"] = new["lineup"]
         if len(new["prices"]) > len(old["prices"]) or sole and new["prices"] and len(new["prices"]) == len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
             old["prices"] = new["prices"]
@@ -316,7 +320,16 @@ class Store:
                 s.update({k: src[k] for k in ("pics", "pics_at", "still") if k in src})  # 后来补发了时间表
             if s["url"] == src["url"]:
                 s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new") if k in src})
-        return changes
+        return changes + ["状态：照常"] * (new.get("status") != "cancelled" and Store._rejoin(old))
+
+    @staticmethod
+    def _rejoin(e: dict, more: list[dict] = ()) -> bool:
+        """只凭一个团在评论里说来不了算的取消（off 里的 by，见 engine._called_off）：后来别家也写了这一场，那就只是她们不来。"""
+        by = (e.get("off") or {}).get("by")
+        if not by or e.get("status") != "cancelled" or len({s["author"] for s in [*e["sources"], *more]}) < 2:
+            return False
+        e.update(status=None, off=None, out={**(e.get("out") or {}), by[0]: by[1]})
+        return True
 
     def evenings(self) -> None:
         """团体的行程帖把同一天的拼盘和自己的专场写在一起，几点到几点说的是专场：归到还没有时间的那场专场，不算到下午的拼盘头上。"""
@@ -337,18 +350,19 @@ class Store:
     def absorb(self, a: dict, b: dict) -> dict:
         """早先分开存的两条其实是同一场：b 并进 a。"""
         self.moved(b["id"], a["id"], bool(a.get("told")), bool(b.get("told")))
+        for x, y in ((a, b), (b, a)):
+            y.get("status") == "cancelled" and not (y.get("off") or {}).get("by") or self._rejoin(x, y["sources"])
         if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
             a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
-        for k in ("start", "open", "end", "perk", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
+        for k in ("start", "open", "end", "perk", "venue", "city", "day", "sale_at", "status", "off", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
             if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
         for k in ("lineup", "prices"):
             a[k] = max(a[k], b[k], key=len)
         a["tags"] = list(dict.fromkeys([*(a.get("tags") or []), *(b.get("tags") or [])]))
-        if a.get("out") or b.get("out"):
-            a["out"] = {**(b.get("out") or {}), **(a.get("out") or {})}
-        if a.get("old") or b.get("old"):
-            a["old"] = {**(b.get("old") or {}), **(a.get("old") or {})}
+        for k in ("out", "old", "came"):
+            if a.get(k) or b.get(k):
+                a[k] = {**(b.get(k) or {}), **(a.get(k) or {})}
         have = {s["url"] for s in a["sources"]}
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
         if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来

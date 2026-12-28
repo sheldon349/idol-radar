@@ -847,6 +847,11 @@ class Cloud(unittest.TestCase):
         cloud.publish(e, self.dir / "home", "", [], shelf)
         a, b = sorted(json.loads((self.dir / "home" / "state.json").read_text("utf-8"))["events"], key=lambda x: x["title"])
         self.assertEqual((a["big"], (self.dir / "home" / "p" / f"{a['pic']}.jpg").exists(), "pic" in b), (1, True, False))
+        x = next(x for x in e.store.events() if x["title"] == a["title"]); y, m, d = day.split("-")  # 封面上写着几点的，也读
+        self.assertEqual((shelf.front(x), [p for p in shelf.unread(False) if p.startswith("t_")]), (a["pic"], [a["pic"]]))
+        e.store.meta(f"pic:{a['pic']}", json.dumps({"v": READER, "size": [1000, 1500], "rows": [[[50, 50 * i, 400, 50 * i + 30], w, 0.99] for i, w in enumerate((a["title"], f"{y}.{int(m)}.{int(d)}", "10:35入场10:45开场"), 1)]}, ensure_ascii=False))
+        shelf.tidy(); self.assertTrue(e.store.meta(f"pic:{a['pic']}")); self.assertEqual([p for p in shelf.unread(False) if p.startswith("t_")], [])
+        got = shelf.dress(x, e.store.events(), []); self.assertEqual((got["open"], got["start"]), ("10:35", "10:45"))
 
     def test_each_ticket_has_its_own_sale_time(self):
         """无料票已经能领、VIP 票明晚才开：页面和提醒都写明是哪一种。重复的值在页面里提成了参数。"""

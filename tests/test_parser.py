@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop)
+from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -1540,7 +1540,7 @@ class Missed(unittest.TestCase):
     def test_routes_with_halls_in_brackets(self):
         at = dt.date(2026, 12, 26)
         got = [tuple(map(str, x)) for x in trips("🗒️未来行程更新在这里🔜\n\n12.31(1933)\n1.1 (聚8)\n1.9²(聚8➕新世界)\n1.16(聚8)\n1.17(yyt)\n1.24(mao)", at)]
-        self.assertEqual(got, [("2026-12-31", "上海", "1933老场坊"), ("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-09", "上海", "None"), ("2027-01-16", "上海", "聚一场8号馆"), ("2027-01-17", "上海", "育音堂"), ("2027-01-24", "上海", "MAO Livehouse")])
+        self.assertEqual(got, [("2026-12-31", "上海", "1933老场坊"), ("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-09", "上海", "聚一场8号馆"), ("2027-01-09", "上海", "新世界树剧场"), ("2027-01-16", "上海", "聚一场8号馆"), ("2027-01-17", "上海", "育音堂"), ("2027-01-24", "上海", "MAO Livehouse")])
         got = [tuple(map(str, x)) for x in trips("【12月31日·周四】【镜之日】\n📍杭州(具体时间地点请dm)\n\n参演成员|🤍❤️\n\n【1月2日·周六】【镜之日】\n📍宁波鼓楼站某某客厅\n\n参演成员|🤍💜", at)]
         self.assertEqual(got, [("2026-12-31", "杭州", "None"), ("2027-01-02", "宁波", "None")])
 
@@ -1633,6 +1633,18 @@ class Camera(unittest.TestCase):
             self.assertEqual(find_title(normalize(t)), want)
         self.assertEqual(find_shop("🎫票务：叔叔家绘圆购"), "会员购")
 
+    def test_titles_in_odd_places(self):
+        """前后一对的表情去掉一个，另一个也不留；招呼语下面单独一行的漫展名；平台名不是演出名；日期、城市开头的见面会；一连两天的日期。"""
+        for t, want in (("⬛⬜检查甲点vol.19 💥2027跨年回💥⬛⬜\n🕒时间:2026.12.31 17:00开场\n📍地点:某某剧场\n🎫票价:88元", "检查甲点vol.19 2027跨年回"),
+                        ("新的一年要来啦！大家准备好了吗\n甲乙动漫游戏嘉年华SP·武汉站\n时间：2027年1月1日-2日\n地点：某某会展中心\n嘉宾：甲团", "甲乙动漫游戏嘉年华SP·武汉站"),
+                        ("购票平台：【某某动】\n甲乙拼盘LIVE vol.2\n2027.1.2 某某剧场 14:00开演", "甲乙拼盘LIVE vol.2"),
+                        ("2026.12.27杭州 | 甲甲子1st见面会\n14:00开场\n地点：某某空间", "甲甲子1st见面会"),
+                        ("3月14日-15日 甲乙祭vol.6-7\n上海某某剧场\n13:00开演", "甲乙祭vol.6-7"),
+                        ("〖甲乙祭 vol.3〗\n12月31日 某某Livehouse\n17:00开场", "甲乙祭 vol.3")):
+            self.assertEqual(find_title(normalize(t)), want)
+        for t, want in (("甲乙拼盘LIVE vol.2 双场来袭", "甲乙拼盘LIVE vol.2"), ("广州站·甲甲跨年专场演", "广州站·甲甲跨年专场演出"), ("甲甲跨年专场演出", "甲甲跨年专场演出")):
+            self.assertEqual(clean_title(t), want)
+
     def test_a_weekly_digest_under_the_groups_name(self):
         """第一行是团名、第二行才写「本周演出情报」，而且只有一场：演出叫什么没有说，不拿团名当演出名。写了名字的照常。"""
         at, text = dt.datetime(2026, 12, 28, 17, 45), "某团M_c0re\n💥M_c0re 本周演出情报💥\n\n1月1日(五)\n演出时间: {}\n活动地点:某某广场2楼 某某LIVE\n出席成员:💙💚\n门票:网页链接"
@@ -1654,6 +1666,66 @@ class Camera(unittest.TestCase):
         self.assertEqual([stage_at(x) for x in ("北京 Mask Stage", "戴masks", "聚一场5号馆", "聚5场", "中大MAO 一号馆", "某地")], [("Mask", "北京"), None, ("聚一场5号馆", "上海"), ("聚一场5号馆", "上海"), ("MAO Livehouse", None), None])
         self.assertEqual(trips("本周活动情报\n12月31日(四) 某某 World~Day&Night~\n地点:广州·MAO LIVE HOUSE中大二号馆\n1月2日(六) 广州\n【某某 Fes】\nOPEN 11:45\n📍 音乐唐人馆\n1月3日(SUN.)广州\n📍 SD LiveHouse 南馆\n【1/24の人生-某某生诞祭】\n演出地点:福州市某某路13号 回响福气厂", ref),
                          [("2026-12-31", "广州", "MAO Livehouse"), ("2027-01-02", "广州", "音乐唐人馆"), ("2027-01-03", "广州", "SD Livehouse")])  # 场地写在下面几行的；歌名里的分数不是日子
+
+    def test_two_halls_in_one_day(self):
+        """一天跑两处的，两处都给出来；挨着写的是同一个地方；第二处认不出、不在一座城市的，不猜。"""
+        ref = dt.date(2026, 12, 20); go = lambda t: trips("近期行程\n" + t, ref)
+        two = [("2027-01-09", "上海", "MAO Livehouse"), ("2027-01-09", "上海", "聚一场8号馆")]
+        for t in ("1.9 上海 MAO+聚8场", "1.9 MAO➡️聚8场", "1.9 上海 MAO → 聚8场", "1.9 上海(MAO/聚8)", "1.9 上海 MAO\n1.9 上海 聚8场"):
+            with self.subTest(t):
+                self.assertEqual(go(t), two)
+        self.assertEqual(go("1.9 上海 新世界12楼 聚一场8号馆"), [("2027-01-09", "上海", None)])
+        self.assertEqual(go("1.9 上海 MAO"), [("2027-01-09", "上海", "MAO Livehouse")])
+        self.assertEqual([x[:2] for x in go("1.9 上海 MAO+某某广场")], [("2027-01-09", "上海")])
+        self.assertEqual(go("1.9 粤发LIVE+聚8场"), [("2027-01-09", "广州", None)])
+        for t in ("1.9 上海 昼 MAO/夜 聚8场", "1.9 上海 MAO(13:00)→聚8场(18:00) 甲主题", "1.9 上海 MAO Livehouse 2号馆 & 聚一場8號館"):
+            with self.subTest(t):
+                self.assertEqual(go(t), two)
+        for t in ("1.9 上海 场地变更 MAO→聚8场", "1.9 上海 原定MAO→聚8场", "1.9 上海 MAO/聚8场 待定", "1.9 上海 MAO/聚8场?", "1.9 上海 聚8场(小红/Mao)", "1.9 上海 聚8场 出席:小红、Mao", "1.9 上海 聚8场&Mao生日SP"):  # 只去一处；后面那个是人名
+            with self.subTest(t):
+                self.assertEqual(go(t), [("2027-01-09", "上海", None)])
+        self.assertEqual(go("甲团\n1.9 上海 聚8场\n1.10 上海 MAO\n乙团\n1.9 上海 MAO\n1.10 上海 聚8场"), [two[1], ("2027-01-10", "上海", "MAO Livehouse")])  # 下面那份是别的团的
+        self.assertEqual(go("1.9 上海 聚8场\n1.9 上海 又又中心 特典会"), two[1:])
+
+    def test_the_latest_part_under_a_line(self):
+        """上面列着演过的好几个月，隔一条横线，最后一段从这个月排到下个月：那一段才是接下来的。"""
+        past = "7.4 西安\n7.18 西安\n8.1 西安\n8.15 成都\n9.5 西安\n9.19 西安\n10.2 西安"
+        ref = dt.date(2026, 12, 20)
+        self.assertEqual([x[0] for x in trips(f"行程\n{past}\n——————\n12.27 西安\n1.3 西安\n1.16 西安", ref)], ["2026-12-27", "2027-01-03", "2027-01-16"])
+        self.assertEqual(trips(f"行程\n12.5 西安\n——————\n{past}", ref), [])  # 下面那段才是演过的
+        self.assertEqual([x[0] for x in trips(f"行程\n12.27 西安\n1.3 西安\n——————\n{past}\n——————\n12.20 西安\n1.16 西安", ref)], ["2026-12-27", "2027-01-03"])  # 接下来的写在最上面，最底下是去年的
+        self.assertEqual(trips("9.5 西安\n10.3 西安\n——————\n6.1 西安\n7.2 西安\n——————\n3.1 西安\n4.5 西安\n——————\n12.20 西安\n1.3 西安", ref), [])  # 新的写在上面的
+
+    def test_the_account_is_not_part_of_the_name(self):
+        """「15:15-15:30 某团alpha@某团_Alpha」：量名字多长不连账号；一行好几个账号的、环节带着账号的照旧。"""
+        rows = ["甲甲乙乙丙丙alphaalpha@甲甲乙乙丙丙_Alpha_Alpha_Official", "乙团Beta@乙团Beta_Official  ", "丙团Gamma@丙团Gamma", "丁团Delta"]
+        text = normalize("\n".join(f"{15 + i // 4}:{i % 4 * 15:02d}-{15 + (i + 1) // 4}:{(i + 1) % 4 * 15:02d} {n}" for i, n in enumerate(rows)))
+        names = ["甲甲乙乙丙丙alphaalpha", "乙团Beta", "丙团Gamma", "丁团Delta"]
+        self.assertEqual([(r[2], r[3]) for r in find_table(text)], [(n, True) for n in names])
+        self.assertEqual(find_lineup(text), names)
+        text = normalize("15:00-15:15 甲团Alpha\n15:15-15:30 乙团Beta\n15:30-15:45 飞行嘉宾小红@小红Red_丙团 小蓝@小蓝Blue_丁团\n15:45-16:00 抽奖环节@某主办")
+        self.assertNotIn("小红", [r[2] for r in find_table(text)])
+        self.assertEqual([r[2] for r in find_table(text) if r[3]][:2], ["甲团Alpha", "乙团Beta"])
+        self.assertFalse([r for r in find_table(text) if r[3] and "抽奖" in r[2]])
+        self.assertEqual([r[2] for r in find_table("1(甲团@甲团Official) 21:30-21:50\n2(乙团@乙团Official) 21:50-22:10")], ["甲团", "乙团"])  # 账号在括号里
+
+    def test_a_birthday_in_one_word(self):
+        """「1.9 yyt 某诞」：认得的场地后面写着谁的诞；「圣诞」「冬诞」是过节，「诞生」不是生诞。"""
+        ref = dt.date(2026, 12, 20); go = lambda t: [(x["title"], x["date"], x["city"], x["venue"]) for x in feasts("近期行程\n" + t, ref, "甲团Alpha")]
+        self.assertEqual(go("1.9 yyt 某诞"), [("甲团Alpha 某生诞", "2027-01-09", "上海", "育音堂")])
+        for t in ("12.25 yyt 圣诞", "12.25 yyt 冬诞", "1.9 yyt 新团诞生", "1.9 yyt", "1.9 yyt 国庆华诞", "1.9 yyt 三周年诞"):
+            with self.subTest(t):
+                self.assertEqual(go(t), [])
+        self.assertEqual(go("1.9 长沙Mao 小红生日SP"), [("甲团Alpha 小红生日SP", "2027-01-09", "长沙", "MAO Livehouse")])
+        for who in ("小红Mao", "红Mao", "Mask子", "新歌"):  # 名字里带着场地的写法
+            with self.subTest(who):
+                self.assertEqual(go(f"1.9 上海 {who} 生日SP"), [(f"甲团Alpha {who} 生日SP", "2027-01-09", "上海", None)])
+
+    def test_the_hall_inside_a_mall(self):
+        """只写了商场的，显示成里面那家场馆；本来就写着场馆名、写了别的地方的，照原样。"""
+        for v, want in (("喜邻里", "粤发LIVE（喜邻里）"), ("广州·喜邻里商业中心5F", "粤发LIVE（喜邻里商业中心5F）"), ("粤发LIVE", "粤发LIVE"), ("粤发LIVE(喜邻里)", "粤发LIVE(喜邻里)"), ("聚8场", "聚8场"), ("喜邻里旁边的公园", "喜邻里旁边的公园"), ("某某剧场", "某某剧场")):
+            self.assertEqual(hall_name(v, "广州"), want)
+        self.assertEqual(hall_name("喜邻里", "北京"), "喜邻里")
 
     def test_not_forbidden(self):
         self.says("▸ 拍摄|全场不禁摄", (1, "全场可摄影"))

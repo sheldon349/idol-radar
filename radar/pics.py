@@ -242,12 +242,15 @@ def proof(ev: dict, n: dict) -> tuple | None:
 _OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
 _CLOCK = r"((?:[01]?\d|2[0-3]):[0-5]\d)(?![\d:])"
 _BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|(?:\n[^\n:]{{2,30}}){{1,3}}\n)(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}"
-                   rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start|{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n)start\W{{0,4}}{_CLOCK}", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」的
+                   rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start|{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n)start\W{{0,4}}{_CLOCK}"
+                   rf"|{_CLOCK}\W{{0,3}}(?:入场|进场|检票|开场)\W{{0,4}}{_CLOCK}\W{{0,3}}(?:正式)?(?:开场|开演|开始)(?!\W{{0,4}}\d\d?:|\W{{0,2}}(?:入场|进场|检票|特典|[物贩]|前))"
+                   rf"|(?m:^)\W{{0,3}}{_CLOCK}[ \t]*(?:入场|进场|检票|开场)[ \t]*\n\W{{0,3}}{_CLOCK}[ \t]*(?:正式)?(?:开场|开演)[ \t]*(?m:$)", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」「10:35 入场 10:45 开场」的
 _OVER = re.compile(rf"{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n){_CLOCK}\W{{0,3}}start(?!\W{{0,4}}\d\d?:)", re.I)  # 时间写在上面、字写在底下
 _SPAN = re.compile(rf"(?<![\d:]){_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _SHOW = re.compile(rf"演出\W{{0,3}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _DOOR = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
 _ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
+_FORE = re.compile(rf"(?m)(?:^|[)\]】日号])\W{{0,3}}{_CLOCK}[ \t]*(?:入场|进场|检票)(?!结束|截止|完毕|顺序|口)")  # 「10:35 入场」：时间写在前面，后面跟着的是别的时间
 
 
 def _door(m: re.Match) -> str:
@@ -260,7 +263,7 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
     """帖子里没写几点，海报上写了的：(入场, 开演)。图上只有这一天、几张图说法一致才用。"""
     _, m, d = map(int, ev["date"].split("-"))
     got, lone = {}, set()  # 图上写着这一场名字或阵容的，跟只有日子对得上的分开；lone：只写了入场的
-    for p in of(ev):
+    for p in of(ev) or filter(None, [ev.get("front")]):
         n = notes(store, p)
         w = [re.sub(r"(?<![\d.])(\d{1,2})\.([0-5]\d)(?![\d.])", lambda x: x[0] if (int(x[1]), int(x[2])) == (m, d) or int(x[2]) % 5 else f"{x[1]}:{x[2]}", unicodedata.normalize("NFKC", x)) for x in words(n) or []]
         if not w or not (fit := proof(ev, n)):
@@ -273,7 +276,8 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
             here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)}
-            lone |= set() if here or fit[-1] else {x[1].zfill(5) for x in _DOOR.finditer(re.sub(r"(?im)^.*(?:VIP|优先|提前|再入|二次|特典).*$", "", text))}
+            text = re.sub(r"(?im)^.*(?:VIP|优先|提前|再入|二次|特典).*$", "", text)
+            lone |= set() if here or fit[-1] else {x[1].zfill(5) for x in [*_FORE.finditer(text), *_DOOR.finditer(_FORE.sub(" ", text))]}
         got.setdefault(fit[-1], set()).update(here)
     lone = set() if any(got.values()) else lone
     got = {(o, s) for o, s in got.get(False) or got.get(True) or () if not o or o < s and int(s[:2]) - int(o[:2]) <= 2}
@@ -597,6 +601,9 @@ def decks(tt: list[dict], store, said: list[str] = ()) -> set[str]:
     return (who | set(said)) - {r["n"] for t in tt for r in t["rows"] if not r.get("dj")}
 
 
+_DOORS = re.compile(r"(?:开场|入场|进场|检票|open)[^\w\n]{0,4}(\d?\d:[0-5]\d)[^\w\n]{0,4}((?:[01]\d|2[0-3]):[0-5]\d)[^\w\n]{0,3}(?:开演|start)", re.I)  # 「开场 11:30｜12:00 开演」，中间那一竖读字时常丢掉
+
+
 def halls(ev: dict, tt: list[dict], store) -> None:
     """几个舞台同时演：场地里写着「mini厅、pro厅」的，看每张图上写的是哪个，标在那张时间表上。"""
     names = [x for p in re.split(r"[&/、,+();]", unicodedata.normalize("NFKC", ev.get("venue") or "")) if re.search(r"(?:厅|馆|剧场|舞台|stage)$", x := p.strip(), re.I) and not re.search(r"市.*区|[路街]", x)]
@@ -612,6 +619,10 @@ def halls(ev: dict, tt: list[dict], store) -> None:
     if len({*best}) == len(tt) and all(got[i][j] >= 0.6 and got[i][j] > max(g[j] for x, g in enumerate(got) if x != i) for i, j in enumerate(best)):
         for t, w, j in zip(tt, read, best):
             t["hall"] = next((x for x in w if plain_key(x) == plain_key(names[j])), names[j])
+        at = [{tuple(c.zfill(5) for c in x.groups()) for x in _DOORS.finditer(unicodedata.normalize("NFKC", "\n".join(w)))} for w in read]
+        if all(len(x) == 1 for x in at) and len(set.union(*at)) > 1:  # 两个舞台不是同时开门的，各写各的
+            for t, x in zip(tt, at):
+                t["at"] = list(*x)
 
 
 _FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机.{0,4}舞|随舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])|好运|最后的歌声")
@@ -715,8 +726,17 @@ class Pics:
     def whole(self, pid: str) -> Path:
         return self.dir / f"o_{pid}.jpg"
 
+    def front(self, e: dict) -> str | None:
+        """帖子里没有海报的场次，秀动页上的那张：图号（见 tw.Hub.posters，取回来了才有）。"""
+        from .tw import pid, ticket_art
+        return p if (p := pid(ticket_art(e, self.store) or {})) and self.small(p).exists() and not cover(e, self.store) else None
+
     def _get(self, pid: str, size: str, to: Path) -> bool | None:
         """取到 True，图没了 False，网络不通 None。"""
+        if pid.startswith("t_"):  # 秀动页上的海报已经在手边，不去微博图床取
+            if f := next((f for f in (self.large(pid), self.small(pid)) if f.exists()), None):
+                shutil.copyfile(f, to)
+            return bool(f)
         try:
             r, body = sources.http(f"{CDN}/{size}/{pid}.jpg", REFERER, timeout=20)
         except urllib.error.HTTPError as ex:
@@ -845,6 +865,7 @@ class Pics:
             mine = of(e)
             out += [p for p in mine if not notes(self.store, p)]
             out += [p for p in self.shown(e) if not self.large(p).exists()]
+            out += [p] if not (e.get("open") and e.get("start")) and (p := self.front(e)) and not notes(self.store, p) else []
             old += [p for p in mine if (w := words(n := notes(self.store, p))) is None or "text" in n and "meet" not in n and many(w)]
         return [p for p in dict.fromkeys(out + old if again is None else old if again else out) if self.store.meta(f"pic-try:{p}") != GONE]
 
@@ -941,7 +962,7 @@ class Pics:
                     if new.get("rows") or not had.get("rows") and (big.exists() or not had):  # 以前读出过时间表，这回没读出来的，留着以前的
                         self.store.meta(f"pic:{x['pid']}", json.dumps({**new, **({"fine": x["fine"]} if fine else {})}, ensure_ascii=False))
                     if big.exists():
-                        shutil.copyfile(big, self.large(x["pid"]))
+                        x["pid"].startswith("t_") or shutil.copyfile(big, self.large(x["pid"]))
                         done += 1
                     else:
                         lost(x["pid"])
@@ -980,8 +1001,11 @@ class Pics:
 
     def dress(self, e: dict, events: list[dict], groups: list[str], own: list = ()) -> dict:
         """网页上这一场要用的：封面、有没有大图、时间表、最后一组几点下台。"""
-        said, e = e["lineup"], spelled(e, groups)
+        said, e = e["lineup"], {**spelled(e, groups), "front": self.front(e)}
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
+        for t, r in ((t, r) for t in tt for r in t["rows"] if not r.get("rest") and not r.get("b")):  # 表上写着「21:15-end」，那个团自己写了「演出时间:21:15-21:35」；跟下一组撞上的不算
+            if off := next((x[6] for x in own if x[4] == r["a"] and x[6:] and 5 <= (x[6] or 0) - r["a"] <= 60 and x[6] <= min((o["a"] for o in t["rows"] if o["a"] > r["a"]), default=1e9) and match(whose(r["n"]), [x[0]])), None):
+                r["b"] = off
         if spots := {k: v for s in e["sources"] for k, v in (s.get("spots") or {}).items()}:  # 核对过的：各组特典在哪
             for r in (r for t in tt for r in t["rows"] if not r.get("rest")):
                 if hit := match(whose(r["n"]), list(spots)):
@@ -1024,17 +1048,17 @@ class Pics:
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         some, site = meets(e | more, tt, self.store)
         tint, cam = hues(self.store, c)[1] if c else [], film(e, self.store)
-        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"cam": cam} if cam else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt, (e | more).get("lineup") or ()), **({"aft": aft} if (aft := after(e | more, tt, self.store, [*own, *([n, a, b, "", None, True] for n, a, b, _ in some)])) else {}), **({"meet": some} if some else {}), **({"site": site} if site else {})}
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"cam": cam} if cam else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt, (e | more).get("lineup") or ()), **({"aft": aft} if (aft := after(e | more, tt, self.store, [*(x[:6] for x in own), *([n, a, b, "", None, True] for n, a, b, _ in some)])) else {}), **({"meet": some} if some else {}), **({"site": site} if site else {})}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""
         events = self.store.events((now() - dt.timedelta(days=1)).date().isoformat())  # 跨零点的还在演
-        keep = {p for e in events for p in of(e)} | set(self.songs()) | set(self.notices()) | set(json.loads(self.store.meta("loose") or "{}"))
+        keep = {p for e in events for p in of(e)} | {p for e in events if (p := self.front(e))} | set(self.songs()) | set(self.notices()) | set(json.loads(self.store.meta("loose") or "{}"))
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():
             if f.stem.removeprefix("o_") not in show and not f.stem.startswith(("a_", "t_")):
                 f.unlink()
-        self.store.drop_meta([k for k in self.store.meta_keys("pic") if k.partition(":")[2] not in keep and not k.partition(":")[2].startswith("t_")])
+        self.store.drop_meta([k for k in self.store.meta_keys("pic") if (p := k.partition(":")[2]) not in keep and not (p.startswith("t_") and k.startswith("pic-tint:"))])
 
 
 BRAIN = ("https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx",

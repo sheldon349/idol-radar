@@ -180,6 +180,10 @@ class Posters(unittest.TestCase):
         two = [{"pic": self.a, "rows": []}, {"pic": self.b, "rows": []}]
         self.says(self.a, "PRO厅", "某某空间"); self.says(self.b, "MINI厅", "某某空间")
         pics.halls(ev, two, self.store); self.assertEqual([t["hall"] for t in two], ["PRO厅", "MINI厅"])
+        for more, want in ((("开场11:3012:00开演",), [["11:10", "11:40"], ["11:30", "12:00"]]), (("开场 11:10 | 11:40 开演",), [None, None]), ((), [None, None])):  # 两个舞台不是同时开门的，各写各的
+            two = [{"pic": self.a, "rows": []}, {"pic": self.b, "rows": []}]
+            self.says(self.a, "PRO厅", "某某空间", "开场11:10|11:40开演"); self.says(self.b, "MINI厅", "某某空间", *more)
+            pics.halls(ev, two, self.store); self.assertEqual([t.get("at") for t in two], want)
         one = [{"pic": self.a}, {"pic": self.b}]; self.says(self.b, "某某空间")
         pics.halls(ev, one, self.store); self.assertNotIn("hall", one[0])
 

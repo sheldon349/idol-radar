@@ -452,11 +452,16 @@ class Shelf(unittest.TestCase):
         ev = {**self.events[0], "start": None, "open": None}; name = ev["title"]
         for lines, want in ((("OPEN 10:40 / START 11:00",), ("10:40", "11:00")), (("OPEN", "13:05", "START", "13:20"), ("13:05", "13:20")), (("OPEN / START", "13:05 / 13:20"), ("13:05", "13:20")),
                             (("检票时间:13.30演出时间:14.00",), ("13:30", "14:00")), (("START 19:00",), (None, "19:00")), (("演出时间:12.26",), (None, None)), (("演出时间 13:00-13:20",), (None, None)),
+                            (("10:35入场10:45开场",), ("10:35", "10:45")), (("(星期日) 10:35 入场  10:45 开演",), ("10:35", "10:45")),
+                            (("10:35 入场", "10:45 开演", "10:50 " + ev["lineup"][0]), ("10:35", "10:45")), (("12:00 检票", "12:30 开始入场", "13:00 开演"), (None, None)), (("13:00 入场 13:30 开始特典",), (None, None)),
                             (("OPEN 10:40 / START 11:00", "OPEN 17:00 / START 17:30"), (None, None))):
             self.says(self.a, "2026.12.26", name, *lines); self.assertEqual(pics.doors(ev, self.store), want, lines)
         self.says(self.a, "2026.12.26", name, "OPEN 10:40 / START 11:00")
         self.assertEqual(pics.doors({**ev, "start": "11:00"}, self.store), ("10:40", "11:00"))
         self.assertEqual(pics.doors({**ev, "start": "12:00"}, self.store), (None, None))
+        self.says(self.a, "2026.12.26", *ev["lineup"], "19:15入场", "某某路某号", "19:30开场"); self.assertEqual(pics.doors({**ev, "start": "19:30"}, self.store), ("19:15", None))
+        self.says(self.a, "2026.12.26", *ev["lineup"], "19:15检票结束", "19:30开场"); self.assertEqual(pics.doors({**ev, "start": "19:30"}, self.store), (None, None))
+        self.says(self.a, "2026.12.26", name, "OPEN 10:40 / START 11:00")
         self.says(self.b, "2026.12.26", name, "START 12:00"); self.assertEqual(pics.doors(ev, self.store), (None, None))
         self.says(self.a, "2026.12.26", *ev["lineup"], "入场14:05丨开场14:15"); self.says(self.b, "2026.12.26", "别的场", "入场10:35丨开场10:45")  # 写着名字的图优先
         self.assertEqual(pics.doors(ev, self.store), ("14:05", "14:15")); self.assertEqual(pics.doors({**ev, "open": "14:15"}, self.store), ("14:05", "14:15"))
@@ -564,6 +569,18 @@ class Shelf(unittest.TestCase):
             self.assertEqual(([[(r["n"], r["a"], r["b"]) for r in t["rows"]] for t in got["tt"]], got["aft"]), ([[("甲团Alpha", 900, 950)]], [960, 1080]))
         ev = {**self.events[0], "lineup": ["甲团Alpha", "乙团", "丙团"], "start": "15:00"}  # 拼盘里只写了一家的，不当成整张表
         self.assertNotIn("tt", self.shelf.dress(ev, [ev], []))
+
+    def test_the_end_from_the_group_itself(self):
+        """时间表最后一行写「18:00-end」，那个团自己写了「演出时间:18:00-18:20」：用它补上。上台时间对不上的、离谱的不用。"""
+        rows = [[1020, 1035, A], [1040, 1055, B], [1060, 1075, C], [1080, None, D]]
+        ev = {**self.events[0], "sources": [{"kind": "主催", "author": "某主催", "url": "u1", "rows": rows}]}
+        ends = lambda *own: [r["b"] for t in self.shelf.dress(ev, [ev], [A, B, C, D], own)["tt"] for r in t["rows"]]
+        self.assertEqual(ends(), [1035, 1055, 1075, None])
+        self.assertEqual(ends([D, 1140, 1200, "", 1080, True, 1100], [B, 1140, 1200, "", 1040, True, 1090]), [1035, 1055, 1075, 1100])
+        self.assertEqual(ends([D, 1140, 1200, "", 1070, True, 1100]), [1035, 1055, 1075, None])
+        self.assertEqual(ends([D, 1140, 1200, "", 1080, True, 1200]), [1035, 1055, 1075, None])
+        rows[1][1] = None
+        self.assertEqual([ends([B, 1140, 1200, "", 1040, True, z])[1] for z in (1060, 1065)], [1060, None])  # 下一组 17:40 就上台了
 
     def test_where_it_is_from_the_poster(self):
         ev = {**self.events[0], "city": "沈阳", "venue": None}; name = ev["title"]

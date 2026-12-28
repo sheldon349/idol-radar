@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, called, enrolled, joined, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, called, enrolled, joined, missing, parts, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -239,6 +239,36 @@ class Keeping(unittest.TestCase):
         self.assertEqual((s["h"], s["g"], s["k"]), ([0, 1], [["11", "小夜", "Yoru", "紫", "p11", "乙团"]], "https://weibo.com/7/a"))
         self.assertEqual(got["7"]["m"][0], ["1", "莫莫", "Momo", "红", "p1"])
         self.assertEqual(self.cast.tell({"甲团Alpha": "7"}, lambda p: False)["7"]["m"][0][4], 0)
+
+    def test_two_groups_and_flying_members(self):
+        """官号成员表写着兼任、飞行的，头像上标出来；在自己团那边写兼任了哪个团。"""
+        self.cast.keep("8", [her(11, "小夜", "Yoru", "紫", "小夜Yoru_乙团Beta"), her(12, "小昼", a="小昼_乙团Beta")])
+        self.cast.keep("7", [*CREW, her(11, "小夜", "Yoru", "紫", "小夜Yoru_乙团Beta")])
+        rows = lambda: {h: {m[1]: m[6:] for m in x["m"] if len(m) > 6} for h, x in self.cast.tell({"甲团Alpha": "7", "乙团Beta": "8"}).items()}
+        self.assertEqual(rows(), {"7": {"小夜": ["乙团Beta", "兼任"]}, "8": {"小夜": ["甲团Alpha", ""]}})  # 账号名写着乙团
+        self.cast.sort(self.post("成员：\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha（常驻飞行）\n支援成员：\n@小夜Yoru_乙团Beta"))
+        self.assertEqual(rows(), {"7": {"琉璃": ["", "飞行"], "小夜": ["乙团Beta", "支援"]}, "8": {}})
+        self.cast.sort(self.post("成员：\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha"))  # 同一条改过了
+        self.assertEqual(rows()["7"], {"小夜": ["乙团Beta", "兼任"]})
+
+    def test_labels_in_member_lists(self):
+        for s, want in (("❤️@甲甲_某团（限定兼任）\n💙@乙乙_某团", {"甲甲_某团": "兼任"}), ("飞行成员\n@甲甲_某团\n@乙乙_某团\n\n练习生\n@丙丙_某团", {"甲甲_某团": "飞行", "乙乙_某团": "飞行"}),
+                        ("飞行嘉宾：@甲甲_某团", {}), ("💜@甲甲_某团（暂休中）", {"甲甲_某团": "暂休"}), ("✈️12.31 广州 @主办", {}), ("飞行成员：@甲甲_某团\n主办：@某某", {"甲甲_某团": "飞行"})):
+            self.assertEqual(parts(s), want, s)
+
+    def test_leave_and_last_day(self):
+        self.cast.rest = {"7|2": [self.day, "", []]}
+        self.cast.bye["7|3"] = self.day
+        got = self.cast.tell({"甲团Alpha": "7"})["7"]
+        self.assertEqual((got["z"], got["b"]), ({1: [self.day, "", []]}, {2: self.day}))
+
+    def test_who_really_misses_the_show(self):
+        for s, want in (("谷雨无法出演，成员莫莫、琉璃正常出演", []), ("莫莫因身体不适无法出演，琉璃正常出演", ["1"]), ("云羽仅参与舞台，不参加演出后的特典会", []), ("琉璃不参加特典", []), ("*琉璃不出演", ["2"])):
+            self.assertEqual(missing(s, CREW), want, s)
+
+    def test_a_schedule_above_the_member_list(self):
+        self.assertEqual(who("12.31 上海\n1.2 广州\n1.3 北京\n————\n成员\n❤️莫莫 @莫莫Momo_甲团Alpha\n飞行成员\n@琉璃Ruri_甲团Alpha"), {})
+        self.assertEqual({d: x["h"] for d, x in who("12.31 上海\n出席成员：@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha\n@云羽Kumoha_甲团Alpha\n服装：打歌服").items()}, {"2026-12-31": ["莫莫", "琉璃", "云羽"]})
 
     def test_a_newer_post_wins_and_a_repost_is_ignored(self):
         self.cast.hear(self.post(f"{self.md()}\n出席成员：莫莫"))
@@ -726,6 +756,11 @@ class Keeping(unittest.TestCase):
             self.assertNotIn(k.split("|")[1], {m[0] for m in book.get(k.split("|")[0], ())})
         for u, x in book.pop("aka").items():
             self.assertTrue(u.isdigit() and len(x) in (2, 3) and x[0] and all(c in HEXES for c in x[2:]), x)
+        for h, x in book.pop("parts").items():
+            self.assertTrue(h.isdigit() and all(u.isdigit() and k in ("兼任", "飞行", "支援", "暂休") for u, k in x.items()), x)
+        for k, (a, b, but) in book.pop("rest").items():
+            self.assertRegex(k, r"^\d+\|\d+$")
+            self.assertTrue(a <= (b or "9") and all(a <= d <= (b or "9") for d in but))
         for h, crew in book.items():
             self.assertTrue(h.isdigit() and crew)
             for m in crew:

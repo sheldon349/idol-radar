@@ -1,4 +1,4 @@
-{"version": 7, "checked": "2026-12-27", "accounts": [
+{"version": 8, "checked": "2026-12-27", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -128,5 +128,6 @@
 {"name": "NEKUROMA_official", "uid": "8400539613", "role": "团体", "city": "成都"},
 {"name": "EyesOnly_Official", "uid": "7951139687", "role": "团体", "city": "昆明"},
 {"name": "獸行錄_official", "uid": "7689834044", "role": "团体", "city": "昆明"},
+{"name": "怪奇偶像事务所", "uid": "7942151896", "role": "主催", "city": "台州"},
 {"name": "聚一场", "uid": "7741831787", "role": "场地", "city": "上海"}
 ]}

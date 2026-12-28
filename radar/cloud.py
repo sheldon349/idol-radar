@@ -400,14 +400,21 @@ class CloudEngine(Engine):
         self.store.meta("told", "1")
 
     def link_apps(self) -> None:
-        """给有秀动编号的场次备好直接进 App 的链接，每场只取一次。"""
+        """给有秀动编号的场次备好直接进 App 的链接。链接过几天会失效，点开只到首页：平时半天重新取一次，放了四天的每轮都取，一失效就换上新的。"""
+        t = now()
+
+        def due(s: str) -> bool:
+            url, at = self.store.meta(f"app:{s}"), self.store.meta(f"app-at:{s}")
+            made = url and sources.app_made(url)
+            return not url or not at or t - dt.datetime.fromisoformat(at) > (dt.timedelta(minutes=4) if made and t - made > dt.timedelta(days=4) else dt.timedelta(hours=12))
         with self.app_lock:
-            ids = list(dict.fromkeys(s for e in self.store.events() if (s := sources.showstart_id(e)) and not self.store.meta(f"app:{s}")))[:60]
+            ids = list(dict.fromkeys(s for e in self.store.events() if (s := sources.showstart_id(e)) and due(s)))[:60]
             if not ids or self.no_app:
                 return
             try:
                 for sid, url in sources.app_links(ids).items():
                     self.store.meta(f"app:{sid}", url)
+                    self.store.meta(f"app-at:{sid}", t.isoformat())
             except Exception as e:
                 self.no_app = True  # 这次运行先用官方的打开页，下次再取
                 log.warning("App 直达链接获取失败：%s", type(e).__name__)
@@ -759,6 +766,7 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         hub.posters(5 if brief else 15)
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
+            shelf.originals(str(eye / "bin" / "python"), engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool(), 6 if brief else 20)
             hub.tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
         engine.cast.plan(engine.store.events(), set(engine.near))
@@ -849,7 +857,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "slot", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "slot", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"])} for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v not in (e[k], e[k].replace("T", " "))}}) for e in events if e["date"] >= at[:10] or running(e, now())]
@@ -862,7 +870,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     own = alone([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])
     events = [{**e, "own": 1} if e["id"] in own else e for e in events]
     lengths(engine.store, events)
-    for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
+    for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{a}{t['pic']}{b}" for t in e.get("tt", []) if t["pic"] for a, b in (("", ".webp"), ("o_", ".jpg"))))} if shelf else ():
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
@@ -886,7 +894,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
     premieres(engine, events, rows, homes)
-    crews = engine.cast.tell(homes, have)
+    crews = engine.cast.tell(homes, have, Counter(n for e in events for n in e["lineup"]))
     hub.adopt(events, homes, crews)
     cast = {**crews, **hub.cast(events)}
     for x in cast.values():

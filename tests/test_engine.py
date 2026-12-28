@@ -130,6 +130,15 @@ class Pipeline(unittest.TestCase):
         e.heed([{**old, "said": {"author": f"{who}_Official", "at": now(), "text": f"{who}因故无法出席本场活动", "url": "https://weibo.com/9/T"}}])
         self.assertEqual((e.sent, e.store.events()[0].get("tt_note"), e.store.events()[0].get("out")), ([], None, None))
 
+    def test_a_group_outside_the_list_tells_of_her_own_big_show(self):
+        """名单以外的团，读成员资料时看到她们自己说的周年专场，直接收；行程、别家的场不另算。"""
+        e, wb = engine(), mock.Mock(full_text=lambda p: p)
+        big = "【重大发表】\n%d.%d.%d(SAT)\nMAO Livehouse永庆坊店\n1ST ANNIVERSARY ONEMAN LIVE(with bandset part)" % (DAY.year, DAY.month, DAY.day)
+        with mock.patch.object(e, "role_of", return_value="微博"):
+            e.herald(wb, [post(text="1月行程\n%d.%d 上海\n%d.%d 杭州" % (DAY.month, DAY.day, DAY.month, DAY.day), author="Meltic_Official", id="wb:1:0"), post(text=big, author="Meltic_Official", id="wb:2:0")])
+        [x] = e.store.events()
+        self.assertEqual((x["title"], x["lineup"], x["venue"], x["sources"][0]["kind"]), ("Meltic 1ST ANNIVERSARY ONEMAN LIVE(with bandset part)", ["Meltic"], "MAO Livehouse永庆坊店", "团体"))
+
     def test_a_groups_schedule_leads_to_the_organizers_posts(self):
         """团体的行程里，「网页链接」就是主催的原帖：没收到过的去看，收到过的、说过的不再看。"""
         from radar.sources import Weibo
@@ -220,6 +229,7 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(any(x.get("tt_note") for x in e.store.events()))
         self.assertEqual((e.sent, e.store.meta("visit:HOST"), e.store.meta("visit:H2")), ([], None, None))
 
+    @mock.patch("radar.engine.LEADS", [])
     def test_ticket_link_in_the_comments(self):
         e = engine()
         ev, day = self.show(e)

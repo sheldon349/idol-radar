@@ -506,7 +506,7 @@ class Flow(unittest.TestCase):
         """看主页只拿到前半截正文的，视频封面照读过全文的算；换成海报了就不再是视频。"""
         text = f"新年第一场专场情报公开！大家久等了，这一次准备了很多全新的内容。\n【冬日公演】\n时间:{D(9):%Y年%m月%d日}\n地点:广州市天河区MAO\n预售票:58元\nOPEN 12:30 START 13:00\n"
         film = lambda t, n=0, **k: {**post(text=t, author="甲团Alpha", id=f"wb:5:{n}", url="https://weibo.com/8/F1"), "pics": ["006abc"], "still": True, **k}
-        e = eng(); e.ingest_post(film(text), "团体")
+        e = eng(); e.cfg["weibo"]["accounts"].append({"name": "甲团Alpha", "role": "团体"}); e.ingest_post(film(text), "团体")
         was = lambda: [(s.get("still"), s["pics"]) for s in e.store.events()[0]["sources"]]
         self.assertEqual(was(), [(1, ["006abc"])])
         e.keep_pics([film(text[:40] + "...全文")]); self.assertEqual(was(), [(1, ["006abc"])])

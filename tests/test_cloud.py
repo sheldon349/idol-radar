@@ -477,6 +477,37 @@ class Cloud(unittest.TestCase):
         self.assertEqual(ask.call_count, 1)
         self.assertIn("/openApp?target=", e.ticket_link(ev))
 
+    def test_direct_links_are_renewed_before_they_die(self):
+        """直达链接过几天就失效，点开只到秀动首页：放了四天的每轮都重新取，没确认过的不用。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        ev = {"ticket_url": "https://www.showstart.com/event/319116", "sources": []}
+        t = dt.datetime(2026, 12, 28, 14, 0)
+        link = lambda at, d=1: f"https://4v0q.t4m.cn/{d}{int((at - dt.datetime(2017, 3, 1)).total_seconds() * 1000) << 22}?mobDownload=x"
+        old, new = link(t - dt.timedelta(days=8)), link(t)
+        self.assertEqual(sources.app_made(new), t)
+        self.assertEqual(sources.app_made("https://4v0q.t4m.cn/11297712162349879296?m").date(), dt.date(2026, 12, 20))
+        e.store.meta("app:319116", old)  # 以前存下的，不知道什么时候取的
+        self.assertIn("/openApp?target=", e.ticket_link(ev))
+        with mock.patch.object(e.store, "events", return_value=[ev]), mock.patch.object(sources, "app_links") as ask:
+            def step(when, answer=None):
+                ask.reset_mock(); ask.side_effect = lambda ids: {i: answer for i in ids}
+                with mock.patch.object(cloud, "now", lambda: when), mock.patch.object(engine, "now", lambda: when):
+                    e.link_apps()
+                    return ask.call_count, e.ticket_link(ev)
+            hour = dt.timedelta(hours=1)
+            self.assertEqual(step(t, new), (1, new))
+            self.assertEqual(step(t + 5 * hour, new), (0, new))
+            self.assertEqual(step(t + 13 * hour, new), (1, new))
+            self.assertEqual(step(t + 100 * hour, new), (1, new))
+            self.assertEqual(step(t + 100.05 * hour, new), (0, new))  # 同一轮里不重复问
+            self.assertEqual(step(t + 100.2 * hour, new), (1, new))
+            last = link(t + 169 * hour)
+            self.assertEqual(step(t + 169 * hour, last), (1, last))
+            with mock.patch.object(cloud, "now", lambda: t + 260 * hour), mock.patch.object(engine, "now", lambda: t + 260 * hour), self.assertLogs("radar"):
+                ask.side_effect = OSError
+                e.link_apps()
+                self.assertIn("/openApp?target=", e.ticket_link(ev))
+
     def test_venue_spot_is_read_from_the_ticket_page(self):
         page = ('<p>场地： <a href="/venue/1">广州 广州音乐唐人馆livehouse</a></p><p>地址：广州市荔湾区某某路1号 <span>查看地图</span></p>'
                 'site:{userType:3,name:"x",longitude:113.259313,latitude:23.094799,cityName:"广州"}')
@@ -675,7 +706,7 @@ class Cloud(unittest.TestCase):
         evs = [{"id": i, "city": c, "date": d, "detail_url": "u", "sources": []} for i, c, d in
                ((1, "上海", "2099-01-01"), (2, "广州", "2099-01-09"), (3, "广州", "2099-01-05"))]
         got = []
-        with mock.patch.object(e.store, "events", return_value=evs), mock.patch.object(e, "fill_detail", side_effect=lambda wb, ev: got.append(ev["id"])):
+        with mock.patch("radar.engine.LEADS", []), mock.patch.object(e.store, "events", return_value=evs), mock.patch.object(e, "fill_detail", side_effect=lambda wb, ev: got.append(ev["id"])):
             names = []
             for name, fn in e.weibo_jobs(mock.Mock(logged_in=False)):
                 if not name:

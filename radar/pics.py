@@ -639,6 +639,9 @@ class Pics:
         """先常去的城市，再看哪天近。"""
         return sorted(self.store.events(), key=lambda e: (e.get("city") not in self.near, e["date"]))
 
+    def whole(self, pid: str) -> Path:
+        return self.dir / f"o_{pid}.jpg"
+
     def _get(self, pid: str, size: str, to: Path) -> bool | None:
         """取到 True，图没了 False，网络不通 None。"""
         try:
@@ -701,6 +704,23 @@ class Pics:
                 return
             for p in some:
                 self.store.meta(f"pic-tint:{p}", json.dumps({"v": TINT, "tint": got.get(p, [])}))
+
+    def originals(self, python: str, events: list[dict], groups: list[str], seconds: float = 20) -> None:
+        """时间表的原图，照原来的大小另备一张，给人保存和分享。"""
+        stop, today = time.time() + seconds, now().date().isoformat()
+        todo = [p for p in dict.fromkeys(t["pic"] for e in events for t in timetable(e, self.store, events, groups)) if p and not self.whole(p).exists() and self.store.meta(f"whole-try:{p}") != today]
+        with tempfile.TemporaryDirectory() as d:
+            box = Path(d)
+            with ThreadPoolExecutor(4) as pool:
+                got = [p for p, ok in zip(todo, pool.map(lambda p: time.time() < stop and self._get(p, "mw2000", box / f"o_{p}.jpg"), todo)) if ok]
+            for some in (got[i:i + 8] for i in range(0, len(got), 8)):
+                with contextlib.suppress(OSError, subprocess.SubprocessError):  # 没压小的，照原样放
+                    subprocess.run([python, "-I", str(Path(__file__).with_name("tint.py")), d, *(f"o_{p}" for p in some)], capture_output=True, timeout=40, env={"PATH": os.environ.get("PATH", ""), "HOME": tempfile.gettempdir(), "PYTHONIOENCODING": "utf-8"})
+                for p in some:
+                    shutil.copyfile(box / f"o_{p}.jpg", self.whole(p))
+        for p in todo:
+            if not self.whole(p).exists() and time.time() < stop:
+                self.store.meta(f"whole-try:{p}", today)
 
     def moved(self, events: list[dict], groups: list[str]) -> list[tuple[dict, str, str]]:
         """时间表换过图的，跟上次放上网页的比一比，记下谁改了时间。返回要通知的：(场次, 怎么变的, 原帖)。"""
@@ -919,7 +939,7 @@ class Pics:
         keep = {p for e in events for p in of(e)} | set(self.songs()) | set(json.loads(self.store.meta("loose") or "{}"))
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():
-            if f.stem not in show and not f.stem.startswith(("a_", "t_")):
+            if f.stem.removeprefix("o_") not in show and not f.stem.startswith(("a_", "t_")):
                 f.unlink()
         self.store.drop_meta([k for k in self.store.meta_keys("pic") if k.partition(":")[2] not in keep and not k.partition(":")[2].startswith("t_")])
 

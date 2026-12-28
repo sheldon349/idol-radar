@@ -68,6 +68,12 @@ def lighten(path: str) -> None:
 if __name__ == "__main__":
     for pid in sys.argv[2:]:
         try:
+            if pid.startswith("o_"):  # 时间表原图：大小不变，只是压得轻一点
+                f = os.path.join(sys.argv[1], pid)
+                Image.open(f + ".jpg").convert("RGB").save(f + ".part", "JPEG", quality=85, progressive=True, optimize=True)
+                if os.path.getsize(f + ".part") < os.path.getsize(f + ".jpg"):
+                    os.replace(f + ".part", f + ".jpg")
+                continue
             if pid.startswith("t_"):
                 lighten(os.path.join(sys.argv[1], pid))
             print(json.dumps({"pid": pid, "tint": tints(Image.open(os.path.join(sys.argv[1], pid + ".jpg")))}), flush=True)

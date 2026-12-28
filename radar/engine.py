@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 32  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 33  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -177,7 +177,10 @@ def read_post(p: dict, kind: str) -> list[dict]:
     made = p.get("made") or p["at"]
     ref = made if p["at"] - made <= dt.timedelta(days=60) else p["at"]  # 一直置顶、反复改的旧帖除外
     since = (p["at"].date() - dt.timedelta(days=1)).isoformat()
-    return [e for e in parse_post(p["text"], ref, p.get("city_hint"), p.get("links"), keep_schedule=kind in ("主催", "手动")) if e["date"] >= since]
+    return [e for e in parse_post(p["text"], ref, p.get("city_hint"), p.get("links"), keep_schedule=kind in ("主催", "手动"), own=kind in ("主催", "团体", "手动")) if e["date"] >= since]
+
+
+LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖
 
 
 class Engine:
@@ -187,7 +190,7 @@ class Engine:
         self.cfg, self.store, self.save_config = cfg, store, save_config
         self.homes = Homes(store, cfg["weibo"]["accounts"])
         self.cast = Cast(store, self.homes)
-        self.cast.also, self.cast.loose = self.follow, self.loose
+        self.cast.also, self.cast.loose, self.cast.herald = self.follow, self.loose, self.herald
         self.home: dict[str, str] = {}     # 主催常驻的城市（GitHub 版）
         self.health: dict[str, dict] = {}
         self.delays: deque[float] = deque(maxlen=50)
@@ -634,7 +637,7 @@ class Engine:
 
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
-        t, out = now(), {u: ((far, -1e9), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
+        t, out = now(), {u: ((far, -1e9), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
         for e in self.store.events():
             if e.get("plan") or e.get("status") == "cancelled":
                 continue
@@ -738,7 +741,14 @@ class Engine:
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])
                      and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")]
-        if kind == "主催" and not found and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
+        if kind == "团体":
+            fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料
+            mine = big_news(post["text"], post["at"].date())
+            found = [e for e in found if not fresh or mine or self._matches_known(e)]
+            for e in found if mine and len(found) == 1 else ():
+                if not e["lineup"]:
+                    e["lineup"], e["title"] = own_bill(post["text"], clean_group(post["author"]), e["title"], self.pool().near)
+        if kind == "主催" and all(e["date"] < now().date().isoformat() for e in found) and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
             with self.store.lock:
                 found = self._take_plan(lines, post, src, silent)
             if found:
@@ -878,8 +888,16 @@ class Engine:
     def _vetted(self) -> set[str]:
         return {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] in ("主催", "团体")}
 
+    def herald(self, wb: sources.Weibo, posts: list[dict]) -> None:
+        """名单以外的团，在自己主页上说的大场（周年、专场、生诞）：读成员资料的时候顺手收进来。"""
+        new = [p for p in posts if not p.get("said") and self.role_of(p) == "微博" and now() - p["at"] < dt.timedelta(days=45) and big_news(p["text"], p["at"].date()) and not self._other(p)]
+        if new:
+            self._take_posts(wb, new[:4], "herald", lambda _: "团体")
+
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""
+        if kind == "团体":
+            return
         accounts = self.cfg["weibo"]["accounts"]
         known = {norm_name(a["name"]) for a in accounts}
         author = post["author"]
@@ -1066,7 +1084,12 @@ class Engine:
 
     def ticket_link(self, ev: dict) -> str | None:
         sid = sources.showstart_id(ev)
-        return (sid and self.store.meta(f"app:{sid}")) or sources.ticket_link(ev)
+        return self.app_link(sid) or sources.ticket_link(ev)
+
+    def app_link(self, sid: str | None) -> str | None:
+        """直接进秀动 App 那一场的链接。一天半没确认过的不用，免得点开只到首页。"""
+        at = sid and self.store.meta(f"app-at:{sid}")
+        return self.store.meta(f"app:{sid}") if at and now() - dt.datetime.fromisoformat(at) < dt.timedelta(hours=36) else None
 
     def message(self, state: str, changes: list[str], ev: dict, src: dict, days: list[dict] = ()) -> tuple[str, str, str, str]:
         """一场演出的推送：标题、正文、点开去哪、长按复制什么（秀动编号）。days：连演几天、说的是同一件事，合成一条。"""

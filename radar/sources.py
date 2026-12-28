@@ -340,7 +340,7 @@ def showstart_all(page: int) -> list[dict]:
 
 
 def app_links(sids: list[str]) -> dict[str, str]:
-    """直接打开秀动 App 里某一场的链接，和官方「打开秀动APP」按钮生成的一样。同一场每次都相同。"""
+    """直接打开秀动 App 里某一场的链接，和官方「打开秀动APP」按钮生成的一样。同一场几天内都是同一个，过期以后只会打开首页，要重新取。"""
     params = [{"url": f"https://wap.showstart.com/pages/activity/detail/detail?activityId={i}"} for i in sids]
     dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))
     host = "https://wap.showstart.com"
@@ -355,6 +355,12 @@ def app_links(sids: list[str]) -> dict[str, str]:
                              input=raw + b"\0" * (-len(raw) % 16), capture_output=True, check=True, timeout=10).stdout.decode().strip()
         out[sid] = f"{link['targetLink']}?mobDownload={res['download']}&scheme=" + quote(f"{res['iosScheme']}openapp?params={enc}&data=e30=", safe="")
     return out
+
+
+def app_made(url: str) -> dt.datetime | None:
+    """直达链接是什么时候生成的：编号里带着（北京时间）。"""
+    m = re.search(r"//4v0q\.t4m\.cn/\d(\d{17,20})\?", url)
+    return dt.datetime(2017, 3, 1) + dt.timedelta(milliseconds=int(m[1]) >> 22) if m else None
 
 
 def ticket_link(ev: dict) -> str | None:

@@ -73,6 +73,9 @@ def said(text: str, at: dt.date, mine: set[str]) -> dt.date | None:
             gap = re.sub(r"^[\s,，、|·:：]+|^\s*[-~–]\s*\d{1,2}(?!\d)", "", _DATE.split(before)[-1]) if _DATE.search(before) else ""  # 日期和「初披露」中间只隔着城市、场地
             close = bool(_DATE.search(before)) and not gap.strip() and not re.search(r"[^\W\d_]", _DATE.sub(" ", before))  # 「12.5 初披露」
             alone = (close or gap and len(gap) < 20 and not re.search(r"[@,，。!！?？]|恭喜|祝|预计|将", gap) and re.search(r"[\s|()\[【」】「·:/日号]$", before)) and re.match(r"\s*(?:公演|演出|舞台|live|日|场)?(?:$|[\s()\[\]【】「」|!/,。~]|网页链接)", after, re.I)
+            if (nx := re.match(r"\s*(?:公演|演出|舞台|live)?\s*(?:日期|时间|定?于|将于|是|在)?\s*:?\s*", after, re.I)) and _DATE.match(after, nx.end()) and norm_name(re.split(r"[!！?？,，。~\s【「]", before)[-1]) in {norm_name(x) for x in mine}:  # 「开票啦!!ACE初披露演出1.2在聚8场12:00」
+                own.append(_days(after, at)[0]) if _days(after, at) else None
+                continue
             left = norm_name(rest)
             for s in sorted(mine, key=len, reverse=True):
                 left = left.replace(norm_name(s), "", 1)

@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (big_news, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -411,6 +411,36 @@ class Variants(unittest.TestCase):
         at = dt.datetime(2026, 12, 25, 12, 0)
         self.assertEqual(parse_post(t, at, keep_schedule=True)[0]["start"], "19:00")
         self.assertIsNone(parse_post(t, at)[0]["start"])
+
+
+class Own(unittest.TestCase):
+    """主催和团体自己主页上说的：主催日程、周年、专场、生诞。"""
+
+    AT = dt.datetime(2026, 12, 25, 16)
+
+    def test_plans_come_in_many_shapes(self):
+        rows = parse_plan("【近期活动预告】\n2026年\n12月27日 偶像回响 Idol Echo Live Vol.38\n\n2027年\n01月09日 偶像回响 Idol Echo Live Vol.39\n01月23日 MoonArc Fes2.0\n01月24日-01月25日 外出\n02月06日 未定", self.AT, "某主催")
+        self.assertEqual([(e["date"], e["title"]) for e in rows][:3], [("2026-12-27", "偶像回响 Idol Echo Live Vol.38"), ("2027-01-09", "偶像回响 Idol Echo Live Vol.39"), ("2027-01-23", "MoonArc Fes2.0")])
+        rows = parse_plan("💫主办活动预告:\n12.27 🥤🩷💜🎂\n2027.01.23 🥤🐾💖\n2027.01.24 🌟\n\n往期主办Live官方视频发布在B站同名官号。", self.AT, "星辰iDols")
+        self.assertEqual([(e["date"], e["title"]) for e in rows][1:], [("2027-01-23", "星辰iDols 主催演出（名字待公布）"), ("2027-01-24", "星辰iDols 主催演出（名字待公布）")])
+        self.assertEqual(parse_plan("主办活动预告:\n1.23 🌟\n1.24 🌟", self.AT, "星辰iDols"), [])
+        self.assertEqual([e["date"] for e in parse_plan("主办活动预告:\n2026.01.10 旧场次一\n2026.12.27 旧场次二\n2027.01.23 新场次三", self.AT, "某主催")], ["2026-12-27", "2027-01-23"])
+
+    def test_a_groups_own_big_show(self):
+        text = "【重大发表】\n2027.01.30(SAT)\nMAO Livehouse永庆坊店\n1ST ANNIVERSARY ONEMAN LIVE(with bandset part)\n敬请期待"
+        self.assertEqual(parse_post(text, self.AT), [])  # 别人的帖子里这样写，不当一场
+        [e] = parse_post(text, self.AT, own=True)
+        self.assertEqual((e["date"], e["venue"], e["title"]), ("2027-01-30", "MAO Livehouse永庆坊店", "1ST ANNIVERSARY ONEMAN LIVE(with bandset part)"))
+        [e] = parse_post("阿离 Airi 2027 生日 SP\n「First Light · 熹微」\n\n2027.01.09(周六)\n上海·新世界树剧场(黄浦区南京西路 2-68 号)\n\n演出阵容 / 特典 / 周边等更多详情即将解禁", self.AT, own=True)
+        self.assertEqual((e["date"], e["city"], e["title"]), ("2027-01-09", "上海", "阿离 Airi 2027 生日 SP「First Light · 熹微」"))
+        self.assertTrue(big_news(text, self.AT.date()))
+        self.assertFalse(big_news("1月行程\n1.2 上海\n1.3 杭州", self.AT.date()))
+
+    def test_whose_show_it_is(self):
+        known = {"ReNus": "ReNus", "云梦": "云梦CloudDream", "StarAxis": "STARAXIS"}.get
+        self.assertEqual(own_bill("下次见 ReNus&云梦 跨年twoman", "ReNus", "下次见 ReNus&云梦 跨年twoman", known)[0], ["ReNus", "云梦CloudDream"])
+        self.assertEqual(own_bill("StarAxis × Astoria 2Man Live", "Astoria", "StarAxis × Astoria 2Man Live", known), (["STARAXIS", "Astoria"], "StarAxis × Astoria 2Man Live"))
+        self.assertEqual(own_bill("1ST ANNIVERSARY ONEMAN LIVE", "Meltic", "1ST ANNIVERSARY ONEMAN LIVE"), (["Meltic"], "Meltic 1ST ANNIVERSARY ONEMAN LIVE"))
 
 
 class Html(unittest.TestCase):

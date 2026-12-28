@@ -15,6 +15,7 @@ const shell=v=>Promise.race([Promise.any(lines('index.html').map(([,go])=>go().t
 const pic=(q,[,id,ext])=>first(own(q),id.length>20?[[4000,()=>fetch(`https://wx1.sinaimg.cn/${ext==='webp'?'mw2000':'orj360'}/${id}.jpg`,{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer'})]]:[]);
 const pics=()=>caches.open('p'),keep=async(c,q,r)=>{await c.put(q,r);const k=await c.keys();if(k.length>900)for(const x of k.slice(0,60))await c.delete(x)};  // 海报取过一次就留着
 addEventListener('fetch',e=>{const q=e.request,u=new URL(q.url);if(q.method!=='GET'||u.origin!==location.origin)return;
+  if(/\/p\/o_/.test(u.pathname))return;  // 时间表原图：保存、分享的时候才取，不留
   const p=/\/p\/(?:a_)?(\w+)\.(jpg|webp)$/.exec(u.pathname);
   if(p)return e.respondWith(pics().then(async c=>await c.match(q)||pic(q,p).then(r=>{if(r.ok)e.waitUntil(keep(c,q,r.clone()));return r})));
   if(/\/state\.json$/.test(u.pathname))return e.respondWith(data(q,'state.json'));

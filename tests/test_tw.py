@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import tempfile
 import unittest
@@ -49,6 +50,7 @@ class Taiwan(unittest.TestCase):
         one = tw.tidy_name
         self.assertEqual([one(x) for x in ("七瀬円香🌧️12/26生誕祭@杰克", "𓆩鬼塚湊𓆪", "雪薇♥️Yukibi", "@兔兔子🐰つつ子", "MEぐ ܸ+", "布呤ᴘᴜʀɪɴ", "EMOKO-イモコ-", "ヴァリス")],
                          ["七瀬円香", "鬼塚湊", "雪薇 Yukibi", "兔兔子 つつ子", "MEぐ", "布呤PURIN", "EMOKO-イモコ-", "ヴァリス"])
+        self.assertEqual([one(x) for x in ("し。", "SETXUNA。", "YUI ゆい ⁺ ˚⋆｡°", "一ノ瀬 かな⚰️卒。")], ["し。", "SETXUNA。", one("YUI ゆい"), one("一ノ瀬 かな⚰️卒")])
         self.assertEqual([one(x, True) for x in ("♡ 曖昧な宝石 ♡", "月宵◇クレシエンテ", "Heart pickᰔ", "Happy Holiday!!", "おれ。")], ["曖昧な宝石", "月宵◇クレシエンテ", "Heart pick", "Happy Holiday!!", "おれ。"])
 
     def test_event(self):
@@ -67,6 +69,20 @@ class Taiwan(unittest.TestCase):
         self.assertFalse({"poster", "card", "slugs", "slug"} & e.keys())
         crew = self.hub.cast([e])["https://www.instagram.com/kf/"]["m"]
         self.assertEqual([(m[0], m[1]) for m in crew], [("https://www.instagram.com/a/", "甲子"), ("https://www.instagram.com/kf/", "乙女")])  # 毕业的不列，没有主页的用团的
+
+    def test_until_when(self):
+        """票名里写着卖到几时：过了就写截止；「共10位」留着，几天通用的日期不动。副标题写着生日，也是生诞。"""
+        day = "2027-01-21"
+        self.assertEqual([tw.window(n, day) for n in ("王室貴賓（共10位，預購 12/15 19:00～12/28 23:59）", "早鳥票（11/01－11/10）", "預售票（12/04 23:59 截止）")],
+                         [("王室貴賓（共10位）", {"from": "2026-12-15T19:00", "to": "2026-12-28T23:59"}), ("早鳥票", {"from": "2026-11-01T00:00", "to": "2026-11-10T23:59"}), ("預售票", {"from": "", "to": "2026-12-04T23:59"})])
+        self.assertEqual({tw.window(n, day)[1] == {} for n in ("兩日票 1/21－1/22", "單日票 1/21-1/22", "當日票", "生日套票 1/1-1/2")}, {True})
+        self.shows["x-1"] |= {"subtitle": "2099 SOMEONE'S BIRTHDAY LIVE", "tickets": [{"label": "THE ROYAL GUEST｜王室貴賓（共10位，預購 12/15 19:00～12/28 23:59）", "price": 1800}]}
+        self.read()
+        for at, want in (("2098-12-20T10:00", (True, None, None)), ("2098-12-29T00:10", (True, None, "预售已截止")), ("2098-12-01T00:00", (False, "2098-12-15T19:00", None))):
+            with mock.patch.object(tw.hk, "now", lambda: dt.datetime.fromisoformat(at)):
+                e, = self.hub.events([])
+            self.assertEqual((e["on_sale"], e["sale_at"], e["ticket_hint"]), want)
+            self.assertEqual((e["prices"], e["sell"], e["tags"]), ([{"name": "THE ROYAL GUEST｜王室貴賓（共10位）", "price": 1800, "cur": "NT$"}], 0, ["生诞"]))
 
     def test_only_reviewed_groups(self):
         crowd = [{"type": "performance", "performers": [perf(f"团{i}", f"new{i}")]} for i in range(4)]

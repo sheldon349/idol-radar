@@ -173,7 +173,7 @@ class Stall:
         for s in self.shows:
             prices = [{"name": n, "price": p, "cur": "NT$", "from": s["date"] if "现场" in n else "", "to": to[0] if to else ""} for n, p, *to in s.get("prices", [])]
             e = self.make(s["slug"], s["title"], s["date"], s["open"], s["start"], s["venue"], prices, s["lineup"], s["url"], s.get("shop", ""), s["host"], s.get("art", ""), s.get("end"), strict=False)
-            out.append({**e, "ticket_hint": s.get("hint"), **({"live": 1} if s.get("live") else {}), **({} if s.get("shop") else {"ticket_url": None, "shop": None})})
+            out.append({**e, "ticket_hint": s.get("hint"), **({"live": 1} if s.get("live") else {}), **({"aft": [tw._mins(f"{s['date']}T{t}", s["date"]) for t in s["aft"]]} if s.get("aft") else {}), **({} if s.get("shop") else {"ticket_url": None, "shop": None})})
         return out
 
     def refresh(self) -> int:

@@ -853,6 +853,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"])} for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v not in (e[k], e[k].replace("T", " "))}}) for e in events if e["date"] >= at[:10] or running(e, now())]
+    events = hub.fill(events)
     more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
     events = [e if e.get("pic") else {**e, **hub.flyer(e)} for e in events]
     events += [{**e, "tags": [*(e.get("tags") or []), "生诞"]} if born(e["title"]) and "生诞" not in (e.get("tags") or []) else e for e in more if e["date"] >= at[:10] or running(e, now())]
@@ -942,7 +943,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("stall"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

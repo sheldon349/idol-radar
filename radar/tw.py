@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import hk
-from .parser import is_other, is_overground, norm_name, same_event
+from .parser import born, is_other, is_overground, norm_name, same_event
 from .pics import cover, last
 from .sources import http, showstart_id
 from .store import Store, now
@@ -27,6 +27,7 @@ API = "https://idolinfohub.com/api/v1/"
 IMG = "https://images.idolinfohub.com/"
 ART = (IMG, hk.IMG, "https://s2.showstart.com/", "https://pub-bc531d59e5894c35a8a8caa51b94ab24.r2.dev/", "https://static.accupass.com/", "https://cdn.peraichi.com/")  # 海报从这几处取：都是主办自己放上去的
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; idol-calendar)", "Accept": "application/json"}
+WAY = 2  # 读法改了就加一，资料站没更新也重读一遍
 FIRST = 900000  # 编号从这里开始，和别处来的场次错开
 CUR = {"NTD": "NT$", "TWD": "NT$", "HKD": "HK$", "MOP": "MOP$", "JPY": "JP¥"}
 SHOPS = {"kktix.cc": "KKTIX", "kktix.com": "KKTIX", "tickets.funone.io": "FunOne", "tiget.net": "TIGET", "accupass.com": "ACCUPASS",
@@ -95,6 +96,8 @@ def tidy_name(s: str, team: bool = False) -> str:
     """「七瀬円香🌧️12/26生誕祭@某处」→「七瀬円香」。团名里的符号是名字的一部分，只去掉两头的装饰。"""
     s = "".join(c for c in capitals(unicodedata.normalize("NFKC", s)) if unicodedata.category(c) not in ("Mn", "Me", "Cf")).strip(" @")
     if not team:
+        if re.fullmatch(r"[\w ]*\w。", s):  # 「し。」：句号是名字的一部分
+            return s
         s = re.split(r"\s*(?:[@【↝→]|\d{1,2}/\d{1,2}|20\d\d[./年])", s)[0] or s
         a, _, b = re.sub(r"[^\w\s.·・\-&!?'’ー〜~+]|[\u0530-\u0e00\u0e80-\u10ff\u1200-\u1c7f\ua000-\uabff\U00013000-\U0001342f]", "\0", s).strip("\0 +").partition("\0")
         s = a if re.search(r"\d", b) else f"{a} {b}"
@@ -105,6 +108,25 @@ def tidy_name(s: str, team: bool = False) -> str:
     while s and (ends(s[-1]) or s[-1] == "." and s[-2:-1] in ("", " ")):
         s = s[:-1]
     return s
+
+
+_AT = r"(\d{1,2})/(\d{1,2})(?:\s*[(（].[)）])?\s*(\d{1,2}:\d\d)?"
+_TILL = re.compile(rf"[，,、・\s]*(?:(?:預|预)[購购售]|[販贩發发][售賣卖]|開賣|开卖)?(?:期間|期间|時間|时间)?\s*[:：]?\s*(?:{_AT}\s*[~～〜\-–—－至]+\s*{_AT}|{_AT}\s*(?:截止|為止|为止|まで))")
+
+
+def window(name: str, day: str) -> tuple[str, dict]:
+    """票名里写着的「預購 12/15 19:00～12/28 23:59」：(去掉这一段的票名, 从几时卖到几时)。「1/10－1/11 兩日票」说的是演出那几天，不算。"""
+    m = _TILL.search(name)
+    if not m or re.search(r"[兩两二2]日|通票|套票|通し", name):
+        return name, {}
+
+    def at(mo: str, d: str, t: str | None, none: str) -> str:
+        s = f"{int(mo):02d}-{int(d):02d}"
+        return f"{int(day[:4]) - (s > day[5:])}-{s}T{(t or none).zfill(5)}"
+    start, end = at(*m.group(1, 2, 3), "00:00") if m[1] else "", at(*m.group(*((4, 5, 6) if m[1] else (7, 8, 9))), "23:59")
+    if start > end or (dt.date.fromisoformat(day) - dt.date.fromisoformat(end[:10])).days > 150 or start[:10] == day:
+        return name, {}
+    return re.sub(r"[(（]\s*[)）]", "", name[:m.start()] + name[m.end():]).strip(), {"from": start, "to": end}
 
 
 def link(x: dict) -> str:
@@ -139,7 +161,7 @@ class Hub:
     def refresh(self, seconds: float = 40) -> int:
         """读一遍。返回有几场是新的或者变了。读不完的，下次接着读。"""
         stop, had = time.time() + seconds, self._load("hub")
-        if (made := _json("index.json")["generatedAt"]) != had.get("made"):
+        if (made := f"{_json('index.json')['generatedAt']}/{WAY}") != had.get("made"):
             old, today, out, whole = {x["slug"]: x for x in had.get("events", [])}, (now() - dt.timedelta(days=1)).date().isoformat(), [], True
             rows = [x for x in _json("events.json")["items"] if x["date"] >= today]
             places, hosts = ({x["slug"]: x for x in _json(f"{k}.json")["items"]} for k in ("venues", "hosts"))
@@ -207,8 +229,11 @@ class Hub:
                 p = float(t.get("price"))
             except (TypeError, ValueError):
                 continue
-            name = (t.get("label") or "票价").strip()
-            prices.append({"name": name if len(name) < 17 else re.sub(r"[(（][^)）]*[)）]?", "", name).strip() or name, "price": int(p) if p == int(p) else p, "cur": CUR.get((t.get("currency") or "").upper(), "NT$")})
+            name, when = window((t.get("label") or "票价").strip(), day)
+            few = re.search(r"[共限]量?\s*\d+\s*[位名席組组張张]", name)  # 「共10位」要留着
+            if len(name) > 16:
+                name = (re.sub(r"[(（][^)）]*[)）]?", "", name).strip() or name) + (f"（{few[0]}）" if few else "")
+            prices.append({"name": name, "price": int(p) if p == int(p) else p, "cur": CUR.get((t.get("currency") or "").upper(), "NT$"), **when})
         rows, perks = [], []
         for s in d.get("schedule") or []:
             x, z = _mins(s.get("startTime"), day), _mins(s.get("endTime"), day)
@@ -227,7 +252,7 @@ class Hub:
         src = lambda kind, name, u: {"kind": kind, "author": name, "url": u, "at": "", "delay": 0}
         return {"title": unicodedata.normalize("NFC", d["title"]).strip(), "day": m[0].upper() if (m := re.match(r"(?i)(?:day|night|第?[一二三四]部|[昼夜晝]の?部?)(?![a-z])", d.get("subtitle") or "")) else None, "date": day, "open": _clock(o), "start": _clock(o if a is None else a), "end": None, "city": city_of(v.get("address")) or "台湾",
                 "venue": v.get("name"), "spot": spot(v), "prices": prices, "lineup": list(dict.fromkeys(map(self.name, who))), "sale_at": None, "on_sale": bool(prices), "ticket_url": buy, "ticket_hint": None,
-                "shop": shop, "sell": int(bool(buy and shop)), "status": "cancelled" if d.get("cancelled") else None, "tags": ["免费"] if prices and not any(p["price"] for p in prices) else [], "detail_url": None,
+                "shop": shop, "sell": int(bool(buy and shop)), "status": "cancelled" if d.get("cancelled") else None, "tags": ["免费"] * bool(prices and not any(p["price"] for p in prices)) + ["生诞"] * born(d.get("subtitle") or ""), "detail_url": None,
                 "sources": [src("主催", hosts.get(d.get("hostSlug") or "", {}).get("name") or "主办", url), src("资料", "地下偶像資訊站", page)], "starred": False,
                 "poster": d.get("bannerImage") or "", "card": d.get("bannerImageWebp") or d.get("bannerImage") or "", "slugs": {self.name(p): p["slug"] for p in who if p["slug"]},
                 **({"tt": [{"pic": None, "rows": sorted(rows, key=lambda r: r["a"]), "said": 1}], **last([{"rows": rows}])} if len(acts) > 1 else {}), **({"perk": _clock(max(perks) % 1440)} if perks else {})}
@@ -300,12 +325,32 @@ class Hub:
         for e in self._load("hub").get("events", []):
             if {(e["date"], norm_name(e["title"])), (e["date"], (e["city"], e["start"]))} & have:
                 continue
+            if any(p.get("to") for p in e.get("prices") or ()):
+                t = hk.today(e)
+                e = {**t, "sell": e["sell"] and t["sell"]}
             out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card")}, "who": {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")},
                         **self.look(e)})
         seen = [*rows, *out]
         for e in map(hk.today, self.near()):
             if not any(same_event(e, r) for r in seen):
                 out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig", "live")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}, **self.look(e)})
+        return out
+
+    def fill(self, events: list[dict]) -> list[dict]:
+        """微博上先看到、又核对过的场次：缺的购票入口、票价的截止时间和阵容补上。票价和主办写的不一样，就照主办的。"""
+        near, out = self.near(), []
+        for e in events:
+            r = next((r for r in near if "who" not in e and same_event(r, e)), None)
+            if not r:
+                out.append(e)
+                continue
+            t, new, off = hk.today(r), {}, {norm_name(n) for n in e.get("out") or []}
+            if not e.get("ticket_url") and t["ticket_url"]:
+                new = {k: t[k] for k in ("ticket_url", "shop", "sell")} | {"ticket_hint": e.get("ticket_hint") or t["ticket_hint"]}
+                if not e["prices"] or {p["price"] for p in e["prices"]} == {p["price"] for p in r["prices"]}:
+                    new |= {k: t[k] for k in ("prices", "on_sale", "sale_at")}
+            book = [n for n in r["lineup"] if norm_name(n) not in off]
+            out.append({**e, **new, "lineup": book + [n for n in e["lineup"] if norm_name(n) not in {norm_name(x) for x in book}]})
         return out
 
     def adopt(self, events: list[dict], homes: dict[str, str], known: dict) -> None:

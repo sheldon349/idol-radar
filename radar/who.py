@@ -100,7 +100,7 @@ def _best(name: str, users: list[dict]) -> tuple | None:
             s = 2
         elif own not in like and len(k) >= 4 and own.startswith(k) and (official and not plain or called and not why or re.search("偶像团体|偶像组合", bio) and not _ONE.search(bio)):
             s = 1
-        elif own not in like and len(k) >= 4 and own.endswith(k) and re.search(rf"(?:偶像|idol).{{0,8}}{x}|{x}\S{{0,12}}(?:偶像|idol)", bio, re.I) and not _ONE.search(bio):
+        elif own not in like and len(k) >= 4 and own.endswith(k) and re.search(rf"(?:偶像|idol).{{0,8}}{x}|{x}\S{{0,12}}(?:偶像|idol)", bio, re.I) and not _ONE.search(bio) and not re.search(rf"我是.{{0,20}}{x}\S{{0,3}}的(?!官方|公式|主催|运营|女子|偶像)", bio, re.I):
             s = 1
         else:
             continue

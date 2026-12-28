@@ -25,7 +25,7 @@ class HongKong(unittest.TestCase):
         book = Path(self.tmp.name) / "hk.json"
         book.write_text(json.dumps({"hosts": ["Reversi-アイドル計画"], "groups": [["Melty S", "meltys-official", "", "Meltys"], ["Chotto Crazy", "", "chottocrazy_r"]],
                                     "shows": [{"slug": "a", "title": "某生誕祭", "date": "2099-01-05", "open": "19:00", "start": "19:30", "venue": "茶豆", "prices": [["早鸟票", 200, "2020-01-01T00:00"], ["普通票", 250], ["当日票", 280]],
-                                               "url": "https://forms.gle/x", "host": "某人", "lineup": ["Chotto Crazy", "甲"]}]}), "utf-8")
+                                               "url": "https://forms.gle/x", "host": "某人", "lineup": ["Chotto Crazy", "甲"], "end": "22:30"}]}), "utf-8")
         self.store, self.web, self.asked = Store(":memory:"), {"ONE": show()}, []
         self.desk = hk.Desk(self.store, book)
 
@@ -101,6 +101,26 @@ class HongKong(unittest.TestCase):
         self.read()
         mine = {"date": "2099-01-05", "city": "香港", "title": "某生誕祭", "venue": "茶豆", "start": "19:30", "lineup": [], "sources": []}
         self.assertEqual([e["title"] for e in self.events([mine])], ["某某Fes Vol.1"])
+
+    def test_the_one_whose_day_it_is(self):
+        """名单只写嘉宾时，演出名里的寿星排在最前；认不出是谁的不加。"""
+        gang = [{"name": "ChottoCrazy"}, {"name": "甲"}]
+        self.web = {"A": show(name="Meltys2027初生誕祭 【夜】", performer=gang), "B": show(name="陌生人2027生誕祭", performer=gang), "C": show(name="Melty S 2027生誕祭", performer=[*gang, {"name": "Meltys"}])}
+        self.read()
+        self.assertEqual([e["lineup"] for e in self.events()][:3], [["Melty S", "Chotto Crazy", "甲"], ["Chotto Crazy", "甲"], ["Chotto Crazy", "甲", "Melty S"]])
+
+    def test_filled_in(self):
+        """微博那条缺的购票入口、截止时间和阵容，照核对过的补；票价改过的照微博；取消出演的不补回来。"""
+        self.read()
+        hub, mine = tw.Hub(self.store), {"date": "2099-01-05", "city": "香港", "title": "某生誕祭", "venue": "茶豆", "start": "19:30", "lineup": ["甲", "乙"], "sources": [], "ticket_url": None, "ticket_hint": None, "prices": []}
+        ours, = [e for e in self.desk.listed()]
+        got, moved, off = hub.fill([mine, {**mine, "prices": [{"name": "普通票", "price": 1, "cur": "HK$"}]}, {**mine, "out": ["Chotto Crazy"], "ticket_url": "https://a.b/"}])
+        self.assertEqual((got["ticket_url"], got["shop"], got["lineup"]), ("https://forms.gle/x", "Google 表单", ["Chotto Crazy", "甲", "乙"]))
+        self.assertEqual([p["price"] for p in got["prices"]], [p["price"] for p in hk.today(ours)["prices"]])
+        self.assertEqual(ours["end"], "22:30")
+        self.assertEqual((moved["ticket_url"], moved["prices"][0]["price"]), ("https://forms.gle/x", 1))
+        self.assertEqual((off["ticket_url"], off["lineup"], off["prices"]), ("https://a.b/", ["甲", "乙"], []))
+        self.assertEqual(hub.fill([{**mine, "city": "广州"}])[0]["lineup"], ["甲", "乙"])
 
     def test_words(self):
         self.assertEqual([hk.ticket(x) for x in ("𝐍𝐨𝐫𝐦𝐚𝐥", "vip", "Early", "𝐃𝐨𝐨𝐫", "前方チケット")], ["普通票", "VIP", "早鸟票", "当日票", "前方チケット"])

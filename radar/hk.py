@@ -66,12 +66,12 @@ class Desk:
             return False
         return norm_name(host) in self.hosts or sum(norm_name(n) in self.groups for n in names) * 3 >= max(1, len(names))
 
-    def make(self, slug: str, title: str, date: str, open_: str | None, start: str | None, venue: str, prices: list[dict], lineup: list[str], url: str, shop: str, host: str, hint: str = "", status: str | None = None) -> dict:
+    def make(self, slug: str, title: str, date: str, open_: str | None, start: str | None, venue: str, prices: list[dict], lineup: list[str], url: str, shop: str, host: str, hint: str = "", status: str | None = None, end: str | None = None) -> dict:
         teams = list(dict.fromkeys(self.team(n) for n in lineup if n.strip()))
         room = bool(re.search(r"(?i)chamame|茶豆", venue))
         mailed = not venue or re.search(r"[電电]郵|邮件|email", venue, re.I)
         title, day = tidy(title), re.search(r"(?i)\s*[-–|]?\s*(day)\s*(\d)\b", title)
-        return {"slug": slug, "title": tidy(title.replace(day[0], "")) if day else title, "day": f"DAY{day[2]}" if day else None, "date": date, "open": open_, "start": start, "end": None, "city": "香港",
+        return {"slug": slug, "title": tidy(title.replace(day[0], "")) if day else title, "day": f"DAY{day[2]}" if day else None, "date": date, "open": open_, "start": start, "end": end, "city": "香港",
                 "venue": ROOM if room else None if mailed else tidy(venue), "spot": None, "prices": prices, "lineup": [t[0] for t in teams], "ticket_url": url, "ticket_hint": hint or (MAIL if mailed and not room else None), "shop": shop,
                 "status": status, "tags": [], "detail_url": None, "sources": [{"kind": "主催", "author": tidy(host), "url": url, "at": "", "delay": 0}], "starred": False, "poster": "", "card": "",
                 "slugs": {t[0]: t[1] for t in teams if t[1]}, "ig": {t[0]: f"https://www.instagram.com/{t[2]}/" for t in teams if t[2]}}
@@ -98,6 +98,8 @@ class Desk:
         names, host = [p["name"] for p in d.get("performer") or [] if p.get("name")], (d.get("organizer") or {}).get("name") or ""
         if not self.ours(d["name"], host, names):
             return None
+        if (m := re.match(r"(.{1,12}?)\s*(?:20\d\d)?\s*初?(?:生誕|生诞|生日)", tidy(html.unescape(d["name"])))) and norm_name(m[1]) in self.groups and self.team(m[1]) not in map(self.team, names):
+            names.insert(0, m[1])  # 出演名单里常常只写嘉宾，寿星在演出名里
         clock = lambda t: t[:16] if t else ""
         prices = [{"name": ticket(o["name"]), "price": int(o["price"]), "cur": "HK$", "from": clock(o.get("validFrom")), "to": clock(o.get("validThrough")), **({"out": 1} if (o.get("availability") or "").endswith("SoldOut") else {})}
                   for o in d.get("offers") or [] if o.get("price") is not None]
@@ -111,7 +113,7 @@ class Desk:
         out = []
         for s in self.shows:
             prices = [{"name": n, "price": p, "cur": "HK$", "from": s["date"] if n == "当日票" else "", "to": to[0] if to else ""} for n, p, *to in s["prices"]]
-            out.append(self.make(f"my:{s['slug']}", s["title"], s["date"], s["open"], s["start"], s["venue"], prices, s["lineup"], s["url"], s.get("shop", "Google 表单"), s["host"], hint=s.get("hint", "")))
+            out.append(self.make(f"my:{s['slug']}", s["title"], s["date"], s["open"], s["start"], s["venue"], prices, s["lineup"], s["url"], s.get("shop", "Google 表单"), s["host"], hint=s.get("hint", ""), end=s.get("end")))
         return out
 
     def refresh(self) -> int:
@@ -145,5 +147,5 @@ def today(e: dict) -> dict:
     gone = bool(e["prices"]) and not on and not pre
     door = [p for p in left if p["name"] == "当日票" and not p.get("out")]
     shown = live or left or e["prices"]
-    hint = "，".join(x for x in ("预售已截止" if gone and door else "已售罄" if gone else "", e.get("ticket_hint") or "") if x)
+    hint = "，".join(x for x in ("预售已截止" if gone and (door or not any(p.get("out") for p in e["prices"])) else "已售罄" if gone else "", e.get("ticket_hint") or "") if x)
     return {**e, "prices": [{k: p[k] for k in ("name", "price", "cur")} for p in shown], "on_sale": bool(on) or gone, "sale_at": min(p["from"] for p in pre) if pre and not on else None, "sell": int(bool(on)), "ticket_hint": hint or None}

@@ -87,6 +87,11 @@ def same_org(a: str, b: str) -> bool:
 
 
 _ALONE = re.compile(r"(?i)one[\s-]?man|two[\s-]?man|ワンマン|专场|off\s*会")  # 只有一两个团的场，别的团不会在这里
+def _solo(x: dict) -> bool:
+    """团体自己预告的「某某生日SP」，时间没定：多半是当天那场拼盘里的一段。写了在咖啡厅之类的，是自己办的。"""
+    return bool(str(x.get("act") or "").isdigit() and x.get("plan") and born(x["title"]) and (not x.get("venue") or stages(x["venue"]) and not re.search(r"冰室|咖啡|餐厅|酒馆|女仆|茶", x["venue"]))) and not (x.get("start") or x.get("open") or x.get("ticket_url") or x.get("status") == "cancelled" or _ALONE.search(x["title"]))
+
+
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
@@ -328,6 +333,11 @@ class Engine:
                 for day, (city, spot, url, at) in book["days"].items():
                     if day >= today:
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at)
+        for x in self.store.events():  # 团体自己发的「1.16 某某生日SP」也是一条行程
+            if _solo(x) and x.get("city"):
+                her = said.setdefault((x["date"], x["city"]), {}).setdefault(x["act"], (x["plan"][0], None, x["sources"][0]["url"], x["sources"][0]["at"]))
+                if not her[1] and (at := next((s for s, c in stages(x.get("venue")).items() if c == x["city"]), None)):
+                    said[x["date"], x["city"]][x["act"]] = (her[0], at, *her[2:])
         same_team = lambda ns: {self.homes.of(n) or norm_name(n) for n in ns}  # 「空色轨迹」「空色軌跡」是同一个团，不为换个写法反复改
         with self.store.lock:
             live = self.store.events()
@@ -361,7 +371,7 @@ class Engine:
                     self.store.patch(x["id"], venue=x["venue"])
                     n += 1
             for (day, city), who in sorted(said.items()):
-                near = [x for x in live if x["date"] == day and x.get("act") != MET]
+                near = [x for x in live if x["date"] == day and x.get("act") != MET and not _solo(x)]
                 here = [x for x in near if x.get("city") in (city, None)]
                 on = lambda uid, x: any(self.homes.of(m) == uid or norm_name(m) == norm_name(clean_group(who[uid][0])) for m in bill[x["id"]])
                 free, spots = {u: w for u, w in who.items() if not any(on(u, x) for x in near)}, {}
@@ -390,11 +400,13 @@ class Engine:
                     for u in us:
                         del free[u]
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场）
+                sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场）
                     want[day, city, None] = [*free.values()]
             for (day, city, spot), who in want.items():
                 who = sorted(who, key=lambda w: w[3], reverse=True)
                 names = [clean_group(w[0]) for w in who]
+                fold = sorted(x["id"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city and any(w[0] == said[day, city][x["act"]][0] for w in who))  # 寿星自己发的预告，说的就是这一场：网页上合成一条
                 near = {*map(norm_name, names)}
                 k = (day, city, spot) if (day, city, spot) in mine else next((k for k in mine if k[:2] == (day, city) and k not in want and len({*map(norm_name, mine[k]["lineup"])} & near) > 1), None)
                 if (x := mine.pop(k, None)) and k[2] != spot:  # 场地刚知道的，还是那一场
@@ -403,9 +415,9 @@ class Engine:
                 if not x:
                     x = self.store.upsert(_blank(title=f"{spot or city} 拼盘演出（名字待公布）", date=day, city=city, venue=spot, lineup=names, plan=names), src)[2]
                     n += 1
-                elif k[2] == spot and same_team(x["lineup"]) == same_team(names) and x["sources"][0]["url"] == src["url"]:
+                elif k[2] == spot and same_team(x["lineup"]) == same_team(names) and x["sources"][0]["url"] == src["url"] and (x.get("fold") or []) == fold:
                     continue
-                self.store.patch(x["id"], lineup=names, plan=names, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
+                self.store.patch(x["id"], lineup=names, plan=names, fold=fold, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
             for (day, city, spot), x in mine.items():
                 same = lambda y: spot in stages(y.get("venue")), lambda y: len({*map(norm_name, x["lineup"])} & {*map(norm_name, bill[y["id"]])}) > 1
                 if y := next((y for f in same for y in live if y["date"] == day and y.get("act") != MET and y.get("city") in (city, None) and f(y)), None):

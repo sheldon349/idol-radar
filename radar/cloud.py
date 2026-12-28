@@ -28,7 +28,7 @@ from . import mall, sources
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
-from .parser import _near, CITIES, bare_venue, born, buy_page, is_band_account, is_other, norm_name, shop_url
+from .parser import _near, CITIES, bare_venue, born, buy_page, is_band_account, is_other, norm_name, shop_url, stages
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, next_sale, now, opens, shown
@@ -939,6 +939,20 @@ def premieres(engine: CloudEngine, events: list[dict], rows: list[dict], homes: 
             done |= {who(n) for n in new}
 
 
+def fold(rows: list[dict]) -> list[dict]:
+    """寿星自己的预告和照着各团行程占的位，说的是同一场：合成一条，用预告的名字，阵容、场地两边凑齐。"""
+    by, new, gone = {e["id"]: e for e in rows}, {}, set()
+    for x in rows:
+        if not (hers := [by[i] for i in x.get("fold") or () if i in by]):
+            continue
+        a, *more = hers
+        gone |= {e["id"] for e in (x, *more)}
+        new[a["id"]] = {**a, "title": " × ".join(shown(e["title"]) for e in hers), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) else a.get("venue"),
+                        "lineup": list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
+                        "sources": [*{s["url"]: s for e in (x, *more, a) for s in e["sources"]}.values()][::-1], "was": [w for e in (a, x, *more) for w in (*(e.get("was") or ()), *(() if e is a else (f"{e['id']}|{e['first_seen']}",)))]}
+    return [new.get(e["id"], e) for e in rows if e["id"] not in gone]
+
+
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
     """生成可以直接放上 GitHub Pages 的网页。"""
     ver = shell(out, repo)
@@ -952,9 +966,9 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
         at = [] if e.get("city") else engine.towns(e)
         return None if not at else at[0] if at[0] in engine._crowd(e) else next((c for c in at if c in cities), at[0])
-    rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
+    rows, groups = fold([{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())]), engine.pool() if shelf else []
     where = Places(engine.store)
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"], e.get("plan"))} for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)

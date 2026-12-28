@@ -109,6 +109,7 @@ def mend(e: dict) -> dict:
             day, _, word = when.partition(" ")
             if day != e.get("date") or word not in e["title"]:
                 continue
+            fix = {k: v for k, v in fix.items() if k != "title"} if e["title"].endswith("拼盘演出（名字待公布）") else fix  # 名字是写给这个团自己那条预告的
             e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "cam", "tags", "add", "gone")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if "rows" in fix:
                 s["rows"] = fix["rows"]

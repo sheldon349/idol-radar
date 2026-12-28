@@ -6,7 +6,7 @@ import time
 import unittest
 import urllib.error
 from unittest import mock
-from radar import cloud, engine, sources
+from radar import cloud, engine, sources, store
 from radar.engine import now
 from radar.parser import moved_days, parse_post, same_event
 from radar.store import Store
@@ -718,6 +718,37 @@ class Flow(unittest.TestCase):
         e.homes.known["甲组合"] = "900000000"
         e.store.patch(y["id"], lineup=[m.replace("甲团", "甲组合") for m in y["lineup"]])
         self.assertEqual((e.converge(), "甲组合" in next(z for z in e.store.events() if z["id"] == y["id"])["lineup"]), (0, True))  # 同一个团换个写法，不反复改
+
+    def test_a_birthday_notice_is_part_of_that_days_bill(self):
+        """团自己写的「某某生日SP」，说的就是当天那场拼盘：网页上只出一条，用生日的名字、凑齐阵容；正式的公布了一起换掉。在茶餐厅自己办的单独算。"""
+        def told(city, *rows):
+            e = eng(); d = D(9)
+            for i, row in enumerate(rows):
+                n = "甲乙丙丁"[i] + "团"; e.homes.known[n] = f"90000000{i}"
+                p = post(text=f"行程预告:\n{d.month}.{d.day} {row}", author=n, uid=f"90000000{i}", id=f"wb:5{i}:0", url=f"https://weibo.com/90000000{i}/V{i}")
+                e.ingest_post(p, "团体"); e.cast.route(p)
+            e.settle_plans(); e.settle_plans()
+            return e, [(x["title"], x["venue"], sorted(x["lineup"])) for x in cloud.fold(e.store.events())]
+        e, got = told("上海", "上海 世界树 (小夏生日sp)", "上海 新世界树剧场 (多莉生日sp)", "上海")
+        self.assertEqual([(t, v) for t, v, _ in got], [("甲团 小夏生日SP × 乙团 多莉生日SP", "新世界树剧场")])
+        self.assertEqual(got[0][2], ["乙团", "甲团"])
+        self.assertEqual(len(e.store.events()), 3)  # 库里各是各的，网页上才合成一条
+        [x] = cloud.fold(e.store.events()); self.assertEqual({int(w.split("|")[0]) for w in x["was"]} | {x["id"]}, {y["id"] for y in e.store.events()})
+        e.store.upsert({**BLANK, "title": "某某拼盘 Vol.3", "date": D(9).isoformat(), "city": "上海", "start": "13:00", "venue": "新世界树剧场", "lineup": ["甲团", "乙团", "丙团"]}, src("主催")); e.settle_plans()
+        self.assertEqual([x["title"] for x in cloud.fold(e.store.events())], ["某某拼盘 Vol.3"])
+        self.assertEqual(told("广州", "广州 (小夏生日sp)", "广州", "广州")[1], [("甲团 小夏生日SP", None, ["丙团", "乙团", "甲团"])])
+        self.assertEqual(told("武汉", "武汉 (小夏生日sp)", "武汉 (多莉生日sp)")[1], [("甲团 小夏生日SP × 乙团 多莉生日SP", None, ["乙团", "甲团"])])
+        self.assertEqual(len(told("广州", "广州 (小夏生日sp)", "广州")[1]), 1)
+        e, _ = told("成都", "成都 (小夏生日sp)", "成都", "成都", "成都")
+        [a] = [x for x in e.store.events() if engine._solo(x)]; e.store.patch(a["id"], venue="天府红商场7F 胜记冰室"); e.settle_plans()
+        self.assertEqual([(x["title"], len(x["lineup"])) for x in cloud.fold(e.store.events())], [("甲团 小夏生日SP", 1), ("成都 拼盘演出（名字待公布）", 3)])
+
+    def test_a_name_kept_for_the_groups_own_notice(self):
+        """更正表里给生日预告起的名字，不拿去给照着同一条帖子占的拼盘用。"""
+        d = D(9).isoformat()
+        with mock.patch.object(store, "MEND", {"A": {d: {"title": "甲团 小夏生诞", "venue": "某某剧场"}}}):
+            for title, want in (("郑州 拼盘演出（名字待公布）",) * 2, ("甲团 生诞", "甲团 小夏生诞")):
+                self.assertEqual([store.mend({"title": title, "date": d, "lineup": [], "sources": [{"url": "https://weibo.com/9/A"}]})[k] for k in ("title", "venue")], [want, "某某剧场"])
 
     def test_the_official_show_takes_the_place_of_a_birthday_notice(self):
         """团先发的生日应援只说了哪天：正式的拼盘公布了（名字里没写生日也一样）就并进去，收藏留着；没有她们的拼盘、别的城市的不动。"""

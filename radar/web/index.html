@@ -659,11 +659,11 @@ async function paint(e){
     const clockAt=(a,b,x,y,color)=>{const u=wide('0'),q=wide(':')+2,put=(s,x)=>{for(const c of s){const w=c===':'?q:u;text(c,x+w/2,y,color,'center');x+=w}};const l=u*4+q;put(hm(a),x+(hm(a).length<5?u:0));if(b){text('–',x+l+11,y,color,'center');put(hm(b),x+l+22)}};let y=y0;
     if(n>1){shape(x,y0,cw,74,[44,44,0,0]);g.fillStyle=pale(.3);g.fill();text(fit(hallOf(t,i),cw-80,32,700),x+cw/2,y0+49,INK,'center');y+=74}
     font(24,600);text('时间',x1,y+42,SOFT2);text('团体',xn,y+42,SOFT2);if(perk)text('特典',xp,y+42,SOFT2);y+=58;
-    for(const r of t.rows){g.fillStyle=r.rest?'#f7f2fb':'#f1e4ef';r.rest?g.fillRect(x,y,cw,rowH):g.fillRect(x1,y,cw-72,1.5);
+    for(const r of t.rows){g.fillStyle='#f1e4ef';if(r.rest){g.save();shape(x,y0,cw,tall-y0,44);g.clip();g.fillStyle='#f7f2fb';g.fillRect(x,y,cw,rowH);g.restore()}else g.fillRect(x1,y,cw-72,1.5);
       font(29,r.rest?400:600);clockAt(r.a,r.b,x1,y+43,r.rest?SOFT2:'#bd1d5c');const f=(e.new||[]).includes(r.n)?104:0,nm=fit(r.n,nw-f,33,r.rest?400:700);text(nm,xn,y+44,r.rest?SOFT2:INK);
       if(f){const u=xn+wide(nm)+12;g.fillStyle='#ffe27a';shape(u,y+17,88,32,16);g.fill();font(22,600);text('初披露',u+44,y+41,INK,'center')}
       if(r.pa){font(27);clockAt(r.pa,r.pb,xp,y+43,SOFT2)}if(r.p)text(fit(r.p,r.pa?170:360,25),r.pa?xp+198:xp,y+43,SOFT2);y+=rowH}});
-  font(30,400,1);text('地偶雷达',pad+8,H-32);font(24);text('最新安排以主催公布为准',W-pad-8,H-33,SOFT2,'right');return c}
+  font(30,400,1);text('地偶雷达',pad+8,H-32);const me=pad+24+wide('地偶雷达');font(25,600);text('www.diouleida.com',me,H-33,'#bd1d5c');font(24);text('最新安排以主催公布为准',W-pad-8,H-33,SOFT2,'right');return c}
 function shut(now){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;shade(false,now);b?.focus({preventScroll:true})}
 // 点开一层就在历史里记一步，手机的返回手势收起的就是这一层，人还在网页里
 let deep=0,skip=0,owe=0;
@@ -720,7 +720,7 @@ function drawNext(){
   const till=e=>T(e.sale_at)-nowMs(),q=S.events.filter(e=>e.sale_at&&till(e)>-6e5&&e.status!=='cancelled'&&(!city||(e.city||e.home)===city)).sort((a,b)=>a.sale_at<b.sale_at?-1:1);
   const n=q.find(e=>till(e)>-6e4&&till(e)<3e5)||q.filter(e=>till(e)<=0).pop()||q[0];  // 刚开票的留十分钟，除非下一场五分钟内就开
   $('next').hidden=!n;
-  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=till(n),h=`喵！${wait>0?`${batch(n)?esc(batch(n))+' ':''}还有 <b>${left(wait)}</b>就开票啦`:'<b>已经开票啦</b>'}：${u?`<a class="one" href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:`<span class="one">${esc(n.title)}</span>`}`;put('next',h)}}
+  if(n){const w=buyOf(n),u=w.sid?w.app:wbo(safe(n.ticket_url||(postOf(n)||n.sources[0]).url)),wait=till(n),h=`${u?`<a class="one" href="${u}" target="_blank" rel="noreferrer">${esc(n.title)}</a>`:`<span class="one">${esc(n.title)}</span>`}${wait>0?`${batch(n)?esc(batch(n)):''}还有 <b>${left(wait)}</b>开票喵！`:'<b>已经开票啦</b>，快去看看喵！'}`;put('next',h)}}
 let sold,acting;setInterval(()=>{if(!S||document.hidden||petting||mad)return;const k=S.events.filter(e=>onSale(e)&&!unsold(e)).length;drawNext();if(pick){glow();tick(S.events.find(e=>e.id===pick))}const n=S.events.map(phase).join();if((k!==sold||n!==acting)&&sold!=null&&(view==='events'||view==='week'))hold(drawEvents);if(casting()&&cast.auto){const e=S.events.find(e=>e.id===cast.id),x=e&&acts(e).find(r=>onNow(e).includes(r.n));if(x)turnCast(x.n)}sold=k;acting=n},5e3);
 let orgAll=false;
 function drawOrgs(){

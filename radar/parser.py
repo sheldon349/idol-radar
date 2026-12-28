@@ -1274,21 +1274,26 @@ def stage_at(text: str | None) -> tuple[str, str | None] | None:
 
 def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。"""
-    gone, rows = False, []
+    gone, rows, part, last = False, [], 0, 0
     for line in normalize(text).split("\n"):
         m = _TRIP.match(line)
         if not m:
-            if len(line) < 40 and _BYGONE.search(line):
+            if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line)):
                 gone = True
             elif len(line) < 40 and _AHEAD.search(line):
                 gone = False
+            part += bool(re.search(r"[-—─=_~·✦┈]{5}", line))
         elif not gone:
             g = m.groupdict()
-            rows.append((g["y"] or g["y2"], int(g["m"] or g["m2"]), int(g["d"] or g["d2"]), line[m.end():]))
-    old = any(not y and 3 <= (mo - ref.month) % 12 <= 9 for y, mo, _, _ in rows)  # 没写年份、一整年都列着的：多半是演过的
+            y, mo, d = g["y"] or g["y2"], int(g["m"] or g["m2"]), int(g["d"] or g["d2"])
+            at = (mo - ref.month + 1) % 12 * 31 + d  # 从上个月算起，排在一年里的第几天
+            part, last = part + (at < last), at
+            rows.append((y, mo, d, line[m.end():], part))
+    far = [n for y, mo, _, _, n in rows if not y and 3 <= (mo - ref.month) % 12 <= 9]  # 没写年份、一整年都列着的：多半是演过的。只听最上面那一段
+    only = rows[0][4] if len(far) > 1 and far.count(rows[0][4]) < 2 else -1 if len(far) > 1 else None
     out = {}
-    for y, mo, d, rest in rows:
-        if old and not y or len(rest) > 60 or rest[:1] in "~-–至到" or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线", rest):
+    for y, mo, d, rest, n in rows:
+        if only not in (None, n) and not y or len(rest) > 60 or rest[:1] in "~-–至到" or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线", rest):
             continue
         try:
             day = dt.date(int(y) % 100 + 2000, mo, d) if y else _near(mo, d, ref)

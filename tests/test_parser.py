@@ -1079,6 +1079,10 @@ class Camera(unittest.TestCase):
         self.assertEqual(trips("NEXT:\n12.31🏷粤发LIVE\n1.1 上海 聚八场†\n1/3 (日)???📍上海\n270109 广州\n1.16 武汉 又又\n1.17 取消 广州\n1.20 广州应援棒投放\n\n过往行程\n12.29 北京", ref), [
             ("2026-12-31", "广州", "粤发LIVE"), ("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-03", "上海", None), ("2027-01-09", "广州", None), ("2027-01-16", "武汉", None)])
         self.assertEqual(trips("演出行程\n1.2 上海\n4.5 南京\n5.6 杭州", ref), [])  # 一整年都列着又没写年份
+        year = "🌙12.31 杭州\n🌙1.9 合肥\n{}🌙12.25 北京\n🌙11.8 天津\n🌙8.9 青岛\n🌙5.2 北京\n🌙1.10 北京"
+        for cut in ("", "———————\n", "历史行程\n"):  # 上面是要去的，下面是这一年去过的
+            self.assertEqual([x[:2] for x in trips(year.format(cut), ref)], [("2026-12-31", "杭州"), ("2027-01-09", "合肥")], cut)
+        self.assertEqual([x[:2] for x in trips("近期活动\n12.31 成都\n3.20 成都音乐节\n往期行程\n1.10 成都\n4.6 成都\n5.2 成都", ref)], [("2026-12-31", "成都")])
         self.assertEqual([stage_at(x) for x in ("北京 Mask Stage", "戴masks", "聚一场5号馆", "聚5场", "中大MAO 一号馆", "某地")], [("Mask", "北京"), None, ("聚一场5号馆", "上海"), ("聚一场5号馆", "上海"), ("MAO Livehouse", None), None])
 
 

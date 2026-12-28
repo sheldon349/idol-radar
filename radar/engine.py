@@ -337,6 +337,7 @@ class Engine:
                         continue
                     for u in us:
                         del free[u]
+                free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 if len(free) >= (5 if city in ("上海", "北京") else 3) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] for x in here):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
                     want[day, city, None] = [*free.values()]
             for (day, city, spot), who in want.items():

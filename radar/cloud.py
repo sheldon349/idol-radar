@@ -880,6 +880,7 @@ class Places:
         return next((s for v in some if (s := self.near(v, e["city"]))), None) or self.found.get(self.tag(e))
 
     def near(self, venue: str, city: str) -> list | None:
+        venue = re.sub("喜邻里(?:商业中心)?", "粤發LIVE", venue) if city == "广州" and not re.search("粤[发發]", venue) else venue  # 粤發LIVE 就在喜邻里
         name, road = set(self.key(venue)), set(self.road(venue))
         whole = norm_name(re.sub(rf"^\W*{city}市?", "", bare_venue(venue)))  # 「聚一场8号馆」写在别场的地址里
         whole = [w for w in (whole, norm_name(re.sub(rf"^\W*{city}市?|[(（].*", "", venue))) if len(w) > 2 and re.search("[\u4e00-\u9fff]{2}", w)]

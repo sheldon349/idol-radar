@@ -1043,9 +1043,12 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
                     and not _NOISE.search(under) and not re.search(r"^\w{2,10}\s*:|[,，。!?【「『@]|阵容|发布|公布|" + _TIME, under):
                 return clean_title(under)
         for line in near:
-            b = re.search(r"[【「『]([^】」』\n]{3,60})[】」』]", line)
-            if b and not _is_heading(b[1]) and not _NOISE.search(b[1]) and not _STOP.fullmatch(b[1]) and _SHOW_WORD.search(line if near is before else "\n".join(near)):
-                return clean_title(b[1])
+            b = re.search(r"【([^】\n]{3,60})】|[「『]([^」』\n]{3,60})[」』]", line)
+            name = b and re.sub(r"^[^\w「『《(]+|[^\w」』》)!~?]+$", "", b[1] or b[2])
+            if b and not _is_heading(name) and not _NOISE.search(name) and not _STOP.fullmatch(name) and _SHOW_WORD.search(line if near is before else "\n".join(near)):
+                return clean_title(name)
+            if b and b[1] and near is not above and not re.search(r"\w", line.replace(b[0], "")) and not bad_title(name) and not _STOP.fullmatch(name) and re.search(r"之夜|之宴|音乐会|派对", name):  # 「【2026偶像之夜】」单独一行
+                return clean_title(name)
     return None
 
 
@@ -1454,6 +1457,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return []
     if not keep_schedule and (_SCHEDULE.search(title) or _SCHEDULE.search(next((l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)), ""))):
         return []  # 团体的行程汇总：每一场都有主催自己的帖子，按「本周行程」入库只会造出假场次
+    if not keep_schedule and len(distinct) > 1 and any(re.fullmatch(r"\W*[本这下]周末?的?(?:演出|活动|行程|公演)(?:公告|预告|安排|情报|信息|一览)\W*", l) for l in [l for l in text.split("\n") if re.search(r"\w", l)][:3]):
+        return []  # 第一行是团名，第二行才写「本周演出公告」
     common = dict(
         title=title, sale_at=find_sale_time(text, posted_at), status=find_status(text),
         ticket_url=next((u for u in links or [] if "showstart" in u), None) or next(filter(shop_url, sells := ticket_links(text, links)), (sells or [None])[0]),

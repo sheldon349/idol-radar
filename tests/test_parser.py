@@ -1061,6 +1061,13 @@ class Camera(unittest.TestCase):
         self.assertEqual(one("地点:新世界树剧场(黄浦区南京西路2-6 ...全文")["venue"], "新世界树剧场")
         self.assertEqual([one(f"地点:{v} ...全文")["venue"] for v in ("天津市河西区广东路万", "上海")], ["天津市河西区广东路万", None])
 
+    def test_a_groups_notice_for_the_week(self):
+        """第一行是花边团名，第二行「本周演出公告」：是行程汇总，不建场次。没有这一行的，每天的演出名各归各的。"""
+        t = "✧⋆ mayonaka ELF ⋆✧\n\n 本周演出公告\n\n🗓️ 2026.12.29(周二)\n\n✧【某某冬季定期公演 某某Wisp 「四季巡り」】\n📍Mask(朝阳区霄云路35号)\n🌙 演出时间:19:30 - \n\n🗓️ 2026.12.31(周四)\n\n✧【2026偶像之夜】\n网页链接\n\n📍幸会剧场 (西城区莲花池东路16号)\n🌙 演出时间:22:45 - 23:00"
+        at = dt.datetime(2026, 12, 28, 16)
+        self.assertEqual(parse_post(t, at, own=True), [])
+        self.assertEqual([(e["date"], e["title"]) for e in parse_post(t.replace("本周演出公告", ""), at, own=True)], [("2026-12-29", "某某冬季定期公演 某某Wisp 「四季巡り」"), ("2026-12-31", "2026偶像之夜")])
+
     def test_both_waves_of_a_title(self):
         for t, want in (("💚DOKIFES!Vol.81 ~黑塔生诞祭~🥎\n📅2027.1.2", "DOKIFES!Vol.81 ~黑塔生诞祭~"), ("星之夜 Vol.2~🥎\n📅2027.1.2", "星之夜 Vol.2"), ("A~B 公演🥎\n2027.1.2", "A~B 公演")):
             self.assertEqual(find_title(normalize(t)), want)

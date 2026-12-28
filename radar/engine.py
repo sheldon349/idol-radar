@@ -150,7 +150,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 41  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 42  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -829,7 +829,8 @@ class Engine:
             return 0
         p.update(long=False, url=url)
         self.store.meta("seeded:visit", "1")
-        if (by_hand(url) or self.store.meta(f"dated:{url.rpartition('/')[2]}")) and not any(s["url"] == url for e in self.store.events("") for s in e["sources"]):  # 核对过有这一场，库里却没有：当新帖读
+        there = {d for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) for d in (e["date"], *(e.get("moved") or ()))}
+        if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or self.store.meta(f"dated:{url.rpartition('/')[2]}") and not there:  # 核对过有这一场，库里却没有：当新帖读
             self.store.forget(p["id"])
         self._take_posts(wb, [p], "visit", lambda _: kind)
         self.loose(p, True)

@@ -1020,12 +1020,24 @@ class Engine:
         """帖子没写城市的：同一家场地别的场次写过就照它，再按主催常驻的城市；团体自己的专场，按她们平时在哪演：演过四场以上，八成在同一个城市。"""
         if len(v := hall(ev.get("venue") or "")) > 3 and len(there := {e["city"] for e in self.store.events("") if e.get("city") and hall(e.get("venue") or "") == v}) == 1:
             return list(there)
-        at = [c for s in ev["sources"] if (c := self.home.get(norm_name(s["author"])))]
+        at = list(dict.fromkeys([*self._crowd(ev), *(c for s in ev["sources"] if (c := self.home.get(norm_name(s["author"]))))]))
         mine = {norm_name(clean_group(s["author"])) for s in ev["sources"] if s["kind"] == "团体"}
         if at or not mine or len(ev["lineup"]) > 2:
             return at
         seen = Counter(e["city"] for e in self.store.events("") if e.get("city") and any(norm_name(clean_group(n)) in mine for n in [*e["lineup"], *(s["author"] for s in e["sources"] if s["kind"] == "团体")]))
         return [c for c, n in seen.most_common(1) if n >= 4 and n >= 0.8 * sum(seen.values())]
+
+    def _crowd(self, ev: dict) -> list[str]:
+        """来的团平时大多在哪个城市演：三个以上的团说得清、八成是同一个城市，才算。主催去外地办的也看得出来。"""
+        names = {norm_name(clean_group(n)) for n in ev["lineup"] or json.loads(self.store.meta(f"bill:{ev.get('id')}") or "[]")}
+        if len(names) < 3:
+            return []
+        seen: dict[str, Counter] = {}
+        for e in self.store.events(""):
+            for n in names & {norm_name(clean_group(n)) for n in e["lineup"]} if e.get("city") else ():
+                seen.setdefault(n, Counter())[e["city"]] += 1
+        votes = Counter(c for x in seen.values() for c, n in x.most_common(1) if n >= 2 and n >= 0.7 * sum(x.values()))
+        return [c for c, n in votes.most_common(1) if n >= 3 and n >= 0.8 * sum(votes.values())]
 
     def _was(self, state: str, changes: list[str], ev: dict) -> None:
         """改之前是什么，记在这一场里，网页上划掉给人看。"""

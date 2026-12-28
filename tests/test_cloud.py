@@ -171,6 +171,16 @@ class Cloud(unittest.TestCase):
         e.store.upsert({**BLANK, "title": "别的演出", "city": "呼和浩特", "venue": "WHOHOT LIVEHOUSE"}, {**SRC, "url": "https://weibo.com/1/V"})
         self.assertEqual(e.towns(own("甲团", venue="WHOHOT Livehouse")), ["呼和浩特"])
 
+    def test_the_line_up_tells_the_city(self):
+        """主催去外地办、没写城市的：来的团平时都在哪演，就先归到哪。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        day = lambda n: (now() + dt.timedelta(days=n)).date().isoformat()
+        for i, (n, c) in enumerate((n, c) for n, c in (("甲团", "上海"), ("乙团", "上海"), ("丙团", "上海"), ("丁团", "广州")) for _ in range(3)):
+            e.store.upsert({**BLANK, "title": f"公演{i}号", "date": day(-i - 1), "city": c, "lineup": [n]}, {**SRC, "url": f"https://weibo.com/1/P{i}"})
+        e.home[cloud.norm_name("某主催")] = "厦门"
+        show = lambda *names: e.towns({"id": 99, "venue": None, "lineup": list(names), "sources": [{"kind": "主催", "author": "某主催"}]})
+        self.assertEqual([show("甲团", "乙团", "丙团", "新团"), show("甲团", "乙团"), show("甲团", "乙团", "丁团")], [["上海", "厦门"], ["厦门"], ["厦门"]])
+
     def test_birthday_stage_links_to_the_star(self):
         """时间表里的「小雪生诞SP」跳到本人主页；两场同名、不是同一个人的，都不跳。"""
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True

@@ -152,7 +152,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 45  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 46  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -1057,7 +1057,7 @@ class Engine:
         if target and all(ev["id"] != into for ev in out):  # 原帖没解析出这一天，至少把主催原帖挂上去
             blank = {k: ([] if isinstance(v, list) else None) for k, v in target.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
             self.store.upsert({**blank, "title": target["title"], "date": target["date"]}, src, into)
-        if kind == "主催" and not found and (who := find_guests(normalize(post["text"]))):
+        if kind == "主催" and not any(e["lineup"] for e in found) and (who := find_guests(normalize(post["text"]))):
             self._guests(post, who)
         if kind == "团体" and not into:
             out += self._hold([h for h in held if all(h["date"] != e["date"] for e in found)], post, src, silent)

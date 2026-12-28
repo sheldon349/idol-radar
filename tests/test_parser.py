@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, feasts, hosted, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_links, stage_at, trips, find_title, find_shop)
+from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -28,6 +28,23 @@ OPEN 15:45 | START 16:00
 另外！"""
 
 NOW = dt.datetime(2026, 12, 20, 12, 0)
+
+
+AT = dt.datetime(2026, 12, 10, 12, 0)
+
+
+def host(text, at=AT, **kw):
+    """主催自己发的。"""
+    return parse_post(text, at, keep_schedule=True, own=True, **kw)
+
+
+def team(text, at=AT, **kw):
+    """团体自己发的。"""
+    return parse_post(text, at, own=True, **kw)
+
+
+def col(events, *keys):
+    return [tuple(e[k] for k in keys) if len(keys) > 1 else e[keys[0]] for e in events]
 
 
 class RealPost(unittest.TestCase):
@@ -425,6 +442,43 @@ class Selling(unittest.TestCase):
         for s, want in (("门票今晚0点开票", "2026-12-29T00:00"), ("门票今晚12点开票", "2026-12-29T00:00"), ("门票12月31日24:00开票", "2027-01-01T00:00"), ("门票12月29日0点开票", "2026-12-29T00:00"), ("门票明天中午12点开票", "2026-12-29T12:00"), ("门票今晚9点开票", "2026-12-28T21:00")):
             self.assertEqual(find_sale_time(parser.normalize(s), at), want, s)
 
+    def price(self, text):
+        return [(p["name"], p["price"]) for p in find_prices(normalize(text))]
+
+    def test_a_photo_with_the_team_is_no_ticket(self):
+        self.assertEqual(self.price("团切价格:200元"), [])
+
+    def test_names_of_tickets(self):
+        self.assertEqual(self.price("▓普通入场券——45R\n▓VIP入场券——188R"), [("普通券", 45), ("VIP券", 188)])
+        self.assertEqual(self.price("VIP坐席|¥238\n普票站席|¥88(早鸟价¥77)"), [("VIP票", 238), ("普票", 88), ("早鸟票", 77)])
+        self.assertEqual(self.price("🎫 上部:88\n🎫 下部:88\n🎫 全天通票:128"), [("上部票", 88), ("下部票", 88), ("通票", 128)])
+        self.assertEqual(self.price("🎫早鸟 9.9 预售 78 现场 88"), [("早鸟票", 9.9), ("预售票", 78), ("现场票", 88)])
+        self.assertEqual(self.price("普通票:【45】\n双人票:【80】"), [("普通票", 45), ("双人票", 80)])
+        self.assertEqual(self.price("门票/Ticket : 30 (Early) / 30 (Student)\n50 (Full) / 80 (Double)"), [("早鸟票", 30), ("学生票", 30), ("全价票", 50), ("双人票", 80)])
+        self.assertEqual(self.price("1️⃣普票 29.9(早鸟票) 39.9(当日票)"), [("早鸟票", 29.9), ("当日票", 39.9)])
+        self.assertEqual(self.price("(昼) 280HKD / 当日券 380HKD"), [("预售票", 280), ("当日券", 380)])
+        self.assertEqual(self.price("预售票55元 / 三人票150元"), [("预售票", 55), ("三人票", 150)])
+        self.assertEqual([p for _, p in self.price("前售:¥58 / 当日:¥68")], [58, 68])
+        self.assertEqual([p for _, p in self.price("🎫 票价:CNY 39")], [39])
+        self.assertEqual([p for _, p in self.price("🎫:39r/1D(含饮品一杯)现场扫码购票")], [39])
+
+    def test_a_smile_is_not_a_price(self):
+        self.assertEqual(self.price("按购票番号入场。购入其他票种的观众按先来后到入场:3"), [])
+
+    def test_free(self):
+        for text in ("🆓无料 主催@-莫莫Momo-", "FREE(凭转发记录入场)"):
+            self.assertTrue(is_free(normalize(text)), text)
+        self.assertFalse(is_free("舞台招募:表演当日免票入场"))
+
+    def test_where_to_search(self):
+        self.assertEqual([ticket_hint(x) for x in ("秀动🔍甲乙FES 12月22日 20:00开售", "✨门票见评论或秀动🔍甲乙Fes", "请提前下载【秀动APP】,搜索“雨后派对”")], ["秀动搜「甲乙FES」", "秀动搜「甲乙Fes」", "秀动搜「雨后派对」"])
+
+    def test_days_that_are_not_shows(self):
+        ref = AT.date()
+        for text in ("早鸟优惠持续至2026年12月31日23:59,售完即止。", "🎫 售票时间&方式\n12月22日 22:00起", "我们将放出部分早鸟票(预计放出时间12月21日周六 20:00之后)", "甲团Alpha运营组\n2026年12月10日"):
+            self.assertEqual(find_event_dates(normalize(text), ref), [], text)
+        self.assertEqual(find_sale_time(normalize("我们将放出部分早鸟票,手快有手慢无!(预计放出时间12月21日周一 20:00之后)"), AT), "2026-12-21T20:00")
+
 
 class Own(unittest.TestCase):
     """主催和团体自己主页上说的：主催日程、周年、专场、生诞。"""
@@ -606,6 +660,35 @@ class Organizers(unittest.TestCase):
         for bio in ("UFO偶像事务所旗下CKS偶像团成员", "造梦师厂牌虚拟偶像", "Freya舫事务所旗下地下偶像团体", "以上海为主进行live活动的王道系偶像团体", ""):
             self.assertFalse(is_organizer_bio(bio), bio)
 
+    def test_members_are_not_groups(self):
+        for head in ("出席成员:", "【参与成员】", "🔮出席成员(可能会有增加):"):
+            self.assertEqual(find_lineup(normalize(f"{head}\n@莫莫Momo_甲团\n@果果Coco_甲团\n@圆圆Yuan_甲团")), [], head)
+        self.assertEqual(find_lineup(normalize("成员微博\n@莫莫Momo-甲团\n@果果Coco-甲团\n@圆圆Yuan-甲团")), [])
+
+    def test_hours_after_the_heading(self):
+        self.assertEqual(find_lineup(normalize("🎤 出演 12:20〜12:40\n📸 終演後物販\n👗 蓝色主题私服")), [])
+        self.assertEqual(find_lineup(normalize("⏰ 出演| 20:00 - 20:20\n👗 服装| 水手服")), [])
+
+    def test_the_first_guest_keeps_his_at(self):
+        self.assertEqual(find_lineup(normalize("💞演出嘉宾:@莫莫Momo @果果Coco")), ["莫莫Momo", "果果Coco"])
+
+    def test_headings(self):
+        self.assertEqual(find_lineup(normalize("参加地偶:\n🩷@甲团Alpha\n💜@ 乙团Beta")), ["甲团Alpha", "乙团Beta"])
+        self.assertEqual(find_lineup(normalize("with:\n@甲团Alpha\n@乙团Beta_Official\n@丙团Gamma_official (Debut)")), ["甲团Alpha", "乙团Beta", "丙团Gamma"])
+        self.assertEqual(find_lineup(normalize("🧊出席小偶像名单(排名不代表演出顺序)\n甲团Alpha@甲团阿尔法_舞\n乙团Beta@乙团-BETA_Official\n丙团Gamma")), ["甲团Alpha", "乙团Beta", "丙团Gamma"])
+        self.assertEqual(find_lineup(normalize("甲团Alpha、乙团Beta、丙团Gamma、螢石 Delta 将共同参与本次特别企划。")), ["甲团Alpha", "乙团Beta", "丙团Gamma", "螢石 Delta"])
+
+    def test_names_without_their_tails(self):
+        self.assertEqual([clean_group(x) for x in ("Alpha(山东)", "MIRU(SH)", "甲团Alpha_official(28日限定)", "@甲团Alpha_Official (5日/6日)", "乙团Beta(仅27)", "丙团Gamma (排名不分先後)", "ゲスト:Delta☆Charm", "@甲团Alpha- (莫莫)", "戊团Echo_official (Debut)")],
+                         ["Alpha", "MIRU", "甲团Alpha", "甲团Alpha", "乙团Beta", "丙团Gamma", "Delta☆Charm", "甲团Alpha", "戊团Echo"])
+        self.assertEqual(split_names("甲团Alpha / 乙团Beta / 丙团Gamma 等。"), ["甲团Alpha", "乙团Beta", "丙团Gamma"])
+
+    def test_two_on_a_line_that_lost_its_break(self):
+        self.assertEqual(split_names("(温州)甲团Alpha@甲团Alpha_official(温州)乙团Beta@乙团Beta_Official"), ["甲团Alpha", "乙团Beta"])
+
+    def test_words_are_not_groups(self):
+        for text in ("┆ 通報 ┆ STAGE TIME", "本番", "SP", "开放电切", "链接见评论区"):
+            self.assertEqual(split_names(text), [], text)
 
 
 class ManyDates(unittest.TestCase):
@@ -710,6 +793,66 @@ class ManyDates(unittest.TestCase):
         """两天的入场、开演写过了，后面「特典时间:」下面又按日子写钟点：不是又一场。"""
         text = "【1/24の人生-生诞前夜祭&生诞祭】\n\n演出时间:\n2026.12.28(一)| OPEN 20:15 & START 20:30\n2026.12.29(二)| OPEN 14:15 & START 14:30\n\n特典时间:\n12.28 23:10-24:30 前20min为VIP提前入场时间\n12.29 19:10-20:40 前20min为VIP提前入场时间\n\n活动地址:福州市台江区苍霞路13号"
         self.assertEqual(self.rows(text, "date", "open", "start"), [("2026-12-28", "20:15", "20:30"), ("2026-12-29", "14:15", "14:30")])
+
+    def test_a_day_never_borrows_from_the_next(self):
+        a, b = host("甲乙偶像祭 两天连办\n\n📅12月24日 甲乙偶像祭 Vol.1\n场地时间后续公开\n\n📅12月26日 甲乙偶像祭 Vol.2\n地点:育音堂\nOPEN 14:00 START 14:30\n预售:88元")
+        self.assertEqual((a["open"], a["start"], a["venue"], a["prices"]), (None, None, None, []))
+        self.assertEqual((b["open"], b["start"], b["venue"], [p["price"] for p in b["prices"]]), ("14:00", "14:30", "育音堂", [88]))
+
+    def test_the_whole_title_stays_with_its_own_day(self):
+        out = team("【甲团Alpha 周末演出】\n2026年12月19日(周六)\n甲乙FES Vol.3网页链接\n地点:新世界树剧场\n\n2026年12月20日(周日)\n丙丁偶像纪 Vol.8.0「新月」网页链接\n地点:聚一场8号馆")
+        self.assertEqual(col(out, "date", "title"), [("2026-12-19", "甲乙FES Vol.3"), ("2026-12-20", "丙丁偶像纪 Vol.8.0「新月」")])
+
+    def test_a_name_field_names_the_day(self):
+        out = team("甲团Alpha ·演出情报\n📅日期:2026年12月26日\n🎫活动:甲乙IDOL Fes -12.26场-\n📍地点:新世界树剧场\n\n📅日期:2026年12月27日\n🎫活动:丙丁FES. SHANGHAI VOL.01\n📍地点:上海MAO Livehouse\n\n"
+                   "📅日期:2026年12月27日\n🎫活动:戊己偶像日mini Vol.2\n📍地点:聚一场8号馆")
+        self.assertEqual(col(out, "date", "title"), [("2026-12-26", "甲乙IDOL Fes -12.26场"), ("2026-12-27", "丙丁FES. SHANGHAI VOL.01"), ("2026-12-27", "戊己偶像日mini Vol.2")])
+        e, = team("甲团Alpha次回演出情报\n◆场次:南京 ✨甲乙Festival 2026✨\n◆时间:2026.12.19(周六)\n◆地点:南京1701 Livehouse")
+        self.assertEqual((e["title"], e["city"]), ("甲乙Festival 2026", "南京"))
+
+    def test_a_name_above_each_date(self):
+        out = host("甲乙偶像纪主催活动情报\n\n🏰甲乙之巅 Vol.2前夜祭 —— 风起\n📅 时间:2026.12.19 OPEN 18:45 START 19:00\n📍地点:北京梓驿Space\n\n🏰甲乙之巅 Vol.2 —— 云涌\n📅 时间:2026.12.20 OPEN 10:50 START 11:00\n📍地点:北京门空间")
+        self.assertEqual(col(out, "date", "title", "start"), [("2026-12-19", "甲乙之巅 Vol.2前夜祭 —— 风起", "19:00"), ("2026-12-20", "甲乙之巅 Vol.2 —— 云涌", "11:00")])
+
+    def test_what_is_written_once_after_two_days_is_for_both(self):
+        out = host("💫「甲乙Fes Mini」地下偶像拼盘\n场地:元气次元站(长沙市天心区)\n\n✨2026年12月19日(周六)\n🕑开场:13:30 / 开演:13:40\n\n✨2026年12月20日(周日)\n🕑开场:13:10 / 开演:13:20\n\n"
+                   "✨演出嘉宾团队:\n@甲团Alpha_Official (19日/20日)\n@乙团Beta_official (19日/20日)\n@丙团Gamma (19日/20日)\n@丁团Delta(20日限定)\n\n🎫 本场无料观演")
+        self.assertEqual(col(out, "lineup"), [["甲团Alpha", "乙团Beta", "丙团Gamma"], ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"]])
+        self.assertEqual(col(out, "start"), ["13:40", "13:20"])
+        self.assertTrue(all("免费" in e["tags"] for e in out))
+
+    def test_days_at_the_head_of_a_line(self):
+        a, b = host("🎶【甲乙Fes 北京 Vol 1.0 前夜】\n📅演出时间:2026/12/19 (SAT)\n🕔OPEN:16:30\n🕔START:17:00\n📍地点:WeShow Live(北京市朝阳区)\n\n🎶【甲乙Fes 北京 Vol 1.0】\n📅演出时间:2026/12/20 (SUN)\n🕙OPEN:09:45\n🕙START:10:00\n📍地点:东三Live乐游园(北京市朝阳区)\n\n"
+                    "📅开票时间:\n19日:2026/12/12 19:00\n20日:2026/12/13 19:00\n\n🎫门票种类:\n2026/12/19\n预售:108元/现场:128元\n\n2026/12/20\n预售:128元/现场:158元\n\n"
+                    "演出团队:\n19&20日:甲团Alpha/乙团Beta/丙团Gamma\n\n仅20日:丁团Delta/戊团Echo")
+        self.assertEqual((a["lineup"], b["lineup"]), (["甲团Alpha", "乙团Beta", "丙团Gamma"], ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta", "戊团Echo"]))
+        self.assertEqual((a["sale_at"], b["sale_at"]), ("2026-12-12T19:00", "2026-12-13T19:00"))
+        self.assertEqual([[p["price"] for p in e["prices"]] for e in (a, b)], [[108, 128], [128, 158]])
+
+    def test_columns_marked_with_a_date(self):
+        a, b = host("『甲团生诞前夜祭&生诞祭』\n2026.12.18 OPEN 20:15 START 20:30\n2026.12.19 OPEN 14:15 START 14:30\n地点:福州回响福气厂\n⚠️12.18参演团体:甲团Alpha / 乙团Beta / 丙团Gamma\n⚠️12.19参演团体:甲团Alpha / 丁团Delta / 戊团Echo / 己团Foxy\n"
+                    "票务信息:\n12.18 全场票 ￥47 / VIP票 ￥77\n12.19 预售票 ￥67 / 现场票￥77")
+        self.assertEqual(col([a, b], "date", "start"), [("2026-12-18", "20:30"), ("2026-12-19", "14:30")])
+        self.assertEqual((len(a["lineup"]), len(b["lineup"])), (3, 4))
+        self.assertEqual([[p["price"] for p in e["prices"]] for e in (a, b)], [[47, 77], [67, 77]])
+
+    def test_shared_hours_and_a_hall_for_each_day(self):
+        out = host("Start甲乙Idol Fes FUYU\n🗓 日期:2026年12月19日-12月20日 OPEN13:30 START14:00\n🏟 地点:西安市曲江新区创意谷展演中心\n\n12.19(六)西演SPACE·车库LIVE(入口后右侧)\n12.20(日)西演SPACE·B2 LIVE(入口后左侧)")
+        self.assertEqual(col(out, "date", "open", "start", "city"), [("2026-12-19", "13:30", "14:00", "西安"), ("2026-12-20", "13:30", "14:00", "西安")])
+        self.assertEqual([("车库LIVE" in a["venue"], "B2 LIVE" in b["venue"]) for a, b in [out]], [(True, True)])
+
+    def test_two_sessions_each_with_its_own(self):
+        out = host("【POP甲乙 LIVE IN WINTER VOL8】\n日期:2026年12月19日-20日\n时间:开场 12:00 / 开演 12:40(白天场)\n开场 17:30 / 开演 18:00(夜场)\n地点:香港CHAMAME\nADV:300+1D(人民币270)+1D,DOOR:350+1D(人民币315)+1D\n[所有出演嘉宾/表演团体]:甲团Alpha (JP)/乙团Beta (SH)/丙团Gamma (GZ)")
+        self.assertEqual(col(out, "date", "day", "start"), [("2026-12-19", "日场", "12:40"), ("2026-12-19", "夜场", "18:00"), ("2026-12-20", "日场", "12:40"), ("2026-12-20", "夜场", "18:00")])
+        self.assertTrue(all(e["lineup"] == ["甲团Alpha", "乙团Beta", "丙团Gamma"] and [(p["price"], p["cur"]) for p in e["prices"]] == [(300, "HK$"), (350, "HK$")] for e in out))
+
+    def test_the_other_days_of_a_fair(self):
+        out = host("【暑假甲乙动漫展地偶演出专场】\n📆时间:2026年12月18-20日\n地点:长沙国际会展中心\n\n【12月19日】\n@甲团Alpha\n@乙团Beta\n\n【12月20日】\n@丙团Gamma\n@丁团Delta\n@戊团Echo\n\n【策划执行】\n@某某iDols")
+        self.assertEqual(col(out, "date", "lineup"), [("2026-12-19", ["甲团Alpha", "乙团Beta"]), ("2026-12-20", ["丙团Gamma", "丁团Delta", "戊团Echo"])])
+
+    def test_days_gone_by_are_cut_first(self):
+        out = host("2026.12.12【甲团生诞祭】福州回响福气场\n预售:58元\n\n12.20 厦门【7.in 甲乙 Vol.10.0】\n地点:厦门瑞景商业广场", dt.datetime(2026, 12, 15, 12, 0))
+        self.assertEqual(col(out, "date", "title", "city", "prices"), [("2026-12-20", "7.in 甲乙 Vol.10.0", "厦门", [])])
 
 
 class Details(unittest.TestCase):
@@ -1006,6 +1149,60 @@ class Details(unittest.TestCase):
         self.assertEqual([e["date"] for e in parse_post(text, dt.datetime(2026, 12, 25, 12))], ["2027-01-01"])
         self.assertEqual(parse_post("抽一位送签名海报\n(12月30日下午 15:00 开)\n昆明", dt.datetime(2026, 12, 25, 12)), [])
 
+    def test_the_link_at_the_end_is_not_the_name(self):
+        self.assertEqual([clean_title(x) for x in ("»» 甲乙 Idol Party Vol.30 ««网页链接", "甲乙 Idol Party Vol.31 ~ 聖夜 ~ · ✶ 网页链接", "甲乙 Party Vol.28网页链接")],
+                         ["甲乙 Idol Party Vol.30", "甲乙 Idol Party Vol.31 ~ 聖夜 ~", "甲乙 Party Vol.28"])
+        self.assertEqual([clean_venue(x) for x in ("聚一场8号馆网页链接", "长沙国际会展中心#甲乙动漫展##同人祭#", "武汉VOXLIVEHOUSE @VOX武汉", "【破晓艺术中心】", "待更新")],
+                         ["聚一场8号馆", "长沙国际会展中心", "武汉VOXLIVEHOUSE", "破晓艺术中心", None])
+
+    def test_set_phrases_are_not_names(self):
+        self.assertEqual([clean_title(x) for x in ("甲团_Official🎄圣诞节特别活动", "甲团 · 冬日饭局会开启 (12.25开奖)", "甲乙星耀 3MAN Live 终宣", "「呼吸」-莫莫2026生诞祭")],
+                         ["圣诞节特别活动", "甲团 · 冬日饭局会开启", "甲乙星耀 3MAN Live", "「呼吸」-莫莫2026生诞祭"])
+
+    def test_the_first_line_is_a_lottery(self):
+        e, = team("【🧱+关 抽66*2】\n\n✨甲团Alpha Oneman Live 暨 莫莫Momo 生日SP✨\n🪞 「镜中迷森」 🪞\n📅 时间:2026.12.19(周六) OPEN 18:00 START 18:30\n📍 地点:北京门空间\n🎫 VIP票:238元")
+        self.assertEqual(e["title"], "甲团Alpha Oneman Live 暨 莫莫Momo 生日SP「镜中迷森」")
+        self.assertIn("生诞", e["tags"])
+        e, = team("免票入场!\n\n2026年12月20日(周日)\nOPEN 17:30 START 17:50\n地点:广州池沼LIVEHOUSE\n演出团体:甲团Alpha/乙团Beta/丙团Gamma")
+        self.assertEqual((e["title"], e["tags"]), ("未命名场次", ["免费"]))
+
+    def test_the_name_wears_two_lines(self):
+        for text, want in (("甲乙idol live vol.09 『NEW ERA』\n2026.12.19 OPEN 18:10 START 18:30\n地点:海口次元创想空间", "甲乙idol live vol.09 『NEW ERA』"),
+                           ("✧ 2nd Mini One Man Live ✧\n✧ 「晨昏线」 ✧\n2026.12.19 OPEN 12:30 START 13:00\n地点:合肥791Crow\n普通票:45元", "2nd Mini One Man Live「晨昏线」"),
+                           ("莫莫Momo2026生诞🍓\n「逢生之爱」\n2026.12.19\n地点:新世界树剧场\nOPEN 10:00 START 10:15\n预售票:78元", "莫莫Momo2026生诞「逢生之爱」")):
+            self.assertEqual(col(team(text), "title"), [want])
+
+    def test_the_day_in_brackets_and_the_number_in_brackets(self):
+        e, = team("👾🖤【关卡007】2026.12.17\n【甲乙 mini Fes vol.09】\n地点:聚一场8号馆\n出席成员:莫莫、果果\n演出时间:13:20-13:40")
+        self.assertEqual(e["title"], "甲乙 mini Fes vol.09")
+
+    def test_the_line_with_live_beats_a_quoted_word(self):
+        e, = host("【二宣】💥“摇滚×偶像甲乙场LIVE”\n原创重型 × 二次元重型 × 摇滚系地偶\n同一天出现在同一个「甲乙场」\n📅 时间:2026/12/19 14:00\n📍 场地:VOXLIVEHOUSE(武汉)\n🎸乐队part:\n某某乐队\n\n💓地偶part:\n甲团Alpha\n乙团Beta\n丙团Gamma(初披露)")
+        self.assertEqual((e["title"], e["start"], e["lineup"]), ("摇滚×偶像甲乙场LIVE", "14:00", ["甲团Alpha", "乙团Beta", "丙团Gamma"]))
+
+    def test_decorations_are_not_letters(self):
+        self.assertEqual(normalize("๑⃙⃘ᛝㆍ甲乙之夜ㆍ୨୧").strip(), "甲乙之夜")
+
+    def test_the_share_of_a_ticket_page(self):
+        out = team("10.3演出已上票:\n此次购票仅秀动\n我在秀动发现一场有趣的演出「【兰州地下偶像活动!】甲乙vol.1 」 @秀动ShowStart 网页链接", dt.datetime(2026, 9, 20, 12, 0))
+        self.assertEqual(col(out, "date", "title", "city"), [("2026-10-03", "甲乙vol.1", "兰州")])
+
+
+    def test_a_birthday_right_under_the_name(self):
+        e, = host("💫「甲乙Fes 09」地下偶像拼盘\n🎂莫莫&果果生日SP\n📅时间:2026年12月27日(周日)\n开场:12:30 / 开演:12:45\n场地:红节奏livehouse长沙\n预售:68元")
+        self.assertEqual((e["title"], e["tags"]), ("甲乙Fes 09", ["生诞"]))
+        e, = host("甲乙 IDOL FES VOL.13\n📅时间:2026年12月12日(周六)\n开场:12:30 / 开演:12:45\n场地:红节奏livehouse长沙\n预售:68元\n特别环节: 甲团莫莫生日SP")
+        self.assertEqual(e["tags"], [])
+
+    def test_clocks_said_in_other_ways(self):
+        for line, want in (("开始:14时10分", ("14:10", None)), ("开场:【12:00】|结束:【16:00】", ("12:00", "16:00")), ("将与@甲团Alpha 一同于19:00为大家献上演出", ("19:00", None))):
+            e, = host(f"甲乙idol live vol.3\n2026.12.19\n地点:深圳九序音乐中心\n预售:58元\n{line}")
+            self.assertEqual((e["start"] or e["open"], e["end"]), want, line)
+
+    def test_the_second_show_of_the_day_is_free(self):
+        e, = team("🏰活动预告🏰\n\n12.20(日)in DDC\n「甲乙那朵花·叁拾」\n网页链接\n\n👑出席成员:莫莫 果果\n🪄演出时间:12:50-13:10\n🪞特典时间:16:15-19:15\n\n「再登楼·第九层」莫莫生日sp\n❗️无料入场\n演出时间:15:30-15:55")
+        self.assertEqual((e["title"], e["city"], e["tags"]), ("甲乙那朵花·叁拾", "北京", []))
+
 
 class Fair(unittest.TestCase):
     TEXT = "某某团2027的第一次见面✨\n和我们前往中原大地 逛郑州平行线动漫展\n📆2027.1.2📍郑州·中原国际会展中心 🕙10:00\n🎫B站 💰75 早鸟39 现场88 VIP168 🔗评论区\n*我团演出时间待定,建议大家尽早入场!"
@@ -1054,12 +1251,48 @@ class ShowsAudited(unittest.TestCase):
     def test_filming_the_performance(self):
         self.assertEqual(find_cam("因不可抗力,部分禁止摄像(特调除外)另有官摄为小偶像们记录表演时刻,请大家开心享受派对"), [[0, "部分禁止摄像（特调除外）"]])
 
+    def test_goods(self):
+        self.assertEqual(team("▀▄「甲团圣诞🎄宿题切预售」▄▀\n\n【参与成员】\n@甲团-莫莫 \n@甲团-果果 \n@甲团-圆圆 \n\n【贩售价格】\n宿题:💰120/张\n\n1️⃣圣诞手渡\n【截止时间】\n2026/12/15 20:00\n【购买方式】\n扫描图中二维码(微店)下单"), [])
+        self.assertEqual(team("【甲团3rd Anniversary Merch】\n(贩卖时间:12.23 15:00-12.25 20:00)\n\n三款限定设计,完整构成。", dt.datetime(2026, 12, 23, 13, 10)), [])
+
+    def test_bands(self):
+        self.assertEqual(host("某某四夜band only2.0\n2026.12.19 19:00\n地点:武汉VOX\n参演乐队:甲-乙-丙\n预售:88元"), [])
+
+    def test_shared_for_a_friend_and_a_ban(self):
+        self.assertEqual(host("【友好宣传分享】十年拾遗\n十周年演唱会 佛山收官站\n📍佛山 · UIG工坊\n📅12月28日 19:30"), [])
+        self.assertEqual(host("【出禁通知】\n在2026年12月12日武汉进行的甲团一周年活动中,某某扰乱秩序,禁止任何形式的预约、购票。\n甲团运营组\n2026年12月18日", dt.datetime(2026, 12, 18, 12, 0)), [])
+
+    def test_looking_back(self):
+        self.assertEqual(team("2026.12.09【甲团生诞祭】\n歌曲List\n1.甲\n2.乙\n12.10【乙团生日SP】\n演出歌单\n1.丙"), [])
+        self.assertEqual(find_event_dates(normalize("祝莫莫12月12日生日快乐以及12月11日生日sp顺利举办"), AT.date())[0][1], dt.date(2026, 12, 11))
+
 
 class DayThenHall(unittest.TestCase):
     def test_the_hall_after_the_day(self):
         """「📍2027年1月17日(午场)in上海·MAO Livehouse」：日子后面才是地方；「📌1月17日前联系…」不是。"""
         for text, want in (("📍2027年1月17日(午场)in上海·MAO Livehouse", "上海·MAO Livehouse"), ("📍2027.1.17 @上海·新歌空间", "上海·新歌空间"), ("📌2027年1月17日前联系场务领取", None)):
             self.assertEqual(find_venue(normalize(text)), want, text)
+
+    def test_a_date_and_a_name_after_the_pin(self):
+        self.assertEqual(find_venue(normalize("📍12月19日(六)💛甲乙FES!Vol.78 ~莫莫生诞祭~\n活动链接:网页链接\n地点:门空间TheDoorSpace")), "门空间TheDoorSpace")
+        self.assertIsNone(find_venue(normalize("📍 12月31日(四)「甲乙跨年音乐分享沙龙」\n活动链接:网页链接")))
+        self.assertEqual(find_venue(normalize("📍 活动信息\n· 时间:12月26日\n· 地点:杭州市拱墅区迷笛LIVE")), "杭州市拱墅区迷笛LIVE")
+
+    def test_in_a_hall(self):
+        self.assertEqual(find_venue(normalize("2026.12.05 in 新世界树剧场")), "新世界树剧场")
+        out = team("甲团Alpha time\n\n2026.12.24 in 世界树 甲乙 IDOL Fes\n演出时间:15:20-15:40\n出席成员:莫莫、果果\n\n2026.12.26 in 世界树 甲乙 IDOL Fes\n演出时间:14:20-14:40\n出席成员:莫莫、果果")
+        self.assertEqual(col(out, "venue", "title"), [("世界树", "甲乙 IDOL Fes")] * 2)
+
+    def test_an_address_and_the_hall_below(self):
+        self.assertEqual(find_venue(normalize("❣️天津市河东区津塘路146号某某PARK 4号楼\n二十年音乐现场")), "二十年音乐现场(天津市河东区津塘路146号某某PARK 4号楼)")
+
+    def test_a_pin_before_a_city_or_a_shop(self):
+        self.assertIsNone(find_venue(normalize("📍上海:\n@甲团Alpha\n📌 平台:秀动,链接见图二")))
+        self.assertIsNone(find_venue(normalize("【会场】(只提供給確認參加及完成支付費用的人仕)")))
+
+    def test_cities(self):
+        for hall, city in (("西演SPACE·光圈CLUB", "西安"), ("1701LiveHouse", "南京"), ("江阴 南门八佰伴A馆", "无锡"), ("聚一场 江汉区佳丽广场五楼", "武汉"), ("某某IDOL 南京西", None)):
+            self.assertEqual(find_city(hall), city, hall)
 
 
 class GroupsOwnParty(unittest.TestCase):
@@ -1071,6 +1304,24 @@ class GroupsOwnParty(unittest.TestCase):
         self.assertEqual([hosted("信号灯Joyful", x) for x in (e["title"], "某某 POP Vol.3", "别人家的派对")], [True, False, False])
         [e] = parse_post("某某粉丝见面\n特典会时间:2027.1.3 14:00\n地点:上海市黄浦区某某路2号 某某剧场\n入场券 50元", dt.datetime(2026, 12, 28, 19), own=True)
         self.assertEqual(e["date"], "2027-01-03")  # 只写了特典会哪天的，就是那天
+
+    def test_twenty_minutes_on_stage_is_not_curtain_up(self):
+        for line in ("演出时间:12.19 14:30-14:50", "🎵登台时间:12月19日 14:30-14:50"):
+            e, = team(f"甲乙idol live vol.17网页链接\n{line}\n地点:聚一场8号馆\n出席成员:莫莫、果果")
+            self.assertIsNone(e["start"], line)
+
+    def test_two_hours_on_stage_is_our_own_show(self):
+        e, = team("甲团Alpha 入侵情報\n2026.12.19(周六)\n演出时间:14:00-16:00\n地点:回授The Feedback(某某店)")
+        self.assertEqual((e["title"], e["start"]), ("未命名场次", "14:00"))
+
+    def test_where_we_show_up(self):
+        for text in ("甲团Alpha次回演出情报\n12.19\n地点:聚一场8号馆\n演出时间:13:20-13:40\n出席成员:莫莫、果果\n演出服装:水手服", "【行程更新】\n12.19 聚一场8号馆 13:20-13:40\n12.20 新世界树剧场 15:00-15:20\n出席成员:莫莫、果果",
+                     "🍃甲团本周春日时刻表🍃\n12.19 广州MAO 13:20-13:40\n12.20 广州SD 15:00-15:20", "甲团Alpha\n12.12\n地点:聚八场门口 E 桌\n时间: 13:20-14:50"):
+            self.assertEqual(team(text), [], text)
+
+    def test_nothing_said_yet(self):
+        out = team("12.19、12.20演出信息:\n\n时间:12月19日(周六)\n活动:重庆浮岛 甲乙 IDOL LIVE Vol.30 网页链接\n地点:蜚声Livehouse\n出席成员:莫莫、果果\n演出时间:14:10-14:30\n\n时间:12月20日(周日)\n活动:待更新\n地点:待更新\n出席成员:莫莫、果果\n\n【团切】\n团切价格:200元")
+        self.assertEqual(col(out, "date", "title", "venue", "prices"), [("2026-12-19", "重庆浮岛 甲乙 IDOL LIVE Vol.30", "蜚声Livehouse", [])])
 
 
 class YearSlip(unittest.TestCase):

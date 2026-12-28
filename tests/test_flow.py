@@ -79,6 +79,13 @@ class Steady(unittest.TestCase):
         self.e._reread(first, x, x["sources"][0])
         self.assertEqual(self.e.store.events()[0]["lineup"], [*had, "甲星", "乙夢"])
 
+    def test_guests_of_a_show_of_two_days(self):
+        """帖子本身也读得出这两天的，点名的那一家一样要补上。"""
+        d, e = D(40), D(41); head = f"{d.year}.{d.month:02d}.{d.day:02d}-{e.month:02d}.{e.day:02d}|HONG KONG\n星月 Festival 27' Premium、{d.month}月{d.day}日-{e.month}月{e.day}日於香港舉行\n\n"
+        self.said(by(head + "📣第一彈日本演出隊伍將於近日公布,敬請留意!!", 1, 90))
+        self.said(by(head + "接下來第二彈日本演出隊伍是...📣\n◤ 甲星 ◢ ( 网页链接 )", 2, 20))
+        self.assertEqual([(x["date"], x["lineup"]) for x in self.e.store.events()], [(d.isoformat(), ["甲星"]), (e.isoformat(), ["甲星"])])
+
     def test_an_old_link_is_no_news_when_listed(self):
         self.assertEqual(self.said(by(show("甲之夜", D(9)), 1, 9 * 24, links=[SS]), silent=True), [])
         self.e.take_listings([ss(319119, "甲之夜", D(9).isoformat())], True); self.e.flush()

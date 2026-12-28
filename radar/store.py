@@ -246,8 +246,11 @@ class Store:
         for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
                 continue  # 秀动的标题里已经带了 Day1
-            if new.get(k) and (not old.get(k) or k == "ticket_url" and shop_url(new[k]) and not shop_url(old[k])):
+            listing = k == "ticket_url" and bool(new.get("on_sale")) and shop_url(new.get(k)) == "秀动" and shop_url(old.get(k)) == "微店"  # 微店里什么都卖，秀动有了这场的票页就用票页
+            if new.get(k) and (not old.get(k) or listing or k == "ticket_url" and shop_url(new[k]) and not shop_url(old[k])):
                 old[k] = new[k]
+                if listing:
+                    old["shop"] = "秀动"
                 if k == "ticket_url" and not new.get("on_sale") and (shop := shop_url(new[k])):
                     old["shop"] = shop
                     if same_author or src["kind"] in ("主催", "团体", "场地"):

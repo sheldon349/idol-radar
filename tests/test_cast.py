@@ -816,6 +816,12 @@ class Keeping(unittest.TestCase):
         self.assertEqual([(m["c"], m["p"]) for m in cast.crew("7") if m["u"] in "15"], [("橙", "p1"), ("紫", "p5")])
         self.assertEqual([(m["n"], m["r"], m["a"][-4:]) for m in cast.crew("7") if m["u"] in "68"], [("六六", "Sati", "0103"), ("無名", "Nana", "lpha")])
 
+    def test_two_days_in_one_post(self):
+        text = "2027.1.1-1.2\n🗡甲的生日🗡\n&\n🧜乙的生日🧜\n参与成员:❤️💙\n演出时间:1.1,14:30-15:00\n1.2,14:05-14:35\n特典时间:\n全员终特 1.1:20:00-22:00\n1.2:19:40-22:00\n演出&特典衣装:1.1打歌服;1.2私服"
+        self.assertEqual({d: (x["h"], x.get("w")) for d, x in who(text).items()}, {"2027-01-01": (["莫莫", "琉璃"], "打歌服"), "2027-01-02": (["莫莫", "琉璃"], "私服")})
+        self.assertEqual(stands(text, AT), {"2027-01-01": [[1200, 1320, "终", "", None]], "2027-01-02": [[1180, 1320, "终", "", None]]})
+        self.assertEqual({d: x["h"] for d, x in who("1.1&1.2\n出席成员:❤️💙\n1月2日 琉璃因身体不适无法出席").items()}, {"2027-01-01": ["莫莫", "琉璃"], "2027-01-02": ["莫莫"]})
+
     def test_the_end_of_a_guest_stint(self):
         """「将于2027年1月2日结束在某团的飞行活动，余下场次为……」：到最后一场为止。"""
         p = self.post("限定兼任研究员@莫莫_甲团Alpha 依原计划于2026年12月结束在甲团的兼任活动,余下场次为2026.12.26。\n\n飞行研究员@琉璃_甲团Alpha 将于2027年1月2日结束在甲团的飞行活动,余下演出场次为2026.12.24、2026.12.31、2027.01.02。")

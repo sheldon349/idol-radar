@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 37  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 38  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -758,7 +758,7 @@ class Engine:
             if shop := find_shop("\n".join([p["text"], *(c["text"] for c in says)])):
                 for e in rows:
                     e.get("shop") or self.store.patch(e["id"], shop=shop)
-            links = {u: c["text"] for c in says[::-1] for u in ticket_links(c["text"], c["links"]) if shop_url(u)} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
+            links = {u: c["text"] for c in says[::-1] if now() - c["at"] < dt.timedelta(days=120) for u in ticket_links(c["text"], c["links"]) if shop_url(u)} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
             new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
             self._sell(rows, links, {"kind": kind, "url": url}, new)
         return len(says)

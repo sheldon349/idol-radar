@@ -41,5 +41,11 @@
 "RsCHZ6RuI": {"2027-01-29": {"add": {"title": "mochi_magi 立花赤文 最终场", "city": "香港", "lineup": ["mochi_magi"], "act": 1}}},
 "RxLx25mnB": {"2027-01-17": {"title": "ANNYX 2nd Anniversary Oneman Live ~STILL WE RISE~ with BAND SET PART"}},
 "RwNlAAiaq": {"2027-01-01": {"title": "新年第一跳", "city": "南宁"}},
+"OfAzncyon": {"2027-01-02": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}},
+              "2027-01-03": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}},
+              "2027-01-17": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}},
+              "2027-01-23": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}},
+              "2027-01-24": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}},
+              "2027-01-30": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}}},
 "groups": ["Y-SNOVA"]
 }

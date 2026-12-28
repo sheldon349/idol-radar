@@ -590,7 +590,7 @@ def bare_venue(v: str | None) -> str:
 def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"^(?:[\u4e00-\u9fff]{0,4}(?:地点|场地|会场|场馆|地址)\s*:|(?:venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
     v = re.sub(r"^地点\W+", "", v)
-    v = re.sub(r"^[@\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
+    v = re.sub(r"^[@•·\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
     return None if re.match(r"(?:待|未)(?:通知|定|公开|公布|解禁|官宣)|TB[AD]\b", v, re.I) or _SENTENCE.search(v) else v or None
 
 
@@ -810,9 +810,9 @@ def split_names(s: str) -> list[str]:
     if len(parts) == 1:
         parts = re.split(r"\s+[·・]\s+|\s{2,}", s)
     out, keys = [], []
-    for p in map(clean_group, parts):
+    for raw, p in zip(parts, map(clean_group, parts)):
         k = norm_name(p)
-        if 1 < len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
+        if (1 < len(p) or re.search(r"(?<![\w一-鿿])[一-鿿]\s*\((?:初披露?|首演|出道)\)", raw)) and len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
             out.append(p)
             keys.append(k)
     return out
@@ -1063,7 +1063,7 @@ def ticket_links(text: str, links: list[str] | None) -> list[str]:
     pairs = list(zip(spots, outs)) if len(spots) == len(outs) else [(i, outs[0]) for i in spots] if len(set(outs)) == 1 else []
 
     def near(i: int) -> str:
-        line = lines[i].replace("网页链接", " ")
+        line = re.sub(r"(?:[电寸宿题留团]切|切奇|拍立得|周边|宿题|特典|写真)\W{0,2}预[约約]", lambda m: m[0][:-2], lines[i].replace("网页链接", " "))  # 「电切预约、周边」：约的不是票
         before = next((l for l in reversed(lines[:i]) if re.search(r"\w", l)), "")
         return line if len(re.findall(r"\w", line)) > 5 or _TICKET_WORD.search(line) or _GOODS_WORD.search(line) else f"{before} {line}"  # 「拍立得贩售」写在上一行
 

@@ -293,6 +293,22 @@ class Pipeline(unittest.TestCase):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         self.assertEqual((e.store.events()[0]["ticket_url"], e.sent), (link, []))
 
+    def test_an_ancient_comment_is_not_about_this_show(self):
+        e = engine()
+        ev, day = self.show(e)
+        e.store.patch(ev["id"], ticket_url=None, shop=None)
+        wb = mock.Mock()
+        wb.original.return_value = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3)
+        wb.comments.return_value = [{"text": "购票链接", "at": now() - dt.timedelta(days=500), "links": ["https://k.youshop10.com/a"], "pics": [], "url": "https://weibo.com/1/HOST"}]
+        with mock.patch("radar.engine.time.sleep"):
+            e.visit(wb, "https://weibo.com/1/HOST", "主催")
+        self.assertIsNone(e.store.events()[0]["ticket_url"])
+        e.store.patch(ev["id"], ticket_url="https://k.youshop10.com/a", shop="微店")
+        page = "https://www.showstart.com/event/319514"
+        x = e.store.events()[0]
+        e.store.upsert({**{k: x[k] for k in ("title", "date", "day", "city", "venue", "start", "open", "end", "prices", "lineup", "tags")}, "ticket_url": page, "on_sale": True, "shop": "秀动"}, {"kind": "秀动", "author": "秀动", "url": page, "at": now().isoformat(), "delay": 0})
+        self.assertEqual([(x["ticket_url"], x["shop"]) for x in e.store.events()], [(page, "秀动")])  # 有秀动的票页就用票页
+
     def test_bands_stay_out(self):
         e = engine()
         text = "【霜降之夜】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"

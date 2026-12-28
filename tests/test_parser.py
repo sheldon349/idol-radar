@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, feasts, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (big_news, feasts, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_links)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -59,7 +59,7 @@ class RealPost(unittest.TestCase):
     def test_small_details(self):
         self.assertEqual([p["price"] for p in find_prices("一般:9.9\nA票:68(含优先入场)\nVIP票:388(团体5寸拍立得)")], [9.9, 68, 388])
         self.assertEqual(find_prices("预售12.22 20:00 开始"), [])
-        self.assertEqual([clean_venue(v) for v in ("新世界树剧场❗️", "Address: 某路1号", "待通知")], ["新世界树剧场", "某路1号", None])
+        self.assertEqual([clean_venue(v) for v in ("新世界树剧场❗️", "Address: 某路1号", "待通知", "•音乐唐人馆")], ["新世界树剧场", "某路1号", None, "音乐唐人馆"])
         self.assertEqual(find_city("山西省晋中市榆次区龙湖大街998号"), "晋中")
         self.assertEqual(split_names("TENKI-official (成都)\n初雪:小雪生诞SP\n━━━━\n交通:地铁1号线\nRe:IDOL"), ["TENKI", "初雪", "Re:IDOL"])
         self.assertEqual([clean_title(t) for t in ("🔥 重磅官宣|@ JAM上海 新年开演!", "GLORY Vol.55-@某某 生日SP", "[MUREBOSHI vol.18]")], ["JAM上海 新年开演!", "GLORY Vol.55", "MUREBOSHI vol.18"])
@@ -485,6 +485,9 @@ class Merge(unittest.TestCase):
 
     def test_one_group_written_two_ways(self):
         self.assertEqual(split_names("STEP ONE\nSTEP-ONE第一歩\nMIX UP! 缤纷派\nMIXUP缤纷派\nREVEAL\nREVEAL#"), ["STEP ONE", "MIX UP! 缤纷派", "REVEAL"])
+        self.assertEqual(split_names("PumpkinPuff\n🆕 華(初披露)\n终到站Terminus\n等"), ["PumpkinPuff", "華", "终到站Terminus"])
+        shop = "https://k.youshop10.com/a"
+        self.assertEqual([ticket_links(f"{t} 网页链接", [shop]) for t in ("DOKICLUB电切预约、周边", "门票预约")], [[], [shop]])  # 约的是切奇，不是票
         self.assertEqual(split_names("初雪\n初雪:小雪生诞SP\nREIDOL\nREIDOL 杏崎毕业SP"), ["初雪", "REIDOL"])
         self.assertEqual(split_names("閃光Meki / Lace Dream:Meika生诞sp"), ["閃光Meki", "Lace Dream"])
         self.assertEqual(split_names("Reset\nDream-Reset\nGlitch-Reset\nTwo\nSTARRY\nSTARRY48"), ["Reset", "Dream-Reset", "Glitch-Reset", "Two", "STARRY", "STARRY48"])

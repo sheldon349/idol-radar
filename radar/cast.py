@@ -376,6 +376,7 @@ _TRAD = {"成員": "成员", "參演": "参演", "飛行": "飞行", "嘉賓": "
 _SELL = re.compile(r"^\W*(?:\w{0,6}(?:开售|下架|上架|售卖|贩售|预约|预定|截止|开票|开奖|抽奖|交付|发货)\w{0,4}(?:时间|日期)?)\s*[:|]")
 _BARE_DAY = re.compile(r"^\W*(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9])\s*日?(?:\s*[&/]\s*\d{1,2})?\s*(?:\([^)]{1,4}\))?[^:@]{0,24}$")
 _RULE = re.compile(r"[\W_]{4,}")
+_RANGE = re.compile(r"^\W*((?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9]))\s*日?\s*[-~–—&、至到和]\s*((?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9]))\s*日?[^\w]*$")  # 「2027.1.1-1.2」单独一行：下面的名单两天都算
 _DETAIL = re.compile(r"^\W*(?:(?:本[场日次周])?\s*(?:出席|参与|出勤|出演|参演|登场|演出|活动|特典|时间|地点|地址|场地|舞台|服装|飞行|缺席)|OPEN|START)|^\W{0,3}[📍🎤⏰📸👗👩👯🕐-🕧]", re.I)
 _TAGS_ONLY = re.compile(rf"^(?:\W{{0,4}}|{_HEART}\s*)@[\w·\-]+(?:\s*(?:\([^)]{{1,8}}\))?\s*[、,/&+ ]*\s*\W{{0,3}}@[\w·\-]+)*\W*(?:\([^)]{{1,8}}\))?\W*$")
 
@@ -389,6 +390,7 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     text = _apart(text)
     if not _DAY.search(text) and (m := re.search(r"本日|今[天日晚]|明[天日晚]", text)):
         day = (at.date() + dt.timedelta(days=m[0][0] == "明")).isoformat()
+    pair: dict[str, list] = {}
     last, run, sold, head = False, set(), False, False  # 挨着的几行都只有日期、城市：是行程表，不是哪一天的情报
     for line in text.split("\n"):
         line = line.strip()
@@ -399,7 +401,10 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
             if len(run) > 1 and not _DETAIL.match(line):
                 day, more = None, None
             run = set()
-        if (d := next((x for _, x in dates if near(x)), None)) and not _OUT.search(line.split(":")[0]):
+        if (m := _RANGE.match(line)) and all(ends := [_DAY.search(x) and _date(_DAY.search(x), at) for x in m.groups()]) and near(ends[0]) and 0 < (ends[1] - ends[0]).days < 4:
+            day, more, sold = ends[0].isoformat(), None, False
+            pair[day] = [(ends[0] + dt.timedelta(days=i + 1)).isoformat() for i in range((ends[1] - ends[0]).days)]
+        elif (d := next((x for _, x in dates if near(x)), None)) and not _OUT.search(line.split(":")[0]):
             day, more, sold = d.isoformat(), None, bool(_SELL.match(line))
         elif dates and not d and len(re.findall(r"\w", line[:dates[0][0]])) == 0:  # 「7.25 上海 又又中心」：说的是别的日子了
             day, more = None, None
@@ -451,6 +456,11 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
         elif (m := _NO_COLON.match(line)) and all(_find(w, crew) for w in re.split(r"[、,，/&+\s]+", m[1].strip())):
             _list(m[1], crew, mine, got)
             more = None
+        elif (m := _WEAR.match(line)) and len(two := list(_DAY.finditer(line))) > 1:  # 「衣装:1.1打歌服;1.2私服」
+            for a, b in zip(two, two[1:] + [None]):
+                if (x := _date(a, at)) and (w := re.sub(r"[^\w\s.&/+·、,~()-]", "", line[a.end():b.start() if b else len(line)]).strip()):
+                    out.setdefault(x.isoformat(), {"here": [], "away": [], "plus": [], "guest": [], "dots": []}).setdefault("wear", w[:16])
+            more = None
         elif m := _WEAR.match(line):
             if w := re.sub(r"(?:服装|衣装)$", "", re.sub(r"[^\w\s.&/+·、,~()-]", "", re.split(r"[|]|(?:演出|特典)(?:服装|衣装)", m[1])[0]).strip()).strip():
                 got.setdefault("wear", w[:16])
@@ -470,6 +480,11 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
         elif not line or re.search(r"[::]", line):
             more = None if line else more
         gap = not line
+    for x, rest in pair.items():
+        for y in rest if out.get(x) else ():
+            if not any(out.get(y, {}).get(k) for k in ("here", "plus", "dots", "all")):
+                own = out.get(y, {})
+                out[y] = {**{k: list(v) if isinstance(v, list) else v for k, v in out[x].items() if k != "wear"}, **{k: v for k, v in own.items() if k == "wear"}, "gone": own.get("away", [])}
     for x in out.values():
         if flew := x.pop("flew", None):  # 飞行成员哪几天来：有名单的那天算进名单，没有名单的只多她一位
             x["here" if x["here"] or x["plus"] or x["dots"] or x.get("all") else "guest"] += flew if x["here"] or x["plus"] or x["dots"] or x.get("all") else [m["a"] for m in crew if m["u"] in flew]
@@ -637,9 +652,11 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
     out: dict[str, list] = {}
     day = on = said = None  # said：上一行只写了「特典时间：」，时间在这一行
     ahead, place = False, ""  # ahead：先写特典、后写上台的写法；place：先写了特典地点
+    keep = None  # 上一行「终特 1.1 20:00-22:00」，这一行只写「1.2 19:40-22:00」：说的是同一件事
     text = unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("∶", ":").replace("\ufe0f", "")
     text = re.sub(r"[\[【](0[1-9]|1[0-2])([0-2]\d|3[01])[\]】]", r"\1月\2日", text)
     text = re.sub(r"(?<!\d)(?<!\d[:.])([12]) (\d:[0-5]\d\s*[-~–—]\s*[12]\d:)", r"\1\2", text)  # 「1 5:20-15:40」
+    text = re.sub(r"(?<![\d.:])(\d{1,2}\.\d{1,2}):(?=\d{1,2}:[0-5]\d)", r"\1 ", text)  # 「终特 1.1:20:00-22:00」
     text = _DOTS.sub(lambda m: f"{m[1]}:{m[2]}-{m[3]}:{m[4]}" if (int(m[3]) - int(m[1])) * 60 + int(m[4]) - int(m[2]) >= 10 else m[0], text)
     text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
     if re.search(r"💃\W*\d", text):  # 「💃 20.00-20.20」下一行「🕒 20.20-22.20」：一行上台，一行特典
@@ -678,6 +695,9 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
             continue
         line = re.sub(r"(特典\S{0,3}?\W{1,3})(?:全部|所有)?(?:演出|公演|LIVE)(?:全部)?结束(?:之?后)?", r"\1终特", line)  # 「特典：演出结束后」
         times, end, last = list(_WHEN.finditer(line)), 0, None
+        rest = re.sub(r"(?:20)?\d\d[年./-](?=\d{1,2}[月./]\d)", "", line[:times[0].start()]) if times else ""
+        same = keep if keep and len(times) == 1 and _DAY.search(rest) and re.fullmatch(r"\W*", _DAY.sub("", rest).replace("日", "")) and not re.search(r"\w", line[times[0].end():]) else None
+        keep = None
         for i, m in enumerate(times):
             after = line[m.end():times[i + 1].start() if i + 1 < len(times) else len(line)]
             before = re.sub(r"^\s*[(\[【][^)\]】]*[)\]】]", "", line[end:m.start()]) if end else line[:m.start()]
@@ -690,11 +710,15 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
                 last = near[1]
             elif m[3] and (tag := re.match(r"\s*[(\[【]?(?:([平终終前后後]特|特典会?)(?!券)|演出|上台|LIVE)", after, re.I)):  # 「17:30-19:30 特典」
                 last = "meet" if tag[1] else "show"
+            elif same:
+                last = same[0]
             elif not (last and re.fullmatch(r"[\s、/&,，;；和+|]*", before)):
                 last = said if said and re.fullmatch(r"\W*", before) else None
             if last == "meet" and _TRADE.search(before[marks[-1][0] if marks else 0:] + (after if m[3] is None and m[5] is None else "")):
                 last = None
             a, b = (clock(m[5], m[6]), clock(m[7], m[8])) if m[5] else (clock(m[1], m[2]), clock(m[3], m[4]) if m[3] else None)
+            if len(times) == 1 and last and _DAY.search(rest):
+                keep = last, same[1] if same else _sorts(before)
             if last == "show":
                 on = a
                 for v in mine[::-1] if ahead or mine and mine[-1][4] is None else ():  # 先写的特典，后写的上台
@@ -710,7 +734,7 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
                 continue
             tail, mid = after if i + 1 == len(times) else note, before[near[0]:] if near else ""
             spot = _spot_of(tail) or _spot_of(mid) or _spot_of(place)
-            mine.append([a, b, _sorts(before) or _sorts(note or tail) or _sorts(place), spot, on])
+            mine.append([a, b, _sorts(before) or _sorts(note or tail) or _sorts(place) or (same[1] if same else ""), spot, on])
             place = ""
         if m := _KIND.search(line.strip()) or re.match(r"\W*(?:📷|📸)时间\W*([平终終前])\W*$", line) or re.match(r"\W*([平终終前])特(?:典会?)?(?:时间)?\W*[视待以]", line):  # 只写了「终特」，没写几点
             mine += [[None, None, k, "", on] for k in dict.fromkeys({"終": "终", "后": "终", "後": "终"}.get(k, k) for k in re.findall(r"[平终終前后後]", m[1]))]

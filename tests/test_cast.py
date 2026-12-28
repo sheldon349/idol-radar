@@ -169,6 +169,17 @@ class Leaving(unittest.TestCase):
         cast._enrol(mock.Mock(), "7", p, set(), lambda: None)
         self.assertEqual([(m["n"], m["r"], m["c"]) for m in cast.crew("7")], [("苺音", "Aine", "粉"), ("瑠芽", "Purino", "绿"), ("琉绯", "Ruhi", "红"), ("喰咬", "Kukami", "紫")])
 
+    def test_a_stranger_with_the_same_name(self):
+        """按「团名 菜菜」搜来的是个陌生人；成员表上 @ 的是另一个账号，就换成她。只是改了名字的，还是原来那位。"""
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); cast.soon = {"7": {"names": ["甲团Alpha"]}}
+        cast.keep("7", [her(1, "莓兔", a="莓兔_甲团Alpha"), her(2, "小溪", a="小溪_甲团Alpha"), her(3, "菜菜", a="Alpha-菜菜"), her(4, "酥酥", a="酥酥新号")])
+        found = {"菜菜Nana_乙团Beta": {"uid": "33", "name": "菜菜Nana_乙团Beta", "bio": "", "why": "", "face": "f"}}
+        cast._look = lambda wb, a, rest: [found[a]] if a in found else []
+        p = {"id": "wb:1:0", "uid": "7", "author": "甲团Alpha_Official", "text": "成员微博\n♥️🐰@莓兔_甲团Alpha\n💜🐈@小溪_甲团Alpha\n💛👑@菜菜Nana_乙团Beta (兼任)\n🩵🎐@酥酥_甲团Alpha", "at": now(), "url": "u", "pics": [], "mentions": [], "long": False}
+        cast._enrol(mock.Mock(), "7", p, set(), lambda: None)
+        self.assertEqual([(m["u"], m["n"], m["c"]) for m in cast.crew("7")], [("1", "莓兔", "红"), ("2", "小溪", "紫"), ("4", "酥酥", "水"), ("33", "菜菜", "黄")])
+        self.assertEqual(json.loads(cast.store.meta("odd:7")), ["3"])
+
     def test_a_fancy_colour_name_with_english_beside_it(self):
         self.assertEqual([colour(x) for x in ("⚡️雷色担当 (Electric yellow)", "👻月華色担当 (Lunar White)", "夢色担当(indigo purple)", "黒色担当（Sunday）", "桜ピンク担当 -Sakana-", "コーラルオレンジ担当🪸", "アイスブルー担当", "緑担当", "空色担当")], ["黄", "白", "紫", "黑", "粉", "橙", "水", "绿", "水"])
 

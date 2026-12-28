@@ -251,7 +251,7 @@ class Variants(unittest.TestCase):
         self.assertEqual(parse_roundup(raw.replace("一览", "招募"), POSTED.date()), [])
         e = parse_post("✨第三届IDOL LIVE✨\n日期:2026.12.27\n时间:14:00~19:00\n地点:新疆乌鲁木齐某某小舞台\n活动内容:地偶拼盘/舞台展示/lolita走秀(报名中)/随机舞蹈(宅舞、地偶曲、kpop)\n\n特邀新疆地偶团体:\n「甲花酒酿_official 」@小璇_甲花 \n「天宅乙」@星淼_seina \n「@馨馨丙Kaoru 」\n希望大家可以在台下与她们互动好嘛!!", POSTED)[0]
         self.assertEqual((e["city"], e["start"], e["end"], e["lineup"]), ("乌鲁木齐", "14:00", "19:00", ["甲花酒酿", "天宅乙", "馨馨丙Kaoru"]))
-        self.assertEqual([find_city(x) for x in ("保定市某某广场", "昌吉 | 小剧场", "台中・某某", "九江路168号", "大同小异的舞台")], ["保定", "昌吉", "台中", None, None])
+        self.assertEqual([find_city(x) for x in ("保定市某某广场", "昌吉 | 小剧场", "台中・某某", "九江路168号", "大同小异的舞台", "12.31大上海跨年", "大上海城1F 某某舞台")], ["保定", "昌吉", "台中", None, None, "郑州", "郑州"])
         self.assertEqual(parse_post("【二宣】\n凭购票记录可在2027.1.1甲乙Off会领取一张无签\n2026.12.20晚19:00开演\n🎫78元", POSTED), [])
         self.assertEqual(parse_post("甲乙公共日历\n2027.1.1 汕头 某某广场 14:00\n2027.1.5 东莞 某某剧场 15:00\n成员:甲/乙/丙", POSTED), [])
 

@@ -213,6 +213,13 @@ class Cloud(unittest.TestCase):
                 self.assertEqual(e.baseless(), ["4047"])
             e.find_base(mock.Mock(profile=mock.Mock(return_value={"name": "甜甜团", "bio": "某某旗下杭州少女偶像团"})), "4047")
             self.assertEqual((e.towns(ev), e.baseless()), (["杭州"], []))
+            hi = lambda text, uid="4047": {"uid": uid, "text": text}
+            for posts, want in (([hi("嗨!你好\n我们是广州新派偶像『某某』"), hi("我们是上海的偶像团体", "9")], ["广州"]), ([hi("我们是广州偶像团体"), hi("常驻成都")], []), ([hi("12.31 广州偶像拼盘")], [])):
+                e.store.meta("base:4047", "-")
+                self.assertEqual(e.baseless(), ["4047"])
+                e.find_base(mock.Mock(profile=mock.Mock(return_value={"name": "甜甜团", "bio": "合作请私信"}), timeline=mock.Mock(return_value=posts)), "4047")
+                self.assertEqual((e.towns(ev), e.baseless()), (want, []))
+            e.store.meta("base:4047", "杭州")
             shut = mock.Mock(profile=mock.Mock(side_effect=OSError("被拦了")))
             e.find_base(shut, "4048"); e.find_base(shut, "4048")
             self.assertEqual(shut.profile.call_count, 1)
@@ -1046,6 +1053,22 @@ class Cloud(unittest.TestCase):
         rest = [n for a, n in times.items() if e.home[cloud.norm_name(a)] != "广州"]
         self.assertGreater(min(gz), 1.5 * max(rest))
         self.assertGreaterEqual(min(rest), 2)  # 别的城市也没被饿着
+
+    def test_a_group_about_to_play_is_read_more_often(self):
+        """这两天就要演的团，主页多看几次：明天那场能不能拍，常常只在转发里说一句。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        e.prefer, e.batch, e.feed_ok = set(), 4, True
+        auto = [a for a in e.cfg["weibo"]["accounts"] if a.get("auto") and a.get("uid")]
+        her, late = auto[5], auto[6]
+        e.fed = {a["uid"]: time.time() for a in auto}  # 关注流里都看得到
+        e.cast.soon = {a["uid"]: {"days": [(now().date() + dt.timedelta(days=n)).isoformat()]} for a, n in ((her, 1), (late, 9))}
+        e.cast.plan, e.cast.due, seen = lambda *a, **k: None, list, []
+        for name, _ in e.weibo_jobs(mock.Mock(logged_in=False)):
+            if e.round_no >= 150:
+                break
+            seen += [name[3:]] if name and name.startswith("微博·") else []
+        self.assertGreater(seen.count(her["name"]), 1.5 * seen.count(late["name"]))
+        self.assertGreaterEqual(seen.count(late["name"]), 1)
 
     def test_alt_account_is_used_sparingly(self):
         """锁着的主页，一次运行里小号最多看 2 个，要推送的城市看得更勤，其余走搜索；被拦了就歇着，只读关注流。"""

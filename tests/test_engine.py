@@ -260,7 +260,7 @@ class Pipeline(unittest.TestCase):
             self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 2, []))
             with mock.patch("radar.engine.now", return_value=now() + dt.timedelta(hours=4)):
                 self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 2))
-        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou", "某团_Official", "某团mou 行程", "某团_Official", "某团mou 时间表"])  # 每回再换一个说法
+        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团mou 行程", "某团mou 特典", "某团_Official", "某团mou 出席成员"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_a_long_post_that_comes_back_cut_is_fetched_again(self):

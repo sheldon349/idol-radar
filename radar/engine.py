@@ -1276,7 +1276,7 @@ class Engine:
         mark(hours=2)
         name = [*self.cast.soon.get(u, {}).get("names", ()), *sorted((k for k, v in self.homes.known.items() if v == u), key=len, reverse=True)][0]
         tried, best = set(), []
-        for word in (self.store.meta(f"word:{u}"), name, None, f"{name} 出席成员", f"{name} 偶像"):
+        for word in (f"{name} 特典", self.store.meta(f"word:{u}") or name, name, None, f"{name} 出席成员", f"{name} 偶像"):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半
             if word is None and tried:  # 名单里的简称搜不到，用账号的全名
                 self._rest(0.4, 1)
                 word = wb.profile(u)["name"]
@@ -1291,17 +1291,17 @@ class Engine:
                     break
                 best = best or posts
         self._rest(0.4, 1)
-        return self._other_words(best, u, name, lambda w: own(wb.search(w)))
+        return self._other_words(best, u, name, tried, lambda w: own(wb.search(w)))
 
-    def _other_words(self, posts: list[dict], u: str, name: str, find) -> list[dict]:
+    def _other_words(self, posts: list[dict], u: str, name: str, tried: set[str], find) -> list[dict]:
         """同一个搜法每回搜到的都是那几条：每回再换一个说法。先找说过日子、正式公告还没见到的那一场。"""
         t = now().date()
         due = [f"{name} {int(e['date'][:4])}.{int(e['date'][5:7])}.{int(e['date'][8:])}" for e in self.store.events() if e.get("plan") and e["date"] <= (t + dt.timedelta(days=60)).isoformat()
                and any(f"/{u}/" in (s["url"] or "") for s in e["sources"])]
-        words = [*dict.fromkeys(due), *(f"{name} {w}" for w in ("行程", "时间表", "无料", "Live行程"))]
+        words = [*dict.fromkeys(due), *(f"{name} {w}" for w in ("行程", "出席成员", "电切", "时间表", "无料", "Live行程")), name]
         turn = int(self.store.meta(f"words:{u}") or 0)
         self.store.meta(f"words:{u}", str(turn + 1))
-        more = find(words[turn % len(words)])
+        more = find(next((w for i in range(len(words)) if (w := words[(turn + i) % len(words)]) not in tried), name))
         return sorted({p["id"]: p for p in [*more, *posts]}.values(), key=lambda p: p["at"], reverse=True)
 
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
@@ -1476,7 +1476,7 @@ class Engine:
             return at
         seen = Counter(e["city"] for e in self.store.events("") if e.get("city") and any(norm_name(clean_group(n)) in mine for n in [*e["lineup"], *(s["author"] for s in e["sources"] if s["kind"] == "团体")]))
         often = [c for c, n in seen.most_common(1) if n >= 4 and n >= 0.8 * sum(seen.values())]
-        base = [c for c in dict.fromkeys(self.store.meta(f"base:{u}") for u in self._selves(ev)) if c and c != "-"][:1]
+        base = [c for c in dict.fromkeys(self.store.meta(f"base:{u}") for u in self._selves(ev)) if c and c[0] != "-"][:1]
         return often or [c for c in base if seen[c] >= 0.8 * sum(seen.values())]  # 到处跑的团，简介里的城市说明不了什么
 
     def _selves(self, ev: dict) -> list[str]:
@@ -1484,9 +1484,9 @@ class Engine:
         return list(dict.fromkeys(m[1] for s in ev["sources"] if s["kind"] == "团体" and (m := re.match(r"https://weibo\.com/(\d+)/", s["url"] or ""))))
 
     def baseless(self) -> list[str]:
-        """自己发的场次没写城市、平时在哪演也看不出来的团：看一次官号的简介。"""
+        """自己发的场次没写城市、平时在哪演也看不出来的团：看一次官号的简介，简介没写的看自我介绍的帖子。"""
         day = now().date().isoformat()
-        return list(dict.fromkeys(u for e in self.store.events() if e["date"] >= day and not e.get("city") and len(e["lineup"]) < 3 and not self.towns(e) for u in self._selves(e) if not self.store.meta(f"base:{u}")))
+        return list(dict.fromkeys(u for e in self.store.events() if e["date"] >= day and not e.get("city") and len(e["lineup"]) < 3 and not self.towns(e) for u in self._selves(e) if (self.store.meta(f"base:{u}") or "-") == "-"))
 
     def find_base(self, wb: sources.Weibo, u: str) -> int:
         if (self.store.meta("home_rest") or "") > now().isoformat():
@@ -1495,7 +1495,16 @@ class Engine:
         try:
             who = wb.profile(u)
             if who.get("name") or not self.store.spare(f"base:{u}:x", 4):  # 什么都没给的，过后再问几次
-                self.store.meta(f"base:{u}", based(who.get("bio")) or "-")
+                here = based(who.get("bio"))
+                if not here and who.get("name"):
+                    self._rest(0.4, 1)
+                    try:
+                        posts = wb.timeline(u)
+                    except sources.Locked:
+                        posts = wb.search(who["name"])
+                    said = {based(l) for p in posts if p["uid"] == u and not p.get("said") for l in p["text"].splitlines() if re.search("我们是|这里是|常驻|坐标|根据地", l)} - {None}  # 「我们是广州新派偶像『某某』」
+                    here = said.pop() if len(said) == 1 else None
+                self.store.meta(f"base:{u}", here or "--")
         except Exception as ex:
             log.info("简介下次再看：%s %s", u, repr(ex))
             if not isinstance(ex, (LookupError, TypeError, AttributeError)):
@@ -1774,8 +1783,10 @@ class Engine:
             # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
             fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
             lost = {u for _, s in self.no_pics() if (u := s["url"].split("weibo.com/")[1].split("/")[0]) and not self.store.meta(f"album:{u}")}  # 缺海报的先看一次主页
+            edge = (now() + dt.timedelta(days=2)).date().isoformat()
+            near = {u for u, x in self.cast.soon.items() if any(d <= edge for d in x.get("days", ()))}  # 这两天就要演的：禁摄规则、临时改动都在这时候说
             accounts = [a for a in c["accounts"] if a["role"] == "揭示板" and not a.get("auto") or a.get("uid") not in fed or a.get("uid") in lost
-                        or round_no - checked.get(a["name"], -99) >= (12 if a.get("uid") in self.prefer else 36)]
+                        or round_no - checked.get(a["name"], -99) >= (12 if a.get("uid") in self.prefer | near else 36)]
             pinned = [a for a in accounts if not a.get("auto") and (a["role"] == "揭示板" or not wb.logged_in)]
             rest = sorted((a for a in accounts if a not in pinned),
                           key=lambda a: -999 * (a.get("uid") in lost) + checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
@@ -1783,7 +1794,7 @@ class Engine:
             busy = {s["author"] for e in self.store.events() for s in e["sources"]}
             first_of = self.prefer | self.awaited()
             mine, others = [a for a in rest if a.get("uid") in first_of], [a for a in rest if a.get("uid") not in first_of]
-            others.sort(key=lambda a: -(round_no - checked.get(a["name"], -99)) * (2 if a["name"] in busy else 1) - 999 * (a.get("uid") in lost))
+            others.sort(key=lambda a: -(round_no - checked.get(a["name"], -99)) * (4 if a.get("uid") in near else 2 if a["name"] in busy else 1) - 999 * (a.get("uid") in lost))
             batch = (mine + others)[:2 if wb.logged_in else self.batch]
             # 小号看多了会被拦一个小时，所以每轮只看几个：越久没用小号看过的越先，mine 的多看几次。轮不到的走搜索
             wait = lambda a: (time.time() - self.peeked.get(a["uid"], 0)) * (6 if a["uid"] in first_of else 1)

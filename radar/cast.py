@@ -2321,9 +2321,18 @@ class Cast:
                     m["c"] = m["c"] or c
                     us.append(m["u"])
                 continue
-            if not m and len(us) < 20:
+            if m and len(us) < 20 and norm_name(m["a"]) != norm_name(a) and m["a"] not in met:  # 早先按「团名 菜菜」搜来的，可能是个陌生人：表上 @ 的那个账号真有，就换成她
                 rest()
-                u = next(iter(self._look(wb, a, rest)), None)
+                if (u := next(iter(self._look(wb, a, rest)), None)) and u["uid"] != m["u"] and norm_name(u["name"]) == norm_name(a):
+                    crew.remove(m)
+                    self.store.meta(f"odd:{home}", json.dumps(sorted({*json.loads(self.store.meta(f"odd:{home}") or "[]"), m["u"]})))
+                    m = None
+            else:
+                u = None
+            if not m and len(us) < 20:
+                if not u:
+                    rest()
+                    u = next(iter(self._look(wb, a, rest)), None)
                 if not u:
                     lost.append(c)  # 表上的账号搜不到：多半是改了名字
                 if not u or _away(u) or self.left(home, u["uid"]) and not self._back(home, u["uid"], p["at"]):

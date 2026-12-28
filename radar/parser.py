@@ -812,11 +812,13 @@ def find_city(*parts: str | None) -> str | None:
     for i, p in enumerate(parts):
         if not p:
             continue
-        hit = min(((m.start(), c) for c in CITIES if c in p for m in re.finditer(c + _NOT_ROAD, p)), default=None)
+        hit = min(((m.start(), c) for c in CITIES if c in p for m in re.finditer(("(?<!大)" if c == "上海" else "") + c + _NOT_ROAD, p)), default=None)
         if hit:
             return hit[1]
         if hit := venue_city(p):
             return hit
+        if "大上海" in p:  # 郑州的大上海城
+            return "郑州"
         if m := _TOWN.search(p):
             return m[1]
         if m := _COUNTY_AT.search(p):

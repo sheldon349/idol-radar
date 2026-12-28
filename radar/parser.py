@@ -1291,6 +1291,23 @@ def split_halls(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def _year_slip(text: str, ref: dt.date) -> str | None:
+    """年底把「2027年1月2日」顺手写成了「2026年1月2日」：整条只有这几个日期，都在一年前，换成明年就在眼前；写了星期几的，要对得上明年。"""
+    hits = [(m, d) for m in _DATE.finditer(text) if m.group("y") and (d := _mk_date(m, ref)) and (ref - d).days > 250]
+    if not hits or len({d for _, d in hits}) > 3 or re.search(r"去年|往期|回顾|返图|\brepo\b|年前|那年|当年|当时|总结|记录", text, re.I):
+        return None
+    for m, d in reversed(hits):
+        try:
+            then = d.replace(year=d.year + 1)
+        except ValueError:
+            return None
+        week = re.match(r"\s*[(\[|·,]?\s*(?:周|星期)([一二三四五六日天])", text[m.end():])
+        if not 0 <= (then - ref).days <= 100 or week and "一二三四五六日".index(week[1].replace("天", "日")) != then.weekday():
+            return None
+        text = text[:m.start("y")] + str(int(m["y"]) + 1) + text[m.end("y"):]
+    return text
+
+
 def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, links: list[str] | None = None,
                keep_schedule: bool = False, own: bool = False) -> list[dict]:
     """一条帖子 → 0..n 个场次。宁可漏报闲聊，也不把返图、招募当成场次。
@@ -1300,7 +1317,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     ref = posted_at.date()
     dates = [(p, d) for p, d in find_event_dates(text, ref) if d >= ref - dt.timedelta(days=1)]
     if not dates:
-        return []
+        return parse_post(meant, posted_at, city_hint, links, keep_schedule, own) if own and (meant := _year_slip(text, ref)) else []
     distinct = sorted({d for _, d in dates})
     if len(distinct) == 1 and len({m[1] for m in _SESSION.finditer(text)}) < 2 and (halls := split_halls(text)):
         return [{**e, "day": n} for n, t in halls for e in parse_post(t, posted_at, city_hint, links, keep_schedule, own)]

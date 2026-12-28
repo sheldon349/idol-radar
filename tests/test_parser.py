@@ -911,6 +911,16 @@ class Details(unittest.TestCase):
                 self.assertEqual((e["end"], e.get("perk")), want)
 
 
+class YearSlip(unittest.TestCase):
+    def test_last_years_number_in_december(self):
+        at = dt.datetime(2026, 12, 28, 14, 22)
+        text = "「某某 LAND」\n📅 {}\n⏰ OPEN 10:40 START 11:00\n🚏某某LiveHouse\n🎫门票:\n普通票 88元\n甲团/乙团/丙团\n票务:秀动"
+        read = lambda day, own=True, more="": [e["date"] for e in parse_post(text.format(day) + more, at, own=own)]
+        self.assertEqual([read(d) for d in ("2026年1月2日 星期六", "2026.1.2", "26.1.2(周六)")], [["2027-01-02"]] * 3)
+        self.assertEqual(read("2026年1月2日 星期五"), [])  # 星期对得上去年：真是去年的
+        self.assertEqual(read("2026.6.2") + read("2026.1.2", more="\n往期活动回顾") + read("2026.1.2", own=False), [])
+
+
 class Feasts(unittest.TestCase):
     """团体行程里写明了是什么场的那几行。"""
     AT = dt.date(2026, 12, 28)

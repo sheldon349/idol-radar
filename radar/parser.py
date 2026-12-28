@@ -1264,9 +1264,12 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("MAO Livehouse", None, "(?:^|[^a-z])mao(?![a-z])"))]  # 地偶常去的场地，各家的写法
 
 
+def stages(text: str | None) -> dict[str, str | None]:
+    return {n: c for n, c, r in _STAGES if r.search(text or "")}
+
+
 def stage_at(text: str | None) -> tuple[str, str | None] | None:
-    hit = [(n, c) for n, c, r in _STAGES if r.search(text or "")]
-    return hit[0] if len(hit) == 1 else None
+    return next(iter(hit.items())) if len(hit := stages(text)) == 1 else None
 
 
 def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:

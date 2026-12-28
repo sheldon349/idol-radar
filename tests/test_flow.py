@@ -558,6 +558,18 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_that_place_already_has_a_show(self):
+        """两个馆一起办的、阵容只在时间表图上的场次：写着去那里的团说的就是它，不另外占位。"""
+        for venue, rows in (("新世界树剧场 & 聚一场8号馆(南京西路2-68号)", []), ("某某剧场", ["甲团Alpha", "乙团Beta", "丙团Gamma"])):
+            e = eng(); d = D(9)
+            ev = e.store.upsert({**BLANK, "title": "某某 POP Vol.11", "date": d.isoformat(), "city": "上海", "venue": venue, "start": "11:40"}, src("主催"))[2]
+            e.store.meta(f"tt:{ev['id']}", json.dumps({"rows": [[n, 700, 720] for n in rows]}))
+            for i, n in enumerate(("甲团Alpha", "乙团Beta", "丙团Gamma")):
+                e.homes.known[n.lower()] = f"90000000{i}"
+                e.cast.route(post(text=f"行程\n{d.month}.{d.day} 上海 {'' if rows else '世界树'}", author=n, uid=f"90000000{i}", id=f"wb:8{i}:0", url=f"https://weibo.com/90000000{i}/Q{i}"))
+            e.settle_plans()
+            self.assertEqual([x["title"] for x in e.store.events()], ["某某 POP Vol.11"], venue)
+
     def test_a_group_joins_the_show_at_that_hall(self):
         """那天那个场地只有一场、阵容还没公布：行程里写了要去那里的团补进去。阵容已经公布的不动。"""
         for extra, want in (("", ["甲团Alpha", "丁团Delta"]), ("OPEN 12:30 START 13:00", ["甲团Alpha"])):

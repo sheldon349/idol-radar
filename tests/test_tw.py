@@ -108,6 +108,12 @@ class Taiwan(unittest.TestCase):
         self.assertEqual((e["big"], (self.hub.dir / f"{e['pic']}.webp").exists(), (self.hub.dir / "t_old.jpg").exists()), (1, True, False))
         self.assertTrue(self.hub.cast([e])["https://www.instagram.com/kf/"]["m"][0][4].startswith("tw"))
 
+    def test_one_place(self):
+        """台湾各地合成一处，原来的城市写在场地前面。"""
+        self.assertEqual([tw.gather(e) for e in ({"city": "新北", "venue": "某劇場"}, {"city": "台北", "venue": "台北某館"}, {"city": "高雄", "venue": None}, {"city": "广州", "venue": "某处"}, {"city": None, "home": "台北"})],
+                         [{"city": "台湾", "venue": "新北 某劇場"}, {"city": "台湾", "venue": "台北某館"}, {"city": "台湾", "venue": "高雄"}, {"city": "广州", "venue": "某处"}, {"city": None, "home": "台湾"}])
+        self.assertEqual([tw.region(c) for c in ("台南", "香港", None)], ["台湾", "香港", None])
+
 
 if __name__ == "__main__":
     unittest.main()

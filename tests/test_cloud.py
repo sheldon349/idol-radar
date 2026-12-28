@@ -345,6 +345,8 @@ class Cloud(unittest.TestCase):
         more = [*far, {**far[0], "id": 800001, "title": "香港的演出", "city": "香港"}]
         self.assertTrue(e.bells(more))
         self.assertEqual([(r["id"], r["c"]) for r in e.rung], [(800001, ["香港"])])
+        self.assertTrue(e.bells([*more, {**far[0], "id": 850001, "title": "高雄的演出", "city": "高雄"}]))
+        self.assertEqual(e.rung.pop()["c"], ["台湾", "高雄"])
         self.assertTrue(e.rung[0]["t"].endswith("香港 香港的演出"))
         e.bells(more)
         self.assertEqual(len(e.rung), 1)
@@ -691,10 +693,12 @@ class Cloud(unittest.TestCase):
         self.assertEqual(self.pushed, [])
         site = json.loads((self.dir / "site/state.json").read_text("utf-8"))
         e = next(e for e in site["events"] if e["id"] >= 900000)
-        self.assertEqual((e["title"], e["city"], e["start"], e["who"]), ("公演 Vol.1", "台北", "18:00", {"木苺FRUCTOSE": "https://www.instagram.com/kf/"}))
+        self.assertEqual((e["title"], e["city"], e["venue"], e["start"], e["who"]), ("公演 Vol.1", "台湾", "台北 某音樂", "18:00", {"木苺FRUCTOSE": "https://www.instagram.com/kf/"}))
         self.assertNotIn("木苺FRUCTOSE", site["homes"])
         self.assertEqual(json.loads((self.dir / "site/cast.json").read_text("utf-8"))["https://www.instagram.com/kf/"]["m"][0][1], "甲子")
         self.assertIn("公演 Vol.1", (self.dir / "site/city.ics").read_text("utf-8"))
+        self.assertIn("公演 Vol.1", (self.dir / "site/c/台湾.ics").read_text("utf-8"))
+        self.assertEqual([c for c in site["towns"] if c[0] == "台"], ["台湾"])
 
     def test_hong_kong_shows_go_on_the_page_quietly(self):
         (self.dir / "cities.txt").write_text("香港")

@@ -31,6 +31,7 @@ FIRST = 900000  # 编号从这里开始，和别处来的场次错开
 CUR = {"NTD": "NT$", "TWD": "NT$", "HKD": "HK$", "MOP": "MOP$", "JPY": "JP¥"}
 SHOPS = {"kktix.cc": "KKTIX", "kktix.com": "KKTIX", "tickets.funone.io": "FunOne", "tiget.net": "TIGET", "accupass.com": "ACCUPASS",
          "indievox.com": "iNDIEVOX", "go.fansi.me": "Fansi GO", "ticketplus.com.tw": "遠大售票", "tixcraft.com": "拓元售票", "ticket.com.tw": "年代售票", "ibon.com.tw": "ibon"}
+_TOWNS = frozenset("台北 臺北 新北 基隆 桃园 桃園 新竹 苗栗 台中 臺中 彰化 南投 云林 雲林 嘉义 嘉義 台南 臺南 高雄 屏东 屏東 宜兰 宜蘭 花莲 花蓮 台东 臺東 澎湖 金门 金門".split())
 _CITY = (("新北", "新北"), ("臺北|台北", "台北"), ("臺中|台中", "台中"), ("臺南|台南", "台南"), ("高雄", "高雄"), ("桃園|桃园", "桃园"), ("新竹", "新竹"), ("香港|九龍|九龙|新界", "香港"), ("澳門|澳门", "澳门"))
 
 
@@ -68,6 +69,21 @@ def spot(v: dict) -> list | None:
 
 _SMALL = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ")  # 花体小号大写，写成平常的字母
 _SMALL |= dict.fromkeys(map(ord, "ʚɞ"), None)
+
+
+def region(city: str | None) -> str | None:
+    """台湾各地的场次归到「台湾」一处。"""
+    return "台湾" if city in _TOWNS else city
+
+
+def gather(e: dict) -> dict:
+    """合到「台湾」以后，原来是哪个城市写在场地前面。"""
+    if (c := e.get("city") or e.get("home")) not in _TOWNS:
+        return e
+    if not e.get("city"):
+        return {**e, "home": "台湾"}
+    v = e.get("venue") or ""
+    return {**e, "city": "台湾", "venue": v if v.startswith(c) else f"{c} {v}".strip()}
 
 
 def capitals(s: str) -> str:

@@ -653,7 +653,7 @@ document.addEventListener('animationiteration',ev=>{const f=ev.target,k=/^d(\d)$
   f.style.setProperty('--w','0s');f.className='fc d'+n[Math.random()*n.length|0]});
 const put=(id,h)=>{const x=$(id);if(x.now!==h){x.innerHTML=x.now=h;if(id==='list'){stuck();stage3.disconnect();for(const b of x.querySelectorAll('.lit'))stage3.observe(b)}}};  // 没变就不动它
 // 第一排：全国、北上广、常用城市和 ＋。点开 ＋ 选一个城市就直接看它，换到别的城市后它自己收走，点它角上的 × 也行；要一直留在第一排，在「编辑常用」里加
-const BASE=['北京','上海','广州'],BIG='深圳 成都 重庆 杭州 南京 武汉 西安 天津 苏州 长沙 郑州 青岛 厦门 沈阳 昆明 合肥 宁波 香港 澳门 台北'.split(' ');
+const BASE=['北京','上海','广州'],BIG='深圳 成都 重庆 杭州 南京 武汉 西安 天津 苏州 长沙 郑州 青岛 厦门 沈阳 昆明 合肥 宁波 香港 澳门 台湾'.split(' ');
 let wide=false,edit=false;const kept=()=>mem('mine').filter(c=>c&&!BASE.includes(c)),mine=()=>[...new Set([...kept(),...edit?[]:[city]])].filter(c=>c&&!BASE.includes(c));
 function drawEvents(){
   const cn={};S.events.forEach(e=>townOf(e)&&(cn[townOf(e)]=(cn[townOf(e)]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
@@ -827,6 +827,7 @@ $('cookieSave').onclick=run(async()=>{if(!$('cookie').value.trim())return toast(
 $('cookieClear').onclick=run(()=>save({cookie:''},'已清除'));
 $('pGo').onclick=run(async()=>{const r=await api('/api/paste',{text:$('pText').value,city:$('pCity').value});if(!r.ok)return toast('未识别到场次，正文需包含日期，以及时间、票价或阵容');$('pText').value='';await load();stage='all';city='';go('events');toast(`已添加 ${r.events.length} 场`)});
 if(typeof mem('city')==='string')city=mem('city');  // 记住上次选的城市，和上次看的是列表还是日历
+{const tw=c=>/^(台[北中南]|新北|高雄|桃园)$/.test(c)?'台湾':c;if(tw(city)!==city)mem('city',city=tw(city));const m=mem('mine');if(m.some(c=>tw(c)!==c))mem('mine',[...new Set(m.map(tw))]);const b=mem('bell');if(b.c?.some(c=>tw(c)!==c))mem('bell',{...b,c:[...new Set(b.c.map(tw))]})}  // 以前选过台北的，换成台湾
 if(mem('view')==='week')view='week';
 // 点推送进来的那一次先看刚推的；之后再打开，还是自己上次看的城市
 const pushed=/^#new/.test(location.hash)&&!back.view&&(!navigator.standalone||/&n$/.test(location.hash));if(pushed){stage='fresh';view='events'}

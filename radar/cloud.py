@@ -31,7 +31,7 @@ from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 from .hk import Desk
 from .stall import Stall
-from .tw import Hub
+from .tw import Hub, gather, region
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
 log = logging.getLogger("radar")
@@ -227,6 +227,7 @@ class CloudEngine(Engine):
             if not (at := [e["city"]] if e.get("city") else self.towns(e)):
                 wait += [q] if t - q["at"] < 86400 else []
                 continue
+            at = list(dict.fromkeys([*map(region, at), *at]))  # 选「台湾」的，各地的都收得到
             if q["state"] == "new" and t - q["at"] > 3600 and self._stale(e):  # 等到知道城市，已经不新了
                 continue
             q["changes"] = [c for c in q["changes"] if c != "秀动上架" or e.get("rang") != sources.showstart_id(e)]
@@ -756,6 +757,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
     events = [e if e.get("pic") else {**e, **hub.flyer(e)} for e in events]
     events += [e for e in more if e["date"] >= at[:10] or running(e, now())]
+    events, cities = [gather(e) for e in events], list(dict.fromkeys(map(region, cities)))
     events.sort(key=lambda e: e["date"])
     lengths(engine.store, events)
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
@@ -790,7 +792,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
                 shutil.copy(shelf.face(m[4]), out / "p")
     who = json.dumps(cast, ensure_ascii=False, separators=(",", ":"))
     # 办过场次的城市都算，暂时没有场次的也能先订阅
-    towns = sorted(c for c in {e.get("city") or e.get("home") for e in [*engine.store.events(""), *events]} | set(cities) if c and re.fullmatch(r"\w+", c))
+    towns = sorted(c for c in {region(e.get("city") or e.get("home")) for e in [*engine.store.events(""), *events]} | set(cities) if c and re.fullmatch(r"\w+", c))
     (out / "cast.json").write_text(who, "utf-8")
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "homes": homes, "cast": hashlib.sha256(who.encode()).hexdigest()[:10], "health": health, "delay": engine.median_delay(),

@@ -370,6 +370,9 @@ class Shelf(unittest.TestCase):
         self.assertEqual([pics.cover(show(title=t), self.store) for t in ("Aoyi 生诞祭", "冬日公演")], [self.a, None])
         self.says(self.b, "某某拼盘 Vol.3", "2027.01.10", "OPEN 13:00", "Aoyi生诞祭")
         self.assertEqual(pics.cover(show({"kind": "主催", "author": "乙社", "url": "u2", "pics": [self.b]}), self.store), self.b)
+        self.assertEqual(pics.cover(show(title="冬日公演", pic=self.c), self.store), self.c)
+        self.says(self.b, "冬日公演", "2027.01.10")
+        self.assertEqual(pics.cover(show({"kind": "主催", "author": "乙社", "url": "u2", "pics": [self.b]}, title="冬日公演", pic=self.c), self.store), self.b)  # 团体的公式照先顶着，海报出来照样换
         self.says(self.a, "生日宿题", *(f"{n} 80元" for n in range(20)))
         self.assertIsNone(pics.cover(show(), self.store))
         self.says(self.a, "Happy Birthday")  # 图上没写是谁的：这条帖子只说了这一场才算

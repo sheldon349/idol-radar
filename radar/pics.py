@@ -42,7 +42,7 @@ PID = re.compile(r"[0-9A-Za-z]{20,40}")
 def of(ev: dict) -> list[str]:
     """这一场各条原帖里的图，主催发的在前。"""
     own = sorted((s for s in ev["sources"] if s.get("pics") or s.get("more")), key=lambda s: RANK.get(s["kind"], 4))
-    return list(dict.fromkeys(p for s in own for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])] if PID.fullmatch(p)))
+    return list(dict.fromkeys(p for p in [*(p for s in own for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]), ev.get("pic") or ""] if PID.fullmatch(p)))
 
 
 def posted(ev: dict) -> dict[str, str]:
@@ -319,7 +319,7 @@ def closes(ev: dict, store) -> tuple[str | None, str | None]:
 def cover(ev: dict, store) -> str | None:
     """封面用哪张：图上写着这一场的才用，时间表和横着的排后面，其余按发的顺序。"""
     _, m, d = map(int, ev["date"].split("-"))
-    if ev.get("pic") in of(ev):  # 更正表里指定了
+    if ev.get("pic") in of({**ev, "pic": None}):  # 更正表里指定了
         return ev["pic"]
     seen = [(p, n) for p in of(ev) if (n := notes(store, p))]
     film = {p for s in ev["sources"] if s.get("still") for p in s.get("pics") or ()}
@@ -329,7 +329,7 @@ def cover(ev: dict, store) -> str | None:
     if good:
         return min(good)[-1]
     old = [(any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], i, p) for i, (p, n) in enumerate(seen) if words(n) is None and [m, d] in n["dates"]]
-    return min(old)[3] if old else art(ev, store) or frame(ev, store) or cake(ev, store)  # 字还没留下来的，先看日子对不对
+    return min(old)[3] if old else art(ev, store) or frame(ev, store) or cake(ev, store) or next(iter(of({"sources": [], "pic": ev.get("pic")})), None)  # 字还没留下来的，先看日子对不对。更正表里给的不是这几条帖子的图：海报没出以前先用它
 
 
 def art(ev: dict, store) -> str | None:

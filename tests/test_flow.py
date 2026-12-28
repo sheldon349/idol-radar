@@ -610,6 +610,20 @@ class Flow(unittest.TestCase):
         x, = e.store.events()
         self.assertEqual((sorted(x["lineup"]), sorted(x["met"])), (["双面团Both", "甲团Alpha"],) * 2)
 
+    def test_a_members_own_page_is_not_a_group(self):
+        """成员自己的主页也写着行程：她的团自己会写，不把她当成另一个团；官号没了、由她代发的团照旧。"""
+        e, day = eng(), D(9)
+        e.homes.known |= {"甲团alpha": "900000001", "小红red": "900000005", "乙团beta": "900000006"}
+        e.cast._save("crew:900000001", [{"u": "900000005", "a": "小红Red_甲团", "n": "小红", "r": "Red", "c": "红", "p": "", "no": 0}])
+        e.cast._save("crew:900000006", [{"u": "900000006", "a": "小蓝Blue_乙团", "n": "小蓝", "r": "Blue", "c": "蓝", "p": "", "no": 0}])
+        self.assertEqual([e.cast.one_of(f"90000000{i}") for i in (5, 6, 1)], ["900000001", None, None])
+        self.assertNotIn("900000005", e.rota())
+        for i, n in ((5, "小红Red_甲团"), (1, "甲团Alpha"), (6, "小蓝Blue_乙团")):
+            e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} 广州 喜邻里", author=n, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+        e.converge()
+        x, = e.store.events()
+        self.assertEqual((len(x["lineup"]), [n for n in x["lineup"] if "小红" in n]), (2, []))
+
     def test_the_agencys_groups_go_to_its_own_show(self):
         """事务所预告了自己办的一场、没写阵容；旗下的团行程里写着那天去那座城市：去的就是这一场。别家的团不算。"""
         e, day = eng(), D(9)

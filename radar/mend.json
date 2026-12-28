@@ -13,7 +13,7 @@
 "RvsUesPfz": {"2027-01-01": {"ticket_hint": "会员可入场"}},
 "RxHVE3MNb": {"2027-01-03": {"spots": {"虚像谬论": "A区", "时隙TIMESLOT": "B区", "YoumyYoumy": "C区", "绘梦青空": "D区", "Anthemusic": "E区", "天枢Polaris": "F区", "LuckySpell": "F区", "白夜预言": "C区", "ELEWINK": "A区", "心象Nagare": "B区", "跃动青空": "D区"}, "new": ["绯奏花铃"], "tags": ["生诞"]}},
 "RxT4lDbp5": {"2026-12-31": {"ticket_hint": "沙龙区限150人，扫码预约", "ends": {"PumpkinPuff": "1区 餐厅入场口外", "CupiLove": "1区 餐厅入场口外", "DOKISTAR": "1区 餐厅入场口外", "StarPumpkin": "1区 餐厅入场口外", "心率研究所": "2区 餐厅内通道", "终到站Terminus": "2区 餐厅内通道", "PULMETHUS": "2区 餐厅内通道", "Cherishffon": "3区 同层商场中庭", "PokaPokaTime": "3区 同层商场中庭", "狂言绮语": "3区 同层商场中庭", "四号拉芙": "3区 同层商场中庭", "梦镜人偶Maribel": "4区 中庭对面排练室1", "UNiVER:3E": "4区 中庭对面排练室1", "PA1N-T.oO": "4区 中庭对面排练室1", "当第一道裂缝出现时我所见到的": "5区 排练室2", "風時計Kazetoke": "5区 排练室2"}}},
-"Rxse7avsb": {"2026-12-31": {"ticket_hint": "私信参演团体官号报名领票"}},
+"Rxse7avsb": {"2026-12-31": {"ticket_hint": "私信参演团体官号报名领票", "fill": {"city": "上海"}}},
 "RwQ7Ag8ta": {"2027-01-02": {"title": "ULTIMATUM GAME & 小茜Akane BIRTHDAY SPECIAL ～亡灵之书的空白页～"}},
 "RxgH35YUA": {"2027-01-01": {"title": "電波裂變 SP01 Binary沈阳元旦Off会", "ticket_hint": "可预约 99 元套餐：小食拼盘、饮品、通用特典券×1"}},
 "Rxz2fy5YH": {"2027-01-16": {"end": "22:00"}},

@@ -1047,7 +1047,7 @@ class ShowsAudited(unittest.TestCase):
 
     def test_a_birthday_at_a_hall(self):
         """「2027.1.17 世界树 🫧🎂」：只写了场地，也知道是哪座城市。"""
-        self.assertEqual([(x["date"], x["city"], x["venue"], x["title"]) for x in feasts("近期活动预告\n2027.1.16 世界树\n2027.1.17 世界树 🫧🎂", dt.date(2026, 12, 28), "幻夢YUMEUTSUTSU")], [("2027-01-17", "上海", "世界树", "幻夢YUMEUTSUTSU 生诞")])
+        self.assertEqual([(x["date"], x["city"], x["venue"], x["title"]) for x in feasts("近期活动预告\n2027.1.16 世界树\n2027.1.17 世界树 🫧🎂", dt.date(2026, 12, 28), "幻夢YUMEUTSUTSU")], [("2027-01-17", "上海", "新世界树剧场", "幻夢YUMEUTSUTSU 生诞")])
 
     def test_filming_the_performance(self):
         self.assertEqual(find_cam("因不可抗力,部分禁止摄像(特调除外)另有官摄为小偶像们记录表演时刻,请大家开心享受派对"), [[0, "部分禁止摄像（特调除外）"]])
@@ -1187,7 +1187,7 @@ class Feasts(unittest.TestCase):
                   ("01-16", "杭州", "心電SiGNAL 柚木生日SP"), ("01-09", "武汉", "心電SiGNAL 小慎 生诞"), ("01-03", "上海", "心電SiGNAL 金沐妍一周年出道SP"), ("01-05", None, "心電SiGNAL 毕业限定OFF会"), me="心電SiGNAL_Official")
         self.says("1.23福州 Moka🥚\n01.09 晚(土)上海 彻夜部💙🌻🥚", ("01-23", "福州", "甲团Alpha Moka 生诞"))
         self.says("1.1 北京\n1.17天津\n💿@伊甸idya (1.17毕业)")  # 那天毕业，不一定有自己的专场
-        self.assertEqual([e["venue"] for e in feasts("1.16 【杭州】柚木生日SP 迷笛\n1.17 新世界树🎂", self.AT, "甲团")], ["迷笛", "新世界树"])
+        self.assertEqual([e["venue"] for e in feasts("1.16 【杭州】柚木生日SP 迷笛\n1.17 新世界树🎂", self.AT, "甲团")], ["迷笛", "新世界树剧场"])
 
     def test_words(self):
         self.says("*黑猫🐈⬛生日SP定档27.1.2,大家一起来吧", ("01-02", None, "甲团Alpha 黑猫生日SP"))

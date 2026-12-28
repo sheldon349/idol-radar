@@ -313,7 +313,7 @@ class Engine:
         teams = {*self.homes.known.values()}
         host = {a["uid"]: norm_name(clean_group(a["name"])) for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid") and a["uid"] not in teams and not self.cast.crew(a["uid"])}  # 只办演出、自己不上台的主催，行程里写的是它办的场，不是去演
         for k in self.store.meta_keys("trip:"):
-            if k[5:] in host or k[5:] in _SINGERS:
+            if k[5:] in host or k[5:] in _SINGERS or self.cast.one_of(k[5:]):  # 成员自己的主页，她的团自己会写
                 continue
             book = json.loads(self.store.meta(k) or "{}")
             book["name"] = self.cast.soon.get(k[5:], {}).get("names", [known.get(k[5:]) or book.get("name")])[0]  # 官号没了、由成员代发的，写团名
@@ -1150,7 +1150,7 @@ class Engine:
         """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""
         at = lambda u: self.store.meta(f"glance:{u}") or ""
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(hours=3)).isoformat()
-        return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
         """翻一个团的主页。锁着的过三天再来，很久没有动静的过一天再来。"""

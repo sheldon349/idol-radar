@@ -1348,7 +1348,7 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", "[胜勝]记冰室"),
     ("九序音乐中心", "深圳", "九序"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
-    ("MAO Livehouse", None, "(?:^|[^a-z])mao(?![a-z])"))]  # 地偶常去的场地，各家的写法
+    ("MAO Livehouse", None, "(?:^|[^a-z])mao(?=live|(?![a-z]))"))]  # 地偶常去的场地，各家的写法
 
 
 def stages(text: str | None) -> dict[str, str | None]:
@@ -1474,7 +1474,7 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
         if not re.search(r"\w", name):
             who = "、".join(hers[h] for h in re.findall(f"[{_HEARTS}]", rest) if h in hers)
             name = f"{who} {'毕业公演' if icon and icon[0] == '🎓' else '生诞'}".strip()
-        put(m, name, city, rest, spot)
+        put(m, name, city, rest, h[0] if spot and (h := stage_at(spot)) and spot in h[0] else spot)  # 「世界树」：写全名
     for m in _FIXED.finditer("\n".join(l for l in lines if not re.search(r"特典券|截止|贩售|拍立得", l))):
         who = re.sub(r"^.*(?:祝贺?|恭喜|庆祝)|[^\w]+|的$", "", re.sub(r"[^\w]+$", "", m["who"]))
         who = re.sub(r"的$", "", who)

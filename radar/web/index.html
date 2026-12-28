@@ -108,7 +108,7 @@ section h2.h{font:400 26px/1.2 var(--cute);margin:28px 0 4px}
 .row{display:flex;gap:8px;align-items:center;background:var(--card);border-radius:18px;padding:10px 12px 10px 16px;margin-bottom:8px}
 .row>div{flex:1}.row small{display:block;color:var(--soft);font-size:13px}.row button{flex:none}
 .list{background:var(--card);border-radius:22px;padding:2px 16px;margin-bottom:12px}.list .row{position:relative;background:none;border-radius:0;margin:0;padding:12px 0;min-height:50px}.list .row+.row{border-top:1px solid var(--line)}.list .row>div{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}.list .row b{flex:1 1 60%;font-weight:600}.list .row a{display:inline;margin:0;padding:0;color:inherit;text-decoration:none}.list .row a::before{content:"";position:absolute;inset:0 -16px}.list .row a:active::before{background:rgb(255 92 152/.14)}.list .row:has(a)::after{content:"";flex:none;width:6px;height:6px;margin:0 3px;border:solid var(--soft);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
-.set .row{min-height:58px;padding:9px 0}.set .row b{flex:none}.set .row small{font-size:14px;margin-left:auto;text-align:right;overflow-wrap:anywhere}.set #rang small+small{flex:100%;text-align:left}
+.set .row{min-height:58px;padding:9px 0}.one1{max-width:480px;margin-bottom:20px}label.row{font-weight:400;cursor:pointer}label.row>div{flex:1}[role=switch]{flex:none;appearance:none;-webkit-appearance:none;width:54px;height:32px;min-height:0;margin:0;padding:3px;border:0;border-radius:16px;background:var(--calm);cursor:pointer;transition:background .25s}[role=switch]::before{content:"";display:block;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgb(84 40 76/.25);transition:transform .35s cubic-bezier(.32,.72,0,1)}[role=switch]:checked{background:var(--pink)}[role=switch]:checked::before{transform:translateX(22px)}.set .row b{flex:none}.set .row small{font-size:14px;margin-left:auto;text-align:right;overflow-wrap:anywhere}.set #rang small+small{flex:100%;text-align:left}
 label{display:block;font-weight:700;margin:16px 0 5px}
 input,textarea,select{width:100%;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:10px 14px;min-height:46px}
 ::placeholder{color:var(--soft);opacity:1}
@@ -127,6 +127,7 @@ nav [aria-current=page]{color:var(--pinkt);font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:24px;max-width:90vw;z-index:9}
 .empty{padding:34px 0;text-align:center}.empty h2{font:400 26px/1.2 var(--cute);margin:0 0 6px}
 @media(min-width:700px){.hero{grid-template-columns:1fr 160px}.cat{width:160px}.cities{grid-template-columns:repeat(8,1fr)}#cityChips,#cityChips.few{grid-template-columns:repeat(8,1fr);gap:8px}h1{font-size:54px}.say{font-size:16px}}
+@media(max-width:374px){.chips{margin-left:-5px}.chips button{padding:0 5px}}
 @media(max-width:699px){.small .say .one{display:block;margin:-9px 0;white-space:nowrap}}
 @media(min-width:900px){.wrap{max-width:972px}.g{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;align-items:start}.g .fin{grid-column:1/-1}
 @supports(grid-template-rows:subgrid){.g{align-items:stretch}.g .duo,.g .duo:has(.lit){display:grid;grid-template-rows:subgrid;grid-row:span 2}}}
@@ -176,6 +177,8 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <div id="bell" hidden><h2 class="h">推送</h2><p class="hint lead">购票上架、新场次、开票提醒，以及时间、阵容和状态的变更。</p>
     <p class="hint" id="bellHow" hidden></p><p class="cal2"><select id="bellFor" aria-label="推送城市"></select><button class="go" id="bellGo">开启</button></p></div>
     <div id="toHome" hidden><h2 class="h">添加到主屏幕</h2><p class="hint"></p><p><button class="go" id="addHome">添加</button></p></div>
+    <h2 class="h">场次显示</h2><p class="hint">开启后，时间待公布的场次仅在「待公布」和「收藏」中显示。</p>
+    <div class="list set one1"><label class="row" for="tuck"><div><b>隐藏待公布场次</b></div><input type="checkbox" role="switch" id="tuck"></label></div>
     <h2 class="h">系统日历</h2><p class="hint">订阅后，场次会自动显示在 iPhone 日历中。</p>
     <p class="cal2"><select id="icsFor" aria-label="订阅的城市"></select><a class="home go" id="ics">订阅</a></p><p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
     <h2 class="lo h">手机推送</h2>
@@ -213,7 +216,7 @@ const CLOUD=document.documentElement.dataset.cloud||'',OWN='own' in document.doc
 if(OWN&&location.protocol==='http:'&&!/^(localhost|127\.)/.test(location.hostname))location.replace('https'+location.href.slice(4));  // 推送和添加到主屏幕都要安全连接
 let S=null,view='events',stage='all',city='',skew=0;
 let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
-const STAGES=[['all','全部'],['fresh','新增'],['early','批文公示'],['sale','待开票'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
+const STAGES=[['all','全部'],['fresh','新增'],['early','批文公示'],['sale','待开票'],['tba','待公布'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
 const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
 const ago=ms=>{const s=Math.max(0,ms/1000);return s<90?`${Math.round(s)} 秒`:s<5400?`${Math.round(s/60)} 分钟`:s<129600?`${Math.round(s/3600)} 小时`:`${Math.round(s/86400)} 天`};
 const left=ms=>{const m=Math.max(1,Math.ceil(ms/6e4)),h=m/60|0;return m<60?`${m} 分钟`:h<48?`${h} 小时${m%60?` ${m%60} 分钟`:''}`:`${h/24|0} 天${h%24?` ${h%24} 小时`:''}`};
@@ -223,7 +226,8 @@ const onSale=e=>e.sale_at?T(e.sale_at)<=nowMs():!!e.on_sale||T(e.date+'T00:00')<
 const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split(',').filter(Boolean).map(Number)),told=e=>asked.has(e.id)||(e.was||[]).some(k=>asked.has(parseInt(k)));
 // 第一轮扫描一口气收进来的，不算新发现
 const fresh1=e=>nowMs()-T(e.first_seen)<864e5&&T(e.first_seen)-S.born>36e5;
-const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||fresh1(e)))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
+const tba=e=>!at(e)&&e.status!=='cancelled';  // 时间还没公布的
+const inStage=(e,k)=>k==='tba'?tba(e):k==='star'?e.starred:!(tuck&&tba(e)&&!told(e))&&(k==='all'||(k==='fresh'&&(told(e)||fresh1(e)))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e)));
 // 编号比网页里最大的还大，才是还没发布的；小的是演完或撤掉了
 let wanted=+(/^#e=(\d+)/.exec(location.hash)||[])[1]||0;const hot={},heat=h=>{const m=/^#?e=(\d+)&t=(\d+)$/.exec(h);if(m)hot[m[1]]=m[2]};heat(location.hash);  // 推送说上架了、网页数据还没更新到的，先把购票页带上
 const listed=d=>{for(const e of d?.events||[])if(hot[e.id]&&!buyOf(e).sid){e.ticket_url='https://www.showstart.com/event/'+hot[e.id];e.on_sale=true}return d};
@@ -231,6 +235,7 @@ const seek=()=>{const e=wanted&&S.events.find(e=>e.id===wanted||(e.was||[]).some
 const due=()=>{if(wanted&&performance.now()<6e5)return true;const top=Math.max(0,...S.events.map(e=>e.id));return performance.now()<6e5&&[...asked].some(i=>i>top&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
+let tuck=mem('tuck')===1;  // 时间待公布的只收在「待公布」里；推送点进来的那几场照常显示
 const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!(e.city||e.home)||told(e));  // 刚发现、还不知道城市的，选了城市也看得到
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
@@ -659,12 +664,13 @@ const BASE=['北京','上海','广州'],BIG='深圳 成都 重庆 杭州 南京 
 // 北上广一开始就在，不想看的也能去掉，记在 less 里
 let wide=false;const base=()=>BASE.filter(c=>!mem('less').includes(c)),kept=()=>mem('mine').filter(c=>c&&!BASE.includes(c)),mine=()=>[...new Set([...kept(),city])].filter(c=>c&&!base().includes(c));
 function drawEvents(){
+  if(view==='week'&&stage==='tba')stage='all';
   const cn={};S.events.forEach(e=>townOf(e)&&(cn[townOf(e)]=(cn[townOf(e)]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
   const pool=view==='week'?S.events.filter(at):S.events;  // 日历里放排定了时间的
   // 有还没看过的新增场次，「新增」的数字就带圆标；点开看过后变回平常的样子
   const now1=pool.filter(e=>inStage(e,'fresh')&&inCity(e,'fresh')).map(e=>e.id);let read=mem('read');const hot=now1.some(i=>!read.includes(i));
   if(hot&&stage==='fresh'&&!document.hidden){read=[...new Set([...read.filter(i=>S.events.some(e=>e.id===i&&inStage(e,'fresh'))),...now1])];mem('read',read)}
-  put('stageChips',STAGES.map(([k,n])=>{const c=pool.filter(e=>inStage(e,k)&&inCity(e,k)).length;return `<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${k==='fresh'&&hot&&stage!==k?`<b>${c}</b>`:c}</button>`}).join(''));
+  put('stageChips',STAGES.filter(([k])=>view!=='week'||k!=='tba').map(([k,n])=>{const c=pool.filter(e=>inStage(e,k)&&inCity(e,k)).length;return `<button data-stage="${k}" aria-pressed="${stage===k}">${n} ${k==='fresh'&&hot&&stage!==k?`<b>${c}</b>`:c}</button>`}).join(''));
   const own=mine(),l=n=>n>2?` class="l${Math.min(n,4)}"`:'',chip=c=>`<button data-city="${esc(c)}"${l(c.length)} aria-pressed="${city===c}">${esc(c||'全国')}</button>`;
   $('cityChips').hidden=!cs.length;
   $('cityChips').classList.toggle('few',!own.length);
@@ -674,7 +680,7 @@ function drawEvents(){
   const by={},here=e=>inStage(e,stage)&&inCity(e,stage);pool.filter(here).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${day2(d)}</h2><div class="g">${by[d].map(card).join('')}</div></div>`}).join(''))
-   ||(stage==='fresh'&&due()?'<div class="empty"><h2>场次正在同步</h2><p class="hint">预计几分钟内显示。</p></div>':pool!==S.events&&S.events.some(here)?'<div class="empty"><h2>待公布</h2><p class="hint">场次详情请在「场次」中查看。</p></div>':stage==='star'&&!S.events.some(e=>e.starred)?'<div class="empty"><h2>收藏的场次会显示在这里</h2><p class="hint">点按场次右侧的爱心即可收藏。</p></div>':`<div class="empty"><h2>暂无场次</h2><p class="hint">${S.events.length?'请选择其他城市或阶段。':CLOUD?'首次扫描约需几分钟，请稍后查看。':'首次扫描约需几分钟，也可在「导入」中添加场次。'}</p></div>`))}
+   ||(stage==='fresh'&&due()?'<div class="empty"><h2>场次正在同步</h2><p class="hint">预计几分钟内显示。</p></div>':stage==='all'&&S.events.some(e=>tba(e)&&inCity(e))?`<div class="empty"><h2>待公布</h2><p class="hint">场次详情请在「${tuck?'待公布':'场次'}」中查看。</p></div>`:stage==='star'&&!S.events.some(e=>e.starred)?'<div class="empty"><h2>收藏的场次会显示在这里</h2><p class="hint">点按场次右侧的爱心即可收藏。</p></div>':`<div class="empty"><h2>暂无场次</h2><p class="hint">${S.events.length?'请选择其他城市或阶段。':CLOUD?'首次扫描约需几分钟，请稍后查看。':'首次扫描约需几分钟，也可在「导入」中添加场次。'}</p></div>`))}
 const lastOk=()=>Object.values(S.health).map(x=>x.last_ok).filter(Boolean).sort().pop();
 let got=back.view?Date.now():0;const slept=()=>{const t=lastOk();return t&&got-T(t)>72e5?`睡过头了，上次巡逻是 ${ago(nowMs()-T(t))}前`:''};
 function drawHead(){
@@ -718,6 +724,7 @@ const iosTo=()=>{const svg=d=>`<path d="${d}"/>`,send=svg('M12 15V3M8 6.500 12 2
   if(phone&&v>=26)return [['点按右下角的「···」','底部已有「共享」图标时可跳过',ring+'<path stroke-width="2.600" d="M7.500 12h.01M12 12h.01M16.500 12h.01"/>'],['选择「共享」','',send],['点按「查看更多」','在最下方一排的右侧',ring+svg('M8 10.500l4 4 4-4')],['选择「添加到主屏幕」','',home],end];
   return [[phone&&v?'点按底部的「共享」':'点按浏览器的「共享」','',send],['选择「添加到主屏幕」',v<26?'未显示时，向上滑动菜单':'未显示时，先点按「查看更多」',home],end]};
 const howTo=()=>/MicroMessenger|Weibo|\bQQ\/|DingTalk/i.test(UA)?[['点按右上角的「···」'],['选择「在浏览器中打开」'],['在新页面中再次点按同一按钮']]:phone&&!droid||pad?iosTo():droid?[['打开浏览器菜单'],['选择「添加到主屏幕」'],['点按「添加」']]:/Firefox/.test(UA)?[['缩小浏览器窗口，露出桌面'],['将地址栏左侧的图标拖到桌面']]:/Macintosh/.test(UA)&&!/Chrom|Edg/.test(UA)?[['打开屏幕顶部的「文件」菜单'],['选择「添加到程序坞」'],['点按「添加」']]:[['点按地址栏右侧的安装图标',`未显示时，打开右上角菜单，选择「${/Edg\//.test(UA)?'更多工具」中的「应用':'投放、保存和分享'}」`],['点按「安装」']];
+$('tuck').checked=tuck;$('tuck').onchange=()=>{tuck=$('tuck').checked;mem('tuck',+tuck);if(S)drawEvents()};
 $('addHome').onclick=run(async()=>{const o=offer;offer=null;if(o)return void await o.prompt();guide($('toHome').querySelector('h2').textContent,howTo())});
 const guide=(h,l,lead)=>{enter();aimAt({how:`<div class="quiz how"><h3 id="goAsk">${h}</h3>${lead?`<p>${lead}</p>`:''}<ol>${l.map(([t,s,i])=>`<li><span>${t}${s?`<small>${s}</small>`:''}</span>${i?`<svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>`:''}</li>`).join('')}</ol><div><button data-ungo>关闭</button></div></div>`})};
 // 网页自带的推送：点一下就开。苹果规定 iPhone 要先添加到主屏幕，所以在 Safari 里给出图示

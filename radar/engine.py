@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, stages, ticket_links, tt_talk, venue_city
+from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, stages, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -335,6 +335,8 @@ class Engine:
                             self.store.patch(x["id"], lineup=[*x["lineup"], *new], met=[*(x.get("met") or []), *new])
                             n += 1
                     elif len(us) > 1:
+                        if len(spots) == 1 and city not in ("上海", "北京") and not any(x["city"] == city for x in here):  # 那天全城没有别的演出：只写了城市的，去的多半也是这里
+                            us = [*us, *(u for u, w in free.items() if not w[1])]
                         want[day, city, spot] = [free[u] for u in us]
                     elif len(spots) == 1 and not any(x["city"] == city for x in here) and city not in ("上海", "北京", "广州") and (more := [u for u, w in free.items() if not w[1]]):  # 那天全城还没有别的演出，一个写了场地、一个只写了城市
                         want[day, city, spot] = [free[u] for u in (*us, *more)]
@@ -344,16 +346,20 @@ class Engine:
                     for u in us:
                         del free[u]
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] for x in here):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] for x in here if x["city"] or not bill[x["id"]] or any(on(u, x) for u in who)):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
                     want[day, city, None] = [*free.values()]
             for (day, city, spot), who in want.items():
                 who = sorted(who, key=lambda w: w[3], reverse=True)
-                names, x = [clean_group(w[0]) for w in who], mine.pop((day, city, spot), None)
+                names = [clean_group(w[0]) for w in who]
+                near = {*map(norm_name, names)}
+                k = (day, city, spot) if (day, city, spot) in mine else next((k for k in mine if k[:2] == (day, city) and k not in want and len({*map(norm_name, mine[k]["lineup"])} & near) > 1), None)
+                if (x := mine.pop(k, None)) and k[2] != spot:  # 场地刚知道的，还是那一场
+                    self.store.patch(x["id"], title=f"{spot or city} 拼盘演出（名字待公布）", venue=spot)
                 src = {"kind": "团体", "author": who[0][0], "url": who[0][2], "at": who[0][3], "delay": 0}
                 if not x:
                     x = self.store.upsert(_blank(title=f"{spot or city} 拼盘演出（名字待公布）", date=day, city=city, venue=spot, lineup=names, plan=names), src)[2]
                     n += 1
-                elif {*x["lineup"]} == {*names} and x["sources"][0]["url"] == src["url"]:
+                elif k[2] == spot and {*x["lineup"]} == {*names} and x["sources"][0]["url"] == src["url"]:
                     continue
                 self.store.patch(x["id"], lineup=names, plan=names, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
             for (day, city, spot), x in mine.items():
@@ -489,6 +495,8 @@ class Engine:
         near = [x for x in events if not x.get("plan") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or not held.get("city") or x["city"] == held["city"])]
         if same := [x for x in near if feted(x["title"], held["title"])]:
             return same[0]
+        if host := next((x for x in events if x.get("plan") and not x.get("act") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or not held.get("city") or x["city"] == held["city"]) and feted(x["title"], held["title"])), None):
+            return host  # 主办的日程里已经写了同一位的生诞，就是那一场
         ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2)])
         them = {norm_name(clean_group(n)) for n in held["lineup"]}
         like = lambda x: norm_name(x["title"]) == norm_name(held["title"]) or len(them & {norm_name(clean_group(n)) for n in x["lineup"]}) > 1  # 照着几家的行程占的位：名字一样，或者有两家在
@@ -643,7 +651,7 @@ class Engine:
 
     def _own_bill(self, found: list[dict], post: dict) -> None:
         """团体自己的专场、生诞祭，没写阵容的：就是她们自己。"""
-        for e in found if len(found) == 1 and not found[0]["lineup"] and big_news(post["text"], post["at"].date()) else ():
+        for e in found if len(found) == 1 and not found[0]["lineup"] and (big_news(post["text"], post["at"].date()) or hosted(post["author"], found[0]["title"])) else ():
             e["lineup"], e["title"] = own_bill(post["text"], clean_group(post["author"]), e["title"], self.pool().near)
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
@@ -909,7 +917,7 @@ class Engine:
             fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料
             mine = big_news(post["text"], post["at"].date())
             kept = fresh and not mine and len(found) == 1 and any(any(s["url"] == post["url"] for s in x["sources"]) and same_event({**x, "date": found[0]["date"], "start": None, "detail_url": None}, found[0]) for x in self.store.events())  # 收过的这一条，改了日期
-            found = [e for e in found if not fresh or mine or kept or self._matches_known(e)]
+            found = [e for e in found if not fresh or mine or kept or self._matches_known(e) or e["prices"] and e["venue"]]
             self._own_bill(found, post)
         if kind == "主催" and all(e["date"] < now().date().isoformat() for e in found) and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
             with self.store.lock:
@@ -1066,9 +1074,49 @@ class Engine:
 
     def herald(self, wb: sources.Weibo, posts: list[dict]) -> None:
         """名单以外的团，在自己主页上说的大场（周年、专场、生诞）：读成员资料的时候顺手收进来。"""
-        new = [p for p in posts if not p.get("said") and self.role_of(p) == "微博" and now() - p["at"] < dt.timedelta(days=45) and (big_news(p["text"], p["at"].date()) or feasts(p["text"], now().date(), p["author"])) and not self._other(p)]
+        new = [p for p in posts if not p.get("said") and self.role_of(p) == "微博" and now() - p["at"] < dt.timedelta(days=45) and (big_news(p["text"], p["at"].date()) or feasts(p["text"], now().date(), p["author"]) or self._sells(p)) and not self._other(p)]
         if new:
             self._take_posts(wb, new[:4], "herald", lambda _: "团体")
+
+    @staticmethod
+    def _sells(p: dict) -> bool:
+        """自己卖票的：派对、专场，票价和地点都写明了。"""
+        return maybe_show(p["text"]) and any(e["prices"] and e["venue"] and e["date"] >= now().date().isoformat() for e in parse_post(p["text"], p["at"], own=True))
+
+    def rota(self) -> list[str]:
+        """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""
+        at = lambda u: self.store.meta(f"glance:{u}") or ""
+        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(hours=3)).isoformat()
+        return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since), key=at)
+
+    def glance(self, wb: sources.Weibo, u: str) -> int:
+        """翻一个团的主页。锁着的过三天再来，很久没有动静的过一天再来。"""
+        if (self.store.meta("home_rest") or "") > now().isoformat():
+            return 0
+        mark = lambda **later: self.store.meta(f"glance:{u}", (now() + dt.timedelta(**later)).isoformat())
+        mark()
+        self._rest(0.4, 1)
+        try:
+            posts = [p for p in wb.timeline(u) if p["uid"] == u and not p.get("said")]
+            if not any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
+                mark(days=1)
+            for i, p in enumerate(posts):
+                if p["long"] and now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"]) and self.store.is_new(f"glance:{p['id']}"):
+                    self._rest(0.4, 1)
+                    posts[i] = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "links", "mentions", "raw")}, "long": False}
+        except sources.Locked:
+            mark(days=3)
+            return 0
+        except Exception as ex:
+            ours = isinstance(ex, (LookupError, TypeError, AttributeError))
+            log.log(logging.WARNING if ours else logging.INFO, "团体主页下次再翻：%s %s", u, repr(ex), exc_info=ours)
+            if not ours:
+                self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
+            return 0
+        for p in posts:
+            self.cast.route(p)
+        self.herald(wb, posts)
+        return len(posts)
 
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""
@@ -1498,6 +1546,8 @@ class Engine:
                     self.homes.lack = None  # 这一轮又多了几场
                     for k in self.homes.due()[:3]:
                         yield "补全详情", lambda k=k: self.find_home(wb, k)
+                    for u in self.rota()[:5]:
+                        yield "补全详情", lambda u=u: self.glance(wb, u)
                     for what, x in self.cast_due():
                         yield "补全详情", lambda what=what, x=x: self.find_cast(wb, what, x)
                     for ev in self.to_reread()[:5]:

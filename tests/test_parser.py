@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, feasts, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_links, stage_at, trips, find_title, find_shop)
+from radar.parser import (big_news, feasts, hosted, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_links, stage_at, trips, find_title, find_shop)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -912,6 +912,17 @@ class Details(unittest.TestCase):
                 self.assertEqual((e["end"], e.get("perk")), want)
 
 
+class GroupsOwnParty(unittest.TestCase):
+    def test_a_party_with_tickets(self):
+        """「2026.12.28 晚上22:00开🎫」是开票；「特典会时间:2027.01.01 24:00-2:00」还是前一晚那场。"""
+        text = "【JOYFUL动物园跨年派对✨】\n🎫派对入场券 109/枚\n 【仅限15枚 2026.12.28 晚上22:00开🎫】\n🎮派对时间:2026.12.31 20:00-23:59\n💫全员跨年倒计时:23:59-24:00\n📸特典会时间:2027.01.01 24:00-2:00(凌晨)\n🕹️派对游玩项目:\n1.立直麻将\n🔻派对举办地点:长沙市岳麓区麓山南路4号 甜梦屋"
+        [e] = parse_post(text, dt.datetime(2026, 12, 28, 19), own=True)
+        self.assertEqual((e["title"], e["date"], e["start"], e["end"], e["city"], e["sale_at"], [p["price"] for p in e["prices"]]), ("JOYFUL动物园跨年派对✨", "2026-12-31", "20:00", "24:00", "长沙", "2026-12-28T22:00", [109]))
+        self.assertEqual([hosted("信号灯Joyful", x) for x in (e["title"], "某某 POP Vol.3", "别人家的派对")], [True, False, False])
+        [e] = parse_post("某某粉丝见面\n特典会时间:2027.1.3 14:00\n地点:上海市黄浦区某某路2号 某某剧场\n入场券 50元", dt.datetime(2026, 12, 28, 19), own=True)
+        self.assertEqual(e["date"], "2027-01-03")  # 只写了特典会哪天的，就是那天
+
+
 class YearSlip(unittest.TestCase):
     def test_last_years_number_in_december(self):
         at = dt.datetime(2026, 12, 28, 14, 22)
@@ -1090,7 +1101,7 @@ class Camera(unittest.TestCase):
     def test_where_a_group_goes(self):
         """团体的行程：哪天、哪座城市、哪个场地。演过的、不是演出的那几行不算。"""
         ref = dt.date(2026, 12, 28)
-        self.assertEqual(trips("本周演出情报\n1月1日(五)\n演出时间:待解禁\n活动地点:某广场2楼 E-FIVE\n\n1月2日(六)\n📍上海·又又中心\n1月3日(日)\n特典时间:14:00\n", ref), [("2027-01-01", "厦门", "E-FIVE BOX"), ("2027-01-02", "上海", "又又中心")])  # 日期单独一行
+        self.assertEqual(trips("本周演出情报\n1月1日(五)\n演出时间:待解禁\n活动地点:某广场2楼 E-FIVE\n\n1月2日(六)\n📍上海·又又中心\n1月3日 周日\n特典时间:14:00\n1月10日 Sun.\n地点:新歌空间\n1月16日 新歌", ref), [("2027-01-01", "厦门", "E-FIVE BOX"), ("2027-01-02", "上海", "又又中心"), ("2027-01-10", "上海", "新歌空间"), ("2027-01-16", "上海", "新歌空间")])  # 日期单独一行
         self.assertEqual(trips("NEXT:\n12.31🏷粤发LIVE\n1.1 上海 聚八场†\n1/3 (日)???📍上海\n270109 广州\n1.16 武汉 又又\n1.17 取消 广州\n1.20 广州应援棒投放\n\n过往行程\n12.29 北京", ref), [
             ("2026-12-31", "广州", "粤发LIVE"), ("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-03", "上海", None), ("2027-01-09", "广州", None), ("2027-01-16", "武汉", None)])
         self.assertEqual(trips("演出行程\n1.2 上海\n4.5 南京\n5.6 杭州", ref), [])  # 一整年都列着又没写年份
@@ -1099,6 +1110,8 @@ class Camera(unittest.TestCase):
             self.assertEqual([x[:2] for x in trips(year.format(cut), ref)], [("2026-12-31", "杭州"), ("2027-01-09", "合肥")], cut)
         self.assertEqual([x[:2] for x in trips("近期活动\n12.31 成都\n3.20 成都音乐节\n往期行程\n1.10 成都\n4.6 成都\n5.2 成都", ref)], [("2026-12-31", "成都")])
         self.assertEqual([stage_at(x) for x in ("北京 Mask Stage", "戴masks", "聚一场5号馆", "聚5场", "中大MAO 一号馆", "某地")], [("Mask", "北京"), None, ("聚一场5号馆", "上海"), ("聚一场5号馆", "上海"), ("MAO Livehouse", None), None])
+        self.assertEqual(trips("本周活动情报\n12月31日(四) 某某 World~Day&Night~\n地点:广州·MAO LIVE HOUSE中大二号馆\n1月2日(六) 广州\n【某某 Fes】\nOPEN 11:45\n📍 音乐唐人馆\n1月3日(SUN.)广州\n📍 SD LiveHouse 南馆\n【1/24の人生-某某生诞祭】\n演出地点:福州市某某路13号 回响福气厂", ref),
+                         [("2026-12-31", "广州", "MAO Livehouse"), ("2027-01-02", "广州", "音乐唐人馆"), ("2027-01-03", "广州", "SD Livehouse")])  # 场地写在下面几行的；歌名里的分数不是日子
 
 
 if __name__ == "__main__":

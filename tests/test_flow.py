@@ -576,6 +576,37 @@ class Flow(unittest.TestCase):
         self.assertEqual(held(f"行程\n{day} 福州", f"行程\n{day} 福州"), [("福州", None, ["乙团", "甲团"])])
         self.assertEqual(held(f"行程\n{day} 深圳", f"行程\n{day} 深圳"), [])
 
+        # 日期和城市一行、场地在下面一行的；那天城里没有别的演出，只写了城市的也算上。场地是后来才写的，还是原来那一场
+        guang = f"本周活动情报\n\n{day}(日) 广州\n📍SD Livehouse(南馆)\n\n成员微博"
+        self.assertEqual(held(guang, guang, f"行程\n{day} 广州"), [("广州", "SD Livehouse", ["丙团", "乙团", "甲团"])])
+        self.assertEqual(held(guang, guang, f"行程\n{day} 广州", had="广州"), [("广州", "SD Livehouse", ["乙团", "甲团"])])
+        e = eng()
+        def tell(i, t):
+            e.homes.known["甲乙丙"[i] + "团"] = f"90000000{i}"
+            e.cast.route(post(text=t, author="甲乙丙"[i] + "团", uid=f"90000000{i}", id=f"wb:6{i}:{len(t)}", url=f"https://weibo.com/90000000{i}/S{len(t)}", at=engine.now() - dt.timedelta(minutes=99 - len(t))))
+        for i in range(3):
+            tell(i, f"行程\n{day} 广州")
+        e.settle_plans(); [x] = e.store.events(); e.store.patch(x["id"], starred=True)
+        e.store.upsert({**BLANK, "title": "某团 某某生日SP", "date": D(9).isoformat(), "city": None, "lineup": ["戊团"]}, src("团体"))  # 没写城市的另一场，不碍事
+        tell(0, guang), tell(1, guang)
+        e.settle_plans()
+        [y] = [y for y in e.store.events() if y.get("act") == engine.MET]
+        self.assertEqual((y["id"], y["starred"], y["title"], y["venue"]), (x["id"], True, "SD Livehouse 拼盘演出（名字待公布）", "SD Livehouse"))
+
+    def test_the_organizers_schedule_names_the_same_birthday(self):
+        """主办的日程里先写了谁的生诞，团自己又说了一遍：还是那一场。"""
+        for first in (0, 1):
+            e, d = eng(), D(9)
+            def host():
+                h = e.store.upsert({**BLANK, "title": "四一Kokona生诞祭", "date": d.isoformat(), "city": "北京"}, src("主催"))[2]
+                e.store.patch(h["id"], plan=["某团"], of=1)
+            def group():
+                e.homes.known["某团"] = "900000001"
+                e.ingest_post(post(text=f"2027四一Kokona生日周边公布\n四一Kokona生日SP将于{d.year}年{d.month}月{d.day}日举办,更多情报请关注后续消息", author="某团", uid="900000001", id="wb:5:0", url="https://weibo.com/900000001/K"), "团体")
+            (host if first else group)(); (group if first else host)()
+            e.settle_plans()
+            self.assertEqual([x["title"] for x in e.store.events()], ["四一Kokona生诞祭"], first)
+
     def test_that_place_already_has_a_show(self):
         """两个馆一起办的、阵容只在时间表图上的场次：写着去那里的团说的就是它，不另外占位。"""
         for venue, rows in (("新世界树剧场 & 聚一场8号馆(南京西路2-68号)", []), ("某某剧场", ["甲团Alpha", "乙团Beta", "丙团Gamma"])):

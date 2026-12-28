@@ -886,7 +886,7 @@ class Cloud(unittest.TestCase):
 
         def run():
             by.clear(); clock[0] += 300
-            with mock.patch.object(sources, "Weibo", side_effect=weibo), mock.patch.object(e, "_sleep", lambda s: clock.__setitem__(0, clock[0] + 0.01)), \
+            with mock.patch.object(sources, "Weibo", side_effect=weibo), mock.patch.object(e, "_sleep", lambda s: clock.__setitem__(0, clock[0] + 0.01)), mock.patch("time.sleep"), \
                     mock.patch("time.time", lambda: clock[0]), mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)):
                 e.scan_weibo(clock[0] + 200)
             return list(by)

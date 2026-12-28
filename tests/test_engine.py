@@ -155,6 +155,30 @@ class Pipeline(unittest.TestCase):
         [x] = e.store.events()
         self.assertEqual((x["title"], x["lineup"], x["venue"], x["sources"][0]["kind"]), ("Meltic 1ST ANNIVERSARY ONEMAN LIVE(with bandset part)", ["Meltic"], "MAO Livehouse永庆坊店", "团体"))
 
+    def test_pages_of_groups_outside_the_list_are_read_in_turn(self):
+        """团自己卖票的派对收进来，拼盘的上台情报不另算；锁着的过三天再翻，没动静的隔天再翻，被拦了歇一个小时。"""
+        e, wb, old = engine(), mock.Mock(full_text=lambda p: {**p, "text": party}), now() - dt.timedelta(days=60)
+        e.homes.known = {"某团": "71", "锁着的团": "72", "久不更新的团": "73", "被拦的团": "74", "名单里的团": "75"}
+        e.cfg["weibo"]["accounts"] = [{"name": "名单里的团", "uid": "75", "role": "团体"}]
+        day = f"{DAY.year}.{DAY.month}.{DAY.day}"
+        party = f"【某团动物园跨年派对✨】\n🎫派对入场券 109/枚\n【仅限15枚 {now().year}.{now().month}.{now().day} 晚上22:00开🎫】\n🎮派对时间:{day} 20:00-23:59\n🔻派对举办地点:长沙市岳麓区麓山南路4号 甜梦屋"
+        bill = f"某团演出情报\n{day}\n地址:汉神购物广场\n登台时间:22:05\n特典时间:自由平特"
+        pages = {"71": [post(text=bill, author="某团_Official", uid="71", id="wb:1:0"), post(text=party[:55], long=True, author="某团_Official", uid="71", id="wb:2:0")],
+                 "73": [post(text=party, author="久不更新的团", uid="73", id="wb:3:0", at=old)]}
+        def timeline(u):
+            if u in pages: return pages[u]
+            raise (sources.Locked if u == "72" else sources.Blocked)("HTTP 432")
+        wb.timeline.side_effect = timeline
+        self.assertEqual(sorted(e.rota()), ["71", "72", "73", "74"])
+        with mock.patch("radar.engine.time.sleep"):
+            self.assertEqual([e.glance(wb, u) for u in ("71", "72", "73", "74", "71")], [2, 0, 1, 0, 0])
+        [x] = e.store.events()
+        self.assertEqual((x["title"], x["date"], x["start"], x["city"], x["lineup"], x["sale_at"]), ("某团动物园跨年派对✨", DAY.isoformat(), "20:00", "长沙", ["某团"], f"{now().date()}T22:00"))
+        self.assertEqual((e.rota(), wb.timeline.call_count), ([], 4))
+        later = now() + dt.timedelta(hours=5)
+        with mock.patch("radar.engine.now", return_value=later):
+            self.assertEqual(sorted(e.rota()), ["71", "74"])
+
     def test_a_groups_schedule_leads_to_the_organizers_posts(self):
         """团体的行程里，「网页链接」就是主催的原帖：没收到过的去看，收到过的、说过的不再看。"""
         from radar.sources import Weibo

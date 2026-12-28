@@ -1,6 +1,6 @@
 import SET from './settings.js';  // 上线时生成
 // 数据和图片由扫描程序放在 GitHub。这里替访客去取，取到的在附近的节点留一会儿，下一位直接用
-const TYPE = {json: 'application/json; charset=utf-8', ics: 'text/calendar; charset=utf-8', jpg: 'image/jpeg', webp: 'image/webp'};
+const TYPE = {json: 'application/json; charset=utf-8', jpg: 'image/jpeg', webp: 'image/webp'};
 export const shelf = () => caches.open('radar').catch(() => null);
 // 同一个地址十分钟内最多几次
 export async function often(what, request, most) {
@@ -25,7 +25,7 @@ async function fetchFrom(name, ttl) {
   return [null, gone];
 }
 
-export async function relay({request, waitUntil}, name, ttl, keep = 'no-cache', change) {
+export async function relay({request, waitUntil}, name, ttl, keep = 'no-cache') {
   if (!/^(GET|HEAD)$/.test(request.method)) return new Response(null, {status: 405, headers: {allow: 'GET, HEAD'}});
   const key = `https://radar.cache/${name}`, box = await shelf();
   let r = box && await box.match(key).catch(() => null), body, tag;
@@ -37,7 +37,6 @@ export async function relay({request, waitUntil}, name, ttl, keep = 'no-cache', 
     if (put) waitUntil?.(put);
   }
   const headers = {'content-type': TYPE[name.split('.').pop()], 'cache-control': keep, 'x-content-type-options': 'nosniff'};
-  if (change) return new Response(change(new TextDecoder().decode(body)), {headers});
   if (tag) headers.etag = tag;
   const plain = t => (t || '').replace(/^W\//, '');
   if (tag && plain(request.headers.get('if-none-match')) === plain(tag)) return new Response(null, {status: 304, headers});

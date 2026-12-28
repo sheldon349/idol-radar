@@ -372,8 +372,7 @@ class Flow(unittest.TestCase):
         e = eng(); e.store.meta("seeded:sscity:广州", "1")
         with mock.patch.object(sources, "showstart_city", return_value=sources.parse_showstart(html)): e._poll_showstart_city(GZ)
         e.flush()
-        from radar.server import ics
-        ics(e.store.events())
+        self.assertEqual(e.store.events(), [])
 
     def test_same_listing_is_quiet(self):
         """同一页反复看，场地写法被整理过也不会当成改了。"""

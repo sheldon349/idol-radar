@@ -142,7 +142,7 @@ class Cloud(unittest.TestCase):
         self.assertEqual((self.pushed[-1].split("\n")[0], self.bodies[-1][1]), ("1 条变动", "https://weibo.com/9020801408/RxNotice1"))
 
     def test_show_without_city_counts_for_its_organizer(self):
-        """帖子没写城市的，网页和日历按主催常驻的城市算。"""
+        """帖子没写城市的，网页按主催常驻的城市算。"""
         name = next(a["name"] for a in json.loads((Path(cloud.__file__).parent / "organizers.json").read_text("utf-8"))["accounts"] if a["city"] == "广州")
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
         far = next(n for n, c in e.home.items() if c == "上海")
@@ -152,12 +152,9 @@ class Cloud(unittest.TestCase):
         cloud.publish(e, self.dir / "home", "", ["广州"])
         rows = json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]
         self.assertEqual({x["title"]: x["home"] for x in rows}, {"冬日公演 Vol.0": "广州", "冬日公演 Vol.1": None})
-        self.assertEqual((self.dir / "home/city.ics").read_text("utf-8").count("BEGIN:VEVENT"), 1)
-        towns = json.loads((self.dir / "home/state.json").read_text("utf-8"))["towns"]  # 设置页里能选的城市，每个都有自己的日历
-        self.assertIn("广州", towns)
-        self.assertEqual({f"{c}.ics" for c in towns}, {f.name for f in (self.dir / "home/c").iterdir()})
-        mine = (self.dir / "home/c/广州.ics").read_text("utf-8")
-        self.assertEqual((mine.count("BEGIN:VEVENT"), "X-WR-CALNAME:地偶场次 广州" in mine), (1, True))
+        state = json.loads((self.dir / "home/state.json").read_text("utf-8"))
+        self.assertIn("广州", state["towns"])  # 设置页里能选的城市
+        self.assertEqual(state["push"]["cities"], ["广州"])
 
     def test_a_groups_own_show_without_city(self):
         """团体自己的专场没写城市：平时都在广州演的，算广州；到处跑的不猜。"""
@@ -272,15 +269,15 @@ class Cloud(unittest.TestCase):
         self.run_once(env)
         self.assertEqual((len(self.pushed), "春日公演" in self.pushed[1]), (2, True), self.pushed)
         page = json.loads((self.dir / "site/state.json").read_text("utf-8"))
-        self.assertEqual((page["push"], page["config"]["groups"]), ({"groups": ["甲乙团", "z12Cascadex12_Official"]}, []))
+        self.assertEqual((page["push"], page["config"]["groups"]), ({"groups": ["甲乙团", "z12Cascadex12_Official"], "cities": ["广州"]}, []))
 
     def test_latest_push_on_the_page(self):
         e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
         told = lambda: (cloud.publish(e, self.dir / "home", "", ["广州"]), json.loads((self.dir / "home/state.json").read_text("utf-8"))["push"])[1]
         with mock.patch("urllib.request.urlopen"):
-            e.push("地偶雷达推送已开启", ""); self.assertEqual(told(), {"groups": []})
+            e.push("地偶雷达推送已开启", ""); self.assertEqual(told(), {"groups": [], "cities": ["广州"]})
             e.push("新场次｜1.10 广州 冬日公演", "")
-            self.assertEqual({k: v for k, v in told().items() if k != "at"}, {"groups": [], "title": "新场次｜1.10 广州 冬日公演", "got": None})
+            self.assertEqual({k: v for k, v in told().items() if k != "at"}, {"groups": [], "cities": ["广州"], "title": "新场次｜1.10 广州 冬日公演", "got": None})
             e.hush = True; e.push("新场次｜1.11 上海 春日公演", ""); self.assertEqual(told()["title"], "")  # 名单写在 Secrets 里的，不露出来
 
     def test_removed_accounts_leave_no_status(self):
@@ -729,8 +726,6 @@ class Cloud(unittest.TestCase):
         self.assertEqual((e["title"], e["city"], e["venue"], e["start"], e["who"]), ("公演 Vol.1", "台湾", "台北 某音樂", "18:00", {"木苺FRUCTOSE": "https://www.instagram.com/kf/"}))
         self.assertNotIn("木苺FRUCTOSE", site["homes"])
         self.assertEqual(json.loads((self.dir / "site/cast.json").read_text("utf-8"))["https://www.instagram.com/kf/"]["m"][0][1], "甲子")
-        self.assertIn("公演 Vol.1", (self.dir / "site/city.ics").read_text("utf-8"))
-        self.assertIn("公演 Vol.1", (self.dir / "site/c/台湾.ics").read_text("utf-8"))
         self.assertEqual([c for c in site["towns"] if c[0] == "台"], ["台湾"])
 
     def test_hong_kong_shows_go_on_the_page_quietly(self):

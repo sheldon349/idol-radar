@@ -19,7 +19,7 @@ addEventListener('fetch',e=>{const q=e.request,u=new URL(q.url);if(q.method!=='G
   if(p)return e.respondWith(pics().then(async c=>await c.match(q)||pic(q,p).then(r=>{if(r.ok)e.waitUntil(keep(c,q,r.clone()));return r})));
   if(/\/state\.json$/.test(u.pathname))return e.respondWith(data(q,'state.json'));
   if(/\/cast\.json$/.test(u.pathname))return e.respondWith(caches.open('cast').then(async c=>await c.match(q)||data(q,'cast.json').then(async r=>{if(r.ok){for(const x of await c.keys())await c.delete(x);await c.put(q,r.clone())}return r})));
-  if(/\.(json|ics)$/.test(u.pathname))return;
+  if(/\.json$/.test(u.pathname))return;
   const k=q.mode==='navigate'?'./':q,v=k==='./'&&u.searchParams.get('v'),net=own(q).then(async r=>{if(r.ok)try{await (await caches.open('v1')).put(k,r.clone())}catch{}return r});e.waitUntil(net.catch(()=>0));
   e.respondWith(Promise.race([net,wait(4000).then(()=>{throw 0})]).catch(()=>caches.match(k).then(async r=>{if(r)slow=Date.now();if(v&&!(r&&(await r.clone().text()).includes(`data-ver="${v}"`)))r=await shell(v).catch(()=>r);return r||fetch(q)})))});
 // 收到推送：显示出来；点开直接到那一场

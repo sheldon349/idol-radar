@@ -12,7 +12,7 @@ from radar import sources
 from radar.__main__ import lan_ips
 from radar.engine import DEFAULTS, Engine, add_builtin_accounts, merge_config, same_org
 from radar.parser import find_city
-from radar.server import apply_settings, ics, make_server, public_config
+from radar.server import apply_settings, make_server, public_config
 from radar.store import Store, now
 from tests.test_parser import NEMULESS
 
@@ -278,13 +278,6 @@ class Pipeline(unittest.TestCase):
         for n in (-3, 2):
             e.store.upsert({"title": f"第{n}天", "date": (now().date() + dt.timedelta(days=n)).isoformat(), "city": "上海", "lineup": [], "tags": [], "prices": []}, {"kind": "主催", "author": "甲", "url": f"u{n}", "at": now().isoformat()})
         self.assertEqual([len(e.store.events()), len(e.store.events(""))], [1, 2])
-
-    def test_calendar_length(self):
-        from radar.server import lasts
-        for e, n in (({"start": "14:00", "end": "17:20", "lineup": []}, 200), ({"start": "14:00", "lineup": []}, 180), ({"open": "19:30", "lineup": ["a"]}, 120),
-                     ({"start": "11:00", "lineup": list("abcdefghij")}, 200), ({"start": "22:00", "end": "24:30", "lineup": []}, 150),
-                     ({"start": "14:00", "lineup": ["a"], "est": 1010}, 170)):
-            self.assertEqual(lasts(e), n)
 
     def test_evening_show_of_ones_own_after_the_afternoon_fes(self):
         e, day = engine(), (now().date() + dt.timedelta(days=5)).isoformat()
@@ -618,30 +611,16 @@ class Web(unittest.TestCase):
             return r.read().decode()
 
     def test_requires_key(self):
-        for path, data in (("/api/state", None), ("/calendar.ics?key=bad", None), ("/api/settings", {"cities": []})):
+        for path, data in (("/api/state", None), ("/api/settings", {"cities": []})):
             with self.assertRaises(urllib.error.HTTPError) as c:
                 self.call(path, data, key="wrong")
             self.assertEqual(c.exception.code, 401)
 
-    def test_paste_state_and_ics(self):
+    def test_paste_and_state(self):
         r = json.loads(self.call("/api/paste", {"text": TEXT, "city": "广州"}))
         self.assertTrue(r["ok"])
         state = self.call("/api/state")
         self.assertNotIn("private", state)
-        cal = self.call("/calendar.ics?key=secret-key", key="none")
-        self.assertIn(f"DTSTART:{DAY:%Y%m%d}T080000Z", cal)
-        self.assertTrue(all(len(l.encode()) <= 75 for l in cal.split("\r\n")))
-        some = [self.call(f"/calendar.ics?key=secret-key&city={urllib.parse.quote(c)}", key="none") for c in ("广州", "上海")]
-        self.assertEqual([x.count("BEGIN:VEVENT") for x in some], [cal.count("BEGIN:VEVENT"), 0]); self.assertIn("X-WR-CALNAME:地偶场次 广州\r\n", some[0])
-
-    def test_calendar_says_each_thing_once(self):
-        e = {"id": 1, "title": "x", "date": "2099-01-01", "start": "15:00", "open": None, "city": "广州", "venue": "广州市海珠区某路 1 号", "prices": [], "lineup": [],
-             "ticket_url": "https://www.showstart.com/event/1", "sources": [{"url": "https://www.showstart.com/event/1"}]}
-        cal = ics([e, {**e, "venue": "某某 Livehouse"}])
-        self.assertEqual(cal.count("showstart.com/event/1"), 2)
-        self.assertEqual(cal.count("\r\nCATEGORIES:广州\r\n"), 2)  # 按城市订阅时靠它挑
-        self.assertIn("\r\nCATEGORIES:上海\r\n", ics([{**e, "city": None, "home": "上海"}])); self.assertNotIn("CATEGORIES", ics([{**e, "city": None}]))
-        self.assertIn("LOCATION:广州市海珠区", cal); self.assertIn("LOCATION:广州 某某 Livehouse", cal)
 
     def test_home_screen_icon_opens_without_login(self):
         page = self.call("/")

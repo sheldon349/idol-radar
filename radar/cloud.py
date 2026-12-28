@@ -29,7 +29,7 @@ from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
 from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop_url
 from .pics import TINT, Pics, after, notes, ready, words as written
-from .server import WEB, apply_settings, ics, public_config
+from .server import WEB, apply_settings, public_config
 from .store import Store, alone, now
 from .hk import Desk
 from .stall import Stall
@@ -896,14 +896,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     (out / "cast.json").write_text(who, "utf-8")
     (out / "state.json").write_text(json.dumps({
         "now": at, "ver": ver, "events": events, "homes": homes, "cast": hashlib.sha256(who.encode()).hexdigest()[:10], "health": health, "delay": engine.median_delay(),
-        "config": cfg, "push": {"groups": list(fans), **({k: engine.rang[k] for k in ("at", "title", "got")} if engine.rang else {})}, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])], "ics": "calendar.ics",
-        "ics_city": {"names": list(cities), "url": "city.ics"} if cities else None, "towns": towns}, ensure_ascii=False), "utf-8")
-    (out / "calendar.ics").write_bytes(ics(events).encode())
-    (out / "c").mkdir(exist_ok=True)
-    for c in towns:  # 每个城市一份日历，在设置页里选
-        (out / "c" / f"{c}.ics").write_bytes(ics([e for e in events if (e.get("city") or e["home"]) == c], c).encode())
-    if cities:  # 只用公开的 cities.txt，Secrets 里的城市不露出来
-        (out / "city.ics").write_bytes(ics([e for e in events if (e.get("city") or e["home"]) in cities]).encode())
+        "config": cfg, "push": {"groups": list(fans), "cities": list(cities), **({k: engine.rang[k] for k in ("at", "title", "got")} if engine.rang else {})}, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])],
+        "towns": towns}, ensure_ascii=False), "utf-8")
     return ver, at
 
 

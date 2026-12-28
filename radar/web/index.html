@@ -119,7 +119,6 @@ input,textarea,select{width:100%;border:2px solid var(--line);background:var(--c
 ::placeholder{color:var(--soft);opacity:1}
 textarea{min-height:130px;resize:vertical}.trap{display:none}#tell input{margin-top:8px}
 .how{max-height:calc(100dvh - 40px);overflow-y:auto}.how h3{margin:0;font:400 25px/1.2 var(--cute)}.how p{margin:8px 0 0;font-size:15.5px;font-weight:600;line-height:1.45;color:var(--pinkt)}.how ol{list-style:none;margin:12px 0 16px;padding:0;text-align:left;counter-reset:how}.how li{display:flex;align-items:center;gap:12px;min-height:54px;font-size:16px;line-height:1.35;counter-increment:how}.how li::before{content:counter(how);flex:none;width:30px;font:400 18px/30px var(--cute);text-align:center;border-radius:15px;background:var(--fill);color:var(--pinkt)}.how li span{flex:1}.how small{display:block;font-size:13px;color:var(--soft)}.how svg{flex:none;width:28px;height:28px;fill:none;stroke:var(--pinkt);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.ics section{grid-template-columns:repeat(4,1fr);gap:8px;max-height:276px;margin:14px -6px 4px;padding:2px 6px 22px;overflow-y:auto;overscroll-behavior:contain;-webkit-mask:linear-gradient(#000 calc(100% - 26px),transparent);mask:linear-gradient(#000 calc(100% - 26px),transparent)}.ics>div>*{flex:1 1 0;padding:0}.ics .l4{font-size:13px}.ics section button{min-height:42px;border-color:transparent;background:var(--fill)}@media(min-height:640px){.ics section{max-height:326px}}@media(min-height:760px){.ics section{max-height:376px}}@media(max-width:374px){.ics section{grid-template-columns:repeat(3,1fr)}}
 .pill{flex:none;position:relative;display:flex;align-items:center;width:108px;height:38px;min-height:0;margin:0;padding:0 28px 0 16px;border:0;border-radius:19px;appearance:none;-webkit-appearance:none;background:var(--fill) var(--down) right 13px center/11px no-repeat;color:inherit;font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap;cursor:pointer}:is(a,button).pill{position:static;background-image:var(--go);background-position:right 7px center;background-size:20px}:is(a,button).pill::before{content:"";position:absolute;inset:0}.pill:focus-within{outline:3px solid var(--ring);outline-offset:2px}
 .pair{display:flex;gap:8px}.pair input{flex:1}.pair select{width:104px;flex:none}
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(340px,calc(100% - 28px));background:var(--card);border-radius:34px;display:flex;padding:6px;box-shadow:0 4px 0 var(--line),0 10px 30px rgb(84 40 76/.22);z-index:5}
@@ -183,7 +182,6 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <div class="opt" id="bell" hidden><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15zM10 21h4"/></svg></i><b><span>推送</span><small></small></b><button role="switch" id="bellGo" aria-label="推送"></button></div>
     <label class="where" id="bellAt" hidden><span>推送城市</span><em class="one"></em><select id="bellFor"></select></label>
     <div class="opt" id="toHome" hidden><i class="ic p6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 11.500 12 5l7.500 6.500V18a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2zM12 11.500v5M9.500 14h5"/></svg></i><b><span></span><small></small></b><button class="pill" id="addHome">添加</button></div>
-    <div class="opt"><i class="ic p3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.500" width="16" height="15" rx="4"/><path d="M4 10.500h16M8.500 3v4M15.500 3v4"/></svg></i><b><span>系统日历</span><small>场次自动写入手机日历</small></b><button class="pill" id="icsGo">订阅</button></div>
     <div class="opt"><i class="ic p4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.500 4.200 6.300A1.100 1.100 0 0 0 3.500 7.300v11a1 1 0 0 0 1.400.9L9 17.500l6 2 4.800-1.800a1.100 1.100 0 0 0 .7-1v-11a1 1 0 0 0-1.400-.9L15 6.500zM9 4.500v13M15 6.500v13"/></svg></i><b><span>默认地图</span><small>打开场馆地图时使用</small></b><select class="pill" id="mapPick" aria-label="默认地图"></select></div>
     <label class="opt" for="tuck"><i class="ic p5"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg></i><b><span>隐藏待公布场次</span><small>仅在「待公布」和「收藏」中显示</small></b><input type="checkbox" role="switch" id="tuck"></label>
     <div class="opt cl" id="viaGit"><i class="ic p6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-5 4v-4H5.500A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5zM8.500 11h.01M12 11h.01M15.500 11h.01"/></svg></i><b><span>问题反馈</span><small>通过 GitHub 提交</small></b><a class="pill" id="report" target="_blank" rel="noreferrer">反馈</a></div>
@@ -191,7 +189,6 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <form id="tell" class="cl" hidden><textarea id="tellText" maxlength="1000" aria-label="问题描述" placeholder="问题反馈：请描述遇到的问题，并写明相关场次或团体"></textarea>
     <input id="tellWho" maxlength="80" aria-label="联系方式（选填）" placeholder="联系方式（选填）"><input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
     <p><button class="go">提交</button></p></form>
-    <p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
     <label for="bark">Bark 链接</label><input id="bark" autocomplete="off" placeholder="https://api.day.app/你的密钥/">
@@ -753,12 +750,12 @@ const unblock=()=>{const back=['返回「地偶雷达」','推送将自动开启
 // 取这台设备的接收地址；连不上浏览器厂商的推送服务时会一直没有回音，等 20 秒为止
 async function hook(){const g=await navigator.serviceWorker.ready,key=Uint8Array.from(atob(PUSH.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));let s=await g.pushManager.getSubscription();const k=s?.options?.applicationServerKey;
   if(k&&new Uint8Array(k).join()!==key.join()){await s.unsubscribe();s=null}
-  return s||Promise.race([g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key}),new Promise((_,no)=>setTimeout(no,20000))]).catch(()=>{throw Error('此浏览器无法连接推送服务，可在设置中订阅系统日历')})}
+  return s||Promise.race([g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key}),new Promise((_,no)=>setTimeout(no,20000))]).catch(()=>{throw Error('此浏览器无法连接推送服务，请换用其他浏览器')})}
 async function ringOn(btn){
   if(!able()||far()){
     if(placed())throw Error('推送需要 iOS 16.4 或更高版本');
     if(phone||pad)return /浏览器中打开/.test(howTo()[1][0])?guide('开启推送',howTo()):guide('开启推送',[...howTo(),['从主屏幕打开「地偶雷达」','在「设置」中打开「推送」']],`${droid?'':pad?'iPad ':'iPhone '}需要先将「地偶雷达」添加到主屏幕，才能开启推送。`);
-    throw Error('此浏览器暂不支持推送，可在设置中订阅系统日历')}
+    throw Error('此浏览器暂不支持推送，请换用其他浏览器')}
   tune({c:picked()});  // 记下这时选的，之后切换首页的城市不影响推送
   // 选过「不允许」以后，网页不能再询问，只能在系统里打开：给出图示，打开后回来就自动开启
   if(Notification.permission==='denied'){tune({want:1});return guide('开启推送',unblock())}
@@ -770,18 +767,12 @@ $('bellGo').onclick=run(async()=>{clearTimeout(ringing);if(!bell().on)return rin
 // 每次打开对一遍：地址换了、城市没存上的重新存；在系统里关掉了通知的，这里也显示为关闭
 async function checkRing(){if(!PUSH||!able())return;const b=bell();if(!b.on){if(b.want&&Notification.permission==='granted'&&!$('bellGo').disabled){if(aiming())leave();run(()=>ringOn($('bellGo')))()}return}
   if(Notification.permission!=='granted'){tune({on:false});return drawBell()}try{const s=await hook();if(s.endpoint+picked()!==b.sent)await tellRing(s)}catch{}}
-// 系统日历：点「订阅」弹出城市，选好再订阅
-const icsOf=(c,star)=>{const u=new URL(S.ics,location.href);if(star)u.searchParams.set('starred',1);if(c&&CLOUD&&!OWN)u.pathname=u.pathname.replace(/[^/]*$/,`c/${encodeURIComponent(c)}.ics`);else if(c)u.searchParams.set('city',c);return u.href.replace(/^https?/,'webcal')};
-const drawIcs=()=>{$('icsStar').href=icsOf('',1)};
-$('icsGo').onclick=()=>{const n={},c=picked(),w=mem('cal');S.events.forEach(e=>townOf(e)&&(n[townOf(e)]=(n[townOf(e)]||0)+1));
-  const l=['',...new Set([...base(),...mine(),...Object.keys(n).sort((a,b)=>n[b]-n[a]),...S.towns||[]])],on=typeof w==='string'&&l.includes(w)?w:c[1]?'':c[0];
-  enter();aimAt({how:`<div class="quiz how ics"><h3 id="goAsk">订阅系统日历</h3><section class="cities" role="group" aria-label="城市">${l.map(x=>`<button data-ics="${esc(x)}"${x[3]?' class="l4"':''} aria-pressed="${x===on}">${esc(x||'全国')}</button>`).join('')}</section><div><button data-ungo>取消</button><a href="${esc(icsOf(on))}">订阅</a></div></div>`})};
 function drawSet(){
   const c=S.config;
   $('barkState').textContent=c.bark_set||c.ntfy_set?'已设置，填写新链接即可替换。':'请在 App Store 安装 Bark，并将其首页的链接粘贴到此处。';
   $('cookieState').textContent=c.cookie_set?'已登录，正在读取关注流。':'登录后可一次读取所有已关注主催的微博。';
-  drawHome();drawBell();drawIcs();drawMap();
-  $('pushTo').textContent=S.ics_city?S.ics_city.names.join('、'):'所有城市';drawRang(S.push||{});if(CLOUD)drawReport();
+  drawHome();drawBell();drawMap();
+  $('pushTo').textContent=(S.push?.cities||[]).join('、')||'所有城市';drawRang(S.push||{});if(CLOUD)drawReport();
   $('health').innerHTML=Object.entries(S.health).map(([n,h])=>`<div class="row"><div>${esc(n)}<small>${h.ok?'正常':'异常：'+esc(h.msg)}${h.last_ok?`，上次成功 ${ago(nowMs()-T(h.last_ok))}前`:''}</small></div></div>`).join('')||'<p class="hint">等待首次扫描。</p>'}
 function fillForms(){const c=S.config;$('cities').value=c.cities.join(' ');$('groups').value=c.groups.join('，');$('companies').value=c.companies.join('\n');$('orgRole').innerHTML=c.roles.map(r=>`<option>${esc(r)}</option>`).join('')}
 // 自动刷新时上面多了或少了场次，正在看的那张卡片也留在原处
@@ -791,7 +782,7 @@ function hold(f){if($('list').getBoundingClientRect().top<0)settle();const c=[..
 function draw(){drawHead();drawBell();if(view==='events'||view==='week')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={},TABS=['events','week','orgs','paste','set'];function go(v){const same=v===view;glide(()=>{pos[view]=scrollY;view=v;document.documentElement.classList.toggle('small',v==='events'||v==='week');if(pick)leave();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');paw();if(S)draw();scrollTo(0,same?0:pos[v]||0)},Math.sign(TABS.indexOf(v)-TABS.indexOf(view)))}
 let later,asking;
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();if(pushed&&S.ics_city)city=S.ics_city.names[1]?'':S.ics_city.names[0];if(/^#(new|e=)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}first&&!back.view?glide(()=>hold(draw)):hold(draw);seek();meet();if(!old&&!asking)asking=setTimeout(checkRing,900);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('新场次将在几分钟内显示');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();{const c=S.push?.cities||[];if(pushed&&c[0])city=c[1]?'':c[0]}if(/^#(new|e=)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}first&&!back.view?glide(()=>hold(draw)):hold(draw);seek();meet();if(!old&&!asking)asking=setTimeout(checkRing,900);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('新场次将在几分钟内显示');clearTimeout(later);later=setTimeout(load,2e4)}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 // 一下接一下地拍：第 6 下起闭着嘴不高兴（只换表情，字不动），第 10 下哈气，只有这时张嘴露牙。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
@@ -817,7 +808,6 @@ document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[dat
   const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
   if(d.pick){if(!pick)enter();ask='';pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
-  if('ics' in d){mem('cal',d.ics);for(const x of document.querySelectorAll('[data-ics]'))x.setAttribute('aria-pressed',x===b);document.querySelector('.ics a').href=icsOf(d.ics)}
   if('shut' in d||'unzoom' in d||'uncast' in d||'ungo' in d)leave();
   if(d.cast){cast={id:+d.cast,n:d.n};enter();showCast(true)}
   if(d.go){const c=castOf(S.events.find(e=>e.id===cast.id),cast.n),m=[...c.list,...c.away,...c.maybe,...c.rest].find(m=>m.u===d.go);if(m){enter();aimAt(m)}}

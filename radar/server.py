@@ -1,7 +1,6 @@
-"""网页、接口、日历订阅。只用标准库。"""
+"""网页和接口。只用标准库。"""
 from __future__ import annotations
 
-import datetime as dt
 import hmac
 import json
 import re
@@ -20,55 +19,6 @@ LOGIN = """<!doctype html><meta charset=utf-8><meta name=viewport content="width
 <form style="font:17px system-ui;max-width:20rem;margin:30vh auto;padding:0 1rem;display:grid;gap:.75rem">
 <label for=k>访问口令</label><input id=k name=key type=password style="font:inherit;padding:.6rem">
 <button style="font:inherit;padding:.6rem">进入</button><small>口令在 config.json 的 access_key 里，启动时也会打印。</small></form>"""
-
-
-def lasts(e: dict) -> int:
-    """演多少分钟：帖子或票务页写了散场就用写的，不然按阵容猜，和网页 span() 一样。"""
-    a, z = ((int(t[:2]) * 60 + int(t[3:5]) if t else 0) for t in (e.get("start") or e.get("open"), e.get("end")))
-    n, z = len(e["lineup"]), e.get("last") or z or e.get("est") or e.get("fin") or 0
-    return z - a if z > a + 30 else max(120, n * 20) if n > 4 else 180 if a < 18 * 60 else 120
-
-
-def ics(events: list[dict], town: str = "") -> str:
-    def esc(s: str) -> str:
-        return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
-
-    def fold(line: str) -> str:
-        out, cur = [], ""
-        for ch in line:
-            if len((cur + ch).encode()) > 73:
-                out.append(cur)
-                cur = " "
-            cur += ch
-        return "\r\n".join(out + [cur])
-
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//idol-radar//CN", f"X-WR-CALNAME:{esc(f'地偶场次 {town}'.strip())}", "X-WR-TIMEZONE:Asia/Shanghai",
-             "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
-    for e in events:
-        t = e.get("start") or e.get("open")
-        lines += ["BEGIN:VEVENT", f"UID:event-{e['id']}@idol-radar", f"DTSTAMP:{stamp}"]
-        if t:
-            begin = dt.datetime.fromisoformat(e["date"]) + dt.timedelta(hours=int(t[:2]), minutes=int(t[3:]))
-            utc = begin - dt.timedelta(hours=8)
-            lines += [f"DTSTART:{utc:%Y%m%dT%H%M%SZ}", f"DTEND:{utc + dt.timedelta(minutes=lasts(e)):%Y%m%dT%H%M%SZ}"]
-        else:
-            lines.append(f"DTSTART;VALUE=DATE:{e['date'].replace('-', '')}")
-        mark = {"cancelled": "已取消", "postponed": "延期或变更", "soldout": "售罄"}.get(e.get("status"))
-        name = (f"【{mark}】" if mark else "") + e["title"] + (f" {e['day']}" if e.get("day") else "")
-        if e.get("status") == "cancelled":
-            lines.append("STATUS:CANCELLED")
-        town, hall = e.get("city") or "", e.get("venue") or ""
-        desc = "\n".join(x for x in dict.fromkeys((
-            f"{e['open']} 入场，{e['start']} 开演" if e.get("open") and e.get("start") and e["open"] != e["start"] else "",
-            e["sale_at"][5:].replace("-", ".").replace("T", " ") + " 开票" if e.get("sale_at") else "",
-            " ".join(f"{p['name']} {p['cur']}{p['price']}" if p.get("cur") else f"{p['name']}{p['price']}元" for p in e["prices"]), " / ".join(e["lineup"]),
-            e.get("ticket_hint") or "", e.get("ticket_url") or "", e["sources"][0]["url"])) if x)
-        if where := town or e.get("home"):
-            lines.append(f"CATEGORIES:{esc(where)}")
-        lines += [f"SUMMARY:{esc(name)}", f"LOCATION:{esc(' '.join(x for x in ('' if hall.startswith(town) else town, hall) if x))}",
-                  f"DESCRIPTION:{esc(desc)}", "END:VEVENT"]
-    return "\r\n".join(fold(l) for l in lines + ["END:VCALENDAR"]) + "\r\n"
 
 
 def public_config(cfg: dict) -> dict:
@@ -137,10 +87,6 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
             key = (q.get("key") or [None])[0]
             if u.path == "/healthz":
                 return self.reply(200, {"ok": True})
-            if u.path == "/calendar.ics" and (self.key_ok(key) or self.authed()):
-                town = (q.get("city") or [""])[0]
-                evs = [e for e in store.events() if ("starred" not in q or e.get("starred")) and (not town or e.get("city") == town)]
-                return self.reply(200, ics(evs, town), "text/calendar; charset=utf-8")
             if u.path == "/" and self.key_ok(key):
                 return self.reply(302, "", Location="/", Set_Cookie=f"radar_key={key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000")
             if u.path == "/manifest.webmanifest" and self.key_ok(key):  # 主屏幕图标和 Safari 不共用登录状态，让图标自带口令
@@ -157,8 +103,7 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
             if u.path == "/api/state":
                 own = alone(store.events(""))
                 return self.reply(200, {"now": now().isoformat(), "events": [{**e, "own": 1} if e["id"] in own else e for e in store.events()], "health": engine.health, "access": engine.access,
-                                        "delay": engine.median_delay(), "config": public_config(cfg), "candidates": store.candidates(),
-                                        "ics": f"/calendar.ics?key={cfg['access_key']}"})
+                                        "delay": engine.median_delay(), "config": public_config(cfg), "candidates": store.candidates()})
             self.reply(404, {"error": "页面不存在"})
 
         def do_POST(self):

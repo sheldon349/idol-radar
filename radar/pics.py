@@ -307,7 +307,17 @@ def cover(ev: dict, store) -> str | None:
     if good:
         return min(good)[-1]
     old = [(any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], i, p) for i, (p, n) in enumerate(seen) if words(n) is None and [m, d] in n["dates"]]
-    return min(old)[3] if old else frame(ev, store)  # 字还没留下来的，先看日子对不对
+    return min(old)[3] if old else art(ev, store) or frame(ev, store)  # 字还没留下来的，先看日子对不对
+
+
+def art(ev: dict, store) -> str | None:
+    """演出名写成了艺术字，图上几乎读不出字：单独一条帖子里只配了这一张竖图，就是它的海报。"""
+    for s in sorted((s for s in ev["sources"] if s["kind"] in ("主催", "团体") and len(s.get("pics") or ()) == 1 and not s.get("still") and not ev.get("plan")), key=lambda s: RANK[s["kind"]]):
+        n = notes(store, s["pics"][0])
+        lines = [x for x in _wrote(n) if x.strip()] if words(n) is not None else None
+        if lines is not None and len("".join(lines)) <= 6 and n["size"][1] >= 1.2 * n["size"][0] and not find_days(lines) and not _ASIDE.search("".join(lines)) and store.told_by(s["url"]) == 1:
+            return s["pics"][0]
+    return None
 
 
 def frame(ev: dict, store) -> str | None:

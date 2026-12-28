@@ -372,6 +372,11 @@ class Store:
         with self.lock:
             return [r["name"] for r in self.db.execute("SELECT name FROM groups WHERE n>1") if len(r["name"]) >= 3]
 
+    def told_by(self, url: str) -> int:
+        """这条帖子一共说了几场。"""
+        with self.lock:
+            return self.db.execute("SELECT count(*) FROM events WHERE instr(data, ?)", (json.dumps(url),)).fetchone()[0]
+
     def counts(self) -> dict[str, int]:
         """每个团名见过几次。"""
         with self.lock:

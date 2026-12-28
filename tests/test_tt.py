@@ -282,6 +282,27 @@ class Shelf(unittest.TestCase):
                 self.says(self.a, *lines)
                 self.assertEqual(pics.cover(ev, self.store), self.a if good else None)
 
+    def test_a_title_drawn_by_hand(self):
+        """演出名是艺术字，图上只读得出水印：单独一条帖子里唯一的竖图就是海报；横的、写着别的字的、几场共用的不算，正式海报出来照样换。"""
+        post = {"kind": "团体", "author": "甲团", "url": "https://weibo.com/7/a", "pics": [self.a]}
+        ev = event(title="诡异副本:壹心不乱", date="2027-01-17", lineup=["甲团", "乙团"], sources=[post])
+        self.assertIsNone(pics.cover(ev, self.store))
+        put = lambda i, **k: self.store.db.execute("INSERT INTO events(id, date, data) VALUES (?, ?, ?)", (i, ev["date"], json.dumps({**{x: v for x, v in ev.items() if x != "id"}, **k})))
+        put(901)
+        self.says(self.a, "@甲团_Official")
+        self.assertEqual(pics.cover(ev, self.store), self.a)
+        self.assertIsNone(pics.cover({**ev, "plan": ["甲"]}, self.store))
+        self.assertIsNone(pics.cover({**ev, "sources": [{**post, "pics": [self.a, self.b]}]}, self.store))
+        self.says(self.b, "2027.1.17", "壹心不乱")
+        self.assertEqual(pics.cover({**ev, "sources": [post, {**post, "kind": "主催", "url": "u2", "pics": [self.b]}]}, self.store), self.b)
+        self.says(self.a, "余弦", "爆爆", "发箍+罩衣", "菠萝")
+        self.assertIsNone(pics.cover(ev, self.store))
+        self.store.meta(f"pic:{self.a}", json.dumps({**pics.notes(self.store, self.a), "text": [], "size": [1600, 1066]}))
+        self.assertIsNone(pics.cover(ev, self.store))
+        self.says(self.a, "@甲团_Official")
+        put(902, title="另一场")
+        self.assertIsNone(pics.cover(ev, self.store))
+
     def test_the_photo_schedule_comes_after_the_poster(self):
         """特典时间表上特典写了一遍又一遍，主海报上只提一两次。"""
         self.says(self.a, "12.2H(SUN)", "2F 特典时间", "平特 13:20", "终特 18:40", "3F 特典时间", "特典 19:20")

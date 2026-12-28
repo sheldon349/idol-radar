@@ -487,6 +487,7 @@ class Merge(unittest.TestCase):
         self.assertEqual(norm_name("SØNICIDE"), norm_name("SONICIDE"))
         self.assertEqual(split_names("STEP ONE\nSTEP-ONE第一歩\nMIX UP! 缤纷派\nMIXUP缤纷派\nREVEAL\nREVEAL#"), ["STEP ONE", "MIX UP! 缤纷派", "REVEAL"])
         self.assertEqual(split_names("PumpkinPuff\n🆕 華(初披露)\n终到站Terminus\n等"), ["PumpkinPuff", "華", "终到站Terminus"])
+        self.assertEqual(split_names("夏二乘/華/等/PumpkinPuff"), ["夏二乘", "華", "PumpkinPuff"])
         shop = "https://k.youshop10.com/a"
         self.assertEqual([ticket_links(f"{t} 网页链接", [shop]) for t in ("DOKICLUB电切预约、周边", "门票预约")], [[], [shop]])  # 约的是切奇，不是票
         self.assertEqual(split_names("初雪\n初雪:小雪生诞SP\nREIDOL\nREIDOL 杏崎毕业SP"), ["初雪", "REIDOL"])

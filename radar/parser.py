@@ -801,6 +801,9 @@ def clean_group(name: str) -> str:
 _NOT_NAME = re.compile(r"希望大家|##|(?i:^(?:special|guest)s?$)|^(?:交通|步行|地址|时间|本场|一起)|官宣|阵容公布|敬请期待|^[待未](?:解锁|解禁|公布|公开|官宣|定$)|^新增\W*$|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板|偶像事务所)$")
 
 
+_ONE_CHAR = {"華"}  # 团名就一个字的
+
+
 def split_names(s: str) -> list[str]:
     # 行尾是分隔符说明只是折行；否则换行本身就是分隔
     s = re.sub(r"\s*([/／、|])\s*\n\s*", r"\1", s)
@@ -812,7 +815,7 @@ def split_names(s: str) -> list[str]:
     out, keys = [], []
     for raw, p in zip(parts, map(clean_group, parts)):
         k = norm_name(p)
-        if (1 < len(p) or re.search(r"(?<![\w一-鿿])[一-鿿]\s*\((?:初披露?|首演|出道)\)", raw)) and len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
+        if (1 < len(p) or p in _ONE_CHAR or re.search(r"(?<![\w一-鿿])[一-鿿]\s*\((?:初披露?|首演|出道)\)", raw)) and len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
             out.append(p)
             keys.append(k)
     return out

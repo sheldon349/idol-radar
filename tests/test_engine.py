@@ -88,6 +88,16 @@ class Pipeline(unittest.TestCase):
             store.upsert({**e, "lineup": ["某团", "甲", "乙"]}, {"kind": "主催", "author": "主", "url": "https://weibo.com/3/C"})
             self.assertEqual(store.events()[0]["lineup"], ["某团", "甲", "乙"])
 
+    def test_a_value_known_to_be_wrong(self):
+        """拍立得的开售时间曾被当成开票：只去掉那一个值，以后真公布了照收；另一天的时间表带错了的去掉。"""
+        store, day, src = Store(":memory:"), DAY.isoformat(), {"kind": "团体", "author": "某团", "url": "https://weibo.com/2/B"}
+        with mock.patch("radar.store.MEND", {"B": {day: {"drop": {"sale_at": "2026-12-14T20:00"}}, "2020-01-01": {"rows": [[1, 2, "甲"]]}}}):
+            x = {"title": "某团二周年", "date": day, "lineup": [], "prices": [], "tags": []}
+            store.upsert({**x, "sale_at": "2026-12-14T20:00"}, {**src, "rows": [[1, 2, "甲"]]})
+            self.assertEqual((store.events()[0]["sale_at"], store.events()[0]["sources"][0].get("rows")), (None, None))
+            store.upsert({**x, "sale_at": f"{day}T10:00"}, src)
+            self.assertEqual(store.events()[0]["sale_at"], f"{day}T10:00")
+
     def test_birthday_shows_are_tagged_wherever_they_come_from(self):
         store = Store(":memory:")
         for i, t in enumerate(("甲生日公演", "乙 BIRTHDAY 2027", "聖誕2026")):

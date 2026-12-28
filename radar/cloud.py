@@ -462,8 +462,7 @@ class CloudEngine(Engine):
             new, old, tags = {}, [] if [p["name"] for p in e["prices"]] == ["起售价"] else e["prices"], e.get("tags") or []
             paid = [{"name": n, "price": p} for n, p in sale["tiers"] if p]
             if len(paid) > len(old):
-                same = {x["price"] for x in old if x in paid}  # 同价的另一种票：「单日全价票」「单日摄影票」都是 138
-                more = [p for p in paid if p["price"] not in {x["price"] for x in old} or p["price"] in same and p not in old]
+                more = [p for p in paid if p["price"] not in {x["price"] for x in old}]
                 new["prices"] = old + more if {x["price"] for x in old} <= {x["price"] for x in paid} and not {p["name"] for p in more} & {x["name"] for x in old} else paid
             if "免费" not in tags and any(not p and "VIP" not in n for n, p in sale["tiers"]) and all("VIP" in p["name"] for p in new.get("prices", old)):
                 new["tags"] = [*tags, "免费"]

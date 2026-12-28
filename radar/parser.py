@@ -495,7 +495,7 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
 
 # ---------------------------------------------------------------- 票价 / 场地 / 阵容 / 标题
 
-_TIER = r"(?:SS?R?|S|V)?VIP|全日|早[鸟鳥]|预售|全价|[A-E](?=票)|现场|当日|普通|一般|单日|双日|两日|通|学生|女生|前排|指名|优先|无料|入[场場]|团体|双人|单人|摄影"
+_TIER = r"(?:SS?R?|S|V)?VIP|全日|早[鸟鳥]|预售|全价|[A-E](?=票)|现场|当日|普通|一般|单日|双日|两日|通|学生|女生|前排|指名|优先|无料|入[场場]|团体|双人|单人"
 _PRICE = re.compile(
     rf"(?P<n>(?:{_TIER}){{1,3}}(?:门?票|券|礼包)?)(?:[」』]|】(?=[ \t]*(?:[¥￥]|\d+(?:\.\d+)?[ \t]*元)))?(?:\([^)\n]{{1,20}}\))?[ \t🎫🎟💰\ufe0f]*[:|]?[\s💰]*(?:¥|￥|RMB|(?:HKD?|MOP)?\$)?\s*(?P<p>\d{{1,4}}(?:\.\d{{1,2}})?)(?![ \t]*[\d:倍张名人轮点日月号天寸组期周年份位.]|[ \t]*(?:D|drinks?)(?![a-z])|[ \t]*/[ \t]*\d|/(?=\d)|[ \t]*(?:权益|积分))\s*(?:元|r\b)?",
     re.I,
@@ -1461,7 +1461,7 @@ def parse_roundup(raw: str, ref: dt.date) -> list[dict]:
                 continue
             tags = [v for k, v in _FLAGS.items() if k in m[4]]
             title = re.sub(r"^[【\[]([^【】\[\]]+)[】\]]$", r"\1", m[4].strip())
-            title = re.sub(r"^(?!@\s*JAM)[^\w(（【「『\u3040-\u9fff]+|[\s\ufe0f\u20e3]+$", "", re.sub(r"\d\ufe0f?\u20e3|[🎂🆓🎸]", "", title))
+            title = re.sub(r"^[^\w(（【「『\u3040-\u9fff]+|[\s\ufe0f\u20e3]+$", "", re.sub(r"\d\ufe0f?\u20e3|[🎂🆓🎸]", "", title))
             out.append(_blank(title=title, date=d.isoformat(), city=m[3], tags=tags))
         elif not (out and not closed and line):
             closed = True

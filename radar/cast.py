@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import fete, is_other, norm_name
+from .parser import clean_group, fete, is_other, norm_name
 from .pics import notes, words
 from .sources import Locked
 from .store import now
@@ -1001,7 +1001,9 @@ class Cast:
         if not _LEAVE.search(p["text"]):
             return
         near = {x[0] for a in (*(p.get("mentions") or ()), p.get("author") or "") if (x := self.who(a))} | {str(p["uid"])}
-        found = {f"{h}|{u}": d for h in near if len(near) <= 4 for u, d in leavers(p, self.rows(h), h).items()}
+        lines = [norm_name(l) for l in p["text"].split("\n") if re.search(r"毕业|畢業|卒业|卒業", l)]
+        said = {h for a in p.get("mentions") or () if len(n := norm_name(clean_group(a))) > 2 and any(n in l for l in lines) and (h := self.homes.of(a))}  # 「REIDOL 杏崎毕业SP」：只 @ 了团，团名和人名写在同一行
+        found = {f"{h}|{u}": d for h in near | said if len(near) <= 4 or h in said for u, d in leavers(p, self.rows(h), h).items()}
         new = {k: d for k, d in found.items() if d != self.bye.get(k) and (k.startswith(f"{p['uid']}|") or d > self.bye.get(k, ""))}  # 毕业 SP 之后常常还有最后一场：官号说的为准，别人说的只取更晚的
         if new:
             self.bye.update(new)
@@ -1095,7 +1097,6 @@ class Cast:
         vague = [u for u in line if far(u) <= 1 and not self.store.meta(f"top:{u}") and any(d >= today.isoformat() and finish(g, self.crew(u), self.on(u)).get("q") for d, g in self._load(f"seat:{u}").items())]  # 有人来不来说不准：马上去看官号置顶的成员名单
         seat.sort(key=lambda u: (far(u) > 1, not self.soon[u]["near"], self.soon[u]["at"]))
         seat += [u for u in line if far(u) <= 3 and not self.crew(u) and self.store.meta(f"crew-at:{u}") and old(f"hear-at:{u}", 20)]  # 搜不到成员的团，看官号怎么写名单
-        seat += [u for u in line if far(u) > 3 and u.isdigit() and self.crew(u) and not self.store.meta(f"hear-at:{u}")]  # 新认到的官号先听一次：初披露是哪天，常常早早就说了
         find = [u for u in sorted(line, key=lambda u: bool(self.crew(u))) if old(f"crew-at:{u}", 24 * (6 if self.crew(u) else 3))]
         lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and old(f"hue-try:{m['u']}", 24 * 12)]
         face = [f"{u}|{n}" for u in line for n in self._unknown(u) if self._raw(n.lstrip("+@")) or old(f"her-on:{u + '|' if n[0] == '+' and not self.crew(u) else ''}{norm_name(n.lstrip('+@'))}", 24 * 4)]
@@ -1104,6 +1105,7 @@ class Cast:
         sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-on:{norm_name(a)}", 24 * 4)]
         song.sort(key=lambda u: not self.solo[u]["near"])
         late = [u for u in line if u.isdigit() and self.crew(u) and "#4" not in (self.store.meta(f"top:{u}") or "")]  # 每个团先看一次官号的成员表
+        late.sort(key=lambda u: bool(self.store.meta(f"hear-at:{u}")))  # 一次都没听过的先听：初披露是哪天，常常早早就说了
         part = [u for u in line if u.isdigit() and self.crew(u) and old(f"bye-at:{u}", 24 * 9)]
         again = [u for u in line if self.store.meta(f"ear:{u}") != str(EAR) and self.store.meta(f"seat:{u}")]
         return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3], *late[:3]])), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("bye", u) for u in part[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
@@ -1239,9 +1241,12 @@ class Cast:
         mine = lambda word: [p for p in wb.search(f"{words[0]} {word}") if p["uid"] == home and own_words(p)]
         out = mine(words[1])
         if words[1] == "出席成员" and not any(now() - p["at"] < dt.timedelta(days=8) for p in out):  # 行程里不写「出席成员」的团
-            for word in ("特典", "出演成员"):
+            rest()
+            out += mine("特典")
+            days = {*self.soon.get(home, {}).get("days", ())}
+            if not any(days & seats(p["text"], p["at"], self.crew(home), [words[0]]).keys() for p in out):  # 还没找到要演那几天的名单：也有写「出演成员」的
                 rest()
-                out += [p for p in mine(word) if p["id"] not in {x["id"] for x in out}]
+                out += mine("出演成员")
         return out
 
     def _seat(self, wb, home: str, rest) -> int:

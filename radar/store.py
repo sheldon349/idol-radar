@@ -75,7 +75,7 @@ def own_words(e: dict, src: dict) -> dict:
 
 
 def mend(e: dict) -> dict:
-    """核对过的值直接写上：cut 是这天不来的团，plus 是海报上有、正文漏写的团，fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪。演出名里写着生日的标「生诞」。"""
+    """核对过的值直接写上：cut 是这天不来的团，drop 是认错过的那个值（以后换了别的值照收），fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪。演出名里写着生日的标「生诞」。"""
     for s in e.get("sources") or ():
         book = MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {})
         if s.get("rows") and any(s["rows"] == fix.get("rows") for when, fix in book.items() if when[:10] != e.get("date")):
@@ -84,13 +84,12 @@ def mend(e: dict) -> dict:
             day, _, word = when.partition(" ")
             if day != e.get("date") or word not in e["title"]:
                 continue
-            e.update({k: v for k, v in fix.items() if k not in ("cut", "plus", "fill", "rows", "spots", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if "rows" in fix:
                 s["rows"] = fix["rows"]
             if "spots" in fix:
                 s["spots"] = fix["spots"]
-            if more := [n for n in fix.get("plus", ()) if norm_name(n) not in set(map(norm_name, e.get("lineup") or ()))]:
-                e["lineup"] = [*(e.get("lineup") or []), *more]
+            e.update({k: None for k, v in fix.get("drop", {}).items() if e.get(k) == v})
             if cut := set(map(norm_name, fix.get("cut", ()))):
                 e["lineup"] = [n for n in e["lineup"] if norm_name(n) not in cut]
             e["tags"] = list(dict.fromkeys([*(e.get("tags") or []), *fix.get("tags", ())]))
@@ -306,8 +305,6 @@ class Store:
         if max(map(rank, b["sources"])) > max(map(rank, a["sources"])) and (b.get("start") or b.get("open")):  # 开场和开演成对地换
             a, b = {**a, "start": b.get("start"), "open": b.get("open")}, {**b, "start": a.get("start"), "open": a.get("open")}
         for k in ("start", "open", "end", "perk", "venue", "city", "day", "sale_at", "status", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
-            if k == "sale_at" and (b.get("pv") or 0) < (a.get("pv") or 0) and {s["url"] for s in b["sources"]} <= {s["url"] for s in a["sources"]}:
-                continue  # 同一条帖子，新的读法已经不这么认了
             if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
         for k in ("lineup", "prices"):

@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 35  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 36  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -256,6 +256,9 @@ class Engine:
                     continue
                 self.store.patch(e["id"], city=city, **({"told": False} if was else {}))  # 以前当成别的城市，没推过
             odd = {"prices": []} if any(p["price"] in (1, 2, 3, 4) for p in e["prices"]) else {}  # 「SVIP1权益」曾被认成 1 元
+            if len(tiers := [p for p in e["prices"] if "摄影" not in p["name"]]) < len(e["prices"]):  # 摄影票不能单独入场
+                self.store.patch(e["id"], prices=tiers)
+                e["prices"] = tiers
             if re.fullmatch(r"(?:演出|活动)?(?:地址|地点|场地)", e.get("venue") or ""):
                 odd["venue"] = None
             if not e.get("retried") and (odd or e.get("detailed") and not (e.get("start") or e.get("open") or e["prices"])):

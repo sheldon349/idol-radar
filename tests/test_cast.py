@@ -135,6 +135,17 @@ class Leaving(unittest.TestCase):
             self.assertEqual([m["n"] for m in cast.crew("7")], ["琉璃", "云羽", "可可"])  # 毕业当天还在
             self.assertEqual([m["n"] for m in Cast(store, mock.Mock(), book).crew("7")], ["琉璃", "云羽", "可可"])
 
+    def test_the_host_names_only_the_group(self):
+        """主办写「特别环节：甲团Alpha 莫莫毕业SP」，只 @ 了六个团：团名、人名、毕业在同一行，算。"""
+        with tempfile.TemporaryDirectory() as d:
+            book = Path(d) / "cast.json"
+            book.write_text(json.dumps({"7": [list(m.values()) for m in CREW]}, ensure_ascii=False), "utf-8")
+            cast = Cast(Store(str(Path(d) / "a.db")), mock.Mock(of=lambda n: "7" if n.startswith("甲团Alpha") else "8"), book)
+            teams = ["甲团Alpha_Official", *(f"{c}团_Official" for c in "乙丙丁戊己")]
+            cast.farewell({**self.post("时间:2027年1月2日下午 14:30\n特别环节:\n甲团Alpha 莫莫毕业SP", day=24), "mentions": teams})
+            cast.farewell({**self.post("时间:2027年1月2日下午 14:30\n出演:甲团Alpha\n特别环节:\n琉璃毕业SP", day=24), "mentions": teams})
+            self.assertEqual(cast.bye, {"7|1": "2027-01-02"})
+
     def test_the_groups_own_word_wins(self):
         """毕业 SP 之后还有最后一场：粉丝写的早一天，不让她提前离开。"""
         with tempfile.TemporaryDirectory() as d:

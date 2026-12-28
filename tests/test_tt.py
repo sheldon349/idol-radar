@@ -653,6 +653,7 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.last([{"rows": [*acts, row("丁", 1000, None)]}, {"rows": [row("戊", 1000, 1080)]}]), {"last": 1080})  # 另一个场地演得更晚
         self.assertEqual(pics.last([{"rows": [row(n, a, None) for n, a in (("甲", 600), ("乙", 625), ("丙", 650))]}]), {"est": 675})
         self.assertEqual(pics.last([]), {})
+        self.assertEqual([pics.last([{"rows": acts}], ["团"] * n) for n in (3, 5, 9)], [{"last": 1000}, {"last": 1000}, {"est": 1000}])  # 九家只知道三家几点上台，后面还有没有人说不准
 
     def test_the_meet_and_greet_after_the_stage(self):
         row = lambda n, a, b, **k: {"n": n, "a": a, "b": b, **k}

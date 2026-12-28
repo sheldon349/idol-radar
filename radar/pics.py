@@ -561,8 +561,9 @@ def halls(ev: dict, tt: list[dict], store) -> None:
 _FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])|好运|最后的歌声")
 
 
-def last(tt: list[dict]) -> dict:
-    """台上几点结束：最后的跨年、合影、返场也算，特典不算。最后一组只写了几点上台的，按这场一组多久来估，记成 est。"""
+def last(tt: list[dict], names: list = ()) -> dict:
+    """台上几点结束：最后的跨年、合影、返场也算，特典不算。最后一组只写了几点上台的，按这场一组多久来估，记成 est。
+    names：阵容。只知道其中几家几点上台的，后面还有没有别人说不准，也是 est。"""
     ends, sure = [], True
     for t in tt:
         rows = [r for r in t["rows"] if not r.get("rest") or _FINALE.search(r["n"]) and not re.search(r"特典|物[贩販]", r["n"])]
@@ -573,7 +574,8 @@ def last(tt: list[dict]) -> dict:
             ends.append((acts[-1]["a"] + min(60, max(10, long[len(long) // 2])), False))
     if ends:
         end, sure = max(ends)
-    return {} if not ends else {"last": end} if sure else {"est": end}
+    part = len(names) > 4 and len({r["n"] for t in tt for r in t["rows"] if not r.get("rest")}) < len(names) * 0.6
+    return {} if not ends else {"last": end} if sure and not part else {"est": end}
 
 
 _BONUS = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?|签售)(?:典?会?|典?會)(?:时间|時間|环节|環節|开始|開始|开场)?\W*$")
@@ -943,7 +945,7 @@ class Pics:
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         some, site = meets(e | more, tt, self.store)
         tint, cam = hues(self.store, c)[1] if c else [], film(e, self.store)
-        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"cam": cam} if cam else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt), **({"aft": aft} if (aft := after(e | more, tt, self.store, [*own, *([n, a, b, "", None, True] for n, a, b, _ in some)])) else {}), **({"meet": some} if some else {}), **({"site": site} if site else {})}
+        return {**more, **({"pic": c} if c else {}), **({"tint": tint} if tint else {}), **({"cam": cam} if cam else {}), **({"big": 1} if c and self.large(c).exists() else {}), **({"tt": tt} if tt else {}), **self.notice(e, tt), **last(tt, (e | more).get("lineup") or ()), **({"aft": aft} if (aft := after(e | more, tt, self.store, [*own, *([n, a, b, "", None, True] for n, a, b, _ in some)])) else {}), **({"meet": some} if some else {}), **({"site": site} if site else {})}
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""

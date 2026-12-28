@@ -824,7 +824,7 @@ def find_guests(text: str) -> list[str]:
 
 
 def bad_title(t: str) -> bool:
-    return bool(_NOISE.search(t) or _is_heading(t))
+    return bool(_NOISE.search(t) or _is_heading(t) or _FRILLS.search(t))
 
 
 def find_title(text: str) -> str:

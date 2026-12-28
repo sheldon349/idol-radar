@@ -732,6 +732,7 @@ class Details(unittest.TestCase):
 主办方:某某企划''', dt.datetime(2026, 12, 27, 21))
         self.assertEqual((e["title"], e["start"], e["end"], e["city"]), ("跨年偶像之夜 IDOL Festival", "20:00", "21:15", "郑州"))
         self.assertEqual(e["lineup"], ["甲团_SIX", "MaruMaruMaru", "AuroraAurora", "丙丙Lovely"])
+        self.assertEqual([parser.bad_title(t) for t in ("𓂂˙✞🐾꙳✧𓏻˚. ⑅", e["title"])], [True, False])  # 以前认成花边的，先重读
 
     def test_the_first_show_of_the_year_is_not_a_name(self):
         self.assertEqual(parser.find_title("27年的第一场演出🎊🎊\n初光共振偶像见面会\n📆 2027年1月3日(周日)"), "初光共振偶像见面会")

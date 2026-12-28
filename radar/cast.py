@@ -926,7 +926,7 @@ class Cast:
         song.sort(key=lambda u: not self.solo[u]["near"])
         late = [u for u in line if far(u) > 3 and self.crew(u) and "#2" not in (self.store.meta(f"top:{u}") or "")]  # 还要过几天才演的团，先看一次官号的成员表
         again = [u for u in line if self.store.meta(f"ear:{u}") != str(EAR) and self.store.meta(f"seat:{u}")]
-        return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in [*list(dict.fromkeys([*vague, *seat]))[:3], *late[:1]]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
+        return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in [*list(dict.fromkeys([*vague, *seat]))[:3], *late[:3]]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
 
     def _faceless(self, home: str) -> bool:
         """还没认出成员的团，先用官号自己的头像。"""

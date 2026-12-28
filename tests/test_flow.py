@@ -617,6 +617,12 @@ class Flow(unittest.TestCase):
                 e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} 广州", author=x, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
             e.converge()
             self.assertEqual(sum(x.get("act") == engine.MET for x in e.store.events()), n, had["title"])
+        for i, x in ((4, "丁团Delta"),):  # 「某夏」预告的自家场次，别家来了四个团：多半是另一场
+            e.homes.known[x.lower()] = "900000004"
+            e.store.patch(e.store.events()[0]["id"], plan=["某夏"])
+            e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} 广州", author=x, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+            e.converge()
+            self.assertEqual(sum(x.get("act") == engine.MET for x in e.store.events()), 1)
 
     def test_an_organizer_is_not_a_group(self):
         """主催的行程写的是它办的场，不是有个叫「夏至」的团去演；以前补进去的也拿掉。自己也是团的主催照旧。"""

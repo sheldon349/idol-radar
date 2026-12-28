@@ -1648,9 +1648,11 @@ def _this_year(lines: list[str], ref: dt.date) -> bool:
 
 def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[str, str, str | None]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。没写年份的从写的那天（ref）算，往后两个月从今天（today）算。"""
-    gone, rows, part, last, lines = False, [], 0, 0, normalize(text).split("\n")
+    gone, rows, part, last, lines, ticks, blank = False, [], 0, 0, normalize(text).split("\n"), 0, []
     for i, line in enumerate(lines):
         line, more = _days_on(line)
+        if (m := re.fullmatch(r"\W*([\u4e00-\u9fff]{2,4})\s*((?:1[0-2]|0?[1-9])月(?:3[01]|[12]\d|0?[1-9])日)\W*", line)) and find_city(m[1]):  # 「⏰成都 12月31日」
+            line = f"{m[2]} {m[1]}"
         m = _TRIP.match(line)
         if not m:
             if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line)):
@@ -1670,7 +1672,17 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
             elif len(rest) <= 40 and not stages(rest):  # 「1月3日(日) 广州」下面一行「📍SD Livehouse(南馆)」；「12月31日(四) 某某FES」下面一行「地点:广州·MAO」
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
                 rest = rest[:26] + next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) for l in below) if x and stages(x[1])), rest[26:])
+            if re.match(r"\W*[✔✓✅☑]", line):
+                ticks += 1
+            elif not y and not more:
+                blank.append(len(rows))
             rows += [(y, mo, d + j, rest, part) for j in range(more + 1)]
+    for i in blank if ticks > 4 else ():  # 演过的都打了勾：没打勾的是接下来的，哪怕上面列了一整年
+        try:
+            if (day := _near(rows[i][1], rows[i][2], ref)) and 0 <= (day - ref).days <= 60:
+                rows[i] = (str(day.year), *rows[i][1:])
+        except ValueError:
+            pass
     if _this_year(lines, ref):
         rows = [*dropwhile(lambda r: not r[0] and r[1] < ref.month, rows)]
     slip = [i for i, r in enumerate(rows) if r[0] and r[1] < 3 and any(x[0] == r[0] and x[1] == 12 for x in rows[:i])]  # 「2026年12月31日」下面接着「2026年1月1日」：写的是明年
@@ -2384,7 +2396,7 @@ def idol_score(text: str, names: list[str], known_groups: set[str], organizers: 
 
 # ---------------------------------------------------------------- 判重
 
-_VARIANTS = str.maketrans("則雲軌跡時夢電極緋戀無響綺華樂團閃愛願實蘭羅聲島見異龍藍銀風葉靈絆發場號館黃潛廳樓藝ø", "则云轨迹时梦电极绯恋无响绮华乐团闪爱愿实兰罗声岛见异龙蓝银风叶灵绊发场号馆黄潜厅楼艺o")
+_VARIANTS = str.maketrans("則雲軌跡時夢電極緋戀無響綺華樂團閃愛願實蘭羅聲島見異龍藍銀風葉靈絆發場號館黃潛廳樓藝楓ø", "则云轨迹时梦电极绯恋无响绮华乐团闪爱愿实兰罗声岛见异龙蓝银风叶灵绊发场号馆黄潜厅楼艺枫o")
 
 
 def norm_name(s: str) -> str:

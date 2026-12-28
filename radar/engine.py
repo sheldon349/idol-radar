@@ -355,6 +355,11 @@ class Engine:
                     x["city"] = at.pop()
                     self.store.patch(x["id"], city=x["city"])
                     n += 1
+            for x in live:  # 补进去的团，行程里连场地也写了
+                if not x.get("venue") and x.get("met") and x.get("act") != MET and len(at := {w[1] for m in x["met"] if (w := said.get((x["date"], x.get("city")), {}).get(self.homes.of(m))) and w[1]}) == 1:
+                    x["venue"] = at.pop()
+                    self.store.patch(x["id"], venue=x["venue"])
+                    n += 1
             for (day, city), who in sorted(said.items()):
                 near = [x for x in live if x["date"] == day and x.get("act") != MET]
                 here = [x for x in near if x.get("city") in (city, None)]
@@ -385,7 +390,7 @@ class Engine:
                     for u in us:
                         del free[u]
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算）
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场）
                     want[day, city, None] = [*free.values()]
             for (day, city, spot), who in want.items():
                 who = sorted(who, key=lambda w: w[3], reverse=True)
@@ -1192,6 +1197,8 @@ class Engine:
             self.cast.route(p)
             if not p["long"]:
                 self.cast.hear(p)
+                self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
+                p.get("via") or p.get("said") or self.cast.sort(p)
         self.herald(wb, posts)
         return len(posts)
 
@@ -1569,6 +1576,8 @@ class Engine:
                 self.follow(p)
                 if not cut:
                     self.cast.hear(p)
+                    self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
+                    p.get("via") or p.get("said") or self.cast.sort(p)
                 kind = kind_of(p)
                 if kind == "揭示板" and (lines := parse_roundup(p.get("raw", ""), now().date())):
                     self.ingest_roundup(lines, p, quiet, wb)

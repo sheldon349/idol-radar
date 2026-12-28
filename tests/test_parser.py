@@ -1245,6 +1245,9 @@ class ShowsAudited(unittest.TestCase):
 
     def test_going_to_a_named_event(self):
         """「1.3 广州 某某《…》」「OFF会」：说的是别处的一场，不拿来和同城同一天的团归到一起。"""
+        self.assertEqual(trips("⏰成都 12月31日\n🏠地址:???\n⏰成都 1月1日", dt.date(2026, 12, 28)), [("2026-12-31", "成都", None), ("2027-01-01", "成都", None)])
+        year = "\n".join(f"✔{m}.{d} in成都" for m in range(1, 13) for d in ("05", "20"))  # 一整年都列着，演过的打了勾
+        self.assertEqual(trips(f"2026\n{year}\n12.31in 成都\n2027.1.3 in 北京", dt.date(2026, 12, 28)), [("2026-12-31", "成都", None), ("2027-01-03", "北京", None)])
         self.assertEqual(trips("12.31 广州 OFF会 (线下聚会)\n1.3 广州 某某《星际旅行》\n1.9 广州", dt.date(2026, 12, 28)), [("2027-01-09", "广州", None)])
 
     def test_an_egg_is_a_birthday(self):

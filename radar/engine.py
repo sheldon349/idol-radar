@@ -183,6 +183,11 @@ def read_post(p: dict, kind: str) -> list[dict]:
     return [e for e in parse_post(p["text"], ref, p.get("city_hint"), p.get("links"), keep_schedule=kind in ("主催", "手动"), own=kind in ("主催", "团体", "手动")) if e["date"] >= since]
 
 
+def by_hand(url: str | None) -> set[str]:
+    """核对过原帖、整场写在更正表里的那几天。"""
+    return {k[:10] for k, x in MEND.get((url or "").split("?")[0].rpartition("/")[2], {}).items() if x.get("add", {}).get("title") and "act" not in x["add"]}
+
+
 LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖
 
 
@@ -442,7 +447,7 @@ class Engine:
         for e in self.store.events():
             own = [s for s in e["sources"] if s["kind"] != "揭示板"]
             lack = not (e.get("lineup") and e.get("prices") and e.get("venue") and (e.get("start") or e.get("open")))
-            if e.get("pv") != PARSER and not e.get("plan") and not e.get("moved") and self._own_post(e) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)
+            if e.get("pv") != PARSER and not e.get("plan") and not e.get("moved") and self._own_post(e) and not any(e["date"] in by_hand(s["url"]) for s in own) and (len(own) == 1 or lack or bad_title(e["title"]) or any(s["kind"] == "秀动" for s in own)
                     or len({s["author"] for s in own if s["kind"] == "主催"}) > 1):
                 out.append(e)
         return sorted(out, key=lambda e: (not bad_title(e["title"]), e.get("city") not in self.cfg["push"]["cities"], bool(e.get("city")), e["date"]))  # 名字一看就不对的先读
@@ -689,6 +694,10 @@ class Engine:
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
         t, out = now(), {u: ((far, -1e9), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
+        have, hour = {(s["url"], e["date"]) for e in self.store.events() for s in e["sources"]}, (t - dt.timedelta(hours=1)).isoformat()
+        for u, k in LEADS:  # 整场写在更正表里的，库里却没有：再看一遍
+            if (self.store.meta(f"visit:{u.rpartition('/')[2]}") or "") < hour and any(d >= t.date().isoformat() and (u, d) not in have for d in by_hand(u)):
+                out[u] = ((True, -1e8), u, k)
         for e in self.store.events():
             if e.get("plan") or e.get("status") == "cancelled":
                 continue

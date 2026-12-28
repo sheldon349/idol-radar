@@ -547,6 +547,11 @@ class Flow(unittest.TestCase):
             e = eng(); p = post(text="敬请期待", author="永昼Eternal", id="wb:1:0", url="https://weibo.com/8/A", uid="8")
             e.ingest_post(p, "团体"); e.ingest_post(p, "团体"); e.prune()
             self.assertEqual([(x["title"], x["city"], x["lineup"]) for x in e.store.events()], [("三周年公演", "成都", ["永昼Eternal"])])
+            [x] = e.store.events(); e.store.patch(x["id"], pv=0)
+            self.assertEqual(e.to_reread(), [])  # 解析规则升级了，也不拿正文去重读
+            with mock.patch("radar.engine.LEADS", [["https://weibo.com/8/A", "团体"]]):
+                e.store.meta("visit:A", (now() - dt.timedelta(hours=2)).isoformat()); self.assertEqual([u for x, u, _ in e.to_visit() if x[1] == -1e8], [])
+                e.store.delete(x["id"]); self.assertEqual([u for _, u, _ in e.to_visit()], ["https://weibo.com/8/A"])  # 库里没了，再看一遍
 
     def test_named_schedule_of_an_organizer(self):
         """「主催日程预告」只有日子和名字：城市按主催常驻的算，先占位；正式公布了换成正式的。"""

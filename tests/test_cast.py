@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, _DAY, _date, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, _DAY, _date, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -153,6 +153,40 @@ class Leaving(unittest.TestCase):
         cast.heed(lambda q: [l.replace("1 月 9 日", f"{day.month} 月 {day.day} 日") for l in lines])
         self.assertEqual(cast.bye, {"7|2": day.isoformat()})
         self.assertEqual([x.get("d") for x in cast._load("notices").values()], [1])
+
+    def test_names_written_before_the_account(self):
+        """账号只写罗马字的，成员表上写着中文名；写角色、分工的不是名字。"""
+        from radar.cast import titles
+        rows = "🌙🩷 苺音 ——「爱」@Aine_甲团Alpha \n🌙💚 瑠芽 ——「生」@Purino_甲团Alpha\n🌙❤️琉绯【研修生】@Ruhi琉绯_甲团Alpha\n🌙💜喰咬【研修生】@Kukami_甲团Alpha"
+        self.assertEqual(titles(rows), {"aine甲团alpha": "苺音", "purino甲团alpha": "瑠芽", "ruhi琉绯甲团alpha": "琉绯", "kukami甲团alpha": "喰咬"})
+        for s in (rows.replace("琉绯【", "骑士【"), "小王@Meme_某团\n黑桃@Kuki_某团\n梅花@Moka_某团", "作曲@甲\n作词@乙\n编舞@丙"):
+            self.assertEqual(titles(s), {}, s)
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); cast.soon = {"7": {"names": ["甲团Alpha"]}}
+        cast.keep("7", [her(1, "Aine", a="Aine_甲团Alpha"), her(2, "Purino", a="Purino_甲团Alpha"), her(3, "琉绯", "Ruhi", a="Ruhi琉绯_甲团Alpha"), her(4, "Kukami", a="Kukami_甲团Alpha"), her(5, "桃子", a="桃子_甲团Alpha")])
+        p = {"id": "wb:1:0", "uid": "7", "author": "甲团Alpha_Official", "text": rows, "at": now(), "url": "u", "pics": [], "mentions": [], "long": False}
+        cast._enrol(mock.Mock(), "7", {**p, "text": "12.31 某某之夜\n出席成员:\n" + rows}, set(), lambda: None)
+        self.assertEqual([m["u"] for m in cast.crew("7")], ["1", "2", "3", "4", "5"])  # 一场的出席名单，不拿来删人
+        cast._enrol(mock.Mock(), "7", p, set(), lambda: None)
+        self.assertEqual([(m["n"], m["r"], m["c"]) for m in cast.crew("7")], [("苺音", "Aine", "粉"), ("瑠芽", "Purino", "绿"), ("琉绯", "Ruhi", "红"), ("喰咬", "Kukami", "紫")])
+
+    def test_a_fancy_colour_name_with_english_beside_it(self):
+        self.assertEqual([colour(x) for x in ("⚡️雷色担当 (Electric yellow)", "👻月華色担当 (Lunar White)", "夢色担当(indigo purple)", "黒色担当（Sunday）", "桜ピンク担当 -Sakana-", "コーラルオレンジ担当🪸", "アイスブルー担当", "緑担当", "空色担当")], ["黄", "白", "紫", "黑", "粉", "橙", "水", "绿", "水"])
+
+    def test_small_things_on_the_member_pages(self):
+        """各种写法：图标写在颜色前面、玫瑰色、🎂 后面的生日、「某某终场」、简写只有两个字的团名、改过名的账号。"""
+        from radar.cast import _even, still_named
+        for s, want in (("☬代表色:🐦\u200d🔥 勃艮第紅 『800020』", "红"), ("应援色:🌷玫瑰色(甲团Alpha)🍧白色(个人)", "粉"), ("应援色:🤍", "白"), ("玫瑰红担当", "红"), ("某团成员,粉色担当", "粉"), ("某团成员，粉担", "粉"), ("舞蹈担当，应援色：蓝", "蓝"), ("应援色:🧀黄色", "黄")):
+            self.assertEqual(colour(s), want, s)
+        self.assertEqual(seats("❤️🐦@莫莫_甲团 🎂01.19\n💛@琉璃_甲团 🎂2.8\n飞行成员\n💙@云羽_甲团 🎂6.22", AT, CREW, ["甲团"]), {})
+        self.assertNotEqual(colour("应援色:黑玫瑰"), "粉")
+        self.assertNotIn("少爷", still_named("11.28-11.29 成都 (💙少爷终场)\n🧡@小猪_甲团", "2026-12-29", AT))
+        self.assertIn("少爷", still_named("2027.1.18 成都 (💙少爷终场)\n🧡@小猪_甲团", "2026-12-29", AT))  # 那天还没到，人还在
+        long = ["暗夜MainSO"]
+        self.assertEqual([m["n"] for m in roster(long, [user(1, "狼牙·暗夜", bio="这里是暗夜 兽圈一名成员 多多关照"), user(2, "花月赤靡_暗夜MainSO", "暗夜MainSO偶像团体成员"), user(3, "伊法EvA_暗夜", bio="暗夜MainSO 成员 🚫dm")])], ["花月赤靡", "伊法"])
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); wb = mock.Mock(); wb.users.return_value = [user(1, "心动档案_小菟Hinata"), user(2, "心动档案_空空")]
+        self.assertEqual([u["uid"] for u in cast._look(wb, "心动档案_Hinata", lambda: None)], ["1"])
+        wb.users.return_value, wb.resolve.return_value = [user(3, "花梨Karin_星屑Hoshi")], None
+        self.assertEqual([cast._look(wb, x, lambda: None) for x in ("Rin_星屑Hoshi", "Kari_星屑Hoshi")], [[], []])  # 名字只是碰巧含在队友的名字里
 
     def test_a_former_member_leaves_the_page(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1369,6 +1403,29 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(f"{self.md()} 演出\n出席成员：全员", url="https://weibo.com/7/b"))
         s, m = (x := self.cast.tell({"甲团Alpha": "7"})["7"])["s"][self.day], x["m"]
         self.assertEqual(([m[i][1] for i in s["h"]], [m[i][1] for i in s.get("q", ())]), (["莫莫", "琉璃", "云羽", "可可", "小六"], []))
+
+    def test_leaves_but_still_comes_as_a_guest(self):
+        """「即日起从某团毕业，以飞行成员身份参与后续演出」：不是离开，是换成了飞行成员。"""
+        self.cast.keep("7", list(CREW))
+        self.cast.farewell(self.post("💎琉璃生日&毕业快乐~~\n由于学业规划原因，根据琉璃本人意愿，琉璃即日起从甲团Alpha毕业，以飞行成员身份参与后续演出。\n应琉璃本人要求，不设生日和毕业sp。"))
+        u = next(m["u"] for m in CREW if m["n"] == "琉璃")
+        self.assertEqual(({k: v for k, v in self.cast.bye.items() if u in k}, self.cast.part("7").get(u, [""])[0]), ({}, "飞行"))
+        self.cast.farewell(self.post("由于学业原因，琉璃即日起从甲团Alpha毕业。"))
+        self.assertIn(f"7|{u}", self.cast.bye)
+
+    def test_a_guest_from_now_on_undoes_the_goodbye(self):
+        """先说哪天毕业，后来说转为飞行成员：早先记的那天不算数，再读到旧预告、别人写的毕业 SP 也不加回来。"""
+        self.cast.keep("7", list(CREW))
+        old = {**self.post("【毕业公告】\n成员琉璃Ruri将于2027年1月17日活动结束后,正式从甲团Alpha毕业。", uid="7"), "at": AT - dt.timedelta(days=5)}
+        new = {**self.post("琉璃Ruri即日起从甲团Alpha毕业,以飞行成员身份参与后续演出。", uid="7"), "at": AT}
+        self.cast.farewell(old)
+        self.assertEqual(self.cast.bye, {"7|2": "2027-01-17"})
+        fan = {**self.post("2027.1.17 甲团Alpha 琉璃Ruri毕业SP", uid="99"), "mentions": ["甲团Alpha_Official"], "at": AT}
+        for p in (new, old, fan):
+            self.cast.farewell(p)
+            self.assertEqual((self.cast.bye, self.cast.part("7")["2"][0]), ({}, "飞行"), p["text"])
+        for text in ("琉璃退出甲团Alpha,成员云羽转为飞行成员", "琉璃从甲团Alpha毕业,感谢一直以来以粉丝身份支援的大家", "琉璃从甲团Alpha毕业,云羽以支援成员身份加入"):  # 后半句说的是别人
+            self.assertEqual(turned(self.post(text), CREW), {}, text)
 
     def test_a_break_after_her_birthday(self):
         """「12月26日生日SP结束后暂停活动」：当天照常，第二天起才是暂休。"""

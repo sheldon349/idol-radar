@@ -139,6 +139,8 @@ class Hub:
         self.store, self.dir, self.more = store, folder, set()
         b = json.loads(book.read_text("utf-8"))
         self.hosts, self.groups, self.no = set(b["hosts"]), set(b["groups"]), set(b["no"])
+        self.stars, self.extra = b.get("stars", {}), b.get("extra", {})  # 成员的微博和代表色；没有微博账号的成员
+        self.move: dict[str, str] = {}  # 在微博也有主页、成员照资料站列的团：原来的主页 → 微博
 
     def name(self, p: dict) -> str:
         return tidy_name(p["name"], p.get("slug") in self.groups) or p["name"]
@@ -340,6 +342,8 @@ class Hub:
         """微博上先看到、又核对过的场次：缺的购票入口、票价的截止时间和阵容补上。票价和主办写的不一样，就照主办的。"""
         near, out = self.near(), []
         for e in events:
+            if e.get("city") == "香港" and re.search(r"(?i)chamame|茶豆", e.get("venue") or ""):
+                e = {**e, "venue": hk.ROOM}
             r = next((r for r in near if "who" not in e and same_event(r, e)), None)
             if not r:
                 out.append(e)
@@ -354,15 +358,26 @@ class Hub:
         return out
 
     def adopt(self, events: list[dict], homes: dict[str, str], known: dict) -> None:
-        """微博上先看到的香港场次：在微博没有成员资料的团，照整理好的名册补上主页。"""
+        """微博上先看到的香港场次：在微博没有成员资料的团，照整理好的名册补上主页。资料站来的场次反过来：在微博有主页的，用微博的。"""
         who, desk = self._load("hub-who"), hk.Desk(self.store)
+        for u, more in self.extra.items():
+            if u in known:
+                known[u]["m"] += [["", *m, 0] for m in more if m[0] not in {x[1] for x in known[u]["m"]}]
         for e in events:
-            if "who" in e or e.get("city") not in ("香港", "澳门"):
+            if "who" in e:
+                old = e["who"]
+                e["who"] = {**old, **{n: u for n in e["lineup"] if (u := homes.get(n)) in desk.weibo}}
+                self.move |= {old[n]: u for n, u in e["who"].items() if old.get(n) not in (None, u) and not known.get(u, {}).get("m")}
+                continue
+            if e.get("city") not in ("香港", "澳门"):
                 continue
             e["who"] = {}
             for n in dict.fromkeys([*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest"))]):
                 _, slug, ig = desk.team(n)
-                if u := homes.get(n) if known.get(homes.get(n), {}).get("m") else who.get(slug, {}).get("u") or ig and f"https://www.instagram.com/{ig}/" or homes.get(n):
+                mine, old = homes.get(n), who.get(slug, {}).get("u")
+                if mine in desk.weibo and old and not known.get(mine, {}).get("m"):
+                    self.move[old] = mine
+                if u := mine if mine in desk.weibo or known.get(mine, {}).get("m") else old or ig and f"https://www.instagram.com/{ig}/" or mine:
                     e["who"][n] = u
                     self.more |= {slug} - {""}
 
@@ -372,8 +387,8 @@ class Hub:
         mine = {u for e in events for u in (e.get("who") or {}).values()}
         for slugs in [*(e["slugs"].values() for e in self.all()), self.more]:
             for s in slugs:
-                if (u := who.get(s, {}).get("u")) in mine and (crew := self.crew(s, who)):
-                    out[u] = {"m": [[who[m]["u"] or u, who[m]["n"], "", "", p if (p := face(who[m])) and self.dir and (self.dir / f"a_{p}.jpg").exists() else "", ""] for m in crew]}
+                if (u := self.move.get(x := who.get(s, {}).get("u"), x)) in mine and (crew := self.crew(s, who)):
+                    out[u] = {"m": [[(x := self.stars.get(m, ("", "")))[0] or who[m]["u"] or u, who[m]["n"], "", x[1] if len(x) < 3 or x[2] == s else "", p if (p := face(who[m])) and self.dir and (self.dir / f"a_{p}.jpg").exists() else "", ""] for m in crew]}
         return out
 
 

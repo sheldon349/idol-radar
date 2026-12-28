@@ -38,14 +38,11 @@ jobs:
         if: steps.key.outputs.on
         env:
           TOKEN: ${{ secrets.EDGEONE_TOKEN }}
-          RESEND_KEY: ${{ secrets.RESEND_KEY }}
-          MAIL_TO: ${{ secrets.MAIL_TO }}
         run: |
-          mail=; if [ -n "$RESEND_KEY" ] && [ -n "$MAIL_TO" ]; then mail=--say; fi
-          python3 -m radar.cloud --shell edge/site $mail --push "$PUSH"
+          python3 -m radar.cloud --shell edge/site --say --push "$PUSH"
           cd edge
           export SOURCE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" REPO="$GITHUB_REPOSITORY"
-          python3 -c 'import json,os; print("export default "+json.dumps({k: os.environ.get(k, "") for k in ("SOURCE", "REPO", "RESEND_KEY", "MAIL_TO")}))' > settings.js
+          python3 -c 'import json,os; print("export default "+json.dumps({k: os.environ.get(k, "") for k in ("SOURCE", "REPO")}))' > settings.js
           code=0
           # 打包工具可能把环境变量写进程序，所以只留它自己要用的
           env -i PATH="$PATH" HOME="$RUNNER_TEMP" CI=1 "$RUNNER_TEMP/eo/node_modules/.bin/edgeone" makers deploy -n idol-radar -t "$TOKEN" -a overseas > "$RUNNER_TEMP/log" 2>&1 < /dev/null || code=$?

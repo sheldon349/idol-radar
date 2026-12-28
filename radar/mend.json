@@ -90,5 +90,7 @@
 "RwZfpaGRU": {"2027-01-07": {"pic": "007coN0rgy1ihcsl0ej8tj3638426u14"}},
 "Ry4eEAqZv": {"2027-01-17": {"fill": {"day": "午场"}}},
 "Ry4wopNp2": {"2027-01-03": {"venue": "SD Livehouse 南馆"}},
+"Ry3l7w3y4": {"2026-12-31": {"add": {"title": "奇妙青年局二次元", "city": "乌鲁木齐", "venue": "万达广场（乌鲁木齐经开店）", "start": "19:00", "end": "23:00", "lineup": ["占星时刻"], "tags": ["免费"]}, "pic": "0072TwX6ly1ikgqsmb2j0j318g1n9dzi"}},
+"Ry3lkylSq": {"2027-01-24": {"add": {"title": "洛可Evolution03 LAST STAGE", "city": "南京", "venue": "1701 Livehouse", "start": "12:00", "end": "13:30", "lineup": ["洛可Evolution03"], "act": 1}, "ticket_url": "https://www.showstart.com/event/319300", "prices": [{"name": "预售票", "price": 68}, {"name": "现场票", "price": 88}, {"name": "VIP票一档", "price": 188}, {"name": "VIP票二档", "price": 268}]}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调", "塔罗TAROT"]
 }

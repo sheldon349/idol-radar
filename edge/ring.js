@@ -1,4 +1,4 @@
-// 网页推送。node ring.js key：取公钥（第一次会生成一对）；node ring.js send state.json：发给订阅了那个城市的设备；node ring.js check 网址：走一遍全程
+// 网页推送。node ring.js key：取公钥（第一次会生成一对）；node ring.js send state.json：发给订阅了那个城市的设备；node ring.js check 网址：走一遍全程；node ring.js said 文件：取访客写的反馈
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
@@ -76,6 +76,17 @@ export async function makeKeys(store) {
   return k;
 }
 
+// 访客写的反馈：手机已经收到的先删掉，其余的交出去，最早的在前。放了两周的不再留
+export async function said(store, done = [], now = Date.now()) {
+  const {blobs} = await store.list({prefix: 'say/', consistency: 'strong'}), out = [];
+  for (const {key} of blobs.sort((a, b) => a.key < b.key ? -1 : 1)) {
+    if (done.includes(key) || now - parseInt(key.slice(4)) > 14 * 864e5) { await store.delete(key); continue; }
+    const v = out.length < 20 && await store.get(key, {type: 'json', consistency: 'strong'});
+    if (v?.t) out.push({k: key, ...v});
+  }
+  return out;
+}
+
 // 在 Mozilla 的推送服务上开一个临时地址，当成一台设备，从订阅到收到走一遍
 async function check(store, site) {
   const keys = await makeKeys(store), me = crypto.createECDH('prime256v1'); me.generateKeys();
@@ -118,6 +129,7 @@ if (process.argv[1] === import.meta.filename) {
     if (what === 'key') { console.log((await makeKeys(store)).pub); if (!await store.get('cursor', {consistency: 'strong'})) await store.setJSON('cursor', {n: Date.now()}); }  // 从这一刻起的都会发
     if (what === 'check') { await check(store, arg || site); console.log('推送自检通过'); }
     if (what === 'send' || what === 'now') console.log(JSON.stringify(await send(store, JSON.parse(fs.readFileSync(arg, 'utf8')).rung || [], site, fetch, what === 'now') || '从下一条开始发送'));
+    if (what === 'said') fs.writeFileSync(arg, JSON.stringify(await said(store, JSON.parse(fs.readFileSync(arg, 'utf8')))));  // 内容只写进文件，不打印
     process.exit(0);
   } catch (e) { console.error(`${e.name}: ${e.message}`.replaceAll(process.env.TOKEN || '\0', '***').slice(0, 400)); process.exit(1); }
 }

@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, born, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, relight, split_names, stages
+from .parser import CITIES, born, clean_group, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, relight, split_names, stages
 from .store import MEND, now
 from .pool import gap, key as plain_key
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -244,6 +244,7 @@ _CLOCK = r"((?:[01]?\d|2[0-3]):[0-5]\d)(?![\d:])"
 _BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|(?:\n[^\n:]{{2,30}}){{1,3}}\n)(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}"
                    rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start|{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n)start\W{{0,4}}{_CLOCK}", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」的
 _OVER = re.compile(rf"{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n){_CLOCK}\W{{0,3}}start(?!\W{{0,4}}\d\d?:)", re.I)  # 时间写在上面、字写在底下
+_SPAN = re.compile(rf"(?<![\d:]){_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _SHOW = re.compile(rf"演出\W{{0,3}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _DOOR = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
 _ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
@@ -404,7 +405,29 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     for s in sorted(lines, key=lambda s: RANK.get(s["kind"], 4)):
         for rows in fit([{"dates": [(m, d)], "items": [[a, b, n, None, ""] for a, b, n in s["rows"]]}], ev, True, groups):
             return _as_said(rows, s, out, at, host)
-    return out
+    return out or _alone(ev, store)
+
+
+def _alone(ev: dict, store) -> list[dict]:
+    """一两组自己办的场，海报上只写着「甲团 15:00-15:50」一行，不成一张表，也是上台的时间。"""
+    acts = ev["lineup"] or [clean_group(s["author"]) for s in ev["sources"] if s["kind"] == "团体"][:1]
+    if not 0 < len(acts) < 3:
+        return []
+    want = _clock(at) if (at := ev.get("start") or ev.get("open")) else None
+    for p in of(ev):
+        if not (n := notes(store, p)) or not (fit := proof(ev, n)) or fit[0]:
+            continue
+        w, rows = _wrote(n), {}
+        for i, x in enumerate(w):
+            if not (m := _SPAN.search(x)) or x[m.end():].strip():
+                continue
+            a, b = _clock(m[1]), _clock(m[2])
+            who = x[:m.start()].strip(" :|·-") or (w[i - 1].strip() if i else "")
+            if (hit := match(who, acts)) and 10 <= (b - a) % 1440 <= 180 and (want is None or -10 <= a - want <= 150):
+                rows.setdefault(hit, {"a": a, "b": b if b > a else b + 1440, "n": hit})
+        if len(rows) == len(acts):
+            return [{"pic": p, "rows": sorted(rows.values(), key=lambda r: r["a"])}]
+    return []
 
 
 def absent(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str]) -> set[str]:
@@ -662,6 +685,10 @@ def after(ev: dict, tt: list[dict], store=None, own: list = ()) -> list | None:
             found += [x for s in (right, down, left) if s and "a" in s and (x := fits(s["a"], s["b"]))][:1]
     got = max(found, key=lambda x: (x[1] is not None, x[1] or 0), default=None)
     return [got[0], got[1] or max((b for _, b in said if b and b > got[0]), default=None)] if got else ours
+
+
+def _clock(s: str) -> int:
+    return int(s.split(":")[0]) * 60 + int(s.split(":")[1])
 
 
 def _hm(x: int) -> str:

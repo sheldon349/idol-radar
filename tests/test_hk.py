@@ -145,6 +145,42 @@ class HongKong(unittest.TestCase):
         self.assertEqual((ev[0]["who"], "who" in ev[1]), ({"Melty S": "https://www.instagram.com/meltys_official/", "乙团": "8", "丙团": "9"}, False))
         self.assertEqual([m[1] for m in hub.cast(ev)["https://www.instagram.com/meltys_official/"]["m"]], ["甲"])
 
+    def test_weibo_first_for_those_who_have_one(self):
+        """资料站来的场次：在微博有主页的团用微博的，成员的微博和代表色一起补上，没有账号的成员也列出来。"""
+        hub = tw.Hub(self.store)
+        hub.stars, hub.extra = {"a": ["11", "水"]}, {"7": [["丑", "Ushi", "黄"], ["子", "", ""]]}
+        hub._save("hub-who", {"meltys-official": {"n": "Melty S", "u": "https://www.instagram.com/meltys_official/", "g": 1, "m": ["a"]}, "a": {"n": "甲", "u": "https://www.instagram.com/a/", "f": ""}})
+        ev = [{"id": 1, "city": "香港", "lineup": ["Melty S", "木苺FRUCTOSE", "Paradise"], "who": {"Melty S": "https://www.instagram.com/meltys_official/", "木苺FRUCTOSE": "https://www.instagram.com/k/"}}]
+        self.desk.weibo, known = {"7", "8"}, {"7": {"m": [["1", "子", "Ne", "粉", 0]]}}
+        with mock.patch.object(tw.hk, "Desk", lambda s: self.desk):
+            hub.more.add("meltys-official")
+            hub.adopt(ev, {"木苺FRUCTOSE": "7", "Paradise": "9"}, known)
+        self.assertEqual(ev[0]["who"], {"Melty S": "https://www.instagram.com/meltys_official/", "木苺FRUCTOSE": "7"})
+        self.assertEqual([m[:4] for m in known["7"]["m"]], [["1", "子", "Ne", "粉"], ["", "丑", "Ushi", "黄"]])  # 没有账号的，不拿团的主页当她的
+        self.assertEqual(hub.cast(ev)["https://www.instagram.com/meltys_official/"]["m"][0][:4], ["11", "甲", "", "水"])
+        with mock.patch.object(tw.hk, "Desk", lambda s: self.desk):  # 微博那边还没有成员资料：主页用微博的，成员照资料站列
+            hub.adopt(ev, {"Melty S": "8"}, known)
+        self.assertEqual((ev[0]["who"]["Melty S"], [m[1] for m in hub.cast(ev)["8"]["m"]]), ("8", ["甲"]))
+
+        ev = [{"id": 2, "city": "香港", "lineup": ["Melty S"]}]
+        with mock.patch.object(tw.hk, "Desk", lambda s: self.desk):  # 微博上先看到的场次也一样
+            hub.adopt(ev, {"Melty S": "8"}, known)
+        self.assertEqual((ev[0]["who"], [m[1] for m in hub.cast(ev)["8"]["m"]]), ({"Melty S": "8"}, ["甲"]))
+        hub.stars = {"a": ["11", "水", "别的团"]}
+        self.assertEqual(hub.cast(ev)["8"]["m"][0][:4], ["11", "甲", "", ""])  # 她在另一个团的颜色，不写到这个团里
+
+    def test_every_home_we_wrote_down_is_reachable(self):
+        """名册里写了微博的团，团名那张表里也得有，不然场次对不上主页。"""
+        root = Path(hk.__file__).parent
+        known = json.loads((root / "homes.json").read_text("utf-8"))
+        self.assertFalse(set(json.loads((root / "hk.json").read_text("utf-8"))["weibo"]) - set(known.values()))
+
+    def test_a_guest_the_directory_knows(self):
+        """香港场次的嘉宾，名册里全名对得上的香港个人，也有主页。"""
+        self.store.meta("hub-hk", json.dumps({"鬼川ルエ": "rue_m.a.d"}, ensure_ascii=False))
+        desk = hk.Desk(self.store)
+        self.assertEqual((desk.team("鬼川ルエ"), desk.team("鬼川")), (("鬼川ルエ", "rue_m.a.d", ""), ("鬼川", "", "")))
+
 
 if __name__ == "__main__":
     unittest.main()

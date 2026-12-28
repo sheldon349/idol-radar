@@ -97,10 +97,14 @@ class Stall:
 
     def learn(self) -> None:
         """资料站的团体、个人和场地名册。"""
+        near = {}
         for p in tw._json("performers.json")["items"]:
             name = tw.tidy_name(p["name"], p.get("type") == "group") or p["name"]
             for k in dict.fromkeys([name, *re.split(r"\s*[/／]\s*", name)]):
                 self.names.setdefault(norm_name(k), p["slug"])
+                if p.get("region") == "HK":
+                    near.setdefault(norm_name(k), p["slug"])
+        self.store.meta("hub-hk", json.dumps(near, ensure_ascii=False, separators=(",", ":")))
         self.places = tw._json("venues.json")["items"]
 
     def who(self, name: str) -> tuple[str, str]:

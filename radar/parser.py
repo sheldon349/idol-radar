@@ -297,7 +297,8 @@ _PAIR_AFTER = re.compile(_TIME + r"[ \t]*[】)]?[ \t]*[(:]?[ \t]*(?:入场|进�
 
 
 _NOT_SHOW_TIME = re.compile(r"特典|终特|平特|见面|会面|合影|合照|[售贩卖]|开票|上架|下架|开[奖抽启]|抽奖|电切|团切|截[止至队]|发货|销售|招募|应援|投票|报名|预约|领取|排队|集合|直播|更新|公开|解禁|发布|投放|物料|上台|仅[^\n]{0,4}日|投稿|\d[ \t]*开[ \t]*(?:\)|$)")
-_DAY_TIME = re.compile(r"(?m)^(?P<label>[^\w\n]*[\u4e00-\u9fff]{2,4}时间[^\w\n]*\n)?[^\w\n]*(?:20\d\d\W{1,2})?\d{1,2}[./月]\d{1,2}日?[ \t]*(?:\([^)\n]{1,6}\)|(?:周|星期)[一二三四五六日天])?[^\w\n]{0,3}" + _TIME)
+_DAY_TIME = re.compile(r"(?m)^(?:(?P<label>[^\w\n]*[\u4e00-\u9fff]{2,4}时间[^\w\n]*\n)[^\w\n]*|(?P<said>[^\w\n]*(?:演出|活动|公演)?(?:时间|日期)[ \t]*:[^\d\n:]{0,12})|[^\w\n]*)"
+                       r"(?:20\d\d(?:\W{1,2}|年))?\d{1,2}[./月]\d{1,2}日?[ \t]*(?:(?:周|星期)[一二三四五六日天][ \t]*)?(?:\([^)\n]{1,10}\))?(?:[ \t]*(?:周|星期)[一二三四五六日天])?[^\w\n]{0,3}" + _TIME)
 
 
 def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
@@ -329,10 +330,10 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
         s = re.search(_TIME + r"\s*[-~–—]+\s*" + _TIME + r"[ \t]*(?:地下偶像|地偶|偶像)(?:演出|公演|live)", text, re.I)
     if not o and not s:  # 「🎸狂欢时间🎸」下面一行「🥁12.27 16:00」，各家的小标题不一样
         s = next((m for m in _DAY_TIME.finditer(text) if not _NOT_SHOW_TIME.search(text[max(0, text.rfind("\n", 0, max(0, m.start() - 1))):text.find("\n", m.end()) if "\n" in text[m.end():] else len(text)])
-                  and (whole or m["label"]) and not ((end := re.match(r"\s*[-~–—至到]+\s*" + _TIME, text[m.end():])) and 0 < (int(end[1]) - int(m[2])) * 60 + int(end[2]) - int(m[3]) <= 45)), None)
-        if s and (two := re.match(r"\s*/\s*" + _TIME, text[s.end():])) and 0 < (int(two[1]) - int(s[2])) * 60 + int(two[2]) - int(s[3]) <= 120:  # 「18:30/19:00」
-            return _hm(s[2], s[3]), _hm(two[1], two[2])
-        return None, _hm(s[2], s[3]) if s and not re.match(r"\s*(?:[-~–—]+|[至到])\s*(?:20\d\d\W)?\d{1,2}[./月]\d", text[s.end():]) else None  # 「12/16 12:27~12/17 12:27」是活动期限
+                  and (whole or m["label"] or m["said"]) and not ((end := re.match(r"\s*[-~–—至到]+\s*" + _TIME, text[m.end():])) and 0 < (int(end[1]) - int(m[3])) * 60 + int(end[2]) - int(m[4]) <= 45)), None)
+        if s and (two := re.match(r"\s*/\s*" + _TIME, text[s.end():])) and 0 < (int(two[1]) - int(s[3])) * 60 + int(two[2]) - int(s[4]) <= 120:  # 「18:30/19:00」
+            return _hm(s[3], s[4]), _hm(two[1], two[2])
+        return None, _hm(s[3], s[4]) if s and not re.match(r"\s*(?:[-~–—]+|[至到])\s*(?:20\d\d\W)?\d{1,2}[./月]\d", text[s.end():]) else None  # 「12/16 12:27~12/17 12:27」是活动期限
     return (_hm(o[1], o[2]) if o else None), (_hm(s[1], s[2]) if s else None)
 
 
@@ -795,6 +796,18 @@ def venue_city(venue: str | None) -> str | None:
     return next((c for v, c in VENUE_CITY.items() if norm_name(v) in key), None) or next((c for d, c in DISTRICT_CITY.items() if d + "区" in (venue or "")), None)
 
 
+_BASED = r"[^\n，。；;|｜/]{0,10}?(?:偶像|地偶|idol|女团|团体|组合)"
+
+
+def based(bio: str | None) -> str | None:
+    """简介里写的是哪里的团：「杭州少女偶像团」「天津新生态女子偶像团」「常驻北京」。写了几个城市的说不准。"""
+    bio = bio or ""
+    if any(re.search(rf"(?:{'|'.join(CITIES)})市?\s*[/|｜、&＆和与·,，]?\s*{c}", bio) for c in CITIES):  # 「上海/杭州偶像团体」
+        return None
+    hit = {c for c in CITIES if re.search(rf"{c}(?:市|本土|本地|的)?{_BASED}|(?:常驻|位于|来自|坐标|根据地|活跃于|活动于)于?\W{{0,2}}{c}|{c}\W?所属", bio, re.I)}
+    return hit.pop() if len(hit) == 1 else None
+
+
 def find_city(*parts: str | None) -> str | None:
     for i, p in enumerate(parts):
         if not p:
@@ -1127,6 +1140,8 @@ def clean_title(t: str) -> str:
     t = re.sub(r"^\w+[_-]Official(?=[^\w\s])[^\w「『【《(]*(?=\w{4})", "", t, flags=re.I)  # 「某团_Official🎄圣诞节特别活动🎄」
     if (m := re.match(r"\W*in\s+(\S+)\s+(?=\S)", t, re.I)) and stage_at(m[1]) and _NAMED.search(t[m.end():]):
         t = t[m.end():]  # 「in 世界树 某某 Fes」
+    t = re.sub(r"^\w+[_-]Official\s*(?=[“「『《]\w)", "", t, flags=re.I)  # 「某团_Official“赶海”行动」
+    t = re.sub(r"(?<=.{4})\s*(?:演出|参演|出演)?(?:人员|成员|嘉宾|团体)?(?:招募|招新)(?:中|开始|开启|启动)?\W*$", "", t) if len(t) > 8 else t  # 「某某公演 演出人员招募!」
     short = re.sub(r"\s*[【\[(]?\s*(?:正式官宣|官宣|(?<=站)来袭|(?:[初一二三四五六票]|最?[终終])宣|(?:参演)?阵容(?:公布|公开|解禁|官宣|发布)|[開开]催(?:[決决]定)?|(?:\d{1,2}月份?)?(?:活动|演出)?情报(?:公开|解禁)|[今明][日天晚]\s*\d{1,2}:\d{2}\s*(?:开票|开售))\W*$", "", t)
     t = re.sub(r"(\bvol\.? ?\d+)[ \t]+\d{1,2}[./]\d{1,2}$", r"\1", short if len(short) >= 4 else t, flags=re.I)
     if m := re.match(r"^[\[［【「『]([^\[\]［］【】「」『』]+)[\]］】」』]$", t):
@@ -1446,7 +1461,7 @@ def ticket_hint(text: str) -> str | None:
 SHOPS = (("秀动", r"秀动|showstart", r"showstart\.com"), ("微博购", r"微博(?:购|小店)", r"shop\.sc\.weibo\.com|apps\.weibo\.com/linkcard/\w+:shop_sc_weibo_"),
          ("微店", r"[微薇v]\W{0,2}店|微\s?🏪|(?<![a-z])v\.d(?![a-z])|weidian", r"weidian\.com|youshop\d*\.com"), ("粗门", r"粗门", r"cumen"),
          ("大麦", r"大麦", r"damai\.cn"), ("猫眼", r"猫眼", r"maoyan\.com"), ("票星球", r"票星球", r"piaoxingqiu\.com"), ("纷玩岛", r"纷玩岛", r"fenwandao\.com"),
-         ("会员购", r"[会绘][员圆]购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com"), ("千岛", r"千岛(?!湖)", r"qiandao"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
+         ("会员购", r"[会绘][员圆]购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com|b23\.tv"), ("千岛", r"千岛(?!湖)", r"qiandao"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
          ("票牛", r"票牛", r"piaoniu\.com"), ("摩天轮", r"摩天轮票务", r"moretickets\.com"), ("淘宝", r"淘宝", r"taobao\.com|tb\.cn"), ("闲鱼", r"闲鱼", r"goofish\.com"))
 _SELL = re.compile(r"购票|票务|售票|[买抢]票|开票|出票|购买|预售|门票|直通车|🎫|🎟")
 
@@ -1478,6 +1493,8 @@ def ticket_links(text: str, links: list[str] | None) -> list[str]:
         name, said = shop_url(u), [near(i) for i, x in pairs if x == u]
         if name in _ONLY_TICKETS:
             return True
+        if "//b23.tv/" in u:  # B站的短链接，多半是视频：旁边写着会员购的才是买票
+            return any(re.search(r"[会绘][员圆]购", s) for s in said)
         if _ELSEWHERE.search(u) and not name:
             return False
         if any(map(_TICKET_WORD.search, said)):
@@ -1566,6 +1583,12 @@ _ALONE = re.compile(r"(?:单独|定期|个人)(?:公演|演出|live)|专场|one\
 def find_solo(text: str) -> bool:
     """「首次专场」「定期公演」：只有自己一个团的场次。"""
     return bool(_ALONE.search("\n".join([l for l in text.split("\n") if re.search(r"\w", l)][:8]))) and not re.search(r"(?:阵容|嘉宾|出演|参演)\W{0,3}(?:待|未|:|\n)|two\s*-?\s*man|双人|拼盘", text, re.I)
+
+
+def _enlisting(text: str, days: list) -> bool:
+    """「某某行动 vol.11 演出人员招募」：还在招人，演出名、哪天几点、在哪都定下来了，照样是一场。"""
+    head = re.sub(r"招募|招新", "", next((l for l in text.split("\n") if re.search(r"\w", l)), ""))
+    return len(days) == 1 and not re.search(r"返图|圆满|感谢|repo\b", text, re.I) and bool(re.search(r"(?<![a-z])vol\.?\s*\d|(?<![a-z])sp(?![a-z])|生[诞誕]|周年|[【「『《]", head, re.I)) and bool(find_venue(text)) and any(find_times(text, whole=True))
 
 
 def _first_word(text: str, own: bool = False) -> int:
@@ -1946,10 +1969,10 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         if day and night:
             return sorted([{**e, "day": None} if (e["date"], e["open"], e["start"]) in both else e for e in day] + [e for e in night if (e["date"], e["open"], e["start"]) not in both], key=lambda e: e["date"])
     after_date = any(re.search(r"\s" + _TIME, text[p:].split("\n")[0]) for p, _ in dates)
-    labelled = any(re.search(r"(?:日期|时间|date|[⏰🗓📅📆🕐-🕧])\ufe0f?\s*[:|]?\s*$", text[:p][-8:], re.I) for p, _ in dates)
+    labelled = any(re.search(r"(?:日期|时间|date|[⏰🗓📅📆🕐-🕧])\ufe0f?\s*[:|]?\s*$|(?:日期|时间)\s*:[^\d\n:]{0,12}$", text[:p][-16:], re.I) for p, _ in dates)
     if _signals(text) + (after_date and not any(find_times(text))) + max(_first_word(text, own), own and bool(_UP_DATE.search(text) or len(distinct) == 1 and find_venue(text) and any(_SHOW_WORD.search(_block_title(text[text.rfind("\n", 0, p) + 1:]) or "") for p, _ in dates)), labelled and bool(_SHOW_WORD.search(t := find_title(text)) or venue_later(text) and re.search("跨年|演出|特别", t) or own and re.search("主题日|[\u4e00-\u9fff]SP$", t) and find_venue(text))) < 2:
         return []
-    if _REPORT.search(text) and _signals(text) < 3 or not keep_schedule and re.search(r"个人应援|无料领取|行程记录", text):
+    if _REPORT.search(text) and _signals(text) < 3 and not (own and _enlisting(text, distinct)) or not keep_schedule and re.search(r"个人应援|无料领取|行程记录", text):
         return []  # 返图、粉丝发的应援帖，里面的时间不是演出时间
 
     if _signals(text) < 3 and _wanted(text, posted_at, "", []):

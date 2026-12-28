@@ -54,11 +54,13 @@ class Desk:
         self.store, b = store, json.loads(book.read_text("utf-8"))
         self.hosts, self.shows = {norm_name(h) for h in b["hosts"]}, b["shows"]
         self.groups = {norm_name(n): (g[0], g[1], g[2]) for g in b["groups"] for n in (g[0], *g[3:])}
+        self.book = json.loads(store.meta("hub-hk") or "{}")  # 资料站名册里香港的团和个人：名字 → 编号
+        self.weibo = set(b.get("weibo", ()))  # 在微博也有主页的港台团体
 
     # ---- 认团
     def team(self, name: str) -> tuple[str, str, str]:
         name = tidy(re.split(r"\s*[@＠]", name)[0]).strip(" 、/")
-        return self.groups.get(norm_name(name)) or (name, "", "")
+        return self.groups.get(norm_name(name)) or (name, self.book.get(norm_name(name), ""), "")
 
     def ours(self, title: str, host: str, names: list[str]) -> bool:
         """主办核对过，或者出演的团有三分之一核对过。"""

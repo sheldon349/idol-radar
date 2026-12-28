@@ -1,5 +1,6 @@
 {
  "hosts": ["Reversi-アイドル計画"],
+ "weibo": ["5948508484", "7493487568", "7967839162", "8405982758", "7957196041", "7536381111"],
  "groups": [
   ["Holic Q", "holicq_official", ""],
   ["Aconitine Schale", "aconitine_schale", "", "アニシャーレ"],
@@ -83,7 +84,7 @@
   {"slug": "araara2027b", "title": "Araara Party 2027 DAY2", "date": "2027-01-03", "open": "13:00", "start": "13:30", "venue": "", "hint": "地点：葵青区，活动前一天以邮件通知",
    "prices": [["普通票", 370, "2027-01-01T23:59"], ["两日套票", 590, "2027-01-01T23:59"], ["当日票", 420]], "url": "https://docs.google.com/forms/d/e/1FAIpQLSfkxL4tRGeGfjOv2B-3dDd7981ooK5eYdwCS7BKag84h-SzJg/viewform", "host": "Arashi Studio",
    "lineup": ["Ks♡ME", "幽夜", "CELESTIA", "パラノイア", "oopixel", "Prism Key", "Devangels", "ifif", "ichigonosato", "Étoile Polaire", "itamiito", "花丸hanamaru", "Mobéllia", "Paradise", "nexit!", "白狐", "勿忘我", "Vocallide", "Sentimental Kiss", "エレプリ", "Pure-Chord"]},
-  {"slug": "yuna2027", "title": "桃香ゆな2027初生誕祭", "date": "2027-01-06", "open": "18:30", "start": "19:30", "venue": "",
+  {"slug": "yuna2027", "title": "桃香ゆな2027初生誕祭", "date": "2027-01-06", "open": "19:00", "start": "19:30", "end": "23:00", "venue": "",
    "prices": [["VIP", 680, "2026-12-27T23:59"], ["普通票", 180, "2027-01-05T23:59"], ["当日票", 250]], "url": "https://peacockentertainmenthk.com/product/%e3%80%8anormal%e3%80%8b%e6%a1%83%e9%a6%99%e3%82%86%e3%81%aa2027%e5%88%9d%e7%94%9f%e8%aa%95%e7%a5%ad/", "shop": "Peacock", "host": "Peacock Entertainment",
    "lineup": ["桃香ゆな", "Melty S", "Maru Z", "Holic Q", "宮崎なおみ", "晴月きんぎょ", "幽夜"]},
   {"slug": "maidel2027", "title": "The Tyrannical Maidel 狐坂みらい 2周年LIVE", "date": "2027-01-07", "open": "19:00", "start": "19:30", "venue": "茶豆",
@@ -102,7 +103,7 @@
    "prices": [["VIP", 360, "2027-01-15T23:59"], ["早鸟票", 220, "2027-01-15T23:59"], ["普通票", 250], ["当日票", 280]], "url": "https://docs.google.com/forms/d/e/1FAIpQLSc30zf5QzXEFZTsVqDqeEQwt8ErAfrKkn9nlMMO89wptfWx7w/viewform", "host": "Kaleidoscope",
    "lineup": ["Kaleidoscope", "狂想Serenade", "Karnival", "薄明エルフリーデ", "JOKERS", "nexit!", "Hanako", "Ruri", "白石みぞれ"]},
   {"slug": "yua2027", "title": "音羽ゆあ2027初生誕祭「悪い子たち全部逮捕する♡」", "date": "2027-01-19", "open": "18:30", "start": "19:30", "venue": "茶豆",
-   "prices": [["VIP", 619, "2027-01-02T23:59"], ["普通票", 190, "2027-01-18T23:59"], ["当日票", 260]], "url": "https://peacockentertainmenthk.com/product/yua-birthday-live-2027-normal/", "shop": "Peacock", "host": "Peacock Entertainment", "end": "23:00",
+   "prices": [["VIP", 619, "2027-01-02T23:59"], ["普通票", 190, "2027-01-18T23:59"], ["当日票", 260]], "url": "https://peacockentertainmenthk.com/product/yua-birthday-live-2027-normal/", "shop": "Peacock", "host": "Peacock Entertainment", "end": "23:00", "hint": "VIP 票 18:30 入场，普通票 19:00 入场",
    "lineup": ["音羽ゆあ", "Holic Q", "Melty S", "Maru Z", "千久きせら", "猫崎もか", "白菜", "狐坂みらい", "悪霊みなみ", "小鳥遊いちり", "虹野れな", "白糖しょうゆ", "星宮ひめ", "紫月かえで"]},
   {"slug": "maidbutler2027", "title": "MAID & BUTLER IDOL FESTA", "date": "2027-01-21", "open": "19:00", "start": "19:30", "venue": "茶豆",
    "prices": [["VIP", 320], ["早鸟票", 230, "2026-12-27T23:59"], ["普通票", 280]], "url": "https://docs.google.com/forms/d/e/1FAIpQLScVOHcD81pPa8gU1TGYX6HnYFkRz8yPVvlUFV2u6Vw3aF8uIQ/viewform", "host": "HIT STUDIO",

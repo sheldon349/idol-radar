@@ -200,6 +200,26 @@ class Cloud(unittest.TestCase):
         e.store.upsert({**BLANK, "title": "别的演出", "city": "呼和浩特", "venue": "WHOHOT LIVEHOUSE"}, {**SRC, "url": "https://weibo.com/1/V"})
         self.assertEqual(e.towns(own("甲团", venue="WHOHOT Livehouse")), ["呼和浩特"])
 
+    def test_the_profile_tells_where_a_group_is_based(self):
+        """自己发的生日场没写城市，平时在哪演也看不出来：照官号简介「杭州少女偶像团」。"""
+        from radar.parser import based
+        self.assertEqual([based(x) for x in ("这里是某某旗下杭州少女偶像团Sweet ～  请加粉丝群", "天津新生态女子偶像团「某某」演出·合作 请私信", "常驻北京｜合作私信", "北京、上海、广州巡演中的偶像", "偶像团体｜12.31上海 1.2杭州", None, "某某文化广州所属 // 电子王道偶像", "深圳本地王道系唱跳团体，合作请联系", "上海/杭州偶像团体", "来自成都，活动于上海")], ["杭州", "天津", "北京", None, None, None, "广州", "深圳", None, None])
+        e = cloud.CloudEngine(cloud.build_config({}, {}, ""), Store(":memory:"), {})
+        ev = {"id": 9, "title": "周周生日SP", "date": f"{now().date() + dt.timedelta(days=9)}", "venue": None, "city": None, "lineup": ["甜甜团"], "sources": [{"kind": "团体", "author": "甜甜团_official", "url": "https://weibo.com/4047/Rv"}]}
+        with mock.patch.object(e.store, "events", return_value=[ev]), mock.patch.object(e, "_rest"):
+            self.assertEqual((e.towns(ev), e.baseless()), ([], ["4047"]))
+            for _ in range(4):  # 什么都没给的，过后再问，问够了算了
+                e.find_base(mock.Mock(profile=mock.Mock(return_value={"name": "", "bio": ""})), "4047")
+                self.assertEqual(e.baseless(), ["4047"])
+            e.find_base(mock.Mock(profile=mock.Mock(return_value={"name": "甜甜团", "bio": "某某旗下杭州少女偶像团"})), "4047")
+            self.assertEqual((e.towns(ev), e.baseless()), (["杭州"], []))
+            shut = mock.Mock(profile=mock.Mock(side_effect=OSError("被拦了")))
+            e.find_base(shut, "4048"); e.find_base(shut, "4048")
+            self.assertEqual(shut.profile.call_count, 1)
+        away = [{**ev, "id": i, "city": c, "sources": ev["sources"]} for i, c in enumerate(("天津", "西安", "杭州"))]
+        with mock.patch.object(e.store, "events", return_value=[*away, ev]):
+            self.assertEqual(e.towns(ev), [])  # 到处跑的团，简介说明不了什么
+
     def test_the_line_up_tells_the_city(self):
         """主催去外地办、没写城市的：来的团平时都在哪演，就先归到哪。"""
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
@@ -459,6 +479,54 @@ class Cloud(unittest.TestCase):
         with mock.patch.dict(os.environ, ENV, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("urllib.request.urlopen", side_effect=OSError(f"bad {BARK}")), self.assertRaises(SystemExit) as no:
             cloud.main()
         self.assertNotIn(BARK, str(no.exception)); self.assertIn("推送失败", str(no.exception))
+
+    def test_what_visitors_write_reaches_the_phone(self):
+        """网页里写的反馈发到手机：收到了才删，没收到的重发；内容不进日志，也不进公开的存档。"""
+        cfg = cloud.build_config({"BARK": f"https://api.day.app/{BARK}/"}, {}, "", "广州")
+        e, sent, asked, fail = cloud.CloudEngine(cfg, Store(":memory:"), {}), [], [], []
+        mail = [{"k": "say/1-a", "t": "日期写错了", "w": "微信 abc", "n": "设备 Android"}, {"k": "say/2-b", "t": "少了一场", "w": "", "n": ""}]
+        node = lambda how, done: asked.append(list(done)) or ("", json.dumps([m for m in mail if m["k"] not in done]))
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "a/b", "GH_TOKEN": ""}), mock.patch.object(e, "node", side_effect=node), mock.patch("radar.engine.Engine.push", lambda s, title, body, *a: sent.append((title, body, a[-1])) or list(fail)), \
+                mock.patch.object(e, "read_hits", side_effect=lambda age=60: dict(hits)), self.assertLogs("radar") as logs:
+            hits = {0: 5, 1: 5}
+            e.letters(); e.letters()
+            self.assertEqual([x[:2] for x in sent], [("问题反馈", "日期写错了\n联系方式：微信 abc\n设备 Android"), ("问题反馈", "少了一场")])
+            slot = {q["say"]: m["slot"] for m in e.sent for q in m["q"]}
+            hits[slot["say/2-b"]] += 1  # 后一条收到了，前一条断网时丢了
+            for m in e.sent:
+                m["at"] -= 3600
+            e.settle()
+            for m in e.sent:
+                m["lost"] -= 600
+            e.settle()
+            self.assertEqual((e.sent, e.heard, e.queue), ([], ["say/2-b"], []))
+            e.letters()
+            self.assertEqual((asked[-1], e.heard, [x[1][:5] for x in sent[2:]]), (["say/2-b"], [], ["日期写错了"]))
+            hits = {}  # 没有回执可等的时候，发出去就算收到；没发成的下次再发
+            e.sent, fail[:] = [], ["x"]
+            e.letters()
+            self.assertEqual(e.heard, [])
+            fail.clear()
+            e.letters()
+            self.assertEqual(e.heard, ["say/1-a", "say/2-b"])
+            e.heard, sent[:] = [], []  # 一下子来很多的，几封合成一条，太长的截短；连着两条发不出去就等下一次
+            mail[:] = [{"k": f"say/{i}-c", "t": f"第{i}条" + "<" * 800, "w": "", "n": "", "at": time.time() * 1000} for i in range(12)]
+            with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}):  # 回执这会儿读不到，刚写的先留着
+                e.letters()
+            self.assertEqual((sent, e.heard), ([], []))
+            e.letters()
+            self.assertEqual(([x[0] for x in sent], len(e.heard)), (["问题反馈"] * 5, 5))  # 每条都装不下，一次最多五条，剩下的等下一次
+            self.assertTrue(all(len(x[1].encode()) + 5 * x[1].count("<") < 3700 for x in sent), [len(x[1]) for x in sent])
+            e.heard, sent[:] = [], []
+            mail[:] = [{"k": f"say/{i}-d", "t": f"第{i}条" + "字" * 300, "w": f"微信 {i}", "n": "", "at": time.time() * 1000} for i in range(6)]
+            e.letters()
+            self.assertEqual(([x[0] for x in sent], len(e.heard)), (["问题反馈（3 条）", "问题反馈（3 条）"], 6))
+            self.assertTrue(all(any(m["t"] in x[1] and m["w"] in x[1] for x in sent) for m in mail))  # 合成一条的，一个字都不少
+            e.heard, sent[:], fail[:] = [], [], ["x"]
+            e.letters()
+            self.assertEqual((len(sent), e.heard), (2, []))
+        out = json.dumps(e.dump(), ensure_ascii=False) + "".join(logs.output)
+        self.assertFalse([x for x in ("日期写错了", "少了一场", "abc") if x in out], out)
 
     def test_only_guangzhou(self):
         (self.dir / "cities.txt").write_text("# 说明\n广州市\n", "utf-8")
@@ -949,9 +1017,9 @@ class Cloud(unittest.TestCase):
         self.assertEqual(self.pushed, [])
         site = json.loads((self.dir / "site/state.json").read_text("utf-8"))
         e = next(e for e in site["events"] if e["id"] >= 900000)
-        self.assertEqual((e["title"], e["city"], e["venue"], e["start"], e["who"]), ("公演 Vol.1", "台湾", "台北 某音樂", "18:00", {"木苺FRUCTOSE": "https://www.instagram.com/kf/"}))
-        self.assertNotIn("木苺FRUCTOSE", site["homes"])
-        self.assertEqual(json.loads((self.dir / "site/cast.json").read_text("utf-8"))["https://www.instagram.com/kf/"]["m"][0][1], "甲子")
+        self.assertEqual((e["title"], e["city"], e["venue"], e["start"], e["who"]), ("公演 Vol.1", "台湾", "台北 某音樂", "18:00", {"木苺FRUCTOSE": "5948508484"}))  # 有微博主页的，写微博
+        self.assertEqual(site["homes"].get("木苺FRUCTOSE"), "5948508484")
+        self.assertEqual(json.loads((self.dir / "site/cast.json").read_text("utf-8"))["5948508484"]["m"][0][1], "甲子")
         self.assertEqual([c for c in site["towns"] if c[0] == "台"], ["台湾"])
 
     def test_hong_kong_shows_go_on_the_page_quietly(self):

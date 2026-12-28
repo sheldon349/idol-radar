@@ -1,5 +1,6 @@
 // 没信号时也能打开。自己的站点连不上或太慢，就换别的线路取同一份数据
 addEventListener('install',e=>{skipWaiting();e.waitUntil(caches.open('v1').then(c=>c.addAll(['./','kuaile.woff2','icon.svg'])))});
+Promise.any=Promise.any||(l=>new Promise((yes,no)=>{let k=l.length;l.forEach(p=>Promise.resolve(p).then(yes,()=>--k||no()))}));  // 旧内核没有
 let slow=0;  // 上次发现自己的站点不通是什么时候：十分钟内不再久等
 const wait=ms=>new Promise(r=>setTimeout(r,Date.now()-slow<6e5?Math.min(ms,500):ms)),
   own=q=>fetch(q,q.mode==='navigate'?{}:{signal:AbortSignal.timeout?.(2e4)}).then(r=>{if(r.status>499)throw Error(r.status);slow=0;return r}),

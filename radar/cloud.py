@@ -39,7 +39,8 @@ from .tw import Hub, gather, region
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
 log = logging.getLogger("radar")
-KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn", "rang", "wave", "rung")  # 每次都是新机器，这些要接着用
+KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue", "fed", "peeked", "sent", "turn", "rang", "wave", "rung", "heard")  # 每次都是新机器，这些要接着用
+NODE = threading.Lock()  # 几件事同时要用 ring.js 时，只装一次它要的东西
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
@@ -121,6 +122,7 @@ class CloudEngine(Engine):
         self.hush = False  # Secrets 里另写了城市或团体：推了哪一场不放到网页上
         self.rang: dict = {}  # 最近推的那一条：什么时候、说的什么、手机收到没有。网页的设置里看得到
         self.wave: list[dict] = []  # 网页推送：等着说的，不分城市
+        self.heard: list[str] = []  # 手机已经收到的反馈，下次从 EdgeOne 上删掉
         self.rung: list[dict] = []  # 整理好、最近半小时的，由另一个任务发给订阅了这个城市的设备
         self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
         self.rush = 0.0  # 这一轮从什么时候起有了新消息
@@ -357,7 +359,7 @@ class CloudEngine(Engine):
                 self.sent = [*self.sent, note][-60:]
                 extra = {**(extra or {}), "icon": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/icon/{slot}.png?{int(note['at'])}"}
         errors = super().push(title, body, url, copy, urgent, {"id": mid, **(extra or {})})
-        if not errors and not title.startswith(("信息源异常", "地偶雷达")):
+        if not errors and not title.startswith(("信息源异常", "地偶雷达", "问题反馈")):
             self.rang = {"at": now().isoformat(), "title": "" if self.hush else title, "id": mid, "got": False if slot is not None else None}
         if errors and slot is not None:
             with self.sent_lock:
@@ -381,6 +383,7 @@ class CloudEngine(Engine):
                 for m in reversed(self.sent):
                     if m["got"]:
                         seen = True
+                        self.heard += [q["say"] for q in m["q"] if q.get("say")]
                         for q in m["q"]:
                             if q.get("id"):  # 场次已经并掉、删掉的是 None，短帖的原话没有编号
                                 known.setdefault(q["id"], set()).update(c.split("：")[0] for c in q["changes"])
@@ -396,7 +399,7 @@ class CloudEngine(Engine):
                     if seen:
                         m.setdefault("lost", t)
                     if "lost" in m and t - m["lost"] >= 120 and t - m["at"] >= 780:  # 过了那十分钟，隔一会儿再看还是没有，才算丢了
-                        back = [{**q, "again": q.get("again", 0) + 1, "mid": m["id"]} for q in m["q"] if q.get("again", 0) < 4]  # 补的时候可能又断网了
+                        back = [{**q, "again": q.get("again", 0) + 1, "mid": m["id"]} for q in m["q"] if q.get("again", 0) < 4 and not q.get("say")]  # 补的时候可能又断网了。反馈的内容不在这里，由 letters 重新取
                         self.queue = back + self.queue
                         if back:
                             log.info("补推 %d 条", len(back))
@@ -783,15 +786,69 @@ class CloudEngine(Engine):
                     log.warning("网页推送这次没发成：%s", self.scrub(type(ex).__name__))
 
     @staticmethod
-    def ring(rung: list[dict], how: str = "send") -> None:
+    def node(how: str, data) -> tuple[str, str]:
+        """让 ring.js 做一件事。返回它说的话，和它写回文件里的内容。"""
         edge = Path(__file__).parent.parent / "edge"
         with tempfile.TemporaryDirectory() as d:
-            env = {"PATH": os.environ.get("PATH", ""), "HOME": d}
-            if not (edge / "node_modules").exists():
-                subprocess.run(["npm", "ci", "--prefix", str(edge), "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], check=True, capture_output=True, timeout=60, env=env)
-            (Path(d) / "state.json").write_text(json.dumps({"rung": rung}, ensure_ascii=False), "utf-8")
-            r = subprocess.run(["node", str(edge / "ring.js"), how, f"{d}/state.json"], check=True, capture_output=True, text=True, timeout=60, env={**env, "TOKEN": os.environ["EDGEONE"]})
-            log.info("网页推送：%s", r.stdout.strip()[-200:])
+            env, f = {"PATH": os.environ.get("PATH", ""), "HOME": d}, Path(d) / "state.json"
+            with NODE:
+                if not (edge / "node_modules/@edgeone/pages-blob/package.json").exists():
+                    try:
+                        subprocess.run(["npm", "ci", "--prefix", str(edge), "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], check=True, capture_output=True, timeout=60, env=env)
+                    except Exception:  # 装到一半的不能留着，下回会当成装好了
+                        shutil.rmtree(edge / "node_modules", ignore_errors=True)
+                        raise
+            f.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+            r = subprocess.run(["node", str(edge / "ring.js"), how, str(f)], check=True, capture_output=True, text=True, timeout=60, env={**env, "TOKEN": os.environ["EDGEONE"]})
+            return r.stdout.strip(), f.read_text("utf-8")
+
+    @classmethod
+    def ring(cls, rung: list[dict], how: str = "send") -> None:
+        log.info("网页推送：%s", cls.node(how, {"rung": rung})[0][-200:])
+
+    @staticmethod
+    def brief(text: str, room: int) -> str:
+        """苹果一条推送最多 4096 字节，太长的会被退回来。尖括号这类符号转写以后一个占六字节。"""
+        size = 0
+        for i, c in enumerate(text):
+            size += 6 if c in "<>&\u2028\u2029" or c < " " and c != "\n" else 2 if c in '\n"\\' else len(c.encode("utf-8", "replace"))
+            if size > room:
+                return text[:i].rstrip() + "…（内容过长，已截断）"
+        return text
+
+    def letters(self, over: threading.Event | None = None) -> None:
+        """访客在网页里写的反馈，发到手机上。手机收到了才从 EdgeOne 上删；没收到的，下一次重新发。
+        日志和存档都是公开的，所以两边都只留编号，不留内容。"""
+        try:
+            done = list(self.heard)
+            got = json.loads(self.node("said", done)[1])
+            with self.sent_lock:
+                self.heard = [k for k in self.heard if k not in done]
+            told = lambda k: k in self.heard or any(q.get("say") == k for m in self.sent for q in m["q"])
+            blind = bool(os.environ.get("GH_TOKEN")) and not self.read_hits()  # 回执这会儿读不到：刚写的先留着，免得没收到就删了
+            with self.sent_lock:
+                got = [x for x in got if not told(x["k"]) and not (blind and time.time() * 1000 - x.get("at", 0) < 36e5)]  # 发过的在等回执
+            whole = lambda x: "\n".join(v for v in (x["t"], x.get("w") and f"联系方式：{x['w']}", x.get("n")) if v)
+            parts: list[tuple[list, str]] = []
+            for x in got:  # 一下子来很多的，装得下的合成一条
+                one = whole(x)
+                if len(got) > 3 and parts and self.brief(both := f"{parts[-1][1]}\n\n{one}", 3300) == both:
+                    parts[-1] = ([*parts[-1][0], x], both)
+                else:
+                    parts.append(([x], one))
+            misses = 0
+            for some, body in parts[:5]:
+                if over and over.is_set() or misses > 1:
+                    break
+                self.about.v = [{"say": x["k"]} for x in some], hashlib.sha256("".join(x["k"] for x in some).encode()).hexdigest()[:16]
+                if self.push("问题反馈" if len(some) == 1 else f"问题反馈（{len(some)} 条）", self.brief(body, 3300), extra={"level": "passive"} if now().hour < 8 else None):
+                    misses += 1
+                    continue
+                with self.sent_lock:
+                    self.heard += [x["k"] for x in some if not told(x["k"])]  # 这次没有回执可等，发出去就算收到
+                log.info("反馈已转到手机")
+        except Exception as ex:
+            log.warning("反馈这次没有取到：%s", type(ex).__name__)
 
     def scan_others(self) -> None:
         mine = [c for c in self.cfg["push"]["cities"] if c in sources.AREA]
@@ -862,7 +919,7 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         shelf.tidy()
         engine.cast.heed(lambda q: written(notes(engine.store, q)))
         engine.cast.plan(engine.store.events(), set(engine.near))
-        shelf.faces(engine.cast.faces(), 6 if brief else 20, str(eye / "bin" / "python") if (eye / "bin").exists() else "")
+        shelf.faces([*engine.cast.faces(), *(m["p"] for h in sorted(Desk(engine.store).weibo) for m in engine.cast.crew(h) if m.get("p"))], 6 if brief else 20, str(eye / "bin" / "python") if (eye / "bin").exists() else "")
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
@@ -1082,6 +1139,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
     premieres(engine, events, rows, homes)
+    both = Desk(engine.store).weibo
+    homes |= {n: u for e in events if "who" in e for n in e["lineup"] if (u := engine.homes.known.get(norm_name(n))) in both}  # 在微博也有主页的港台团体
     crews = engine.cast.tell(homes, have, Counter(n for e in events for n in e["lineup"]))
     hub.adopt(events, homes, crews)
     cast = {**crews, **hub.cast(events)}
@@ -1224,7 +1283,7 @@ def main() -> None:
     ap.add_argument("--pics", default="pics")
     ap.add_argument("--test", action="store_true")  # 只发一条测试推送
     ap.add_argument("--shell", default="")  # 只生成网页本身，放到自己的域名上
-    ap.add_argument("--say", action="store_true")
+    ap.add_argument("--say", action="store_true")  # 网页里能直接填写反馈
     ap.add_argument("--push", default="")  # 网页推送的公钥
     ap.add_argument("--minutes", type=float, default=3.2)  # 连同准备和发布，要在下一次触发（5 分钟）之前跑完
     a = ap.parse_args()
@@ -1254,7 +1313,7 @@ def main() -> None:
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
         over = threading.Event()  # 到要生成网页的时候才停
-        aside = [threading.Thread(target=f, args=(over,), daemon=True) for f in ([] if env.get("WATCHING") else [engine.watch]) + ([engine.chime] if env.get("EDGEONE") else [])]
+        aside = [threading.Thread(target=f, args=(over,), daemon=True) for f in ([] if env.get("WATCHING") else [engine.watch]) + ([engine.chime] if env.get("EDGEONE") else []) + ([engine.letters] if env.get("EDGEONE") and cfg["push"]["bark_key"] else [])]
         for x in aside:
             x.start()
         shelf, eye = Pics(store, Path(a.pics), near), Path(env.get("RUNNER_TEMP") or tempfile.gettempdir()) / "eye"

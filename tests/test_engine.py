@@ -257,10 +257,10 @@ class Pipeline(unittest.TestCase):
         wb.search.side_effect = lambda w: [say, {**say, "uid": "9", "id": "wb:6:0"}] if w == "某团_Official" else [{**say, "uid": "9", "id": "wb:7:0"}, {**say, "id": "wb:8:0", "at": now() - dt.timedelta(days=90)}]
         e.store.meta("glance:72", (now() + dt.timedelta(days=3)).isoformat())  # 早先的规矩：锁着的放三天
         with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
-            self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 1, []))
+            self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 2, []))
             with mock.patch("radar.engine.now", return_value=now() + dt.timedelta(hours=4)):
-                self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 1))
-        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou", "某团_Official", "某团_Official"])
+                self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 2))
+        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou", "某团_Official", "某团mou 行程", "某团_Official", "某团mou 时间表"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_a_long_post_that_comes_back_cut_is_fetched_again(self):
@@ -504,6 +504,48 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(e.ingest_post(post(text=text + "\n#月蚀誓乐队#", author="眠梦莉丝IDOLworks"), "主催")), 1)  # 请了乐队来的地偶场照收
         self.assertEqual(e.ingest_post(post(text=text.replace("霜降之夜", "Kuria 同窗会 Vol.2"), author="某账号"), "主催"), [])
 
+    def test_a_bands_show_with_her_groups_in_it(self):
+        """乐队办的场，请了地偶团的就收：三组里有一组认得的地偶，总表、秀动也一样。"""
+        day = now() + dt.timedelta(days=20)
+        text = f"【Live】\n「霜降乐队 Present - 秋日合演 Vol.5」3man Live\n@霜降Frost_official × 梅花 × @某某团\n⏰:{day:%Y/%m/%d} 18:30/19:00\n🎫:78/88\n📌:广州Mao Livehouse 中大二号馆\n#霜降Frost乐队#"
+        i = {"id": "ss:1", "url": "https://www.showstart.com/event/1", "title": "霜降乐队 秋日合演", "date": day.date().isoformat(), "start": "19:00", "city": "广州", "venue": "MAO", "price": 78}
+        for known, kept in (({}, 0), ({"某某团": "77"}, 1)):
+            e = engine(); e.homes.known = known
+            for kind in ("主催", "微博"):
+                got = e.ingest_post(post(text=text, author="霜降Frost_official", mentions=["霜降Frost_official", "某某团"], url=f"https://weibo.com/9/{kind}"), kind)
+                self.assertEqual(len(got), kept, (known, kind))
+            e.prune()
+            self.assertEqual([x["city"] for x in e.store.events()], ["广州"] * kept)
+            e = engine(); e.homes.known = known
+            self.assertEqual(e.ingest_showstart({**i, "lineup": ["霜降", "梅花", "某某团"]}, silent=True) is not None, bool(kept))
+        line = {"day": None, "date": day.date().isoformat(), "open": None, "start": None, "city": "广州", "venue": None, "prices": [], "lineup": [], "tags": [], "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None, "title": "Kuria 秋日合演", "detail_url": "https://weibo.com/9/Rx"}
+        e.ingest_roundup([line], post(author="地下偶像相关揭示板"), silent=True)
+        self.assertEqual((e.store.events("")[1:], [x[0] for x in json.loads(e.store.meta("leads"))]), ([], ["https://weibo.com/9/Rx"]))  # 总表只写了名字：先去看原帖
+
+    def test_a_call_for_acts_is_a_show_too(self):
+        """「演出人员招募!」：演出名、日子、时间、地点都定了，就是一场。"""
+        day = (now() + dt.timedelta(days=40)).date()
+        text = f"某某_Official“赶海”行动vol.11 暨 回家看看sp演出人员招募!\n每年春节,大家都会回老家。\n时间:春节假期初六{day.year}年{day.month}月{day.day}日周四(春节假期初六)13:00\n地点:辽宁大连 · 赫兹空间\n主办:某某_Official\n如有意向可联系"
+        got = engine().ingest_post(post(text=text, author="某某_Official", mentions=[]), "主催")
+        self.assertEqual([(x["title"], x["date"], x["start"], x["city"]) for x in got], [("“赶海”行动vol.11 暨 回家看看sp", day.isoformat(), "13:00", "大连")])
+        self.assertEqual(engine().ingest_post(post(text=f"某某_Official 新成员招募!\n面试时间:{day.year}年{day.month}月{day.day}日 13:00\n地点:大连 赫兹空间", author="某某_Official", mentions=[]), "主催"), [])
+
+    def test_where_the_convention_sells_its_tickets(self):
+        """漫展的舞台帖没写在哪买票：去找这个账号别的帖子，日子和城市对得上的，把会员购的链接补上。"""
+        day = DAY.isoformat()
+        e = engine()
+        for uid, city in (("71", "武汉"), ("72", "广州")):
+            e.store.upsert({"title": f"某漫展{city}站 地下偶像", "day": None, "date": day, "city": city, "start": "11:00", "open": None, "venue": "国博", "prices": [], "lineup": [], "tags": []},
+                           {"kind": "主催", "author": f"某漫展{city}", "url": f"https://weibo.com/{uid}/A", "at": now().isoformat(), "delay": 0})
+        say = lambda uid, text, links, i: post(text=text, author="某漫展", uid=uid, links=links, id=f"wb:{i}:0", url=f"https://weibo.com/{uid}/B{i}", mentions=[])
+        when = f"【漫展日期】{DAY.year}年{DAY.month}月{DAY.day}日\n【漫展地点】"
+        wb = mock.Mock(search=mock.Mock(side_effect=lambda w: [say("99", f"🎫 购票平台:会员购 网页链接\n{when}武汉国博", ["https://b23.tv/别家"], 1), say("71", f"现场视频 网页链接\n{when}武汉国博", ["https://b23.tv/视频"], 2), say("71", f"🎫 购票平台:哔站会员购 网页链接\n{when}武汉国博", ["https://b23.tv/Ws1b"], 3)] if "武汉" in w else [say("72", f"⏬️购票平台⏬️\n▸bilibili会员购\n{when}广州保利", [], 4)]))
+        with mock.patch("radar.engine.time.sleep"):
+            self.assertEqual(e.gateless(), {"71": "某漫展武汉", "72": "某漫展广州"})
+            self.assertEqual([e.find_gate(wb, u, n) for u, n in list(e.gateless().items())], [1, 0])
+        self.assertEqual({x["city"]: (x.get("ticket_url"), x["shop"]) for x in e.store.events()}, {"武汉": ("https://b23.tv/Ws1b", "会员购"), "广州": (None, "会员购")})
+        self.assertEqual((e.gateless(), e.sent), ({}, []))
+
     def test_only_her_shows(self):
         text = "【霜降之夜 地下偶像拼盘】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"
         for kw in ({"author": "STAR_TOWN星计划"}, {"author": "DreamFlyer偶像事务所"}, {"bio": "广州男子地下偶像团体 持续招募中"}, {"bio": "上海地下偶像男团"},
@@ -525,7 +567,7 @@ class Pipeline(unittest.TestCase):
         for n, (t, names) in enumerate((("地下偶像拼盘 夏", ["KiraNeko", "Cascade", "Rooftop"]), ("绮丽偶像日mini Vol.300", []))):
             self.assertIsNotNone(e.ingest_showstart({**i, "id": f"ss:{n}", "url": f"https://www.showstart.com/event/{n}", "start": f"1{n}:00", "title": t, "lineup": names}, silent=False), t)
         ev = e.store.events()[0]; e._sleep = lambda s: None
-        with mock.patch.object(sources, "showstart_hosts", return_value=["Glory偶像事务所"]):
+        with mock.patch.object(sources, "showstart_hosts", return_value={"Glory偶像事务所": "host"}):
             e._check_hosts(ev, "u")
         self.assertNotIn(ev["id"], [x["id"] for x in e.store.events()])
         self.assertEqual([c["name"] for c in e.store.candidates()], [])
@@ -808,14 +850,17 @@ class Coverage(unittest.TestCase):
     def test_showstart_hosts_are_checked_against_list(self):
         html = ('<a href="/host/list">厂牌</a><div class="title"><i></i>演出主办方</div><div><a href="/host/1"><div class="name" data-v>MOMENTIA</div></a>'
                 '<a href="/host/2"><div class="name">某家没见过的主办</div></a></div>')
-        self.assertEqual(sources.parse_showstart_hosts(html), ["MOMENTIA", "某家没见过的主办"])
+        self.assertEqual(sources.parse_showstart_hosts(html), {"MOMENTIA": "host", "某家没见过的主办": "host"})
+        one = lambda kind, name: f'<div class="title-2">演出主办方</div> <a href="/{kind}/24" class="item"><div class="bd"><div class="name" data-v>{name}</div></div></a><div class="title-2">演出详情</div><a href="/artist/9"><div class="name">别的艺人</div></a>'
+        self.assertEqual([sources.parse_showstart_hosts(one(*x)) for x in (("venue", "新世界树剧场"), ("artist", "UltimaIdols"))], [{"新世界树剧场": "venue"}, {"UltimaIdols": "artist"}])
         e = engine()
         e._sleep = lambda s: None
         ev = e.ingest_post(post(), "主催")[0]
-        with mock.patch.object(sources, "showstart_hosts", return_value=["MOMENTIA", "七韵", "某家没见过的主办"]):
-            e._check_hosts(ev, "u")
+        with mock.patch.object(sources, "showstart_hosts", return_value={"MOMENTIA": "host", "七韵": "host", "某家没见过的主办": "host", "某某LIVE": "venue", "新来的团": "artist"}):
+            e._check_hosts({**ev, "lineup": ["新来的团"]}, "u")
         self.assertIn("某家没见过的主办", [c["name"] for c in e.store.candidates()])
-        self.assertFalse({"MOMENTIA", "七韵"} & {c["name"] for c in e.store.candidates()})
+        self.assertFalse({"MOMENTIA", "七韵", "某某LIVE", "新来的团"} & {c["name"] for c in e.store.candidates()})  # 场馆、台上的团都不是主办
+        self.assertNotIn("某某LIVE", e.store.events()[0]["hosts"])
 
     def test_no_48_or_overground_from_any_source(self):
         e = engine()

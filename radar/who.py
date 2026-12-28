@@ -121,7 +121,7 @@ class Homes:
     def of(self, name: str) -> str | None:
         for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name)), f"{_bare(name)}公式"))):  # 阵容里有时写的是「某团_Official」「某团公式」
             uid, sure = self._note(k).get("uid"), self.known.get(k) or ""
-            if uid := (uid if sure != f"-{uid}" else None) or (sure if sure[:1] != "-" else None):  # 名单里写「-编号」：找到的这个不是她
+            if uid := sure if sure and sure[0] != "-" else uid if sure != f"-{uid}" else None:  # 名单里核对过的为准；写「-编号」的：找到的这个不是她
                 return uid
         return self.of(whose(name)) if whose(name) != name else None
 

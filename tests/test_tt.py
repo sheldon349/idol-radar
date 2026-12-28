@@ -555,6 +555,16 @@ class Shelf(unittest.TestCase):
             self.says(self.a, "2026.12.26", "另一场", *lines)
             self.assertFalse({"prices", "tags"} & {*self.shelf.dress(ev, self.events, [])}, lines)
 
+    def test_one_line_on_her_own_poster(self):
+        """单团专场的海报只写着「甲团 15:00-15:50」：也是上台的时间，底下的终演后特典照样认。"""
+        for lineup, src in ((["甲团Alpha"], {}), ([], {"kind": "团体", "author": "甲团Alpha_Official"})):
+            ev = {**self.events[0], "lineup": lineup, "start": "15:00", "prices": [], "sources": [{**self.events[0]["sources"][1], "author": "甲团Alpha", **src}]}
+            self.says(self.a, "甲团Alpha生长计划", "2026.12.26", "OPEN", "14:40", "START", "15:00", "甲团Alpha 15:00-15:50", "终演后特典", "16:00-18:00")
+            got = self.shelf.dress(ev, [ev], ["甲团Alpha"])
+            self.assertEqual(([[(r["n"], r["a"], r["b"]) for r in t["rows"]] for t in got["tt"]], got["aft"]), ([[("甲团Alpha", 900, 950)]], [960, 1080]))
+        ev = {**self.events[0], "lineup": ["甲团Alpha", "乙团", "丙团"], "start": "15:00"}  # 拼盘里只写了一家的，不当成整张表
+        self.assertNotIn("tt", self.shelf.dress(ev, [ev], []))
+
     def test_where_it_is_from_the_poster(self):
         ev = {**self.events[0], "city": "沈阳", "venue": None}; name = ev["title"]
         place = lambda **kw: pics.place({**ev, **kw}, self.store)

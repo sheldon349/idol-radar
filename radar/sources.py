@@ -374,11 +374,10 @@ def ticket_link(ev: dict) -> str | None:
     return "https://wap.showstart.com/pages/special/openApp?target=" + quote(f"https://wap.showstart.com/pages/activity/detail/detail?activityId={sid}", safe="")
 
 
-def parse_showstart_hosts(html: str) -> list[str]:
-    """场次页的「演出主办方」。"""
-    _, _, tail = html.partition("演出主办方</div>")
-    return list(dict.fromkeys(html_lib.unescape(n).strip() for n in re.findall(
-        r'href="/host/\d+"(?:(?!href=).)*?<div class="name"[^>]*>([^<]+)</div>', tail, re.S)))
+def parse_showstart_hosts(html: str) -> dict[str, str]:
+    """场次页的「演出主办方」，{名字: host / artist / venue}。写的可能是主办、艺人，也可能是场馆，到下一个小标题为止。"""
+    tail = html.partition("演出主办方</div>")[2].partition("title-2")[0]
+    return {html_lib.unescape(n).strip(): k for k, n in re.findall(r'href="/(host|artist|venue)/\d+"(?:(?!href=).)*?<div class="name"[^>]*>([^<]+)</div>', tail, re.S)}
 
 
 def gcj(lat: float, lng: float) -> tuple[float, float]:
@@ -452,7 +451,7 @@ def showstart_page(sid: str) -> tuple[list, dict]:
     return parse_showstart_spot(html), {**parse_showstart_sale(html), "art": parse_showstart_art(html)}
 
 
-def showstart_hosts(url: str) -> list[str]:
+def showstart_hosts(url: str) -> dict[str, str]:
     r, body = http(url, {"User-Agent": UA_DESKTOP})
     return parse_showstart_hosts(decode(r, body))
 

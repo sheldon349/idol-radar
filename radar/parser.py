@@ -1402,7 +1402,7 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
     only = rows[0][4] if len(far) > 1 and far.count(rows[0][4]) < 2 else -1 if len(far) > 1 else None
     out = {}
     for y, mo, d, rest, n in rows:
-        if only not in (None, n) and not y or len(rest) > 60 or rest[:1] in "~-–至到" or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线", rest):
+        if only not in (None, n) and not y or len(rest) > 60 or rest[:1] in "~-–至到" or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线|《[^》]{2,}》|个人音乐会|(?i:off)\s*会|线下聚会|签售|见面会|漫展", rest):  # 「1.3 广州 某某《…》个人音乐会」：去的是别处
             continue
         try:
             day = dt.date(int(y) % 100 + 2000, mo, d) if y else _near(mo, d, ref)
@@ -1467,7 +1467,7 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
         name, city = " ".join(w for w in name.split() if w != spot), city or spot and venue_city(f"新{spot}")
         if icon and not re.search(r"\w", name) and (who := list(dict.fromkeys(signs[c] for c in rest[:icon.start()].replace("☘", "🍀") if c in signs))):  # 「2.21 广州 🍀🥚」：只画了她的小图标
             name = f"{'、'.join(who)} {'毕业公演' if icon[0] == '🎓' else '生诞'}"
-        elif icon and icon[0] == "🥚" and not re.fullmatch(r"\w{2,12}", name):
+        elif icon and icon[0] == "🥚" and not re.fullmatch(r"\w{2,12}", name) and (re.search(r"\w", name) or not any(h in hers for h in re.findall(f"[{_HEARTS}]", rest[:icon.start()]))):
             continue
         if icon and re.fullmatch(r"\w{2,12}", name) and not _FEAST.search(name):
             name += " 毕业公演" if icon[0] == "🎓" else " 生诞"  # 「1.9 武汉,小慎🎂」

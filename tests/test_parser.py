@@ -1036,6 +1036,15 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual([trips("2.27 合肥", at), trips("2.27 合肥", at, today)], [[], [("2027-02-27", "合肥", None)]])
         self.assertEqual(trips("1.10 长沙", dt.date(2026, 1, 5), today), [("2026-01-10", "长沙", None)])  # 去年写的，不是 2027 年
 
+    def test_going_to_a_named_event(self):
+        """「1.3 广州 某某《…》」「OFF会」：说的是别处的一场，不拿来和同城同一天的团归到一起。"""
+        self.assertEqual(trips("12.31 广州 OFF会 (线下聚会)\n1.3 广州 某某《星际旅行》\n1.9 广州", dt.date(2026, 12, 28)), [("2027-01-09", "广州", None)])
+
+    def test_an_egg_is_a_birthday(self):
+        """「上海 💙🥚」：💙 是谁，看下面的成员表。"""
+        got = lambda s: [(x["title"], x["city"]) for x in feasts(f"演出行程\n01.03(日)上海\n{s}\n成员\n💙@Aoi_甲团\n💜@Mia_甲团", dt.date(2026, 12, 28), "甲团Alpha")]
+        self.assertEqual([got("01.09(土)上海 💙🥚"), got("01.09(土)上海 🌻🥚")], [[("甲团Alpha Aoi 生诞", "上海")], []])
+
     def test_a_birthday_at_a_hall(self):
         """「2027.1.17 世界树 🫧🎂」：只写了场地，也知道是哪座城市。"""
         self.assertEqual([(x["date"], x["city"], x["venue"], x["title"]) for x in feasts("近期活动预告\n2027.1.16 世界树\n2027.1.17 世界树 🫧🎂", dt.date(2026, 12, 28), "幻夢YUMEUTSUTSU")], [("2027-01-17", "上海", "世界树", "幻夢YUMEUTSUTSU 生诞")])

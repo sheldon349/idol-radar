@@ -86,6 +86,59 @@ class Reader(unittest.TestCase):
         got, = self.fit(rows, event(lineup=names))
         self.assertEqual([(r["p"], r["pa"], r["pb"]) for r in got], [("A区", 1050, 1110), ("C区", 1055, 1115), ("F区", 1140, 1260), ("A区", 1065, 1125), ("D区", 1140, 1260), ("C区", 1140, 1260)])
 
+    def test_three_stages_whose_rows_do_not_line_up(self):
+        """几个舞台并排、行距各不相同：一栏一栏地读，谁也不串到别的舞台去。「平特0」是 O 区，「前特P」照写。"""
+        size, rows, want = [1500, 2600], [cell(1000, 60, "12月26日")], []
+        for k, (long, gap) in enumerate(((25, 62), (20, 53), (15, 45))):
+            x = 60 + 480 * k
+            rows += [cell(x + 20, 300, "演出"), cell(x + 330, 300, "特典")]
+            for i in range(10):
+                a, y, z = 1020 + long * i, 400 + gap * i, "ABCDEFGHJKLMNO"[(4 * i + k) % 14]
+                f = lambda v: f"{v // 60}:{v % 60:02d}"
+                rows += [[[x, y, x + 120, y + 26], f"{f(a)}-{f(a + long)}", 1.0], [[x + 135, y - 12, x + 250, y + 12], f"{'甲乙丙'[k]}{'子丑寅卯辰巳午未申酉'[i]}团", 1.0], [[x + 137, y + 12, x + 230, y + 34], f"Team{chr(65 + k)}{chr(75 + i)}", 1.0],
+                         [[x + 280, y, x + 380, y + 26], f"{f(a + 40)}~{f(a + 130)}", 1.0], [[x + 390, y, x + 450, y + 26], ("前特P" if i == 9 else f"平特{z}").replace("O", "0"), 1.0]]
+                want.append((a, "甲乙丙"[k] + "子丑寅卯辰巳午未申酉"[i], "前特P" if i == 9 else f"平特{z}"))
+        got = [t for t in tt.read_tables(rows, size) if not t.get("grid")]
+        self.assertEqual([len(t["items"]) for t in got], [10, 10, 10])
+        for i, (a, n, z) in zip((i for t in got for i in t["items"]), want):
+            self.assertEqual((i[0], n in i[2] or f"Team{chr(65 + '甲乙丙'.index(n[0]))}{chr(75 + '子丑寅卯辰巳午未申酉'.index(n[1]))}" in i[2], i[4]), (a, True, z))
+
+    def test_columns_win_over_cells_without_a_lineup(self):
+        """还不知道有谁的一场，也照一栏一栏的读，不拿横着凑成的一格一格。"""
+        table = {"dates": [(12, 26)], "items": [[1020 + 20 * i, 1040 + 20 * i, n, None, ""] for i, n in enumerate((A, B, C, D))]}
+        cells = {"dates": [(12, 26)], "grid": True, "items": [[1020 + 5 * i, 1025 + 5 * i, "", None, "", [(9, n)], []] for i, n in enumerate((A, B, C))]}
+        self.assertEqual(brief(tt.fit([table, cells], event(lineup=[]), True, [A, B, C, D])), [[(1020 + 20 * i, 1040 + 20 * i, n) for i, n in enumerate((A, B, C, D))]])
+
+    def test_the_words_beside_the_names(self):
+        """右边写着「平行特典」「终演后特典」；最底下「终演后特时间:18:30-20:00」是大家共用的；「A3」「上1」是在哪一桌。"""
+        names = [A, B, C, D, "戊团Epsilon", "Meta"]
+        table = lambda right: [cell(400, 40, "2026.12.26")] + [x for i, n in enumerate(names) for x in (cell(100, 200 + 60 * i, f"17:{10 * i:02d}-17:{10 * i + 9:02d}"), cell(400, 200 + 60 * i, n), *right(i))]
+        got, = self.fit(table(lambda i: [cell(700, 200 + 60 * i, "平行特典" if i < 3 else "终演后特典")]), event(lineup=names))
+        self.assertEqual([(r["n"], r["p"]) for r in got], [(n, "平特" if i < 3 else "终特") for i, n in enumerate(names)])
+        got, = self.fit(table(lambda i: [cell(700, 200 + 60 * i, f"17:{30 + i}-19:{i:02d}", w=180), cell(900, 200 + 60 * i, f"{'ABC'[i]}区")] if i < 3 else [cell(700, 200 + 60 * i, f"终演后特{'ABC'[i - 3]}区")]) + [cell(300, 600, "终演后特时间:18:30-20:00")], event(lineup=names))
+        self.assertEqual([(r["pa"], r["pb"], r["p"]) for r in got][2:], [(1052, 1142, "C区"), (1110, 1200, "终演后特A区"), (1110, 1200, "终演后特B区"), (1110, 1200, "终演后特C区")])
+        got, = self.fit(table(lambda i: [cell(700, 200 + 60 * i, "18:30-20:00", w=180), cell(900, 200 + 60 * i, ("A3", "C1", "上1", "上2", "走廊", "B2")[i])]), event(lineup=names))
+        self.assertEqual([r["p"] for r in got], ["A3", "C1", "上1", "上2", "走廊", "B2"])
+
+    def test_the_meet_and_greet_row(self):
+        """名字写在左边的表，最底下「特典会 18:00-20:00」「终演特典时间 …」也留着；一格一格的海报也一样。"""
+        rows = [cell(400, 40, "2026.12.26")] + [x for i, n in enumerate((A, B, C, D)) for x in (cell(100, 200 + 60 * i, n), cell(500, 200 + 60 * i, f"17:{10 * i:02d}-17:{10 * i + 9:02d}"))]
+        for name in ("特典会", "终演特典时间"):
+            got, = self.fit(rows + [cell(100, 440, name), cell(500, 440, "18:00-20:00")])
+            self.assertEqual({k: v for k, v in got[-1].items() if k != "n"} | {"n": got[-1]["n"]}, {"a": 1080, "b": 1200, "n": name, "rest": 1})
+        cells = [x for i, n in enumerate((A, B, C, D)) for x in (cell(100 + 400 * (i % 2), 200 + 300 * (i // 2), n), cell(100 + 400 * (i % 2), 400 + 300 * (i // 2), f"17:{10 * i:02d}-17:{10 * i + 9:02d}", w=170))]
+        got, = self.fit(cells + [cell(200, 900, "特典会"), cell(300, 900, "18:00-20:00", w=170)])
+        self.assertEqual([(r["n"], r.get("rest")) for r in got][3:], [(D, None), ("特典会", 1)])
+
+    def test_two_captions_read_as_one(self):
+        """左右两格的名字粘成了一段：在中间断开。"""
+        cells = [x for i, n in enumerate((A, B, C, D)) for x in (*([cell(100 + 400 * (i % 2), 200 + 300 * (i // 2), n, w=170)] if i < 2 else []), cell(100 + 400 * (i % 2), 400 + 300 * (i // 2), f"17:{10 * i:02d}-17:{10 * i + 9:02d}", w=170))]
+        got, = self.fit(cells + [cell(90, 500, f"{C} {D}", w=590)])
+        self.assertEqual([r["n"] for r in got], [A, B, C, D])
+
+    def test_trainees_are_not_the_group(self):
+        self.assertEqual((tt.who("Meltic研修生", [], [C]), tt.who("Meltic", [], [C]), tt.who("Meltic研修", [C], [C])), (None, C, C))
+
     def test_a_separate_list_of_perks_on_the_right(self):
         """右边那一栏是全场共用的「特典会安排」，跟左边的演出顺序不是一行对一组：不配给团体。"""
         rows = [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, f"{17 + i // 3}:{20 * (i % 3):02d}-{17 + (i + 1) // 3}:{20 * ((i + 1) % 3):02d}") for i in range(5)]

@@ -340,6 +340,9 @@ class Shelf(unittest.TestCase):
         t = [{"pic": self.a, "rows": [{"a": 840, "b": 860, "n": A}, {"a": 990, "b": 1020, "n": B}, {"a": 1080, "b": 1100, "n": C}]}]
         self.assertEqual((pics.decks(t, self.store), [r.get("dj") for r in t[0]["rows"]]), ({B}, [None, 1, None]))
 
+        t = [{"pic": "", "rows": [{"a": 840, "b": 860, "n": A}, {"a": 990, "b": 1020, "n": B}]}]
+        self.assertEqual((pics.decks(t, self.store, [B]), [r.get("dj") for r in t[0]["rows"]]), ({B}, [None, 1]))  # 帖子里写着「参演DJ」
+
     def test_covers_are_fetched_once(self):
         self.says(self.a, "2026.12.26")
         self.assertEqual((self.shelf.covers(), self.shelf.covers()), (1, 0))

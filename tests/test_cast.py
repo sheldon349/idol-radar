@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, called, joined, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, called, enrolled, joined, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -194,6 +194,17 @@ class Attendance(unittest.TestCase):
         got = who("12.27\n出席成员:❤️💙🩷💜", crew)["2026-12-27"]
         self.assertEqual((got["h"], got["hue"]), (["莫莫", "琉璃", "云羽", "可可"], {"4": "紫"}))
 
+    def test_what_is_not_a_guest(self):
+        """名单下面的歌名、以前的行程、说明，还有一句话的公告，都不是嘉宾。"""
+        got = who("置顶导航\n12.27 上海 甲剧场\n\n成员:\n💜@莫莫_甲团\n💙@琉璃_甲团\n\n原创曲\n『甜蜜』\n『夏日』\n———\n7.25 上海 乙剧场\n8.13 上海 丙剧场")
+        self.assertEqual({d: (g.get("h"), g.get("p"), g.get("g")) for d, g in got.items()}, {"2026-12-27": (["莫莫", "琉璃"], None, None)})
+        self.assertEqual(who("12.27\n参加成员:\n莫莫\n琉璃\n\n本场特典将安排电切\n目前电切已上架,链接见评论。")["2026-12-27"], {"h": ["莫莫", "琉璃"]})
+        got = who("飞行研究员@某某_O 将于2027年1月2日结束飞行活动,余下演出场次为2026.12.24、2026.12.31、2027.01.02。\n感谢她一直以来的付出")
+        self.assertEqual({d: (g.get("g"), g.get("p")) for d, g in got.items()}, {d: (["某某_O"], None) for d in ("2026-12-24", "2026-12-31", "2027-01-02")})
+
+    def test_her_name_without_the_family_name(self):
+        self.assertEqual(who("12.27\n出席成员:霜霜 莫莫", [*CREW, her(9, "黒川霜霜")])["2026-12-27"], {"h": ["黒川霜霜", "莫莫"]})
+
     def test_a_time_is_not_a_day(self):
         self.assertEqual(list(who("时间:12.26\n演出:19:30~19:50\n出席:全员")), ["2026-12-26"])
 
@@ -352,6 +363,53 @@ class Keeping(unittest.TestCase):
             self.assertEqual(sorted(finish({"plus": [word]}, crew)["h"]), want, word)
         g = who("12.26 场地一\n出席成员：莫莫、飞行成员chiri、飞行成员小啊橙")["2026-12-26"]
         self.assertEqual((g["h"], g["g"]), (["莫莫"], ["chiri", "小啊橙"]))
+
+    def test_shapes_of_a_member_table(self):
+        """官号置顶的成员表：爱心、「某色担当」、写在上一行的颜色、小图标，都认得。"""
+        want = [("甲甲_星团", "红", ""), ("乙乙_星团", "蓝", ""), ("丙丙_星团", "粉", "")]
+        for text in ("【✪ 星团 ✪】\n某某事务所所属偶像团体,为您带来闪光!\n\n红色担当@甲甲_星团\n青色担当💙@乙乙_星团\n粉色担当@丙丙_星团\n\n特典规则:网页链接\n摄影@某某",
+                     "♡成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团 (见习)\n✈️@客人_外团 (飞行成员)\n♡行程", "❤️@甲甲_星团 💙@乙乙_星团 🩷@丙丙_星团",
+                     "甲甲|红色担当\n@甲甲_星团\n\n乙乙|蓝色担当\n@乙乙_星团\n\n丙丙|桃色担当\n@丙丙_星团\n━━━\n暂休成员\n丁丁|紫色担当"):
+            self.assertEqual(enrolled(text, {"星团"}), want, text)
+        self.assertEqual(enrolled("🐱@甲甲_星团\n🦦@乙乙_星团\n🖤@丙丙_星团", {"星团"}), [("甲甲_星团", "", "🐱"), ("乙乙_星团", "", "🦦"), ("丙丙_星团", "黑", "")])
+        for text in ("🐱@甲甲\n🦦@乙乙\n🐰@丙丙", "毕业成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团", "出席成员:\n🐱@甲甲_星团\n🦦@乙乙_星团\n🐰@丙丙_星团"):
+            self.assertEqual(enrolled(text, {"星团"}), [], text)
+
+    def test_the_official_table_has_the_last_word(self):
+        """颜色照官号写的改，没收进来的补上，表上没有、最近也没提过的不再算；下次搜到她的账号也不加回来。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo", c="红"), her(2, "琉璃", "Ruri", c="紫"), her(3, "云羽", "Kumoha"), her(5, "旧人"), her(6, "刚来")])
+        wb = mock.Mock()
+        wb.users.side_effect = lambda q: [user(4, q, bio="DM🚫")] if q == "可可Koko_甲团Alpha" else []
+        p = self.post("【成员微博】\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🐰@云羽Kumoha_甲团Alpha\n💛@可可Koko_甲团Alpha\n\n特典规则", at=now())
+        self.cast._pinned(wb, "7", [p], lambda: None, {self.cast.crew("7")[4]["a"]})
+        self.assertEqual([(m["n"], m["c"], m.get("s", "")) for m in self.cast.crew("7")], [("莫莫", "红", ""), ("琉璃", "蓝", ""), ("云羽", "", "🐰"), ("刚来", "", ""), ("可可", "黄", "")])
+        self.assertEqual((self.cast.on("7"), json.loads(self.store.meta("off:7"))), ({"1", "2", "3", "4"}, ["5"]))
+        self.assertEqual(sorted(finish({"dots": ["❤", "🐰"]}, self.cast.crew("7"))["h"]), ["1", "3"])
+        self.cast.keep("7", [*self.cast.crew("7"), her(8, "旧名", c="绿"), her(9, "旧人二", c="橙")])
+        wb.users.side_effect = lambda q: []
+        wb.resolve.return_value = None
+        self.cast._pinned(wb, "7", [self.post(p["text"].replace("\n\n特典", "\n💚@新名_甲团Alpha\n\n特典"), at=now(), id="b")], lambda: None)
+        self.assertEqual([m["n"] for m in self.cast.crew("7")][-2:], ["可可", "旧名"])  # 搜不到「新名」，绿色的那位多半就是她
+        self.cast.keep("7", [her(1, "莫莫", "Momo"), her(2, "琉璃", "Ruri", c="紫"), her(9, "旧人二")])
+        self.cast._pinned(wb, "7", [{**p, "id": "c", "at": now() - dt.timedelta(days=70)}], lambda: None)
+        self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("莫莫", "红"), ("琉璃", "紫"), ("旧人二", "")])  # 两个月没改过的表，只补颜色
+
+    def test_words_for_her_own_colour(self):
+        """「みどり担当」「黄色担当💛」是她的颜色；「我是某某的黑色担当」说的是她推的人。"""
+        me = {**her(1, "莫莫", "Momo"), "c": ""}
+        for text, want in (("甲团Alpha みどり担当 莫莫", "绿"), ("甲团Alpha的桃色担当 莫莫です", "粉"), ("黄色担当💛", "黄"), ("今天的天气很好", "")):
+            self.assertEqual(self_shade({**self.post(text), "uid": "1"}, me, [me]) or "", want, text)
+
+    def test_looking_for_a_colour_by_the_word(self):
+        """头一页没写，就搜「账号 担当」。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo"), her(2, "琉璃", "Ruri", c="蓝")])
+        wb = mock.Mock()
+        wb.timeline.return_value = [self.post("今天好冷")]
+        wb.search.side_effect = lambda q: [{**self.post("甲团Alpha 绿色担当 莫莫Momo 请多指教"), "uid": "1"}] if q.endswith(" 担当") else []
+        self.assertEqual(self.cast.do(wb, "hue", "1"), 1)
+        self.assertEqual((self.cast.her("1")["c"], wb.search.call_count), ("绿", 1))
 
     def test_the_pinned_list_tells_two_of_one_colour_apart(self):
         """两位都是蓝色，官号置顶的「成员微博」里只有琉璃：写着 💙 的就是琉璃；写「全员」时，名单以外的那位说不准。"""
@@ -542,6 +600,6 @@ class Keeping(unittest.TestCase):
         for u, x in book.pop("aka").items():
             self.assertTrue(u.isdigit() and len(x) in (2, 3) and x[0] and all(c in HEXES for c in x[2:]), x)
         for h, crew in book.items():
-            self.assertTrue(h.isdigit() and len(crew) > 1)
+            self.assertTrue(h.isdigit() and crew)
             for m in crew:
                 self.assertTrue(m[0].isdigit() and m[1] and m[2] and (not m[4] or m[4] in HEXES) and m[5], m)

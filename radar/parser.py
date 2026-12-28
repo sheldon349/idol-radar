@@ -654,6 +654,21 @@ _NOT_LINEUP = {*CITIES, "Special", "SPECIAL", "关注", "转发", "点赞", "评
 _HALF = re.compile(r"\n\s*(?:[上下]半[部场]|第?[一二三1-3]部|[昼夜日][部场])\s*(?:\([^)\n]*\))?\s*:\s*(?=[^\n/]*/[^\n/]*/)")  # 「上半部(一部) : 甲 / 乙 / 丙」空一行「下半部(二部) : 丁 / …」
 
 
+_DJS = re.compile(r"^\W*(?:参演|特邀|出演|嘉宾|暖场|本场)*[ \t]*DJs?[ \t]*(?:阵容|嘉宾|名单)?[ \t]*(?:[:|】\]][ \t]*(?P<rest>.*))?$", re.I)
+
+
+def find_djs(text: str) -> list[str]:
+    """「参演DJ」下面 @ 的几位是放歌的，不是上台的团。"""
+    out, on = [], False
+    for line in unicodedata.normalize("NFKC", text).split("\n"):
+        if m := _DJS.match(line.strip()):
+            on, line = True, m["rest"] or ""
+        elif on and line.strip() and not re.match(r"\W*@", line):
+            on = False
+        out += split_names(line) if on and line.strip() else []
+    return out
+
+
 def find_lineup(text: str, loose: bool = False) -> list[str]:
     """loose：确定是演出帖了，没有小标题的「甲/乙/丙/丁」「甲 × 乙 × 丙」也算。"""
     text = _HALF.sub("\n", text)
@@ -677,6 +692,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
             if re.fullmatch(r"[^\s:@]{1,8}:", nxt) and not _FIELD_LINE.search(nxt):
                 continue
             if (h := _LINEUP_HEAD.match(nxt)) and h["rest2"] is None:  # 下一个「地偶阵容:」小标题
+                break
+            if any(chunk) and _DJS.match(nxt):
                 break
             if any(chunk) and re.match(r"🎂|[^@]*生日", nxt):  # 名单下面的「🎂小弥、四白生日」
                 break
@@ -808,7 +825,7 @@ def find_title(text: str) -> str:
 
 def _raw_title(text: str) -> str:
     """演出名几乎总在开头几行：先看括号里的，再看第一行像样的文字。"""
-    lines = [l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)][:6]
+    lines = [l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l) and not re.match(r"\W*(?:20)?\d\d年的?第[一1]场(?:演出|活动|live)\W*$", l, re.I)][:6]
     if any(_SHOW_WORD.search(l) and not re.search(r"[,，。]", l) and not _FIELD_LINE.search(l) and not _OPENER.match(l)
            and not re.match(r"\W*[📍📌🏠🚏]", l) and not _LIVE_HOUSE.fullmatch(re.sub(r"^\W+", "", l)) for l in lines):
         lines = [l for l in lines if not _OPENER.match(l)]

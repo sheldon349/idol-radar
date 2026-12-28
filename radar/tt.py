@@ -16,8 +16,9 @@ _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?
 _ONE = re.compile(_T)
 _PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后")
 _ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d? ?(?:区域?|桌|台)")  # 「谷多星A区」
-_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱", re.I)
+_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
+_PART = re.compile(r"(?:演出|舞台|公演|表演|live)\s*(?:part|第)?\s*[\d一二三]?\s*部?分?", re.I)  # 自己的专场，写「演出part1」就是自己上台
 _SOLO = re.compile(r"生日|生诞|生誕|birthday|毕业|\bsp\b|SP\b|生.{0,4}sp", re.I)
 CLEAR = 0.93  # 读得有这么大把握的，名字才算一个字母都不会错
 _NTH = re.compile(r"(?<![a-z])day\W?([1-4])(?!\d)", re.I)
@@ -782,7 +783,7 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
         most[grid] += hit if grid else ours
         items = [i for i in items if i[2] or i[1] and i[1] - i[0] <= 60]  # 没名字又很长的是特典会
         rows = [
-            {"a": a, "b": b, "n": name if (rest := is_rest(name, ev["lineup"])) else who(name, ev["lineup"], groups, dim) or name,
+            {"a": a, "b": b, "n": name if (rest := is_rest(name, ev["lineup"])) else ev["lineup"][0] if len(ev["lineup"]) == 1 and _PART.fullmatch(name) else who(name, ev["lineup"], groups, dim) or name,
              **({"rest": 1} if rest else {"dim": 1} if any(x in name for x in dim) else {}), **({"pa": _late(perk[0], a), "pb": _late(perk[1], a)} if perk and perk[1] is not None else {}),
              **({"p": where[:12]} if where and not rest else {})} for a, b, name, perk, where in items]
         (cells if grid else lists).append(rows)

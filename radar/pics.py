@@ -367,8 +367,8 @@ _DECK = re.compile(r"\W*DJ\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", r
 _STAGE = re.compile(r"\W*(?:IDOL|LIVE|BAND|地偶|偶像|乐队)\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", re.I)
 
 
-def decks(tt: list[dict], store) -> set[str]:
-    """时间表上「DJ PART」下面的，是 DJ：标出来，不当成同名的偶像。返回都有谁。"""
+def decks(tt: list[dict], store, said: list[str] = ()) -> set[str]:
+    """时间表上「DJ PART」下面的，还有帖子里写着是 DJ 的（said），是 DJ：标出来，不当成同名的偶像。返回都有谁。"""
     who = set()
     for t in tt:
         on, at = False, set()
@@ -377,10 +377,10 @@ def decks(tt: list[dict], store) -> set[str]:
             if on and (m := re.search(r"(\d{1,2})\s*[:：.]\s*(\d{2})", text)):
                 at.add(int(m[1]) * 60 + int(m[2]))
         for r in t["rows"]:
-            if r["a"] % 1440 in at and not r.get("rest"):
+            if not r.get("rest") and (r["a"] % 1440 in at or said and match(r["n"], said)):
                 r["dj"] = 1
                 who.add(r["n"])
-    return who - {r["n"] for t in tt for r in t["rows"] if not r.get("dj")}
+    return (who | set(said)) - {r["n"] for t in tt for r in t["rows"] if not r.get("dj")}
 
 
 def halls(ev: dict, tt: list[dict], store) -> None:
@@ -737,7 +737,7 @@ class Pics:
         if not e.get("prices") and "免费" not in (e.get("tags") or ()) and (cost := fares(e, self.store)):
             more["prices"] = cost
         halls(e, tt, self.store)
-        if dj := decks(tt, self.store):
+        if dj := decks(tt, self.store, [n for s in e["sources"] for n in s.get("dj") or ()]):
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         some, site = meets(e | more, tt, self.store)
         tint, cam = hues(self.store, c)[1] if c else [], film(e, self.store)

@@ -707,6 +707,15 @@ class Details(unittest.TestCase):
         self.assertIn("免费", got[0]["tags"])
         self.assertEqual(parser.parse_post("【会员招募活动】\n时间：2026.12.31\n地址待公开", dt.datetime(2026, 12, 24, 19, 30)), [])
 
+    def test_disc_jockeys_are_not_in_the_lineup(self):
+        """「参演DJ」下面的两位是放歌的。"""
+        text = "参演偶像团体:\n@甲团Alpha_Official\n@乙团Beta_Official\n@丙团Gamma\n参演DJ\n@某甲\n@某乙\n🎆本场设有跨年sp\n\n🎫TICKET"
+        self.assertEqual((parser.find_lineup(text), parser.find_djs(text)), (["甲团Alpha", "乙团Beta", "丙团Gamma"], ["某甲", "某乙"]))
+        self.assertEqual(parser.find_djs("阵容:\n@甲团Alpha\n@乙团Beta"), [])
+
+    def test_the_first_show_of_the_year_is_not_a_name(self):
+        self.assertEqual(parser.find_title("27年的第一场演出🎊🎊\n初光共振偶像见面会\n📆 2027年1月3日(周日)"), "初光共振偶像见面会")
+
     def test_the_lineup_ends_before_the_organizers(self):
         self.assertEqual(parser.find_lineup("演出团体\n@甲甲甲_official\n@乙乙乙\n@丙丙丙\n\n主办单位:\n@某某偶像事务所\n\n#地下偶像#"), ["甲甲甲", "乙乙乙", "丙丙丙"])
         self.assertEqual(parser.find_lineup("出演阵容\n甲甲甲\n乙乙乙\nKawa!!um\n🌙Special🌙\n小猫生日SP"), ["甲甲甲", "乙乙乙", "Kawa!!um"])

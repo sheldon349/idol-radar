@@ -413,6 +413,13 @@ class Variants(unittest.TestCase):
         self.assertIsNone(parse_post(t, at)[0]["start"])
 
 
+class Selling(unittest.TestCase):
+    def test_goods_are_not_tickets(self):
+        at = dt.datetime(2026, 12, 20, 12)
+        for s, want in (("应援拍立得贩售启动\n(今日20:00开售~1月3日20:00截止)", None), ("📷3寸宿题:120元(12月24日20:00开售)", None), ("开票时间：12月24日 20:00", "2026-12-24T20:00"), ("门票12月24日20:00开售~12月30日20:00截止", "2026-12-24T20:00")):
+            self.assertEqual(parser.find_sale_time(s, at), want, s)
+
+
 class Own(unittest.TestCase):
     """主催和团体自己主页上说的：主催日程、周年、专场、生诞。"""
 

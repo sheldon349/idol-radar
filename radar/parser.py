@@ -456,8 +456,9 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
     for i, line in enumerate(lines):
         if not re.search(_SALE_WORD, line) or re.search(r"福利|免单", line):
             continue
-        if not re.search(_TICKET, line, re.I) and (re.search(r"摄影票|权益包|周边|物贩|电切|团切", line) or any(
-                re.search(r"权益包|周边|[贩販]售", x) and not re.search(_TICKET, x, re.I) for x in lines[max(0, i - 2):i])):
+        line = re.sub(r"\s*[~至到\-–—]\s*[^~至到\n]{0,24}(?:截止|下架).*$", "", line)  # 「今日20:00开售~1月3日20:00截止」
+        if not re.search(_TICKET, line, re.I) and (re.search(r"摄影票|权益包|周边|物贩|电切|团切|拍立得|生写|宿题|签绘", line) or any(
+                re.search(r"权益包|周边|[贩販]售|拍立得|生写", x) and not re.search(_TICKET, x, re.I) for x in lines[max(0, i - 2):i])):
             continue  # 生日权益包、摄影票、周边的开售时间，不是门票的
         if not re.search(r"\d", line):  # 「开票时间:」单独一行，时间写在下一行
             line += " " + next((x for x in lines[i + 1:] if x.strip()), "")

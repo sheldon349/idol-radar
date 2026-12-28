@@ -291,6 +291,8 @@ const onNow=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.of
 // 台上是谁：名单和头像在 cast.json 里，这一天谁出席、谁缺席、哪位是飞行嘉宾，照官方微博写的
 let W={};const GLOW={红:'#ee5566',橙:'#ff9a4d',黄:'#ffd147',绿:'#6fcf86',蓝:'#4c78e8',水:'#62cfe6',紫:'#a67be0',粉:'#f78fbf',白:'#f4f2f7',黑:'#4a4450',灰:'#a9a7b3',棕:'#a9785a',银:'#c9ced8',金:'#e6bd4f',青:'#3fbfb0'};
 const homeOf=(e,n)=>(e.who||S.homes||{})[n],siteOf=u=>!/^http/.test(u)?'微博':['Instagram','Facebook','Threads','YouTube'].find(n=>u.includes(n.toLowerCase()+'.com'))||(/(twitter|\/x)\.com/.test(u)?'X':'主页');
+// 关注的团：名字一样，或者是同一个主页的另一种写法
+let likes;const favs=e=>{if(likes?.of!==S){const l=S.config.groups,h=l[0]?Object.entries(S.homes||{}):[];likes={of:S,n:new Set(l.map(norm))};likes.u=new Set(h.filter(([n])=>likes.n.has(norm(n))).map(x=>x[1]))}return n=>likes.n.has(norm(n))||likes.u.has(homeOf(e,n))};
 const isDj=(e,n)=>(e.tt||[]).some(t=>t.rows.some(r=>r.dj&&r.n===n));
 const castOf=(e,n)=>{const x=(W.m||{})[homeOf(e,n)];if(!x||!x.m[0]&&!x.g||isDj(e,n))return;const s=(x.s||{})[e.date]||{},one=(m,o)=>({u:m[0],n:m[1],r:m[2],c:m[3],p:m[4],t:m[5]||'',b:m[6]||'',role:m[7]||'',...o}),own=(l,o)=>(l||[]).map(i=>one(x.m[i],o)),sure=!!(s.h||s.p),solo=!x.g&&!x.m[1],said=new Set([...s.h||[],...s.x||[],...s.q||[]]),off=i=>x.b?.[i]<e.date,nap=i=>{const z=x.z?.[i];return !!z&&z[0]<=e.date&&(!z[1]||e.date<=z[1])&&!z[2].includes(e.date)},all=x.m.map((_,i)=>i).filter(i=>!off(i)),naps=all.filter(i=>nap(i)&&!said.has(i)),long=i=>{const z=x.z[i];return !z[1]||Date.parse(z[1])-Date.parse(z[0])>864e6?1:0};if(x.g&&!sure)return;
   return {list:[...sure?own(s.h):own(all.filter(i=>!nap(i)&&!(s.x||[]).includes(i))),...(s.p||[]).map(m=>one(m)),...(s.g||[]).map(m=>one(m,{fly:1}))],away:[...own((s.x||[]).filter(i=>!off(i))),...naps.map(i=>one(x.m[i],{z:long(i)}))],maybe:sure?own(s.q):[],sp:s.sp,alone:solo,rest:sure?own(all.filter(i=>!said.has(i)&&!nap(i)&&x.m[i][7]!=='飞行')):[],sure:sure||solo,wear:s.w,num:s.n,link:s.k}};
@@ -311,7 +313,7 @@ const cash=(p,u='')=>p.price&&p.cur?`${p.cur}${p.price}`:p.price||!p.cur?`${p.pr
 function card(e){
   const bad=BAD[e.status],s=span(e),m=clock(e);
   if(over(e))return `<button class="fin" data-pick="${e.id}"><time>${hm(s[0])}</time><span class="one">${esc(full(e))}</span><small>${bad||'已结束'}</small></button>`;
-  const fav=new Set(S.config.groups.map(norm)),love=e.lineup.filter(n=>fav.has(norm(n))),on=s&&m>=s[0]&&m<s[1]&&!/^(cancelled|postponed)$/.test(e.status),p=[...e.prices].sort((a,b)=>a.price-b.price).find((p,i,l)=>p.price||!l.some(x=>x.price)),place=[city?'':townOf(e),hall(e)].filter(Boolean).join(' ');
+  const liked=favs(e),love=e.lineup.filter(liked),on=s&&m>=s[0]&&m<s[1]&&!/^(cancelled|postponed)$/.test(e.status),p=[...e.prices].sort((a,b)=>a.price-b.price).find((p,i,l)=>p.price||!l.some(x=>x.price)),place=[city?'':townOf(e),hall(e)].filter(Boolean).join(' ');
   const cost=isFree(e)?'<i>免费</i>':p?`<i>${esc(/VIP|优先/i.test(p.name)?`${p.name} ${cash(p)}`:`${cash(p,' 元')}${e.prices[1]||/起/.test(p.name)?'起':''}`)}</i>`:'';
   // 下面接着的一行：台上是谁；换场时写下一组；没有时间表的，写今天都有谁
   const up=on?e.tt||e.lineup[1]?onNow(e):e.lineup:[],nx=on&&!up[0]&&next1(e),all=on&&!e.tt?e.lineup:[],live=nx?[[`${hm(nx.a)} 登台`,nx.n]]:up[0]||!all[0]?up.map(n=>['正在演出',n]):[['正在演出',all.join('、'),all]],bare=on&&!live[0],end=bare&&e.tt?'终特中':ebb(e);
@@ -357,7 +359,7 @@ function soon(e){
   return `<i style="width:${Math.round(Math.min(1,Math.max(0,(now-born)/(z-born)))*100)}%"></i><span><small>距开票</small><b>${left(z-now)}</b></span><span>${dueDay(e)}${e.shop?`<small class="one">${esc(e.shop)}</small>`:''}</span>`}
 const tick=e=>e&&$('soon')&&put('soon',soon(e));
 function detail(e){
-  const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid}=buyOf(e),post=postOf(e),note=!post&&e.who&&e.sources.find(s=>s.kind==='主催'),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
+  const liked=favs(e),s=span(e),{sid}=buyOf(e),post=postOf(e),note=!post&&e.who&&e.sources.find(s=>s.kind==='主催'),free=isFree(e),is=n=>liked(n)?'fav':'';
   const perk=perkOf(e,s),end=tail(e,s)||[],begin=(e.aft||[])[0],place=String(spot(e)||'').startsWith(townOf(e))?spot(e):[townOf(e),spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
   const on=e.tt&&(tab==='tt'||!e.lineup.length);
   const name=(n,off)=>{const u=!isDj(e,n)&&homeOf(e,n);return u&&!off&&castOf(e,n)?`<button class="to ${is(n)}" data-cast="${e.id}" data-n="${esc(n)}" aria-label="${esc(n)}，查看成员">${esc(n)}${deb(e,n)}</button>`:u?`<a class="${is(n)}" href="${hers(u)}" target="_blank" rel="noreferrer" aria-label="${esc(n)}，打开${siteOf(u)==='微博'?'微博':siteOf(u)+' '}主页">${esc(n)}${deb(e,n)}</a>`:`<span class="${is(n)}">${esc(n)}${deb(e,n)}</span>`};

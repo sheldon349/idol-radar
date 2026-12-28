@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, called, enrolled, joined, missing, parts, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, called, enrolled, joined, leavers, missing, parts, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -250,6 +250,13 @@ class Keeping(unittest.TestCase):
         self.assertEqual(rows(), {"7": {"琉璃": ["", "飞行"], "小夜": ["乙团Beta", "支援"]}, "8": {}})
         self.cast.sort(self.post("成员：\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha"))  # 同一条改过了
         self.assertEqual(rows()["7"], {"小夜": ["乙团Beta", "兼任"]})
+
+    def test_one_notice_about_several_members(self):
+        """一条公告里各人的日子不一样：写着她的那一行为准；没写日子的，看后面剩下的场次里最后一次有她是哪天。"""
+        text = "关于成员毕业的通知\n成员莫莫将于2027年1月17日举办生诞祭&毕业式\n成员琉璃因学业原因毕业，不单独举办毕业sp。\n剩余演出如下:\n2026年12月31日\n莫莫/琉璃/云羽+✈️\n2027年1月10日\n琉璃/云羽\n特典券在2027年1月30日前均可使用"
+        p = {**self.post(text), "at": AT}
+        self.assertEqual(leavers(p, CREW, "7"), {"1": "2027-01-17", "2": "2027-01-10"})
+        self.assertEqual({d: x["h"] for d, x in who(text).items()}, {"2026-12-31": ["莫莫", "琉璃", "云羽"], "2027-01-10": ["琉璃", "云羽"]})
 
     def test_labels_in_member_lists(self):
         for s, want in (("❤️@甲甲_某团（限定兼任）\n💙@乙乙_某团", {"甲甲_某团": "兼任"}), ("飞行成员\n@甲甲_某团\n@乙乙_某团\n\n练习生\n@丙丙_某团", {"甲甲_某团": "飞行", "乙乙_某团": "飞行"}),

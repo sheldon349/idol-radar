@@ -1011,13 +1011,14 @@ class Engine:
         """揭示板总表。首次整张入库；之后每次编辑只推新增的行，并先取原帖把阵容票价补齐再推。"""
         src = {"kind": "揭示板", "author": post["author"], "url": post["url"], "at": post["at"].isoformat(),
                "delay": max(0, int((now() - post["at"]).total_seconds()))}
-        n, bid = 0, lambda u: (u or "").split("?")[0].rstrip("/").split("/")[-1]
+        n, bid = 0, lambda u: sources.Weibo.bid((u or "").split("?")[0].rstrip("/").split("/")[-1])  # 总表的链接里写的是一长串数字
         links, named = Counter((e["date"], bid(e["detail_url"])) for e in lines), {(e["date"], norm_name(e["title"])) for e in lines}
         for e in lines:
             if e["date"] < now().date().isoformat() or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"]) or is_other(title=e["title"]):
                 continue
             key = bid(e["detail_url"])  # 这一行链接的原帖早就收过，就是那一场，名字写得不一样也不算新的
-            twin = [x["id"] for x in self.store.events(e["date"]) if key and links[e["date"], key] == 1 and x["date"] == e["date"] and any(bid(s["url"]) == key for s in x["sources"])]
+            twin = [x["id"] for x in sorted(self.store.events(e["date"]), key=lambda x: not same_event(x, e)) if key and links[e["date"], key] == 1 and x["date"] == e["date"]
+                    and (x.get("city") == e["city"] or not x.get("city") or not e["city"]) and any(bid(s["url"]) == key for s in x["sources"])]
             moved = [x for x in self.store.events() if key and x["date"] != e["date"] and bid(x.get("detail_url")) == key and norm_name(x["title"]) == norm_name(e["title"])
                      and all(s["url"] == post["url"] for s in x["sources"]) and (x["date"], norm_name(x["title"])) not in named]
             if len(moved) == 1 and not twin:  # 总表把日期改对了，还是那一场
@@ -1025,7 +1026,7 @@ class Engine:
                 if not silent or moved[0].get("told"):
                     self.notify_event("updated", [f"日期：{moved[0]['date']} → {e['date']}"], {**moved[0], "date": e["date"]}, src)
                 continue
-            state, _, ev = self.store.upsert(e, src, twin[0] if len(twin) == 1 else None)
+            state, _, ev = self.store.upsert(e, src, twin[0] if twin else None)  # 一条原帖写了几个场馆的，对上最像的那场
             if state != "new":
                 continue
             n += 1
@@ -1035,6 +1036,7 @@ class Engine:
                         self.fill_detail(wb, ev)
                     except Exception as ex:  # 补不到详情也要先把新场次推出去
                         log.warning("未取到原帖，先推送总表信息：%s", ex)
+                    self.dedupe()  # 总表里只写了「偶像之夜」，看了原帖才知道早就收过
                     ev = next((x for x in self.store.events() if x["id"] == ev["id"]), None)
                     if not ev:  # 总表日期写错，已经并进正确的那场，或者其实已经演完了
                         continue

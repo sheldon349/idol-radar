@@ -564,6 +564,11 @@ class Flow(unittest.TestCase):
                 e.store.meta("visit:A", (now() - dt.timedelta(hours=2)).isoformat()); self.assertEqual([u for x, u, _ in e.to_visit() if x[1] == -1e8], [])
                 e.store.delete(x["id"]); self.assertEqual([u for _, u, _ in e.to_visit()], ["https://weibo.com/8/A"])  # 库里没了，再看一遍
 
+    def test_whole_shows_in_the_book_are_visited(self):
+        """整场写在更正表里的，原帖要在线索里，不然没有哪一轮会去读它。"""
+        from radar.engine import LEADS, MEND
+        self.assertLessEqual({b for b, v in MEND.items() if b != "groups" and any("add" in x for x in v.values())}, {u.rpartition("/")[2] for u, _ in LEADS})
+
     def test_a_show_known_from_several_groups(self):
         """几个团的行程拼出来的一场先占位；主办发了，名字一样或者有两家在，就换成正式的。"""
         book = {"A": {D(5).isoformat(): {"add": {"title": "星映津湾 Vol.02", "city": GZ, "lineup": ["永昼Eternal", "甲团Alpha", "乙团Beta"], "act": 1}}}}
@@ -752,6 +757,15 @@ class Flow(unittest.TestCase):
         e.ingest_post(post(text=show("午前主催活动解禁", D(5)), author="午前4時_official", id="wb:8:0", url="https://weibo.com/9/X"), "团体"); e.ingest_roundup([line("霜降之夜", 9, "Y")], p, False); e.flush(); e.out.clear()
         e.ingest_roundup([line("霜降之夜", 16, "Y"), line("ユートピア終電", 5, "X"), line("少女乐队之夜", 6, "Z")], p, False); e.flush()
         self.assertEqual([(x["date"], len(x["sources"])) for x in e.store.events()], [(D(5).isoformat(), 2), (D(16).isoformat(), 1)]); self.assertEqual([t[:3] for t, *_ in e.out], ["日期｜"])
+
+    def test_board_line_known_only_after_reading(self):
+        """总表里只写「偶像之夜」，链接是总表自己的转发：点开原帖才知道早就收过。不多出一场，也不再推一遍。"""
+        e = eng(); mine = post(text=show("2026偶像之夜 in 广州", D(3)) + "\n阵容:甲团/乙团/丙团/丁团", author="夏至Official", id="wb:8:0", url="https://weibo.com/9/X")
+        e.ingest_post(mine, "主催"); e.flush(); e.out.clear()
+        with mock.patch("radar.engine.time.sleep"):
+            e.ingest_roundup([{**BLANK, "title": "偶像之夜", "city": GZ, "date": D(3).isoformat(), "detail_url": "https://weibo.com/7/5379938166248534"}],
+                             post(author="地下偶像相关揭示板", id="wb:7:0", url="https://weibo.com/7/T"), False, mock.Mock(original=mock.Mock(return_value=mine)))
+        e.flush(); self.assertEqual(([(x["title"], len(x["sources"])) for x in e.store.events()], e.out), ([("2026偶像之夜 in 广州", 2)], []))
 
     def test_edit_after_the_first_day(self):
         text = f"【星屑 1st ONEMAN LIVE】\n日期:{D(-3):%Y/%m/%d}\nOPEN 19:00 START 19:30\n地点:广州·粤發Live\n\n【预告】\n{D(20):%Y/%m/%d} 霜降Uri生诞祭 广州 敬请期待"

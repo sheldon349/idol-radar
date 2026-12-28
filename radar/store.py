@@ -61,7 +61,7 @@ def alone(events: list[dict]) -> set[int]:
     names: dict[str, set] = {}
     for e in events:
         for s in e["sources"]:
-            names.setdefault(s.get("url") or "", set()).add(e["title"])
+            names.setdefault(s.get("url") or "", set()).add(norm_name(re.sub(r"情报(?:公开|解禁)|开催决定", "", e["title"])))
     return {e["id"] for e in events if not e.get("plan") and any(s.get("url") and len(names[s["url"]]) == 1 for s in e["sources"])}
 
 
@@ -239,7 +239,8 @@ class Store:
             old["sources"].append(src)
         for s in old["sources"]:
             if s["url"] == src["url"] and src.get("pics"):
-                s.update({k: src[k] for k in ("pics", "pics_at") if k in src})  # 后来补发了时间表
+                s.pop("still", None)
+                s.update({k: src[k] for k in ("pics", "pics_at", "still") if k in src})  # 后来补发了时间表
             if s["url"] == src["url"]:
                 s.update({k: src[k] for k in ("rows", "slot", "cam", "dj", "one", "new") if k in src})
         return changes

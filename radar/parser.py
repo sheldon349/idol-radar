@@ -1552,7 +1552,7 @@ def _title_key(t: str) -> tuple[str, set[str]]:
     return norm_name(t), {n.lstrip("0") for n in re.findall(r"\d+", t)} | {str(int(unicodedata.numeric(c))) for c in t if "Ⅰ" <= c <= "Ⅻ"}
 
 
-_PART = re.compile(r"(昼|日场|第?一部(?!分))|(夜场|夜公演|夜の部|夜部|第?二部)")
+_PART = re.compile(r"(昼|日场|第?一部(?!分)|\bday\s*time)|(夜场|(?<![安诞年])夜公演|夜の部|夜部|第?二部|\bnight\s*time|(?<=[\s【\[(~・·])夜(?=[\s】\])~]|$))", re.I)
 
 
 def _vol(t: str) -> str | None:
@@ -1562,7 +1562,7 @@ def _vol(t: str) -> str | None:
 
 
 def _part(t: str) -> int | None:
-    m = _PART.search(t)
+    m = _PART.search(unicodedata.normalize("NFKC", t))
     return m and m.lastindex
 
 
@@ -1586,17 +1586,23 @@ def apart(a: dict, b: dict) -> bool:
 
 _CUT = r"\s&+/|~～:：,，、。.!！?？\"'“”‘’()（）\[\]【】「」『』《》<>〈〉·・×—-"
 _FETE = re.compile(rf"([^{_CUT}](?:[^{_CUT}]| (?=[^{_CUT}])){{0,30}}?)[\s·・~～-]*(?:20\d\d年?|'?2\d)?\s*(?:(?P<born>生日|生诞|生誕|诞生|誕生|happy\s*birthday|birthday|b-?day)|(?:第?(?:[\d一二两三四五六七八九十]+|1st|2nd|3rd|\dth)\s*)?(?:周年|週年|anniversary|anniv))", re.I)
+_WITH = re.compile(rf"([^{_CUT}、]{{1,16}})(?:\s*[&+、×]\s*|\s+[xX]\s+)$")
 _LOOSE = {"合同", "联合", "双人", "联名", "特别", "个人", "首次", "成立", "结成", "出道", "team", "group", "official", "idol", "the", "live", "oneman", "special", "happy", "member"}
 
 
-def fete(title: str) -> tuple[bool, set[str]] | None:
-    """「黑塔Kuroto生诞祭2027」「波子汽水 2nd Anniversary」：是谁的生诞、哪个团的周年。看不出是谁的是 None。"""
+def fete(title: str) -> dict[bool, set[str]]:
+    """「黑塔Kuroto&鱼鱼 生诞祭2027」「波子汽水 2nd Anniversary」：True 是谁的生诞，False 是哪个团的周年。"""
     title = re.sub(r"(?<=[^\W\d_])\s*(?:1st|2nd|3rd|\dth)\s*(?=anniv)", " 1", unicodedata.normalize("NFKC", title), flags=re.I)
+    title, out = re.sub(r"20\d\d年?|'2\d(?!\d)", " ", title), {}
     for m in _FETE.finditer(title):
-        who = {w for w in re.findall(r"[a-z0-9]{3,}|[^\W\da-z_]{2,}", norm_name(re.sub(r"[\d一二两三四五六七八九十]+$", "", m[1].strip()))) if w not in _LOOSE}
-        if who:
-            return bool(m["born"]), who
-    return None
+        names, i = [m[1]], m.start(1)
+        while (p := _WITH.search(title[:i])) and not re.search(r"周年|週年|anniv|生[诞誕日]|birthday|fes|live|vol", p[1], re.I):  # 几位合办的
+            names.append(p[1])
+            i = p.start(1)
+        for n in names:
+            who = re.findall(r"[a-z0-9]{3,}|[^\W\da-z_]{2,}", norm_name(re.sub(r"^\d+\s+|[\d一二两三四五六七八九十]+$", "", n.strip())))
+            out.setdefault(bool(m["born"]), set()).update(w for w in who if w not in _LOOSE and not w.isdigit())
+    return {k: who for k, who in out.items() if who}
 
 
 def feted(a: str, b: str) -> bool | None:
@@ -1604,7 +1610,8 @@ def feted(a: str, b: str) -> bool | None:
     x, y = fete(a), fete(b)
     if not x or not y:
         return None
-    return x[0] == y[0] and any(p == q or min(len(p), len(q)) >= (4 if p.isascii() and q.isascii() else 2) and (p in q or q in p) for p in x[1] for q in y[1])
+    k = next((k for k in (True, False) if k in x and k in y), None)
+    return k is not None and any(p == q or min(len(p), len(q)) >= (4 if p.isascii() and q.isascii() else 2) and (p in q or q in p) for p in x[k] for q in y[k])
 
 
 def same_event(a: dict, b: dict) -> bool:
@@ -1636,7 +1643,9 @@ def same_event(a: dict, b: dict) -> bool:
             return True
         if ha != hb and va and vb and va not in vb and vb not in va and SequenceMatcher(None, va, vb).ratio() < 0.6:
             return False  # 同名企划在同城两个场地各办一场
-    if feted(a["title"], b["title"]):
+    la, lb = {norm_name(x) for x in a["lineup"]}, {norm_name(x) for x in b["lineup"]}
+    who = feted(a["title"], b["title"])
+    if who and not (la and lb and not la & lb and va and vb and va not in vb and vb not in va):
         return True  # 同一天、同一位的生诞，不管后来给公演起了什么名字
     if any(len(t) >= 4 and v != t and v.startswith(t) for t, v in ((ta, vb), (tb, va))):
         return True  # 团体说自己在「某某漫展(会展中心)」有演出，就是漫展的那一场
@@ -1644,11 +1653,10 @@ def same_event(a: dict, b: dict) -> bool:
         return True
     if any(len(x) >= 2 and x == norm_name(re.split(r"[|~:]", t["title"])[0]) for x, t in ((ta, b), (tb, a))):
         return True  # 「合群」和「合群|跨年饺子大会」
-    la, lb = {norm_name(x) for x in a["lineup"]}, {norm_name(x) for x in b["lineup"]}
     if va and vb and (va in vb or vb in va) and a.get("start") and a.get("open") and (a["start"], a["open"]) == (b.get("start"), b.get("open")):
         return True  # 同一个场地、开场开演一分不差，只是各家起的名字不同
     if va == vb and len(va) >= 12 and not (la and lb and not la & lb) and not a.get("start") and not b.get("start") and not a.get("open") and not b.get("open"):
         return True
     if len(la) >= 3 and len(lb) >= 3 and len(la & lb) / min(len(la), len(lb)) >= 0.6:
         return True
-    return SequenceMatcher(None, ta, tb).ratio() >= (0.75 if na & nb else 0.8)
+    return who is not False and SequenceMatcher(None, ta, tb).ratio() >= (0.75 if na & nb else 0.8)

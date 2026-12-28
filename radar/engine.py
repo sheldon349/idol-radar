@@ -94,13 +94,18 @@ def called(x: dict, plan: dict) -> bool | None:
     """日程里已经写了名字的：跟 x 是不是同一场。两边都写明是谁的生诞、却不是同一位的，是 False；看不出来是 None。"""
     if "名字待公布" in plan["title"]:
         return None
-    return same_event({**x, "plan": None}, {**plan, "plan": None}) or (False if feted(x["title"], plan["title"]) is False else None)
+    who, by, same = plan["plan"][0], [norm_name(clean_group(s["author"])) for s in x["sources"] if s["kind"] == "主催"], feted(x["title"], plan["title"])
+    if same_event({**x, "plan": None}, {**plan, "plan": None}) and (same or not by or any(same_org(b, who) for b in by) or same_spot(x, plan)):
+        return True
+    return False if same is False and not (who in by and (plan.get("of") or 1) == 1) else None  # 自己当天只排了一场的，改了名字也还是它
 
 
 def covers(x: dict, plan: dict) -> bool:
     """日程里还没有名字的这一场，是不是就是 x：同一天同城，是同一家办的（合办的看旗下团体来了多少），或者场地相同又不像别家的。"""
-    if x.get("plan") or (x["date"], x.get("city")) != (plan["date"], plan["city"]):
+    if x.get("plan") or x["date"] != plan["date"] or (x.get("city") or plan["city"]) != plan["city"]:
         return False
+    if not x.get("city"):
+        return bool(called(x, plan))
     if (named := called(x, plan)) is not None:
         return named
     who, team = plan["plan"][0], [n for n in plan["plan"][1:] if len(n) >= 3]
@@ -270,9 +275,9 @@ class Engine:
         with self.store.lock:
             all_ = self.store.events()
             for e in all_:
-                if e.get("plan") and (x := told_by(e, [x for x in all_ if x["date"] == e["date"]])):
+                if e.get("plan") and (x := told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
                     x["was"] = [*(x.get("was") or []), *(e.get("was") or []), f"{e['id']}|{e['first_seen']}"]
-                    self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}))
+                    self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}), **({} if x.get("city") else {"city": e["city"]}))
                     self.store.delete(e["id"])
                     n += 1
         return n
@@ -284,11 +289,13 @@ class Engine:
         mine = [x for x in mine if x["city"] == e["city"]] if e["city"] else mine if len(mine) == 1 else []
         if not mine or any(same_event(x, e) for x in day):
             return None
+        e = {**e, "sources": [{"kind": "主催", "author": post["author"]}]}
         mine = [x for x in mine if called(e, x) is not False]
-        if here := [x for x in mine if called(e, x)] or [x for x in mine if same_spot(x, e)]:
+        name = norm_name(e["title"])
+        if here := [x for x in mine if called(e, x)] or [x for x in mine if same_spot(x, e)] or [x for x in mine if len(norm_name(x["title"])) >= 3 and norm_name(x["title"]) in name]:
             return here[0]["id"]
         open_ = [x for x in mine if not x.get("venue")] if max((x.get("of") or 1 for x in mine), default=1) > 1 else mine
-        return open_[0]["id"] if open_ else None
+        return next((x["id"] for x in open_ if (x.get("of") or 1) == 1 or "名字待公布" in x["title"]), None)
 
     def _shift(self, found: list[dict], post: dict, kind: str, src: dict, silent: bool) -> tuple[list[dict], list[dict]]:
         """改期：「原定1月16日的演出延期至1月17日」，或者早先只说延期、现在定了新日子。原来那条挪过去，不另起一条。"""
@@ -413,9 +420,17 @@ class Engine:
     def keep_pics(self, posts: list[dict]) -> None:
         """看主页、关注流、搜索时，旧帖的图也一起带回来了，顺手记到场次上。"""
         got = {p["url"].rpartition("/")[2]: p for p in posts if p.get("url") and "pics" in p}
+
+        def look(s: dict, p: dict) -> dict:
+            if not p["pics"] and "pics" in s:
+                return s
+            new = pics_of(p)
+            if "still" in new and "still" in s and s.get("pics") == new["pics"] and re.search(r"(?:\.{3}|…)\s*全文\s*$", p["text"]):
+                new["still"] = s["still"]  # 只拿到前半截正文，照读过全文的算
+            return {**{k: v for k, v in s.items() if k != "still"}, **new}
         with self.store.lock:
             for e in self.store.events() if got else ():
-                new = [{**s, **(pics_of(p) if p["pics"] or "pics" not in s else {}), **cam_of(p, e["date"], s["kind"])} if s["kind"] != "揭示板" and (p := got.get((s["url"] or "").rpartition("/")[2])) else s for s in e["sources"]]
+                new = [{**look(s, p), **cam_of(p, e["date"], s["kind"])} if s["kind"] != "揭示板" and (p := got.get((s["url"] or "").rpartition("/")[2])) else s for s in e["sources"]]
                 if new != e["sources"]:
                     self.store.patch(e["id"], sources=new)
 

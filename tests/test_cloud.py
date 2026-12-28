@@ -211,7 +211,7 @@ class Cloud(unittest.TestCase):
         """几场堆在一条预告里的，不算有自己的帖子；演完的场次也要数进去。"""
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
         day = lambda n: (now() + dt.timedelta(days=n)).date().isoformat()
-        for title, n, url in (("甲生诞祭", -9, "R1"), ("乙生诞祭", 3, "R1"), ("丙周年公演", 4, "R2"), ("丁音乐节", 5, "R3"), ("丁音乐节", 6, "R3")):
+        for title, n, url in (("甲生诞祭", -9, "R1"), ("乙生诞祭", 3, "R1"), ("丙周年公演", 4, "R2"), ("丁音乐节", 5, "R3"), ("丁 音乐节 情报公开", 6, "R3")):
             e.store.upsert({**BLANK, "title": title, "date": day(n), "city": "广州"}, {**SRC, "url": f"https://weibo.com/1/{url}"})
         cloud.publish(e, self.dir / "home", "")
         got = {x["date"]: x.get("own") for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]}

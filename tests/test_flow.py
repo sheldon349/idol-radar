@@ -503,6 +503,17 @@ class Flow(unittest.TestCase):
         e.ingest_post(post(text=show("新春大作战 Vol.81 ~黑塔Rita生诞祭~", D(3)), author="夏至Official", id="wb:4:0", url="https://weibo.com/9/B"), "主催"); e.ingest_post(sheet(rows, n=3), "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events()], ["新春大作战 Vol.81 ~黑塔Rita生诞祭~", *list(rows.values())[1:]])
 
+    def test_a_video_still_counts_after_a_short_read(self):
+        """看主页只拿到前半截正文的，视频封面照读过全文的算；换成海报了就不再是视频。"""
+        text = f"新年第一场专场情报公开！大家久等了，这一次准备了很多全新的内容。\n【冬日公演】\n时间:{D(9):%Y年%m月%d日}\n地点:广州市天河区MAO\n预售票:58元\nOPEN 12:30 START 13:00\n"
+        film = lambda t, n=0, **k: {**post(text=t, author="甲团Alpha", id=f"wb:5:{n}", url="https://weibo.com/8/F1"), "pics": ["006abc"], "still": True, **k}
+        e = eng(); e.ingest_post(film(text), "团体")
+        was = lambda: [(s.get("still"), s["pics"]) for s in e.store.events()[0]["sources"]]
+        self.assertEqual(was(), [(1, ["006abc"])])
+        e.keep_pics([film(text[:40] + "...全文")]); self.assertEqual(was(), [(1, ["006abc"])])
+        e.keep_pics([{k: v for k, v in film(text, pics=["006poster"]).items() if k != "still"}]); self.assertEqual(was(), [(None, ["006poster"])])
+        e.ingest_post(film(text, 1), "团体"); self.assertEqual(was(), [(1, ["006abc"])])
+
     def test_a_placeholder_gives_way_to_its_own_post(self):
         """合并预告里先占位的，等到自己的帖子就换成那一场：谁的生诞、哪个团的周年对得上就行，不多出一条。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"
@@ -512,6 +523,20 @@ class Flow(unittest.TestCase):
             e.ingest_post(post(text=show(title, D(n)), author="没听过的团", id=f"wb:{i + 5}:0", url=f"https://weibo.com/8/F{i}"), "团体"); e.prune()
         e.ingest_post(sheet, "主催"); e.prune()
         self.assertEqual([(x["title"], bool(x.get("plan"))) for x in e.store.events()], [("黑塔 Birthday Live 2027", False), ("四一Kokona生诞祭", True), ("鱼鱼Yuyu生诞祭「海底派对」", False), ("过小年包饺子(马年封箱)", True)])
+
+    def test_which_placeholder_a_post_stands_for(self):
+        """主催自己发的换掉自己排的；同一天排了几场的认准是哪一场，别家名字相近的各算各的。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        def left(rows, *posts):
+            e = eng(); e.ingest_post(post(text="资讯合集:\n主催日程预告:\n" + "\n".join(f"{l(n)} {t}" for n, t in [*rows, (20, "过小年包饺子(马年封箱)"), (21, "元宵大会")]) + "\n……\n旗下团体:\n@甲团Alpha", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A"), "主催"); e.prune()
+            for i, (who, title, text) in enumerate(posts):
+                e.ingest_post(post(text=text or show(title, D(3)), author=who, id=f"wb:{i + 5}:0", url=f"https://weibo.com/8/F{i}"), "主催" if who[0] in "夏乙" else "团体"); e.prune()
+            return [(x["title"], bool(x.get("plan"))) for x in e.store.events() if x["date"] == D(3).isoformat()]
+        for was, now_ in (("鱿鱼&蜗牛生诞祭", "蜗牛Wowo&鱿鱼 Birthday Live"), ("黑塔生诞祭", "Kuroto生诞祭2027"), ("鱼鱼生诞祭", "甲团 1st Anniversary Live")):
+            self.assertEqual(left([(3, was)], ("夏至Official", now_, None)), [(now_, False)])
+        self.assertEqual(sorted(left([(3, "新年特别公演")], ("乙社", "跨年特别公演", None))), [("新年特别公演", True), ("跨年特别公演", False)])
+        self.assertEqual(sorted(left([(3, "鱼鱼生诞祭"), (3, "跨年大会")], ("夏至Official", "跨年大会豪华拼盘特别版", None))), [("跨年大会豪华拼盘特别版", False), ("鱼鱼生诞祭", True)])
+        self.assertEqual(len(left([(3, "鱼鱼生诞祭"), (3, "跨年大会")], ("夏至Official", "新春大作战 Vol.3", None))), 3)
 
     def test_schedule_is_read_again_when_rules_improve(self):
         """规则改进后，日程帖没改过也重读一次：补上场地，不推送。"""

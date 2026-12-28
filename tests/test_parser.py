@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -427,6 +427,11 @@ class Merge(unittest.TestCase):
         self.assertTrue(feted("黑塔生诞祭", "黑塔Kuroto Birthday Live 2027")); self.assertTrue(feted("波子汽水二周年om", "【波子汽水 2nd Anniversary Live】"))
         self.assertFalse(feted("黑塔生诞祭", "鱼鱼生诞祭")); self.assertFalse(feted("梦梦一周年", "梦梦生诞祭")); self.assertFalse(feted("Rio生诞祭", "Riona生诞祭"))
         self.assertIsNone(feted("黑塔生诞祭", "冬日公演 Vol.3")); self.assertIsNone(feted("一周年纪念公演", "一周年纪念公演"))
+        self.assertFalse(feted("2027黑塔生诞祭", "2027鱼鱼生诞祭")); self.assertTrue(feted("鱿鱼&蜗牛合同生诞祭", "蜗牛Wowo&桃子 Birthday Live"))
+        self.assertEqual((fete("呼吸—2026小角生诞祭"), fete("小绒&豆腐&袭&鱼籽生日SP"), fete("TiARA FES VOL.25 X 小藻生日SP")), ({True: {"小角"}}, {True: {"小绒", "豆腐", "鱼籽"}}, {True: {"小藻"}}))
+        day = lambda a, b: same_event(*({"title": t, "date": "2027-01-09", "city": "北京", "venue": None, "start": None, "open": None, "lineup": [], "sources": []} for t in (a, b)))
+        self.assertFalse(day("2026小角生诞祭", "2026小雪生诞祭")); self.assertFalse(day("白夜预言 1st Anniversary Oneman Live", "ReRa 1st Anniversary ONEMAN LIVE"))
+        self.assertFalse(day("黑塔生诞祭~昼~", "黑塔Kuroto Birthday ~夜~")); self.assertFalse(day("黑塔生诞祭 Day Time", "黑塔生诞祭 Night Time")); self.assertTrue(day("圣诞之夜 黑塔生诞祭", "黑塔生诞祭"))
 
     def test_same_event_across_sources(self):
         a = parse_post(NEMULESS, POSTED)[0]

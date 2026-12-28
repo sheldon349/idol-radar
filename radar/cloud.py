@@ -845,7 +845,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     def home(e: dict) -> str | None:
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
         at = [] if e.get("city") else engine.towns(e)
-        return None if not at else next((c for c in at if c in cities), at[0])
+        return None if not at else at[0] if at[0] in engine._crowd(e) else next((c for c in at if c in cities), at[0])
     rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),

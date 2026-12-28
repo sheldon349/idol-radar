@@ -39,7 +39,7 @@ KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue",
 PRIVATE = ("批文·", "微博小号", "微博关注流")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
-HURRY = 40  # 要推送的城市有新场次，再过多少秒就收尾
+HURRY = 15  # 有了新消息，再过多少秒就收尾，先更新网页
 REPUBLISH = 1800  # 场次没变化时，网页最多隔多久重新发布一次（秒）
 
 
@@ -116,7 +116,7 @@ class CloudEngine(Engine):
         self.wave: list[dict] = []  # 网页推送：等着说的，不分城市
         self.rung: list[dict] = []  # 整理好、最近半小时的，由另一个任务发给订阅了这个城市的设备
         self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
-        self.found = False
+        self.rush = 0.0  # 这一轮从什么时候起有了新消息
         self.about, self.sent_lock, self.hits_lock, self.settling = threading.local(), threading.Lock(), threading.Lock(), threading.Lock()
         store.moved = self._moved
         book = json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]
@@ -181,8 +181,13 @@ class CloudEngine(Engine):
         if state == "updated" and not old and not ev.get("told") and self.store.meta("told") and not any(c.startswith("状态") for c in changes):
             state = "new"  # 之前只入了库、还没说过，按新场次说
         self.store.patch(ev["id"], told=True)
-        self.found = self.found or state == "new" and ev.get("city") in self.cfg["push"]["cities"]
+        if not self.rush and (ev.get("city") in self.cfg["push"]["cities"] or time.time() - self.last.get("full", 0) < 600):  # 别的城市消息再多，也隔一阵完整地看一轮
+            self.rush = time.time()
         self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
+
+    def late(self) -> bool:
+        """有了新消息，该收尾让网页先更新了。没看完的下一轮接着看。"""
+        return bool(self.rush) and time.time() - self.rush > HURRY
 
     def _notify_loose_status(self, post, status):
         if self.store.is_new(f"say:{post['url'].rpartition('/')[2]}:{status}"):  # 没取到全文下轮又看一遍的、改了几个字的，原话只说一次
@@ -558,7 +563,7 @@ class CloudEngine(Engine):
             return log.info("微博上次触发限流，本次跳过")
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
         jobs, streak, down = self.weibo_jobs(wb), 0, set()
-        while time.time() < deadline:  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
+        while time.time() < deadline and not self.late():  # 先看时间再取：取出来就记成看过了，取了不看会漏掉这个账号
             job = next(jobs, None)
             if not job:
                 return
@@ -566,8 +571,6 @@ class CloudEngine(Engine):
             find = (name or "").startswith(("微博搜索·", "微博反查"))
             if not name or find and time.time() < self.last.get("no_search", 0):
                 continue
-            if self.found:  # 要推送的城市有新场次：早点收尾，让网页先更新，没看完的下一次接着看
-                deadline, self.found = min(deadline, time.time() + HURRY), False
             self.idle = False
             extra = self._guard(name, fn)
             self.flush()
@@ -602,11 +605,13 @@ class CloudEngine(Engine):
         # 要推送的城市每次都看；其他城市按「等着对的场次 × 多久没看」排，看满一分钟为止
         for c in mine + sorted(todo.keys() - set(mine), key=lambda c: -todo[c] * (began - self.last.get(f"秀动·{c}", 0))):
             if c not in mine:
-                if time.time() - began > 60:
+                if time.time() - began > 60 or self.late():
                     break
                 self.last[f"秀动·{c}"] = time.time()
             self._side("秀动·各城市", lambda c=c: self._poll_showstart_city(c))
             self._sleep(2)
+        if self.late():
+            return
         if self.due("showstart", self.cfg["showstart"]["interval"]):
             self.last["showstart"] = time.time()
             for w in self.cfg["showstart"]["keywords"]:  # 不拿关注的团体去搜：搜索词会留在公开的存档里
@@ -614,6 +619,8 @@ class CloudEngine(Engine):
                 self._sleep(5)
         self._side("秀动·全国", self._poll_showstart_all)
         self._guard("秀动·场地", self.locate)
+        if self.late():
+            return
         if self.due("hk", 1500):
             self.last["hk"] = time.time()
             try:
@@ -650,21 +657,22 @@ def online(page: str) -> str:
 
 
 def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
-    """这一轮新来的海报和时间表。刚推送过就只取海报，让网页早点更新，时间表下一轮再读。"""
+    """这一轮新来的海报和时间表。有新消息就只取海报，让网页早点更新，时间表下一轮再读。"""
+    brief = bool(engine.used or engine.rush)
     try:
         shelf.finish()
         shelf.covers()
-        if not engine.used and (shelf.unread(False) or shelf.loose()) and (py := ready(eye)):
+        if not brief and (shelf.unread(False) or shelf.loose()) and (py := ready(eye)):
             shelf.read(py, 25)
             shelf.covers(10)
         hub = Hub(engine.store, shelf.dir)
-        hub.posters(8 if engine.used else 15)
+        hub.posters(5 if brief else 15)
         if (eye / "bin").exists():
             shelf.tints(str(eye / "bin" / "python"))
             hub.tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
         engine.cast.plan(engine.store.events(), set(engine.near))
-        shelf.faces(engine.cast.faces(), 12 if engine.used else 20)
+        shelf.faces(engine.cast.faces(), 6 if brief else 20)
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()
@@ -912,10 +920,11 @@ def main() -> None:
         engine.prune()
         engine.flush()  # 上次没发出去的
         engine.remind_sales(1800)  # 定时不准，提前量放宽到半小时
+        engine.rush = 0.0
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
         shelf, eye = Pics(store, Path(a.pics), near), Path(env.get("RUNNER_TEMP") or tempfile.gettempdir()) / "eye"
-        shelf.pool, shelf.models = engine.pool, Path("models")
+        shelf.pool, shelf.models, shelf.enough = engine.pool, Path("models"), engine.late
         had = {f.name for f in shelf.dir.iterdir()}
         shelf.begin(eye, a.minutes * 60 - 10)
         engine.scan_weibo(time.time() + a.minutes * 60)
@@ -937,6 +946,8 @@ def main() -> None:
         log.info("扫描完成：%d 场（此前 %d 场），%d 个来源正常，%d 个异常", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         look(engine, shelf, eye)
+        if not engine.rush:
+            engine.last["full"] = time.time()
         bells = engine.bells(Hub(store).events(store.events()))
         print_ = fingerprint(engine, shelf)
         ver, at = publish(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), read_cities(cities_txt), shelf, read_groups(groups_txt))

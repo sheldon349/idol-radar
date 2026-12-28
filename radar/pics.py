@@ -499,6 +499,7 @@ class Pics:
     def __init__(self, store, folder: Path, near: list[str] = ()):
         self.store, self.dir, self.near, self.pool = store, folder, set(near), lambda: sorted(store.names())
         self.models: Path | None = None  # 大模型放在哪；没设就不用
+        self.enough = lambda: False  # 该收尾了，剩下的图下一轮再读
         folder.mkdir(parents=True, exist_ok=True)
 
     def small(self, pid: str) -> Path:
@@ -593,7 +594,7 @@ class Pics:
             if new != had:
                 self.store.meta(f"tt:{e['id']}", json.dumps(new, ensure_ascii=False))
         ids = {str(e["id"]) for e in events}
-        self.store.drop_meta([k for k in self.store.meta_keys("tt:") if k[3:] not in ids])
+        self.store.drop_meta([k for p in ("tt:", "bill:") for k in self.store.meta_keys(p) if k[len(p):] not in ids])
         return out
 
     def notice(self, e: dict, tt: list[dict]) -> dict:
@@ -664,7 +665,7 @@ class Pics:
                 self.store.meta(f"pic:{p}", json.dumps({**notes(self.store, p), "eye": eye()}, ensure_ascii=False))
             else:
                 self._missed(p)
-        while time.time() < stop - (60 if fine else 8):
+        while time.time() < stop - (60 if fine else 8) and not self.enough():
             if not todo:
                 if not (step := next(steps, None)):
                     break
@@ -759,6 +760,8 @@ class Pics:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         if not acts and not e["lineup"] and (seen := bill(e, self.store, groups)):
             more["lineup"] = seen
+            if json.dumps(seen) != self.store.meta(f"bill:{e['id']}"):
+                self.store.meta(f"bill:{e['id']}", json.dumps(seen))  # 找成员、取头像时也要用
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
         if not e.get("prices") and "免费" not in (e.get("tags") or ()) and (cost := fares(e, self.store)):

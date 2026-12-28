@@ -772,7 +772,7 @@ class Cloud(unittest.TestCase):
             def weibo(cookie=""):
                 wb = mock.Mock(logged_in=bool(cookie)); wb.why_not_logged_in.return_value = ""; wb.search.return_value = wb.comments.return_value = wb.users.return_value = []
                 wb.following.side_effect = feed; wb.original.return_value = None
-                wb.timeline.side_effect = lambda u: homes.append((u, round(clock[0] - at.timestamp()))) or (new and len(homes) == 3 and setattr(e, "found", True)) or []
+                wb.timeline.side_effect = lambda u: homes.append((u, round(clock[0] - at.timestamp()))) or (new and len(homes) == 3 and e.notify_event("new", [], {"id": 0, "city": "广州", "sources": []}, {"kind": "主催", "url": ""})) or []
                 return wb
             fake = lambda: dt.datetime.fromtimestamp(clock[0], day.tzinfo).replace(tzinfo=None, microsecond=0)
             with mock.patch.object(sources, "Weibo", side_effect=weibo), mock.patch.object(e, "_sleep", tick), mock.patch("time.sleep", tick), mock.patch("time.time", lambda: clock[0]), \
@@ -784,7 +784,20 @@ class Cloud(unittest.TestCase):
             self.assertEqual(len(feeds), 1); self.assertGreater(n, 25)
             self.assertTrue(seen and 90 <= seen[0] < 130, seen)
         self.assertEqual(run(day.replace(hour=4))[1], [])
-        self.assertLess(run(day, new=True)[3], 80)
+        self.assertLess(run(day, new=True)[3], 60)
+
+    def test_any_news_ends_the_round_early(self):
+        """秀动上架、改时间也一样先更新网页；别的城市消息不断时，隔一阵仍完整看一轮。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        ev, src = {"id": 0, "city": "广州", "told": True, "sources": []}, {"kind": "秀动", "url": ""}
+        e.notify_event("updated", ["秀动上架"], ev, src)
+        self.assertTrue(e.rush and not e.late())
+        e.rush -= cloud.HURRY + 1
+        self.assertTrue(e.late())
+        for full, hurry in ((0, False), (cloud.time.time() - 300, True)):
+            e.rush, e.last["full"] = 0.0, full
+            e.notify_event("updated", ["秀动上架"], {**ev, "city": "上海"}, src)
+            self.assertEqual(bool(e.rush), hurry)
 
     def test_waits_count_from_when_the_request_went_out(self):
         """微博回话要一两秒，这段时间也算在间隔里；很久没请求了就不用等。"""

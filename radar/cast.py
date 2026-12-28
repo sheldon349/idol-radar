@@ -925,7 +925,7 @@ class Cast:
             if e["date"] > (today + dt.timedelta(days=days)).isoformat() or e.get("status") == "cancelled":
                 continue
             rows = [r[0] for r in tt_rows(self.store, e["id"])]
-            acts = list(dict.fromkeys([*rows, *tonight(e)]))
+            acts = list(dict.fromkeys([*rows, *tonight(e)])) or json.loads(self.store.meta(f"bill:{e['id']}") or "[]")  # 阵容只写在海报上的
             for n in acts:
                 if _SOLO.search(n) and (u := self.homes.of(n) or self.homes.hers(n, e["id"])) and not self.crew(u):
                     x = self.solo.setdefault(u, {"name": star(n), "days": [], "with": set(), "near": False})

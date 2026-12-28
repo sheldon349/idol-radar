@@ -1,2 +1,2 @@
 import {relay} from '../relay.js';
-export function onRequest(c) { return relay(c, 'state.json', 60); }
+export function onRequest(c) { return relay(c, 'state.json', 30); }

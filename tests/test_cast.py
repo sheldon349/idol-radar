@@ -510,6 +510,8 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.store.meta("nick:8"), "_NRNK")
         day = {"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["乙团"]}
         self.assertEqual(self.cast.plan([day])["8"]["names"], ["乙团", "_NRNK"])
+        self.store.meta("bill:9", json.dumps(["甲团Alpha", "乙团"]))  # 正文没写阵容、只写在海报上的，也去找成员和头像
+        self.assertEqual({n for x in self.cast.plan([{"id": 9, "date": self.day, "start": None, "city": None, "title": "跨年特别活动", "lineup": []}]).values() for n in x["names"]} - {"_NRNK"}, {"甲团Alpha", "乙团"})
 
     def test_the_teams_other_name_comes_first(self):
         us = [user(1, "Harumeku_柚希", bio="长沙女子地下偶像团体Harumeku＿春意渐浓成员 ♡粉色担当柚希Aki♡")]

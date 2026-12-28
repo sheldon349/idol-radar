@@ -843,7 +843,7 @@ document.addEventListener('touchstart',()=>{},{passive:true});  // iPhone 上有
 go(view);
 // 先摆上次看到的，再去取新的；没信号时也有得看
 if(CLOUD){const d=mem('last');if(d.ver===document.documentElement.dataset.ver)load(mark(d));navigator.serviceWorker?.register('sw.js').catch(()=>{})}
-load();setInterval(()=>{if(!document.hidden&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))load()},CLOUD?120000:15000);
+load();setInterval(()=>{if(!document.hidden&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))load()},CLOUD?60000:15000);
 for(const a of document.querySelectorAll('[data-gh]')){a.href=CLOUD+a.dataset.gh;a.target='_blank';a.rel='noreferrer'}
 }
 </script>

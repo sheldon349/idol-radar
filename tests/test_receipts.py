@@ -80,6 +80,14 @@ class Receipts(unittest.TestCase):
             self.run_once()
         self.assertEqual((len(self.phone.rang), self.phone.seen(), self.saved["sent"]), (4, dict.fromkeys("甲乙丙丁", 1), []))
 
+    def test_icons_come_from_our_own_address(self):
+        """有自己的域名时，图标和点开的网页都走自己的域名：国内的手机常常打不开 GitHub，回执收不到会重复推。"""
+        for env, start in (({"EDGEONE": "t"}, cloud.SITE + "i/"), ({}, "https://github.com/someone/idol-radar/releases/download/icon/")):
+            with mock.patch.dict(os.environ, env), mock.patch.object(self.phone, "arrive", wraps=self.phone.arrive) as got:
+                self.run_once(show("甲号之夜" if env else "乙号之夜", D(9 if env else 12)))
+                self.assertRegex(got.call_args[0][0]["icon"], "^" + re.escape(start) + r"\d+\.png\?\d+$")
+        self.assertEqual([cloud.front({"GITHUB_REPOSITORY": "Someone/idol-radar", **e}) for e in ({"EDGEONE": "t"}, {})], [cloud.SITE, "https://someone.github.io/idol-radar/"])
+
     def test_settings_show_the_latest_push(self):
         """设置里看得到最近推了什么、手机收到没有。"""
         self.phone.online = False

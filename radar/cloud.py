@@ -357,7 +357,7 @@ class CloudEngine(Engine):
                 self.turn = slot + 1
                 note = {"id": mid, "slot": slot, "base": hits[slot], "at": time.time(), "q": [{k: v for k, v in q.items() if k not in ("held", "fails", "mid")} for q in items]}
                 self.sent = [*self.sent, note][-60:]
-                extra = {**(extra or {}), "icon": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/icon/{slot}.png?{int(note['at'])}"}
+                extra = {**(extra or {}), "icon": f"{SITE + 'i' if os.environ.get('EDGEONE') else 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/icon'}/{slot}.png?{int(note['at'])}"}  # 国内的手机常常打不开 GitHub，由自己的域名替它去取
         errors = super().push(title, body, url, copy, urgent, {"id": mid, **(extra or {})})
         if not errors and not title.startswith(("信息源异常", "地偶雷达", "问题反馈")):
             self.rang = {"at": now().isoformat(), "title": "" if self.hush else title, "id": mid, "got": False if slot is not None else None}
@@ -1241,12 +1241,17 @@ def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def front(env: dict) -> str:
+    """推送点开的网页：有自己的域名就用自己的，GitHub 的网址国内常常打不开。"""
+    owner, _, name = env.get("GITHUB_REPOSITORY", "").partition("/")
+    return SITE if env.get("EDGEONE") else f"https://{owner.lower()}.github.io/{name}/"
+
+
 def ring() -> None:
     """发一条测试推送，看钥匙对不对、手机收不收得到。不扫描，也不碰存档。"""
     cfg = build_config(os.environ, {}, "")
-    owner, _, name = os.environ.get("GITHUB_REPOSITORY", "").partition("/")
     logging.basicConfig(level=logging.CRITICAL)
-    if errors := Engine(cfg, Store(":memory:")).push("推送测试", "推送正常，点按可打开网页。", f"https://{owner.lower()}.github.io/{name}/"):
+    if errors := Engine(cfg, Store(":memory:")).push("推送测试", "推送正常，点按可打开网页。", front(os.environ)):
         raise SystemExit("推送失败：" + scrubber(cfg)("；".join(errors)))
     print("已发送，请在手机上查看")
 
@@ -1263,8 +1268,7 @@ def assemble(env: dict, state: Path, accounts: str = "accounts.txt", cities: str
     engine.more = [tuple(x) for x in map(str.split, Path(__file__).with_name("more.txt").read_text("utf-8").splitlines()) if len(x) == 2]
     engine.prefer = {u for u, c in engine.uid_city.items() if c in near} | {a["uid"] for a in cfg["weibo"]["accounts"] if a.get("uid") and norm_name(a["name"]) in here}
     engine.prefer |= {u for g in cfg["push"]["groups"] if (u := engine.homes.of(g))}
-    owner, _, name = env.get("GITHUB_REPOSITORY", "").partition("/")
-    engine.page = f"https://{owner.lower()}.github.io/{name}/#new"
+    engine.page = front(env) + "#new"
 
     def clean(r: logging.LogRecord) -> bool:
         r.msg, r.args, r.exc_info = engine.scrub(r.getMessage()), (), None

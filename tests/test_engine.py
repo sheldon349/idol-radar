@@ -10,7 +10,7 @@ from unittest import mock
 
 from radar import sources
 from radar.__main__ import lan_ips
-from radar.engine import DEFAULTS, Engine, add_builtin_accounts, merge_config, same_org
+from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org
 from radar.parser import find_city
 from radar.server import apply_settings, make_server, public_config
 from radar.store import Store, now
@@ -343,6 +343,24 @@ class Pipeline(unittest.TestCase):
         with mock.patch("radar.engine.time.sleep"):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         self.assertEqual((e.store.events()[0]["ticket_url"], e.sent), (link, []))
+
+    def test_the_ticket_code_is_a_picture_in_the_comments(self):
+        """「🔗见评论区」，评论里只有一张小程序码：页面写明去哪里扫，后来贴了链接就换成链接。"""
+        for more, words, want in (("\n🔗见评论区", "今晚十点开", SCAN), ("", "门票⬇️", SCAN), ("", "今晚十点开", None), ("\n🔗见评论区", "时间表 1月30日", None)):
+            e = engine()
+            ev, day = self.show(e)
+            e.store.patch(ev["id"], ticket_url=None, shop=None, ticket_hint=None)
+            text, wb = TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")) + more, mock.Mock()
+            wb.original.return_value = post(text=text, id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3, secs=4 * 86400)
+            says = {"text": words, "at": now(), "links": [], "pics": ["q1"], "url": "https://weibo.com/1/HOST"}
+            wb.comments.return_value = [says]
+            with mock.patch("radar.engine.time.sleep"):
+                e.visit(wb, "https://weibo.com/1/HOST", "主催")
+                self.assertEqual((e.store.events()[0]["ticket_hint"], e.sent), (want, []), words)
+                if want:
+                    wb.comments.return_value = [says, {**says, "text": "门票 网页链接", "links": ["https://k.youshop10.com/a"], "pics": []}]
+                    e.visit(wb, "https://weibo.com/1/HOST", "主催")
+                    self.assertEqual([e.store.events()[0][k] for k in ("ticket_hint", "ticket_url")], [None, "https://k.youshop10.com/a"])
 
     def test_an_ancient_comment_is_not_about_this_show(self):
         e = engine()

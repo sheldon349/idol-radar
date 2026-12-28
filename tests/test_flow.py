@@ -632,6 +632,9 @@ class Flow(unittest.TestCase):
         e.settle_plans()
         [y] = [y for y in e.store.events() if y.get("act") == engine.MET]
         self.assertEqual((y["id"], y["starred"], y["title"], y["venue"]), (x["id"], True, "SD Livehouse 拼盘演出（名字待公布）", "SD Livehouse"))
+        e.homes.known["甲组合"] = "900000000"
+        e.store.patch(y["id"], lineup=[m.replace("甲团", "甲组合") for m in y["lineup"]])
+        self.assertEqual((e.converge(), "甲组合" in next(z for z in e.store.events() if z["id"] == y["id"])["lineup"]), (0, True))  # 同一个团换个写法，不反复改
 
     def test_the_organizers_schedule_names_the_same_birthday(self):
         """主办的日程里先写了谁的生诞，团自己又说了一遍：还是那一场。"""

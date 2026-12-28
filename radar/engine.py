@@ -74,6 +74,7 @@ DEFAULTS = {
 
 
 MET = "拼"  # 照着几个团的行程占的位
+SCAN = "购票码见原帖评论"
 
 
 def same_org(a: str, b: str) -> bool:
@@ -305,7 +306,7 @@ class Engine:
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
         today, said, want, n, known = now().date().isoformat(), {}, {}, 0, {}
-        for x in sorted(self.store.names(), key=len):
+        for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
             if (u := self.homes.of(x)) and x == clean_group(x):
                 known.setdefault(u, x)
         for k in self.store.meta_keys("trip:"):
@@ -315,6 +316,7 @@ class Engine:
                 for day, (city, spot, url, at) in book["days"].items():
                     if day >= today:
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at)
+        same_team = lambda ns: {self.homes.of(n) or norm_name(n) for n in ns}  # 「空色轨迹」「空色軌跡」是同一个团，不为换个写法反复改
         with self.store.lock:
             live = self.store.events()
             mine = {(x["date"], x["city"], x.get("venue")): x for x in live if x.get("act") == MET}
@@ -359,7 +361,7 @@ class Engine:
                 if not x:
                     x = self.store.upsert(_blank(title=f"{spot or city} 拼盘演出（名字待公布）", date=day, city=city, venue=spot, lineup=names, plan=names), src)[2]
                     n += 1
-                elif k[2] == spot and {*x["lineup"]} == {*names} and x["sources"][0]["url"] == src["url"]:
+                elif k[2] == spot and same_team(x["lineup"]) == same_team(names) and x["sources"][0]["url"] == src["url"]:
                     continue
                 self.store.patch(x["id"], lineup=names, plan=names, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
             for (day, city, spot), x in mine.items():
@@ -896,6 +898,13 @@ class Engine:
             links = {u: c["text"] for c in says[::-1] if now() - c["at"] < dt.timedelta(days=120) for u in ticket_links(c["text"], c["links"]) if shop_url(u) and not (only_goods(p["text"]) and only_goods(p["text"] + c["text"]))} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
             new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
             self._sell(rows, links, {"kind": kind, "url": url}, new)
+            asks = re.search(r"(?:票|🎫|🎟|🔗|链接|购买)[^\n。]{0,10}(?:见|在|看|戳)[^\n。]{0,4}评论", p["text"])
+            for c in says if kind != "手动" else ():  # 购票的小程序码贴在评论里：扫码买，没有链接可以点
+                if c["pics"] and not ticket_links(c["text"], c["links"]) and (asks or re.search(r"[门购买]票|🎫|🎟", c["text"])) and not only_goods(c["text"]):
+                    days = {d.isoformat() for d in days_said(re.sub(r"[今明][天日晚]", "", c["text"]), now().date())}  # 「今晚十点开」说的是开票
+                    for e in self.store.events():
+                        if any(s["url"] == url for s in e["sources"]) and (e["date"] in days or not days and len(rows) == 1) and "免费" not in (e.get("tags") or []) and not e.get("ticket_url") and not e.get("ticket_hint") and not e.get("plan"):
+                            self.store.patch(e["id"], ticket_hint=SCAN)
         return len(says)
 
     def _sell(self, rows: list[dict], links: dict[str, str], src: dict, new: set[str]) -> None:
@@ -909,7 +918,7 @@ class Engine:
                 continue
             url = next((u for u in links if e["date"] in days[u]), None) or (plain[0] if len(plain) == 1 or plain and len(rows) == 1 else plain[i] if len(plain) == len(rows) else None)
             if url:
-                self.store.patch(e["id"], ticket_url=url, shop=shop_url(url))
+                self.store.patch(e["id"], ticket_url=url, shop=shop_url(url), **({"ticket_hint": None} if e.get("ticket_hint") == SCAN else {}))
                 if url in new:
                     self.notify_event("updated", [f"购票链接：{shop_url(url)}"], {**e, "ticket_url": url, "shop": shop_url(url)}, src)
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .engine import MAX_ACCOUNTS, ROLES, Engine
-from .store import now
+from .store import alone, now
 
 WEB = Path(__file__).parent / "web"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"),
@@ -155,7 +155,8 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
             if not self.authed():
                 return self.reply(401, LOGIN, "text/html; charset=utf-8") if u.path == "/" else self.reply(401, {"error": "需要口令"})
             if u.path == "/api/state":
-                return self.reply(200, {"now": now().isoformat(), "events": store.events(), "health": engine.health, "access": engine.access,
+                own = alone(store.events(""))
+                return self.reply(200, {"now": now().isoformat(), "events": [{**e, "own": 1} if e["id"] in own else e for e in store.events()], "health": engine.health, "access": engine.access,
                                         "delay": engine.median_delay(), "config": public_config(cfg), "candidates": store.candidates(),
                                         "ics": f"/calendar.ics?key={cfg['access_key']}"})
             self.reply(404, {"error": "页面不存在"})

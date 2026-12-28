@@ -56,6 +56,15 @@ def _mins(t: str) -> int:
     return int(t[:2]) * 60 + int(t[3:])
 
 
+def alone(events: list[dict]) -> set[int]:
+    """有单独一条帖子（或购票页）的场次；几场堆在一起的预告不算。同一场演两天，写在一条里也算单独。"""
+    names: dict[str, set] = {}
+    for e in events:
+        for s in e["sources"]:
+            names.setdefault(s.get("url") or "", set()).add(e["title"])
+    return {e["id"] for e in events if not e.get("plan") and any(s.get("url") and len(names[s["url"]]) == 1 for s in e["sources"])}
+
+
 def own_words(e: dict, src: dict) -> dict:
     """跟着原帖存的：正文里逐行写的时间表；团体写的自己几点到几点（一小时以上，是专场）。"""
     long = src["kind"] == "团体" and e.get("start") and e.get("end") and _mins(e["end"]) - _mins(e["start"]) >= 60

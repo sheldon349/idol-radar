@@ -30,7 +30,7 @@ from .ledger import Ledger
 from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop_url
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, ics, public_config
-from .store import Store, now
+from .store import Store, alone, now
 from .hk import Desk
 from .stall import Stall
 from .tw import Hub, gather, region
@@ -857,6 +857,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     events += [e for e in more if e["date"] >= at[:10] or running(e, now())]
     events, cities = [gather(e) for e in events], list(dict.fromkeys(map(region, cities)))
     events.sort(key=lambda e: e["date"])
+    own = alone([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])
+    events = [{**e, "own": 1} if e["id"] in own else e for e in events]
     lengths(engine.store, events)
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{t['pic']}.webp" for t in e.get("tt", []) if t["pic"]))} if shelf else ():
         if (f := shelf.dir / name).exists():

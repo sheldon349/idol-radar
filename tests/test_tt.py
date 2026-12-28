@@ -664,6 +664,17 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.after(alone, [], None, [["甲", 1290, None, "", 1140, True]]), [1290, None])  # 单独公演，演完才特典
         self.assertIsNone(pics.after({**alone, "lineup": ["甲", "乙"]}, [], None, [["甲", 1290, None, "", 1140, True]]))
 
+    def test_where_the_perks_are_and_the_secret_part(self):
+        """「11:40-12:00 甲 12:20-13:50 平特 场外A」：地点写在特典时间右边；「？？？」是神秘环节，不是团。"""
+        rows = []
+        for i, (n, a, spot) in enumerate((("璨Sannka", 700, "平特 场外A"), ("云梦CloudDream", 720, "平特 场外B"), ("第六页序", 740, "门廊A/B桌"), ("朔望Syzygy", 760, "场内终特"), ("???", 780, ""))):
+            y, hm = 200 + 60 * i, lambda x: f"{x // 60}:{x % 60:02d}"
+            rows += [cell(80, y, f"{hm(a)}-{hm(a + 20)}", 180), cell(300, y, n, 200), *([cell(560, y, f"{hm(a + 40)}-{hm(a + 130)}", 180), cell(780, y, spot, 160)] if spot else [])]
+        items = tt.read_tables(rows, SIZE)[0]["items"]
+        self.assertEqual([(i[2], i[4]) for i in items], [("璨Sannka", "平特 场外A"), ("云梦CloudDream", "平特 场外B"), ("第六页序", "门廊A/B桌"), ("朔望Syzygy", "场内终特"), ("???", "")])
+        self.assertTrue(tt.is_rest("???") if hasattr(tt, "is_rest") else tt._REST.search("？？？"))
+        self.assertFalse(tt._REST.search("?"))
+
     def test_times_written_on_two_lines(self):
         """「12:00」底下写「12:20」是一段；右边分区和特典也是上下两行；最后几组共用一格「终演后场内物贩」。"""
         hm = lambda x: f"{x // 60}:{x % 60:02d}"

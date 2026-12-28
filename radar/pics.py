@@ -873,6 +873,10 @@ class Pics:
         """网页上这一场要用的：封面、有没有大图、时间表、最后一组几点下台。"""
         said, e = e["lineup"], spelled(e, groups)
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
+        if spots := {k: v for s in e["sources"] for k, v in (s.get("spots") or {}).items()}:  # 核对过的：各组特典在哪
+            for r in (r for t in tt for r in t["rows"] if not r.get("rest")):
+                if hit := match(whose(r["n"]), list(spots)):
+                    r["p"] = spots[hit]
         if gone := absent(e, tt, self.store, events, groups):
             e = {**e, "lineup": [n for n in e["lineup"] if n not in gone]}
         c = c if c and (self.small(c).exists() or self.large(c).exists()) else None

@@ -13,6 +13,7 @@ from .who import _PLAIN
 _LOOK = ("il1jtf", "o0qdc", "uvyw", "s5", "6gb9", "2z", "83b", "nmhr", "ceo", "ao", "kx")
 _TWIN = {(a, b) for g in _LOOK for a in g for b in g}
 _TURN = {ord(a): b for a, b in zip("abdeghjmnpquwy69", "eqpa6ylwudbnmh96")}
+_REAL = {"rightnowidol": "RightNow!!", "starx": "StarXross", "and": "And&", "arena组合": "Arena"}  # 账号名和海报上的写法不一样的团：照海报写
 _JUNK = re.compile(r"^\d{3,4}\s*[-~–]|生日|生诞|生誕|毕业|卒业|周年|\bsp\b|披露|^团体?:", re.I)
 
 
@@ -144,6 +145,8 @@ class Pool(list):
     def right(self, name: str) -> str:
         """池子里写错了的，换成正确写法；叫「某团PROJECT」的写全；全小写的照最常见的大小写；别的原样。"""
         k = key(tidy(name))
+        if real := _REAL.get(norm_name(name)):
+            return real
         if k in self.same:
             return self.at[self.same[k]]
         name = tidy(name) if name.endswith("公式") else name

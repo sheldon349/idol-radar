@@ -125,6 +125,7 @@ class Posters(unittest.TestCase):
         """「StarFiary」@ 到了一个陌生账号，也还是 StarFairy；常见程度差不多的两个团不混在一起。"""
         uid = {"StarFairy": "1", "StarFiary": "2"}.get
         self.assertEqual(Pool({"StarFairy": 39, "StarFiary": 2}, uid).right("StarFiary"), "StarFairy")
+        self.assertEqual([Pool({}).right(n) for n in ("RightNow_idol", "StarX", "And", "Arena组合", "Andy")], ["RightNow!!", "StarXross", "And&", "Arena", "Andy"])
         self.assertEqual(Pool({"StarFairy": 10, "StarFiary": 8}, uid).right("StarFiary"), "StarFiary")
 
     def test_half_a_bracket_is_a_heart(self):

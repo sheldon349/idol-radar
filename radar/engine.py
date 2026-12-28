@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 31  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 32  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -530,6 +530,8 @@ class Engine:
                 took["end"] = e["end"]
             if e.get("perk") and src["kind"] in ("主催", "团体"):
                 took["perk"] = e["perk"]
+            if e["ticket_hint"] and not ev.get("ticket_hint"):
+                took["ticket_hint"] = e["ticket_hint"]
             if e["venue"] and finer(ev.get("venue") or "", e["venue"]):
                 took["venue"] = e["venue"]
             if e["prices"] and "prices" not in took and (left := [x for x in ev["prices"] if x in e["prices"] or not re.search(rf"(?<!\d){x['price']}\s*积分", p["text"])]) != ev["prices"]:

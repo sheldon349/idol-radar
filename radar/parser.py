@@ -339,6 +339,9 @@ _STAGE = re.compile(r"本场|演出|公演|活动|观众|现场|全场|全程|�
 _ASIDE = re.compile(r"切聊|切时|物贩|手合|合影|团切|拍立得|接单|电话|商品|周边|视频券|代切|第三视角|抽|投稿|上传|是否|能否|打卡|感谢(?!.{0,2}配合)|[?？]")
 
 
+_SEE_OFF = re.compile(r"可摄影?的?[见見]送|[见見]送[会會]?(?:环节)?(?:可摄|(?:可以?|允许)(?:摄影|拍摄))")
+
+
 def find_cam(text: str, day: str | None = None, ref: dt.date | None = None, host: bool = True) -> list[list]:
     """演出时能不能拍：[[能不能, 「仅开场至第一次MC环节可摄影」], …]。特典会上的规矩不算。
     一条写了好几天的：各天有各天的说法就用那天的；只写了一处的，主催的算每一天，团体的行程只算写着的那天。"""
@@ -347,6 +350,9 @@ def find_cam(text: str, day: str | None = None, ref: dt.date | None = None, host
         if re.match(r"\W*(?:【[^】]*】|\S{2,12}(?:须知|规则|规定|守则|事项))\W*$", line):
             head = line
         for part in re.split(r"[。;；]|[!！](?!\s*[/、])", line):
+            if _SEE_OFF.search(part):
+                got.append((at, [1, "见送环节可摄影"]))
+                continue
             if not re.search(_LENS + "|(?:摄影|拍摄|录像|摄像)(?:区|设备|器材)|禁摄", part) or _ASIDE.search(part) or re.search("特典|成员|切" if not _STAGE.search(part) else "特典", part + head) and not re.search(r"演出|公演|本场|本番|舞台|(?<![a-z])live", part, re.I):
                 continue
             got += [(at, x) for x in _cams(part)]
@@ -556,7 +562,7 @@ def find_venue(text: str) -> str | None:
     v, after = clean_venue(m["v"] or m["v2"]), text[m.end():].lstrip(" ").split("\n")[1:2]
     if v and _BARE.search(v) and after and _ROOM.search(after[0].strip()) and not _SENTENCE.search(after[0]):  # 地址写在上面，场地名写在下一行
         return clean_venue(f"{after[0].strip()}({v})")
-    if v and not _SITE.search(v) and after and (m := _STREET.match(after[0])) and (road := clean_venue(m[1])):  # 场地名在上面，下一行整行是地址
+    if v and not _SITE.search(re.sub(r"\([^()]{1,8}[店馆]\)", "", v)) and after and (m := _STREET.match(after[0])) and (road := clean_venue(m[1])):  # 场地名在上面，下一行整行是地址
         return f"{v}({road})"
     return v
 
@@ -586,7 +592,7 @@ def clean_venue(v: str | None) -> str | None:
 
 
 _FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费|(?<!\w)(?:购票|票价|门票|入场|票务)(?:方式)?\s*:\s*(?:无料|無料|免费)(?![ \t]*(?:[+➕]|\([^)\n]*[限需]))|^\W*(?:无料|無料|免费)\W{0,4}【", re.I)
-_CLUB = re.compile(r"仅限?会员制?[可能]?观演|(?:本场|本次|此次)[^\n,。]{0,4}仅限?会员|会员制[^\n,。]{0,4}观演")
+_CLUB = re.compile(r"仅限?会员制?[可能]?观演|(?:本场|本次|此次)[^\n,。]{0,4}仅限?会员|会员制[^\n,。]{0,4}观演|入场(?:方式|条件)?\s*:[^\n,。;]{0,12}(?<!非)会员入场(?!\s*(?:免|优先|[\d¥]))")
 _BORN = re.compile(r"生[诞誕]|(?<!先)生日(?![记常])|(?<![聖圣])[诞誕](?=[ \t·]*20\d\d)|birthday|\bb-?day\b", re.I)
 
 
@@ -666,7 +672,8 @@ def find_table(text: str) -> list[tuple[int, int, str, bool]]:
             continue
         a, b = (mins(m["a"] or m["a2"]), mins(m["b"] or m["b2"])) if act else (mins(m["a"]), mins(m["b"]))
         a += 1440 if rows and a < rows[0][0] - 360 else 0  # 过了零点
-        rows.append((a, b + 1440 if b < a % 1440 or a >= 1440 else b, (clean_group(name) or name) if act else m["n"].strip(), act))
+        bye = "+解散SP" if act and re.search(r"[+＋➕]\s*(?:解散|毕业|卒业)(?:sp|公演)?$", name, re.I) and "解散" in name else ""  # 最后一场，写在名字后面
+        rows.append((a, b + 1440 if b < a % 1440 or a >= 1440 else b, (clean_group(name) or name) + bye if act else m["n"].strip(), act))
     acts = [i for i, r in enumerate(rows) if r[3]]
     long = [rows[i][1] - rows[i][0] for i in acts]
     if len(acts) < 2 or any(not 5 <= x <= 60 for x in long) or 3 * sum(x < 10 for x in long) > len(long):  # 开场的暖场可能只有五分钟

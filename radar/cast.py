@@ -459,6 +459,11 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
             continue
         mine = out.setdefault(day, [])
         if m := _WHERE.match(line):
+            each = {_sorts(x): _spot_of(x) for x in re.split(r"[|、/;]", m[1])}
+            if len(each) > 1 and all(k and v for k, v in each.items()) and len(each) == len(re.split(r"[|、/;]", m[1])) and mine and not ahead:  # 「场外前特K|场外平特D」：各在各的地方
+                for v in mine:
+                    v[3] = v[3] or each.get(v[2], "")
+                continue
             spot, kind = _spot_of(m[1]), _sorts(m[1])
             if mine and not mine[-1][3] and not ahead and mine[-1][0] is not None and not place and spot:  # 写在时间后面的
                 mine[-1][3], mine[-1][2] = spot, mine[-1][2] or kind

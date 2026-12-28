@@ -15,8 +15,8 @@ _T = r"(?<![\d:])([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
 _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
 _ONE = re.compile(_T)
 _PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后|检票口")
-_ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d? ?(?:区域?|桌|台)")  # 「谷多星A区」
-_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票(?!口)|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱|返场|安可|(?<![a-z])encore(?![a-z])|好运|最后的歌声", re.I)
+_ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d?(?: ?/ ?[A-Za-z]\d?)* ?(?:区域?|桌|台)")  # 「谷多星A区」「门廊A/B桌」
+_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票(?!口)|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱|返场|安可|(?<![a-z])encore(?![a-z])|好运|最后的歌声|^[?？][\s?？]*[?？]$", re.I)  # 「？？？」是主办留的神秘环节
 _FAIR = re.compile(r"\W*(?:[终終]?特典[会會]?|[终終]特)(?:时间|時間|环节|環節)?\W*")
 _LAST = re.compile(r"返场|安可|(?<![a-z])encore(?![a-z])|倒(?:计时|数|數)", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
@@ -120,6 +120,8 @@ def _lines(ps: list[dict]) -> list[list[dict]]:
 def _name(p: dict) -> bool:
     """像个名字：有字母或汉字，不是表头，也不是「平特 A」。"""
     t = p["text"]
+    if re.fullmatch(r"\s*[?？][\s?？]*[?？]\s*", t):
+        return True
     return bool(re.search(r"[^\W\d_]", t)) and not re.fullmatch(r"\W*\w\W*", t) and not _HEAD.search(t.strip()) and not _ZONE.fullmatch(t.strip()) and not (_PERK.search(t) and not _REST.search(t) or re.fullmatch(r"(?:平特|终特|前特|特典)\s*\W*\w{0,3}", t))
 
 
@@ -199,8 +201,16 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
             for q in lines[p["n"]]:  # 往右看到下一组为止
                 if q["x"] <= p["x"]:
                     continue
+                if "a" in q and perk:
+                    break
                 if "a" in q:
-                    perk = q if q.get("perk") else None
+                    if not q.get("perk"):
+                        break
+                    perk = q
+                    continue
+                if perk:  # 地点写在特典时间的右边：「12:45-14:15 平特 场外A」
+                    if len(q["text"]) <= 12 and (re.search(r"[平终終]特|特典", q["text"]) or _ZONE.fullmatch(q["text"].strip())):
+                        where.append(q["text"])
                     break
                 if (_PERK.search(q["text"]) or _ZONE.fullmatch(q["text"].strip())) and not _name(q):
                     where.append(re.sub(r"(?<=[特典]) [12]$", "", q["text"]))  # 「终特 19:20」断开了，多出来一个 1

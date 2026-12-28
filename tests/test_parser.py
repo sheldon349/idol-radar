@@ -641,6 +641,7 @@ class Details(unittest.TestCase):
     def test_timetable_in_the_post(self):
         text = "19:30-19:45 甲乙团\n19:45-20:00 Neo♡Pop\n20:00-20:05 第一次抽奖:任选团无签5寸团切x3\n20:05-20:20 丙丁团\n23:55-00:00 跨年倒计时环节\n演出时间:2026年12月31日\n演出地点:汉神购物广场\n无料"
         self.assertEqual(find_rows(text), [(1170, "甲乙团"), (1185, "Neo♡Pop"), (1205, "丙丁团")])
+        self.assertEqual(find_rows("甲团 19:00-19:20\n乙团 19:20-19:40\n丙团+解散sp 19:40-20:20"), [(1140, "甲团"), (1160, "乙团"), (1180, "丙团+解散SP")])
         e, = parse_post("【西安跨年专场】\n" + text, dt.datetime(2026, 12, 26))
         self.assertEqual((e["date"], e["start"], len(e["table"])), ("2026-12-31", "19:30", 4))
         self.assertEqual(find_table("23:20-23:40 甲乙团\n23:40-00:00 丙丁团\n00:00-00:20 戊己团\n00:20-02:00 特典会")[-2:], [(1440, 1460, "戊己团", True), (1460, 1560, "特典会", False)])
@@ -781,15 +782,15 @@ class Details(unittest.TestCase):
         def read(t, name="某某拼盘"): return parse_post(f"【{name}】\n2027年1月2日\nOPEN 14:00 START 14:30\n地点:某某空间\n{t}", dt.datetime(2026, 12, 28, 12, 0))[0]
         def tags(*a): return read(*a)["tags"]
         self.assertEqual([tags(t) for t in ("🎫购票方式:无料", "入场方式:无料➕1d", "特典无料", "特典入场:免费", "入场:免费(限女生)", "儿童门票:免费")], [["免费"], [], [], [], [], []])
-        self.assertEqual({read(t)["ticket_hint"] for t in ("仅会员观演,升级会员请关注会员制度", "【无门票】:此次为非公开排练场", "本场仅限会员入场")}, {"会员可入场"})
-        self.assertEqual({read(t)["ticket_hint"] for t in ("会员优先入场", "购票:会员购", "非公开排练", "13:50仅限会员入场 14:00普通入场", "预售票:58\n第二部仅会员观演")}, {None})
+        self.assertEqual({read(t)["ticket_hint"] for t in ("仅会员观演,升级会员请关注会员制度", "【无门票】:此次为非公开排练场", "本场仅限会员入场", "入场方式:线下🎫 会员入场")}, {"会员可入场"})
+        self.assertEqual({read(t)["ticket_hint"] for t in ("入场方式:会员入场免费", "入场:非会员入场请购票", "会员优先入场", "购票:会员购", "非公开排练", "13:50仅限会员入场 14:00普通入场", "预售票:58\n第二部仅会员观演")}, {None})
         self.assertEqual([parser.born(n) for n in ("再生日记", "先生日和", "新生日常")], [False] * 3)
         self.assertEqual([tags("", n) for n in ("甲的生日SP", "霙誕2027", "聖誕2026")], [["生诞"], ["生诞"], []])
         self.assertEqual([tags(t) for t in ("泉IZUMI2027生诞·「某某拼盘」", "预祝甲生日快乐", "甲团 乙生日SP")], [["生诞"], [], []])
 
     def test_the_address_on_the_next_line(self):
         for text, venue in {"📍演出地点:某某购物广场\n(未央区某某路168号 五楼)": "某某购物广场(未央区某某路168号 五楼)", "📍某某剧场\n吉林省长春市朝阳区 某某购物广场5F": "某某剧场(长春市朝阳区 某某购物广场5F)",
-                            "地点:某某空间\n详细地址:海珠区某某路82号": "某某空间(海珠区某某路82号)", "📍某某剧场\n特典会在某某路5号楼": "某某剧场", "📍某某剧场\n2026年12月31号 周四": "某某剧场", "📍某某剧场\n请从3号门进入": "某某剧场", "📍某某剧场\n导航搜某某路5号": "某某剧场", "📍某某剧场\n海珠区某某路82号🏠": "某某剧场(海珠区某某路82号)", "📍某某剧场\n🎫票价88 某某路3号取票": "某某剧场", "📍某某LIVE(下沙店)\n福田区某某中心5F": "某某LIVE(下沙店)"}.items():
+                            "地点:某某空间\n详细地址:海珠区某某路82号": "某某空间(海珠区某某路82号)", "📍某某剧场\n特典会在某某路5号楼": "某某剧场", "📍某某剧场\n2026年12月31号 周四": "某某剧场", "📍某某剧场\n请从3号门进入": "某某剧场", "📍某某剧场\n导航搜某某路5号": "某某剧场", "📍某某剧场\n海珠区某某路82号🏠": "某某剧场(海珠区某某路82号)", "📍某某剧场\n🎫票价88 某某路3号取票": "某某剧场", "📍某某LIVE(下沙店)\n福田区某某中心5F": "某某LIVE(下沙店)(福田区某某中心5F)"}.items():
             self.assertEqual(find_venue(parser.normalize(text)), venue, text)
 
     def test_the_bands_are_not_in_the_lineup(self):
@@ -886,6 +887,8 @@ class Camera(unittest.TestCase):
         self.says("⚠️本番环节禁止摄影录像录音\n⭕️Special Part摄影允许", (0, "本番环节禁止摄影、录像、录音"), (1, "Special Part 可摄影"))
         self.says("⭕️仅开场至第一次MC环节摄影允许\n⚠️本场演出后续环节禁止摄影录像录音", (1, "仅开场至第一次MC环节可摄影"), (0, "后续环节禁止摄影、录像、录音"))
         self.says("撮影可 録画不可", (1, "可摄影"), (0, "禁止录像"))
+        self.says("⚠️后续环节禁止摄影录像录音\n❗️本场设有可摄见送环节", (0, "后续环节禁止摄影、录像、录音"), (1, "见送环节可摄影"))
+        self.says("仅第一环节(MC为止)允许摄影 后续内容不可摄影 终演后见送", (1, "仅第一环节(MC为止)可摄影"), (0, "后续内容禁止摄影"))
         self.says("摄影可 录像不可", (1, "可摄影"), (0, "禁止录像"))
 
     def test_gear_and_groups(self):

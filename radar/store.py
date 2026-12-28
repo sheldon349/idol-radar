@@ -75,15 +75,17 @@ def own_words(e: dict, src: dict) -> dict:
 
 
 def mend(e: dict) -> dict:
-    """核对过的值直接写上：cut 是这天不来的团，fill 只补空着的，rows 是这条帖子的时间表。演出名里写着生日的标「生诞」。"""
+    """核对过的值直接写上：cut 是这天不来的团，fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪。演出名里写着生日的标「生诞」。"""
     for s in e.get("sources") or ():
         for when, fix in MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {}).items():
             day, _, word = when.partition(" ")
             if day != e.get("date") or word not in e["title"]:
                 continue
-            e.update({k: v for k, v in fix.items() if k not in ("cut", "fill", "rows", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            e.update({k: v for k, v in fix.items() if k not in ("cut", "fill", "rows", "spots", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if "rows" in fix:
                 s["rows"] = fix["rows"]
+            if "spots" in fix:
+                s["spots"] = fix["spots"]
             if cut := set(map(norm_name, fix.get("cut", ()))):
                 e["lineup"] = [n for n in e["lineup"] if norm_name(n) not in cut]
             e["tags"] = list(dict.fromkeys([*(e.get("tags") or []), *fix.get("tags", ())]))

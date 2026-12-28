@@ -26,7 +26,7 @@ _TOWN = re.compile(r"(?<![\u4e00-\u9fff])(%s)(?=市|站|场|$|[^\u4e00-\u9fff])"
 
 # 只写明场地、没写城市时用来反推城市。只收名字里不会跨城市重名的场地。
 VENUE_CITY = {"Chamame": "香港", "育音堂": "上海", "瓦肆": "上海", "十二夜剧场": "上海", "新世界树": "上海", "又又中心": "上海", "聚一场8号馆": "上海", "聚一场5号馆": "上海", "萌趣厂": "上海", "鼎植偶像公园": "上海",
-              "梓驿": "北京", "魅现场": "北京", "门空间": "北京", "幸会剧场": "北京", "黄昏黎明": "北京", "梦歌音乐现场": "天津", "首章新所": "杭州", "胜记冰室": "成都", "勝記冰室": "成都", "锡上MONO": "无锡",
+              "梓驿": "北京", "Mask Stage": "北京", "魅现场": "北京", "门空间": "北京", "幸会剧场": "北京", "黄昏黎明": "北京", "梦歌音乐现场": "天津", "首章新所": "杭州", "胜记冰室": "成都", "勝記冰室": "成都", "锡上MONO": "无锡",
               "SD Livehouse": "广州", "粤发live": "广州", "粤發live": "广州", "中大mao": "广州", "中大一号馆": "广州", "中大二号馆": "广州", "中大二店": "广州", "中大店": "广州", "太古仓": "广州", "WHOHOT": "呼和浩特", "音乐唐人馆": "广州", "喜邻里": "广州", "百联南方": "上海", "永庆坊": "广州"}
 # 只写到区、又不和别的城市重名的
 DISTRICT_CITY = {d: c for c, ds in {"广州": "越秀 荔湾 海珠 天河 番禺 花都 增城 从化", "上海": "黄浦 徐汇 长宁 静安 虹口 杨浦 闵行 嘉定 松江 青浦 奉贤 浦东新",
@@ -353,7 +353,7 @@ _LET = r"(?:(?<!未经)(?<!不)允许|(?<![不否许])可以?(?![能惜爱])|⭕
 _SOLE = r"(?:[仅只](?:限|能|可以?|允许))"
 _CAM = re.compile(rf"(?P<sole>{_SOLE})|(?P<ban>{_BAN})|(?P<let>{_LET})|(?P<lens>{_LENSES})", re.I)
 _SAYS = re.compile(r"\s*(?:行为)?\s*(?:均|一律|全程|全面)?\s*:?\s*(?:(?P<ban>禁止|不可|NG(?![a-z])|[🚫❌✕✖×🈲])|(?P<let>允许|许可|可(?![能惜爱])|OK(?![a-z])|自由|[⭕🆗]))", re.I)
-_STAGE = re.compile(r"本场|演出|公演|活动|观众|现场|全场|全程|本番|舞台|live|开场|会场|环节|(?<![a-z])(?:mc|part|encore)(?![a-z])|安可|第.首|最后", re.I)
+_STAGE = re.compile(r"本场|演出|表演|公演|活动|观众|现场|全场|全程|本番|舞台|live|开场|会场|环节|(?<![a-z])(?:mc|part|encore)(?![a-z])|安可|第.首|最后", re.I)
 _ASIDE = re.compile(r"切聊|切时|物贩|手合|合影|团切|拍立得|接单|电话|商品|周边|视频券|代切|第三视角|抽|投稿|上传|是否|能否|打卡|感谢(?!.{0,2}配合)|[?？]")
 
 
@@ -772,7 +772,7 @@ def find_djs(text: str) -> list[str]:
     return out
 
 
-_PROSE = re.compile(r"请(?:大家|各位|您|勿|合理|关注)|赠送|抽[奖取一]|不退不?|禁止|不可抗力|捐赠|欢迎大家|享受|奖池|(?:本|此)[场次](?:演出|活动|特调|入场)|敬请谅解")  # 名单下面接着写的说明
+_PROSE = re.compile(r"无[料票]入[场場]|免费入场|无需(?:预约|购票|报名)|请(?:大家|各位|您|勿|合理|关注)|赠送|抽[奖取一]|不退不?|禁止|不可抗力|捐赠|欢迎大家|享受|奖池|(?:本|此)[场次](?:演出|活动|特调|入场)|敬请谅解")  # 名单下面接着写的说明
 
 
 _BANDS = re.compile(r"\W*乐队(?:阵容|名单|团体|嘉宾)")
@@ -1308,7 +1308,7 @@ def _blank(**kw) -> dict:
     return e
 
 
-_TRIP = re.compile(r"^\W*(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*(?::\s*\d|[.%\d])|\s*[-~–]\s*\d+:|の)\s*[日号]?|^\W*(?P<y2>(?:20)?2\d)?(?P<m2>0[1-9]|1[0-2])(?P<d2>0[1-9]|[12]\d|3[01])(?!\d|\s*[:.%])")
+_TRIP = re.compile(r"^\W*(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*(?:[:.]\s*\d|[%\d])|\s*[-~–]\s*\d+:|の)\s*[日号]?|^\W*(?P<y2>(?:20)?2\d)?(?P<m2>0[1-9]|1[0-2])(?P<d2>0[1-9]|[12]\d|3[01])(?!\d|\s*[:.%])")
 _BYGONE = re.compile(r"(?:已(?:经|参[与加演]|结束|完成|举办)|往期|过[往去]|以往|历史|回顾|past|finished|去年)", re.I)
 _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定|upcoming|next|schedule|行程一览|(?:行程|日程|课程|活动)安排", re.I)
 _FEAST = re.compile(r"生日\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
@@ -1344,7 +1344,7 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("新世界树剧场", "上海", "世界[树樹]"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\s*8"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\s*5"),
     ("十二夜剧场", "上海", "十二夜"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", "育音堂"), ("萌趣厂", "上海", "萌趣厂"),
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|南馆|北馆)"),
-    ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", "(?:^|[^a-z])mask(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
+    ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", "[胜勝]记冰室"),
     ("九序音乐中心", "深圳", "九序"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
@@ -1362,10 +1362,21 @@ def stage_at(text: str | None) -> tuple[str, str | None] | None:
 _WEEKDAY = re.compile(r"(?:周|星期|礼拜)[一二三四五六日天]|[一二三四五六日天](?=\))|(?<![a-z])(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*", re.I)
 
 
-def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
-    """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。"""
+_TWIN_DAYS = re.compile(r"^(?P<y>\W*(?:(?:20)?2\d\s*[年./\-]\s*)?)(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<a>3[01]|[12]\d|0?[1-9])\s*日?\s*[-~–—/&、]\s*(?:(?P<n>1[0-2]|0?[1-9])\s*[月./]\s*)?(?P<b>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:%月/]|\s*\.\s*\d)\s*[日号]?(?P<rest>.*)$")
+
+
+def _days_on(line: str) -> tuple[str, int]:
+    """「1月23-24日 广州」「1.16/17 广州」「1.23/1.24合肥」→ (「1月23日 广州」, 后面还有几天)。"""
+    m = _TWIN_DAYS.match(line)
+    n = int(m["b"]) - int(m["a"]) if m and int(m["n"] or m["m"]) == int(m["m"]) else 0
+    return (f"{m['y']}{m['m']}月{m['a']}日 {m['rest']}", n) if 0 < n < 3 else (line, 0)
+
+
+def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[str, str, str | None]]:
+    """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。没写年份的从写的那天（ref）算，往后两个月从今天（today）算。"""
     gone, rows, part, last, lines = False, [], 0, 0, normalize(text).split("\n")
     for i, line in enumerate(lines):
+        line, more = _days_on(line)
         m = _TRIP.match(line)
         if not m:
             if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line)):
@@ -1385,7 +1396,7 @@ def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
             elif len(rest) <= 40 and not stages(rest):  # 「1月3日(日) 广州」下面一行「📍SD Livehouse(南馆)」；「12月31日(四) 某某FES」下面一行「地点:广州·MAO」
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
                 rest = rest[:26] + next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,34}?)\s*$", l) for l in below) if x and stages(x[1])), rest[26:])
-            rows.append((y, mo, d, rest, part))
+            rows += [(y, mo, d + j, rest, part) for j in range(more + 1)]
     near = {n for n in range(part + 1) if len(ms := {(mo - ref.month) % 12 for y, mo, _, _, k in rows if k == n and not y}) and 0 in ms and max(ms) <= 4}  # 「12.31 … 2.27、3.6、3.7」：从这个月排到明年春天的，是往后的行程
     far = [n for y, mo, _, _, n in rows if not y and n not in near and 3 <= (mo - ref.month) % 12 <= 9]  # 没写年份、一整年都列着的：多半是演过的。只听最上面那一段
     only = rows[0][4] if len(far) > 1 and far.count(rows[0][4]) < 2 else -1 if len(far) > 1 else None
@@ -1400,8 +1411,9 @@ def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
         spot, city = stage_at(rest), find_city(rest)
         if spot and spot[1] and city not in (None, spot[1]):  # 「武汉 某某」：同名的别处
             spot = None
-        if day and ref <= day <= ref + dt.timedelta(days=60) and (city := city or spot and spot[1]):
-            out.setdefault(day.isoformat(), (day.isoformat(), city, spot and spot[0]))
+        if day and ref <= day <= max(ref, today or ref) + dt.timedelta(days=60) and (city := city or spot and spot[1]):
+            if not (x := out.get(day.isoformat())) or spot and x[1:] == (city, None):  # 先写「1月2日-3日 上海」，下面一天一行写了场地
+                out[day.isoformat()] = (day.isoformat(), city, spot and spot[0])
     return list(out.values())
 
 
@@ -1442,7 +1454,7 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
         rest = line[m.end():]
         if len(rest) > 60 or rest[:1] in "の~-–至到" or re.search(r"取消|延期|特典券|截止|开票|贩售|拍立得", rest):
             continue
-        city, icon = find_city(rest) or venue_city(rest), re.search("[🎂🎓🥚]", rest)  # 「Moka🥚」：蛋是「诞」
+        city, icon = find_city(rest) or venue_city(rest) or (stage_at(rest) or (None, None))[1], re.search("[🎂🎓🥚]", rest)  # 「Moka🥚」：蛋是「诞」
         if not (_FEAST.search(rest) or icon and city):
             continue
         name = re.sub(r"网页链接|\[(?!(?:%s)\])[\u4e00-\u9fffA-Za-z]{1,5}\](?!.*\])" % "|".join(CITIES), lambda x: x[0] if x[0][0] == "[" and _FEAST.search(x[0]) else " ", rest)  # 句尾的表情「[许愿星]」

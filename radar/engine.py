@@ -86,6 +86,7 @@ def same_org(a: str, b: str) -> bool:
     return bool(p and q and p[0] == q[0])
 
 
+_SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
 
@@ -151,7 +152,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 44  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 45  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -309,7 +310,11 @@ class Engine:
         for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
             if (u := self.homes.of(x)) and x == clean_group(x):
                 known.setdefault(u, x)
+        teams = {*self.homes.known.values()}
+        host = {a["uid"]: norm_name(clean_group(a["name"])) for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid") and a["uid"] not in teams and not self.cast.crew(a["uid"])}  # 只办演出、自己不上台的主催，行程里写的是它办的场，不是去演
         for k in self.store.meta_keys("trip:"):
+            if k[5:] in host or k[5:] in _SINGERS:
+                continue
             book = json.loads(self.store.meta(k) or "{}")
             book["name"] = self.cast.soon.get(k[5:], {}).get("names", [known.get(k[5:]) or book.get("name")])[0]  # 官号没了、由成员代发的，写团名
             if book.get("name") and not is_other(book["name"]) and not self._band(book["name"]):
@@ -319,6 +324,11 @@ class Engine:
         same_team = lambda ns: {self.homes.of(n) or norm_name(n) for n in ns}  # 「空色轨迹」「空色軌跡」是同一个团，不为换个写法反复改
         with self.store.lock:
             live = self.store.events()
+            for x in live:  # 以前把主催自己当成一个团补进去的
+                if off := {m for m in x.get("met") or () if norm_name(m) in host.values()}:
+                    x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]
+                    self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
+                    n += 1
             mine = {(x["date"], x["city"], x.get("venue")): x for x in live if x.get("act") == MET}
             bill = {x["id"]: [*x["lineup"], *self._drawn(x["id"])] for x in live}
             for (day, city), who in sorted(said.items()):
@@ -326,6 +336,14 @@ class Engine:
                 here = [x for x in near if x.get("city") in (city, None)]
                 on = lambda uid, x: any(self.homes.of(m) == uid or norm_name(m) == norm_name(clean_group(who[uid][0])) for m in bill[x["id"]])
                 free, spots = {u: w for u, w in who.items() if not any(on(u, x) for x in near)}, {}
+                hosts = [x for x in here if x.get("plan") and x.get("city") == city and self._open(x, bill[x["id"]])]
+                if len(hosts) == 1:  # 事务所预告了自己办的一场，旗下的团行程里也写着那天去那座城市：去的就是这一场
+                    x, kin = hosts[0], same_team(hosts[0]["plan"])
+                    if new := [u for u, w in free.items() if u in kin and not (w[1] and x.get("venue") and w[1] not in stages(x["venue"]))]:
+                        names = [clean_group(free.pop(u)[0]) for u in new]
+                        self.store.patch(x["id"], lineup=[*x["lineup"], *names], met=[*(x.get("met") or []), *names])
+                        x["lineup"], bill[x["id"]] = [*x["lineup"], *names], [*bill[x["id"]], *names]
+                        n += 1
                 for u, w in list(free.items()):
                     if w[1]:
                         spots.setdefault(w[1], []).append(u)

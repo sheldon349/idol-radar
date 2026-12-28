@@ -189,6 +189,36 @@ class Attendance(unittest.TestCase):
         p = {"uid": "8", "author": "主办", "text": "海报", "at": AT, "url": "https://weibo.com/8/A", "mentions": [], "said": {"uid": "9", "author": "甲团Alpha", "text": "🎐12.31课程安排:❤️💙💛", "at": AT, "url": "https://weibo.com/9/B"}}
         self.assertIsNotNone(echoed(p, "9", {"2026-12-31"}))
 
+    def test_more_ways_to_say_who_comes(self):
+        d = "1月2日 广州某场"
+        for text, want in ((f"{d}\n本次出席成员 @莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha", {"h": ["莫莫", "琉璃"]}),
+                           (f"{d}\n演出名单:❤️💗莫莫、💙琉璃", {"h": ["莫莫", "琉璃"]}),
+                           (f"{d}\n服装:公式服 演出成员:全员", {"h": ["莫莫", "琉璃", "云羽", "可可"], "w": "公式服"})):
+            got = who(text).get("2027-01-02", {})
+            self.assertEqual({k: v for k, v in got.items() if k in want}, want, text)
+
+    def test_two_days_two_halls(self):
+        """「1.2在聚8场12:00,1.3在新世界树11:00」下一行「出席成员:全员」：两天都来。"""
+        got = who("甲团初披露演出1.2在聚8场12:00,1.3在新世界树11:00\n出席成员:全员")
+        self.assertEqual({d: len(x["h"]) for d, x in got.items()}, {"2027-01-02": 4, "2027-01-03": 4})
+
+    def test_a_dress_for_each_day(self):
+        got = who("出席成员:❤️💙\n活动时间:1.1-2\n1.1穿图上麻将旗袍,1.2穿公式服~")
+        self.assertEqual({d: x.get("w") for d, x in got.items()}, {"2027-01-01": "麻将旗袍", "2027-01-02": "公式服"})
+
+    def test_when_she_goes_on(self):
+        at = dt.datetime(2026, 12, 28, 12)
+        self.assertEqual(stands("12.31 世界树\n💠本番时间:14:40-15:00\n特典时间:15:20-17:20 场外C", at), {"2026-12-31": [[920, 1040, "", "场外C", 880]]})
+        self.assertEqual(stands("12月31日\n🎤:20:45-21:00\n📸:自由平特➕终特", at), {"2026-12-31": [[None, None, "平", "", 1245], [None, None, "终", "", 1245]]})
+
+    def test_a_table_of_members(self):
+        self.assertEqual(enrolled("粉🐽@心爱_星团 🎂5.20\n黄👑🐰@梦漓_星团 🎂1.2\n紫👾@露子_星团", {"星团"}), [("心爱_星团", "粉", "🐽"), ("梦漓_星团", "黄", "👑"), ("露子_星团", "紫", "👾")])
+        self.assertEqual(enrolled("💚银针@银针_星团 🌱\n💙织织@织织_星团 💧\n💜璃梨@璃梨_星团 🎂", {"星团"}), [("银针_星团", "绿", "🌱"), ("织织_星团", "蓝", "💧"), ("璃梨_星团", "紫", "")])
+
+    def test_one_introduced_with_spaced_letters(self):
+        self.assertEqual(introduced("▍M E M B E R\n「S O M E」\n@梦染Some-乙团 (兼任)\nC O L O R : Iris 🌌"), ("梦染Some-乙团", "", "兼任"))
+        self.assertEqual(introduced("甲团成员解禁\n昵称:脚脚@莫莫Momo_甲团\n代表色:亮晶晶黄色\n#女团# #水色担当#"), ("莫莫Momo_甲团", "黄", ""))
+
     def test_more_ways_to_say_the_costume(self):
         for line, want in (("登台衣装:中国风", "中国风"), ("👗演出及服装:本番 中华风(不特)", "中华风(不特)"), ("👗衣服情报:舞台:寂静岭jk|特典:私服", "寂静岭jk"), ("👗衣服情报:跨年红黑", "跨年红黑"), ("演出服装:打歌服", "打歌服"), ("👗:舞台剧主题", "舞台剧主题")):
             self.assertEqual(who(f"12.31\n出席成员:全员\n{line}")["2026-12-31"].get("w"), want, line)
@@ -382,6 +412,16 @@ class Keeping(unittest.TestCase):
 
     def md(self):
         return f"{int(self.day[5:7])}.{int(self.day[8:])}"
+
+    def test_the_same_post_moved_to_another_day(self):
+        """同一条重读，说的已经是另一天了：以前记错的那天去掉；只露出前半截的不算。"""
+        a, b = now().date() + dt.timedelta(days=1), now().date() + dt.timedelta(days=2)
+        say = lambda d, more="": self.cast.hear(self.post(f"{d.month}.{d.day}\n演出时间:14:00-14:20\n特典时间:14:40-16:10{more}", url="https://weibo.com/7/same"))
+        days = lambda: sorted(json.loads(self.store.meta("stand:7")))
+        say(a); say(b, " ...全文")
+        self.assertEqual(days(), [a.isoformat(), b.isoformat()])
+        say(b)
+        self.assertEqual(days(), [b.isoformat()])
 
     def test_official_post_reaches_the_page(self):
         self.assertEqual(self.cast.hear(self.post(f"{self.md()} 演出\n出席成员：莫莫、琉璃\n飞行嘉宾：@小夜Yoru_乙团")), 1)

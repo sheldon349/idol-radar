@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import sources
 from .parser import CITIES, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names, stages
-from .store import now
+from .store import MEND, now
 from .pool import gap, key as plain_key
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
 
@@ -529,6 +529,8 @@ def film(ev: dict, store) -> list[list]:
         own = [s for s in own if s["kind"] != "团体"]
     own.sort(key=lambda s: s.get("at") or "", reverse=True)
     own.sort(key=lambda s: RANK.get(s["kind"], 4))
+    if fixed := [x["cam"] for s in own if "cam" in (x := MEND.get(s["url"].split("?")[0].rpartition("/")[2], {}).get(ev["date"], {}))]:  # 核对过的
+        return fixed[0]
     on_pic = lambda: next(filter(None, (find_cam("\n".join(x for x in words(notes(store, p)) or () if re.search(r"本场|演出|公演|全场|全程|活动|观众", x))) for s in own for p in s.get("pics") or [])), [])
     return next((s["cam"] for s in own if s.get("cam")), None) or on_pic()
 
@@ -570,7 +572,7 @@ def halls(ev: dict, tt: list[dict], store) -> None:
             t["hall"] = next((x for x in w if plain_key(x) == plain_key(names[j])), names[j])
 
 
-_FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])|好运|最后的歌声")
+_FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机.{0,4}舞|随舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])|好运|最后的歌声")
 
 
 def last(tt: list[dict], names: list = ()) -> dict:

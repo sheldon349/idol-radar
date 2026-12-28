@@ -1015,6 +1015,35 @@ class Fair(unittest.TestCase):
         self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("普通票", 75), ("早鸟票", 39), ("现场票", 88), ("VIP票", 168)])
 
 
+class ShowsAudited(unittest.TestCase):
+    def test_mask_stage_is_in_beijing(self):
+        """「MaskStage」也是北京那家；「无料入场」「免费入场」是说明，不是团名。"""
+        e, = parse_post("某某乌托邦Vol.1\n📅日期:2027年1月10日\n📍地点:MaskStage\n出演团体:\n甲团Alpha\n乙团Beta\n丙团Gamma\n无料入场\n免费入场", dt.datetime(2026, 12, 28, 20))
+        self.assertEqual((e["city"], e["lineup"]), ("北京", ["甲团Alpha", "乙团Beta", "丙团Gamma"]))
+
+    def test_two_days_on_one_line(self):
+        """行程里两天写在一行：「1月23-24日 广州」「1.16/17 上海」「1.23/1.24合肥」，每天都去；「2027.2.27.合肥」后面多个点。"""
+        at = dt.date(2026, 12, 28)
+        got = lambda s, *a: [(d[5:], c, h) for d, c, h in trips(s, at, *a)]
+        self.assertEqual(got("1月9-10日 长沙\n1.16/17 上海\n1.23/1.24合肥"), [("01-09", "长沙", None), ("01-10", "长沙", None), ("01-16", "上海", None), ("01-17", "上海", None), ("01-23", "合肥", None), ("01-24", "合肥", None)])
+        self.assertEqual(got("2027.1.27.合肥\n1.3 广州"), [("01-27", "合肥", None), ("01-03", "广州", None)])
+        self.assertEqual(got("1月2日-3日 上海\n1.2 新世界树\n1.3 聚一场8号馆"), [("01-02", "上海", "新世界树剧场"), ("01-03", "上海", "聚一场8号馆")])
+        self.assertEqual(got("1.5-30 广州"), [])  # 一整个月，不是天天去
+
+    def test_the_two_months_run_from_today(self):
+        """半个月前置顶的行程，往后两个月从今天算；没写年份的还是照写的那天算。"""
+        at, today = dt.date(2026, 12, 14), dt.date(2026, 12, 29)
+        self.assertEqual([trips("2.27 合肥", at), trips("2.27 合肥", at, today)], [[], [("2027-02-27", "合肥", None)]])
+        self.assertEqual(trips("1.10 长沙", dt.date(2026, 1, 5), today), [("2026-01-10", "长沙", None)])  # 去年写的，不是 2027 年
+
+    def test_a_birthday_at_a_hall(self):
+        """「2027.1.17 世界树 🫧🎂」：只写了场地，也知道是哪座城市。"""
+        self.assertEqual([(x["date"], x["city"], x["venue"], x["title"]) for x in feasts("近期活动预告\n2027.1.16 世界树\n2027.1.17 世界树 🫧🎂", dt.date(2026, 12, 28), "幻夢YUMEUTSUTSU")], [("2027-01-17", "上海", "世界树", "幻夢YUMEUTSUTSU 生诞")])
+
+    def test_filming_the_performance(self):
+        self.assertEqual(find_cam("因不可抗力,部分禁止摄像(特调除外)另有官摄为小偶像们记录表演时刻,请大家开心享受派对"), [[0, "部分禁止摄像（特调除外）"]])
+
+
 class DayThenHall(unittest.TestCase):
     def test_the_hall_after_the_day(self):
         """「📍2027年1月17日(午场)in上海·MAO Livehouse」：日子后面才是地方；「📌1月17日前联系…」不是。"""

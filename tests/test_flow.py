@@ -598,6 +598,31 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_an_organizer_is_not_a_group(self):
+        """主催的行程写的是它办的场，不是有个叫「夏至」的团去演；以前补进去的也拿掉。自己也是团的主催照旧。"""
+        e, day = eng(), D(9)
+        e.cfg["weibo"]["accounts"] += [{"name": "某夏Official", "uid": "900000009", "role": "主催"}, {"name": "双面团Both", "uid": "900000008", "role": "主催"}]
+        e.homes.known |= {"甲团alpha": "900000001", "双面团both": "900000008"}
+        e.store.upsert({"title": "某夏 主催演出（名字待公布）", "day": None, "date": day.isoformat(), "city": "广州", "start": None, "open": None, "venue": "喜邻里", "prices": [], "lineup": ["某夏"], "met": ["某夏"], "tags": []}, {"kind": "主催", "author": "某夏Official", "url": "https://weibo.com/900000009/H", "at": "", "delay": 0})
+        for i, n in ((9, "某夏Official"), (8, "双面团Both"), (1, "甲团Alpha")):
+            e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} 广州 喜邻里", author=n, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+        e.converge()
+        x, = e.store.events()
+        self.assertEqual((sorted(x["lineup"]), sorted(x["met"])), (["双面团Both", "甲团Alpha"],) * 2)
+
+    def test_the_agencys_groups_go_to_its_own_show(self):
+        """事务所预告了自己办的一场、没写阵容；旗下的团行程里写着那天去那座城市：去的就是这一场。别家的团不算。"""
+        e, day = eng(), D(9)
+        e.homes.known |= {"甲团alpha": "900000001", "乙团beta": "900000002", "丙团gamma": "900000003"}
+        e.store.upsert({**BLANK, "title": "某夏 主催演出（名字待公布）", "date": day.isoformat(), "city": "成都", "lineup": []}, src("主催"))
+        [x] = e.store.events(); e.store.patch(x["id"], plan=["某夏", "甲团alpha", "乙团beta"])
+        for i, n in ((1, "甲团Alpha"), (3, "丙团Gamma")):
+            e.cast.route(post(text=f"近期行程\n{day.month}.{day.day}(五)成都", author=n, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+        e.converge()
+        [x] = e.store.events()
+        self.assertEqual((x["lineup"], x["met"]), (["甲团Alpha"], ["甲团Alpha"]))
+        self.assertEqual(e.converge(), 0)
+
     def test_going_to_a_smaller_city(self):
         """小一些的城市一天多半只有一场：两个团就算；一个写了场地、一个只写了城市，就在那个场地。那天已经有演出的不占。"""
         def held(*texts, had=""):

@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import pics, tt
 from radar.pics import Pics
-from radar.store import Store
+from radar.store import MEND, Store
 from radar.tt import moves
 from tests.test_engine import engine, post
 
@@ -950,6 +950,19 @@ class OldShows(unittest.TestCase):
 
     def pics(self):
         return [s.get("pics") for x in self.e.store.events() for s in x["sources"]]
+
+    def test_a_rule_about_another_show(self):
+        """帖子说的「本场禁止摄影」是另一天的场：更正表里写了 cam，就听它的。"""
+        x = self.e.store.events()[0]
+        self.e.keep_pics([post(id="wb:9", uid="11", url="https://weibo.com/11/AAA", pics=[], text="⚠️本场演出全场禁止摄影")])
+        film = lambda: pics.film(self.e.store.events()[0], self.e.store)
+        self.assertEqual(film(), [[0, "全场禁止摄影"]])
+        with mock.patch.dict(MEND, {"AAA": {x["date"]: {"cam": []}}}):
+            self.assertEqual(film(), [])
+
+    def test_a_dance_for_everyone(self):
+        """「偶像主题随舞」是大家一起跳，不是哪个团。"""
+        self.assertTrue(tt._REST.search("二次元主题随舞") and pics._FINALE.search("二次元主题随舞"))
 
     def test_seen_posts_still_hand_over_their_pictures(self):
         old = post(id="wb:9", uid="22", url="https://weibo.com/22/BBB", pics=["p1", "p2"])

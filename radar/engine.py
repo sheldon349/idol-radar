@@ -329,8 +329,25 @@ class Engine:
                     x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]
                     self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
                     n += 1
+                if x.get("met") and {*x["lineup"]} <= {*x["met"]} and (hers := [m for m in self.cast.whose(x["title"], x.get("plan")) if m not in x["lineup"]]):  # 寿星自己的团一定在
+                    x["lineup"] = [*hers, *x["lineup"]]
+                    self.store.patch(x["id"], lineup=x["lineup"])
+                    n += 1
+
+            def join(x: dict, new: list[str]) -> None:
+                nonlocal n
+                had = x["lineup"] or self.cast.whose(x["title"], x.get("plan"))
+                x["lineup"] = [*had, *(m for m in new if m not in had)]
+                self.store.patch(x["id"], lineup=x["lineup"], met=[*(x.get("met") or []), *new])
+                bill[x["id"]] = [*x["lineup"], *bill[x["id"]]]
+                n += 1
             mine = {(x["date"], x["city"], x.get("venue")): x for x in live if x.get("act") == MET}
             bill = {x["id"]: [*x["lineup"], *self._drawn(x["id"])] for x in live}
+            for x in live:  # 官宣没写在哪座城市，来的团自己的行程里写了
+                if not x.get("city") and len(at := {city for (day, city), who in said.items() if day == x["date"] and any(self.homes.of(m) in who for m in bill[x["id"]])}) == 1:
+                    x["city"] = at.pop()
+                    self.store.patch(x["id"], city=x["city"])
+                    n += 1
             for (day, city), who in sorted(said.items()):
                 near = [x for x in live if x["date"] == day and x.get("act") != MET]
                 here = [x for x in near if x.get("city") in (city, None)]
@@ -340,10 +357,7 @@ class Engine:
                 if len(hosts) == 1:  # 事务所预告了自己办的一场，旗下的团行程里也写着那天去那座城市：去的就是这一场
                     x, kin = hosts[0], same_team(hosts[0]["plan"])
                     if new := [u for u, w in free.items() if u in kin and not (w[1] and x.get("venue") and w[1] not in stages(x["venue"]))]:
-                        names = [clean_group(free.pop(u)[0]) for u in new]
-                        self.store.patch(x["id"], lineup=[*x["lineup"], *names], met=[*(x.get("met") or []), *names])
-                        x["lineup"], bill[x["id"]] = [*x["lineup"], *names], [*bill[x["id"]], *names]
-                        n += 1
+                        join(x, [clean_group(free.pop(u)[0]) for u in new])
                 for u, w in list(free.items()):
                     if w[1]:
                         spots.setdefault(w[1], []).append(u)
@@ -351,9 +365,7 @@ class Engine:
                     if there := [x for x in here if spot in stages(x.get("venue"))]:
                         x = there[0]
                         if len(there) == 1 and len(stages(x["venue"])) == 1 and self._open(x, bill[x["id"]]):
-                            new = [clean_group(free[u][0]) for u in us]
-                            self.store.patch(x["id"], lineup=[*x["lineup"], *new], met=[*(x.get("met") or []), *new])
-                            n += 1
+                            join(x, [clean_group(free[u][0]) for u in us])
                     elif len(us) > 1:
                         if len(spots) == 1 and city not in ("上海", "北京") and not any(x["city"] == city for x in here):  # 那天全城没有别的演出：只写了城市的，去的多半也是这里
                             us = [*us, *(u for u, w in free.items() if not w[1])]

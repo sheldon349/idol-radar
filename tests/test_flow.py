@@ -622,6 +622,24 @@ class Flow(unittest.TestCase):
         [x] = e.store.events()
         self.assertEqual((x["lineup"], x["met"]), (["甲团Alpha"], ["甲团Alpha"]))
         self.assertEqual(e.converge(), 0)
+        with mock.patch.object(e.cast, "whose", return_value=["乙团Beta"]):  # 「某某生诞祭」：寿星自己的团排在前面，以前漏了的补上
+            for had, met in ((["甲团Alpha"], ["甲团Alpha"]), ([], [])):
+                e.store.patch(x["id"], lineup=had, met=met)
+                self.assertEqual((e.converge(), e.converge()), (1, 0))
+                [y] = e.store.events()
+                self.assertEqual((y["lineup"], y["met"]), (["乙团Beta", "甲团Alpha"], ["甲团Alpha"]))
+
+    def test_the_city_from_the_groups_own_schedule(self):
+        """官宣写着「活动地址待公开」，来的团行程里写了那天在哪座城市：城市就是那里；几个团说得不一样的不算。"""
+        e, day = eng(), D(9)
+        e.homes.known |= {"甲团alpha": "900000001", "乙团beta": "900000002"}
+        go = lambda i, n, at: e.cast.route(post(text=f"未来行程\n{day.month}.{day.day}({at})", author=n, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+        e.store.upsert({**BLANK, "title": "某夏 跨年特别活动", "date": day.isoformat(), "city": None, "lineup": ["甲团Alpha", "乙团Beta", "丙团Gamma"]}, src("主催"))
+        go(1, "甲团Alpha", "1933")
+        self.assertEqual((e.converge(), e.store.events()[0]["city"], e.converge()), (1, "上海", 0))
+        e.store.patch(e.store.events()[0]["id"], city=None)
+        go(2, "乙团Beta", "广州")
+        self.assertEqual((e.converge(), e.store.events()[0]["city"]), (0, None))
 
     def test_going_to_a_smaller_city(self):
         """小一些的城市一天多半只有一场：两个团就算；一个写了场地、一个只写了城市，就在那个场地。那天已经有演出的不占。"""

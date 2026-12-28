@@ -21,9 +21,9 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
-from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
+from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
@@ -33,7 +33,7 @@ ROLES = ("主催", "揭示板", "团体", "场地")
 MAX_ACCOUNTS = 500
 
 # 专门用来发现新主催的搜索词，每轮换一个。前几个是实测最容易搜出新账号的
-DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料"] + [
+DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料", "PIKA Festival 偶像"] + [
     f"{c} 地下偶像 拼盘" for c in "上海 北京 广州 深圳 成都 重庆 武汉 长沙 杭州 南京 西安 郑州 天津 沈阳 长春 哈尔滨 大连 "
     "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
 
@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 36  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 37  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -284,9 +284,9 @@ class Engine:
         with self.store.lock:
             all_ = self.store.events()
             for e in all_:
-                if e.get("plan") and (x := told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
+                if e.get("plan") and (x := self.hers(all_, e) if e.get("act") else told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
                     x["was"] = [*(x.get("was") or []), *(e.get("was") or []), f"{e['id']}|{e['first_seen']}"]
-                    self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}), **({} if x.get("city") else {"city": e["city"]}))
+                    self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}), **({} if x.get("city") or not e.get("city") else {"city": e["city"]}))
                     self.store.delete(e["id"])
                     n += 1
         return n
@@ -382,6 +382,36 @@ class Engine:
             if first <= x["date"] <= last and x["city"] in cities or whole and x["sources"][0]["url"] == src["url"]:
                 self.store.delete(x["id"])
         return out
+
+    def _hold(self, rows: list[dict], post: dict, src: dict, silent: bool) -> list[dict]:
+        """团体行程里写明是谁的生诞、哪天是最终场的那几行：还没有正式公告的，先占个位。改过行程的，跟着改。"""
+        out, live = [], self.store.events()
+        old = {x["date"]: x for x in live if x.get("plan") and x.get("act") and x["act"] == post.get("uid")}
+        if any(s["url"] != src["url"] and (s.get("at") or "") > src["at"] for x in old.values() for s in x["sources"]):
+            return []  # 已经有更新的行程了
+        for e in rows:
+            x = old.pop(e["date"], None)
+            e["city"] = e["city"] or self.home.get(norm_name(post["author"]))
+            if not x and self.hers([y for y in live if y["date"] == e["date"]], {**e, "act": post.get("uid")}):
+                continue
+            state, changes, ev = self.store.upsert({**e, "plan": e["lineup"]}, src, x and x["id"])
+            self.store.patch(ev["id"], plan=e["lineup"], of=1, act=post.get("uid"), pv=PARSER, title=e["title"])
+            out.append(ev)
+            if state != "same" and not silent:
+                self.notify_event(state, changes, ev, src)
+        for x in old.values():
+            if x["sources"][0]["url"] == src["url"] and not re.search(r"全文\s*$", post["text"]):
+                self.store.delete(x["id"])
+        return out
+
+    def hers(self, events: list[dict], held: dict) -> dict | None:
+        """占着位的这一场，正式公布成了哪一场：名字里是同一位的生诞，或者同一天同城、阵容里有她们。"""
+        me = held["plan"][0] if held.get("plan") else held["lineup"][0]
+        near = [x for x in events if not x.get("plan") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or not held.get("city") or x["city"] == held["city"])]
+        if same := [x for x in near if feted(x["title"], held["title"])]:
+            return same[0]
+        ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2)])
+        return next((x for x in near if ours(x) or len(norm_name(me)) >= 4 and norm_name(me) in norm_name(x["title"])), None)
 
     def dedupe(self) -> int:
         """资料补齐、规则改进以后，再对一遍有没有同一场分成两条的。"""
@@ -780,6 +810,17 @@ class Engine:
                      and (self._matches_known(e) or is_hers(f"{post['author']} {post.get('bio', '')} {post['text']}", e["lineup"], groups, self._vetted()))]
             if maybe and not found and post.get("author") and not is_other(post["author"], post.get("bio") or ""):  # 像地偶演出，却看不出是哪边的：账号留在候选里，等人看
                 self.store.suggest(post["author"], post.get("uid") or None)
+        bid = post["url"].split("?")[0].rpartition("/")[2]
+        held = feasts(post["text"], max(post["at"], now()).date(), post["author"]) if kind == "团体" and not into else []
+        for when, fix in MEND.get(bid, {}).items():  # 日子只写在图上的：核对过，直接写在更正表里
+            if (x := fix.get("add")) and when >= now().date().isoformat():
+                e = _blank(**{**x, "date": when})
+                if not x.get("title"):
+                    continue
+                if "act" in x:
+                    held = [h for h in held if h["date"] != when] + [e]
+                elif all(h["date"] != when for h in found):
+                    found = [*found, e]
         if kind in ("主催", "团体"):
             found, told = self._shift(found, post, kind, src, silent)
             if told and not found:
@@ -834,6 +875,8 @@ class Engine:
             self.store.upsert({**blank, "title": target["title"], "date": target["date"]}, src, into)
         if kind == "主催" and not found and (who := find_guests(normalize(post["text"]))):
             self._guests(post, who)
+        if kind == "团体" and not into:
+            out += self._hold([h for h in held if all(h["date"] != e["date"] for e in found)], post, src, silent)
         if found:
             if not silent and delay < 6 * 3600:
                 self.delays.append(delay)
@@ -909,7 +952,7 @@ class Engine:
 
     def herald(self, wb: sources.Weibo, posts: list[dict]) -> None:
         """名单以外的团，在自己主页上说的大场（周年、专场、生诞）：读成员资料的时候顺手收进来。"""
-        new = [p for p in posts if not p.get("said") and self.role_of(p) == "微博" and now() - p["at"] < dt.timedelta(days=45) and big_news(p["text"], p["at"].date()) and not self._other(p)]
+        new = [p for p in posts if not p.get("said") and self.role_of(p) == "微博" and now() - p["at"] < dt.timedelta(days=45) and (big_news(p["text"], p["at"].date()) or feasts(p["text"], now().date(), p["author"])) and not self._other(p)]
         if new:
             self._take_posts(wb, new[:4], "herald", lambda _: "团体")
 

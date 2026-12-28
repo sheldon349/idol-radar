@@ -394,6 +394,13 @@ class Shelf(unittest.TestCase):
             self.says(self.a, "2026.12.26", *self.events[0]["lineup"], text)
             self.assertEqual(pics.proof(self.events[0], pics.notes(self.store, self.a))[1], aside, text)
 
+    def test_goods_are_not_a_poster_and_a_misread_slash(self):
+        ev = {**self.events[0], "title": "Aoyi 生诞祭", "lineup": []}
+        for lines, ok in ((("Aoyi 生诞祭", "2026.12.26", "应援拍立得 贩售开始"), False), (("Aoyi 生诞祭", "2026.12.26", "贩售启动", "宿题"), False), (("Aoyi 生诞祭", "2026.12.26", "OPEN 13:30", "应援拍立得贩售中"), True),
+                          (("First Light", "12126/2026", "Coming Soon"), True), (("First Light", "11126/2026", "Coming Soon"), False)):
+            self.says(self.a, *lines)
+            self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, lines)
+
     def test_one_price_or_free_on_the_poster(self):
         ev = {**self.events[0], "prices": [], "tags": []}
         for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),

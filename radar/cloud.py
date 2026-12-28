@@ -812,6 +812,12 @@ class Places:
         return [norm_name(x) for x in re.findall(r"[a-z\d]+|[\u4e00-\u9fff]+", v)]
 
     @staticmethod
+    def no(v: str | None) -> str:
+        """几号馆。"""
+        m = re.search(r"([一二三四五六七八九十]|\d+)\s*号?馆", unicodedata.normalize("NFKC", v or ""))
+        return "" if not m else str("一二三四五六七八九十".find(m[1]) + 1 or m[1])
+
+    @staticmethod
     def road(v: str | None) -> list[str]:
         return [m[1][-3:] + m[2] for m in re.finditer(r"([\u4e00-\u9fff]+?(?:路|街|道|巷))\s*(\d+(?:-\d+)?)\s*号", unicodedata.normalize("NFKC", v or ""))]
 
@@ -824,6 +830,7 @@ class Places:
         for same in (lambda k, r: bool(road & r), lambda k, r: len("".join(name)) > 1 and name == k):
             hits = [v for v, k, r in self.known if v[4] == e["city"] and same(k, r)]
             if hits and all(abs(v[0] - hits[0][0]) + abs(v[1] - hits[0][1]) < .004 for v in hits):  # 几个点离得远，说明是同名的分店，分不清就不猜
+                hits = [v for v in hits if self.no(v[2]) == self.no(e["venue"]) != ""] or hits
                 return [*hits[0][:2], *(("", hits[0][3]) if road else hits[0][2:4])]
         return None
 

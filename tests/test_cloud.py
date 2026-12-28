@@ -557,6 +557,9 @@ class Cloud(unittest.TestCase):
         of = lambda venue, city="广州", url=None: where.of({"venue": venue, "city": city, "ticket_url": url, "sources": []})
         self.assertEqual(of("随便", url="https://www.showstart.com/event/2")[:2], [23.0887, 113.2528])
         self.assertEqual(of("中大Mao LiveHouse(1号馆)")[2], "MAO Livehouse广州中大店（二号馆）")
+        store.meta("spot:6", json.dumps([23.0918, 113.2919, "MAO Livehouse广州中大店（一号馆）", "广州市海珠区新港西路82号中大门", "广州"]))
+        near = cloud.Places(store).of
+        self.assertEqual([near({"venue": v, "city": "广州", "sources": []})[2][-4:] for v in ("MAO LIVE HOUSE 广州中大一号馆", "中大Mao LiveHouse(2号馆)", "中大Mao LiveHouse")], ["一号馆）", "二号馆）", "二号馆）"])
         self.assertEqual(of("海珠区新港西路 82 号某层")[2:], ["", "广州市海珠区新港西路82号中大门"])
         self.assertEqual(of("中大Mao LiveHouse(广州市海珠区某某城3层)")[:2], of("中大Mao LiveHouse")[:2])  # 带着地址也是同一家
         self.assertNotEqual(cloud.Places.key("某某LIVE(甲乙路店)"), cloud.Places.key("某某LIVE(丙丁路店)"))

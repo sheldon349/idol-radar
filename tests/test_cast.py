@@ -718,7 +718,7 @@ class Keeping(unittest.TestCase):
         wb = mock.Mock()
         read = lambda *posts: (self.store.meta("top:7", ""), self.store.meta("off:7", "[]"), self.store.meta("roll", "{}"), self.cast.keep("7", CREW), setattr(wb.timeline, "return_value", list(posts)), self.cast._seat(wb, "7", lambda: None), len(self.cast.crew("7")))[-1]
         self.assertEqual(read(song, table, day), 3)
-        self.assertEqual(self.store.meta("top:7").count("#4"), 2)
+        self.assertEqual(self.store.meta("top:7").count("#5"), 2)
         with mock.patch.object(self.cast, "_enrol") as again:
             self.cast._seat(wb, "7", lambda: None)
         again.assert_not_called()
@@ -730,7 +730,7 @@ class Keeping(unittest.TestCase):
         self.assertEqual(read(song, {**table, "text": table["text"].replace("成员微博", "本周演出")}, day), 4)
         self.store.meta("shut:7", (now() + dt.timedelta(days=1)).isoformat())
         with mock.patch.object(self.cast, "_pinned") as pinned, mock.patch.object(self.cast, "_own", return_value=[song, table, day]):
-            self.store.meta("top:7", "x#4")
+            self.store.meta("top:7", "x#5")
             self.cast._seat(wb, "7", lambda: None)
         self.assertEqual(pinned.call_args[0][2], [song])
         self.store.meta("shut:7", "")
@@ -794,7 +794,7 @@ class Keeping(unittest.TestCase):
         store.meta("crew:9", json.dumps([her(1, "莫莫", c="黄")]))
         ago = lambda d: (now() - dt.timedelta(days=d)).isoformat()
         for h in "89":
-            store.meta(f"top:{h}", "wb:1:0@x#4")
+            store.meta(f"top:{h}", "wb:1:0@x#5")
         store.meta("roll", json.dumps({"8": {"t": ago(20), "u": ["1"]}, "9": {"t": ago(90), "u": ["1"]}}))
         rows = [["1", "莫莫_甲团Alpha", "莫莫", "", "橙", "x"], ["2", "琉璃_甲团Alpha", "琉璃", "", "", "x"], ["3", "云羽_甲团Alpha", "云羽", "", "粉", "x"], ["4", "旧人_甲团Alpha", "旧人", "", "绿", "x"]]
         load = lambda **more: (book.write_text(json.dumps({"7": rows, "8": rows, "9": rows, **more}), "utf-8"), Cast(store, mock.Mock(of=lambda n: None), book))[1]

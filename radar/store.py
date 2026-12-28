@@ -84,7 +84,7 @@ def mend(e: dict) -> dict:
             day, _, word = when.partition(" ")
             if day != e.get("date") or word not in e["title"]:
                 continue
-            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "tags", "add")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if "rows" in fix:
                 s["rows"] = fix["rows"]
             s.update({k: fix[k] for k in ("spots", "ends") if k in fix})

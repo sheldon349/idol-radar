@@ -21,7 +21,7 @@ from .who import _OFFICIAL, _ONE, _RUN, _bare, _fans, _key, star
 
 # 应援色：爱心、说法 → 网页上写的颜色
 HEARTS = {"❤": "红", "♥": "红", "🧡": "橙", "💛": "黄", "💚": "绿", "💙": "蓝", "🩵": "水", "💜": "紫", "🩷": "粉", "💗": "粉", "💖": "粉", "💕": "粉", "🤍": "白", "🖤": "黑", "🩶": "灰", "🤎": "棕"}
-HEXES = {"红": "#ee5566", "橙": "#ff9a4d", "黄": "#ffd147", "绿": "#6fcf86", "蓝": "#4c78e8", "水": "#62cfe6", "紫": "#a67be0", "粉": "#f78fbf", "白": "#f4f2f7", "黑": "#4a4450", "灰": "#a9a7b3", "棕": "#a9785a",
+HEXES = {"红": "#ee5566", "橙": "#ff9a4d", "黄": "#ffd147", "绿": "#6fcf86", "蓝": "#4c78e8", "水": "#62cfe6", "紫": "#a67be0", "粉": "#f78fbf", "白": "#f4f2f7", "黑": "#5a4450", "灰": "#a9a7b3", "棕": "#a9785a",
          "银": "#c9ced8", "金": "#e6bd4f", "青": "#3fbfb0"}
 _NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青?|藏青|靛青?"), ("青", "浅葱|水浅葱|蒂芙尼蓝?|青"),
           ("黄", "奶黄|柠檬|鹅黄|黄"), ("橙", "橘|橙|蜜柑"), ("白", "棉花白|奶白|白|雪"), ("黑", "黑|玄"), ("蓝", "[深宝海]*蓝"), ("灰", "灰"), ("银", "银"), ("金", "金"), ("棕", "棕|咖啡|巧克力")]
@@ -1096,7 +1096,7 @@ class Cast:
                 continue
             had, new = {m["u"]: m for m in json.loads(raw)}, [dict(zip(_ROW, x)) for x in rows]
             off = json.loads(self.store.meta(f"off:{home}") or "[]")  # 官号的成员表上已经没有的
-            told = self.on(home) if "#4" in (self.store.meta(f"top:{home}") or "") else ()
+            told = self.on(home) if "#5" in (self.store.meta(f"top:{home}") or "") else ()
             self.keep(home, [*({**m, **{k: v for k, v in had.pop(m["u"], {}).items() if v and k not in ("nrc" if m["c"] and m["u"] not in told else "nr")}} for m in new if m["u"] not in off or m["u"] in had), *had.values()])
 
     # ---- 存取
@@ -1264,7 +1264,7 @@ class Cast:
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
         sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-on:{norm_name(a)}", 24 * 4)]
         song.sort(key=lambda u: not self.solo[u]["near"])
-        late = [u for u in line if u.isdigit() and self.crew(u) and "#4" not in (self.store.meta(f"top:{u}") or "")]  # 每个团先看一次官号的成员表
+        late = [u for u in line if u.isdigit() and self.crew(u) and "#5" not in (self.store.meta(f"top:{u}") or "")]  # 每个团先看一次官号的成员表
         late.sort(key=lambda u: bool(self.store.meta(f"hear-at:{u}")))  # 一次都没听过的先听：初披露是哪天，常常早早就说了
         part = [u for u in line if u.isdigit() and self.crew(u) and old(f"bye-at:{u}", 24 * 9)]
         again = [u for u in line if self.store.meta(f"ear:{u}") != str(EAR) and self.store.meta(f"seat:{u}")]
@@ -1427,7 +1427,7 @@ class Cast:
         name = re.sub(r"[!！](?!\w)", "", self.soon[home]["names"][0])
         every = self._own(wb, home, [name, "出席成员"], rest)
         first, mine, when = every[:1], sides(*self.soon[home]["names"]), lambda p: p["said"]["at"] if p.get("said") else p.get("made") or p["at"]
-        if (shut := (self.store.meta(f"shut:{home}") or "") >= now().isoformat()) and "#4" not in (self.store.meta(f"top:{home}") or ""):  # 主页锁着，看不到置顶：搜一次
+        if (shut := (self.store.meta(f"shut:{home}") or "") >= now().isoformat()) and "#5" not in (self.store.meta(f"top:{home}") or ""):  # 主页锁着，看不到置顶：搜一次
             rest()
             more = [p for p in wb.search(f"{name} 成员 置顶") if p["uid"] == home and not p.get("said")]
             first = [p for p in [*more, *every] if enrolled(p["text"], mine)][:1] or [p for p in more if p.get("long")][:1] or first
@@ -1500,8 +1500,8 @@ class Cast:
     def _pinned(self, wb, home: str, first: list[dict], rest, met: set[str] = frozenset()) -> None:
         """置顶的那条常写着现在的成员。改过才重看一次；它不是成员表，才看第二条，那条要有「成员微博」这样的标题。"""
         if not first:
-            self.store.meta(f"top:{home}", "-#4")
-        marks = [f"{p['id']}@{p['at'].isoformat()}#4" for p in first]
+            self.store.meta(f"top:{home}", "-#5")
+        marks = [f"{p['id']}@{p['at'].isoformat()}#5" for p in first]
         seen = [m for m in (self.store.meta(f"top:{home}") or "").split() if m in marks]
         for p, mark in zip(first, marks):
             if mark in seen or mark != marks[0] and self._load("roll").get(home, {}).get("t") == first[0]["at"].isoformat():

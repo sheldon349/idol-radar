@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (big_news, feasts, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -907,11 +907,40 @@ class Details(unittest.TestCase):
                 self.assertEqual((e["end"], e.get("perk")), want)
 
 
+class Feasts(unittest.TestCase):
+    """团体行程里写明了是什么场的那几行。"""
+    AT = dt.date(2026, 12, 28)
+
+    def says(self, text, *want, me="甲团Alpha"):
+        self.assertEqual([(e["date"][5:], e["city"], e["title"]) for e in feasts(text, self.AT, me)], list(want), text)
+
+    def test_rows(self):
+        self.says("0109 武汉 (昼生日sp)\n0110 武汉\n0124 南昌", ("01-09", "武汉", "黑匣星 昼生日SP"), me="黑匣星_SKStern")
+        self.says("270116<未公开>武汉 小绝生日sp\n270117<未公开>武汉 封箱", ("01-16", "武汉", "甲团Alpha 小绝生日SP"))
+        self.says("1.23 郑州【🍚生诞】\n1.22 成都 🐰🐉🎂\n1.24 成都最终场🔚|???", ("01-23", "郑州", "甲团Alpha 生诞"), ("01-22", "成都", "甲团Alpha 生诞"), ("01-24", "成都", "甲团Alpha 最终场"))
+        self.says("‼️2027/1/24 凉時Uri生诞祭&甲团Alpha BANDSET敬請期待", ("01-24", None, "凉時Uri生诞祭&甲团Alpha BANDSET"))
+        self.says("1.3 单曲Kioku·2027生誕祭", ("01-03", None, "单曲Kioku·2027生誕祭"))  # 去别人的生诞上演
+
+    def test_words(self):
+        self.says("*黑猫🐈⬛生日SP定档27.1.2,大家一起来吧", ("01-02", None, "甲团Alpha 黑猫生日SP"))
+        self.says("🌟雪咲Nyako的生日SP将于2027.02.13举办。", ("02-13", None, "甲团Alpha 雪咲Nyako生日SP"))
+        self.says("将于 2027年1月17日(周日)最终场结束后,正式结束所有团体活动")  # 一句话里的，不猜
+
+    def test_what_is_over_or_for_sale(self):
+        self.says("未来行程\n1.3 上海\n已参与活动:\n1.4 武汉(贝贝生日sp)")
+        self.says("1.25 北京 某某生日SP\n3.7 明草生日SP\n9.20 依希生日SP\n12.5 上海")  # 一整年的，没写年份：演过的
+        self.says("1.5 某某生日SP特典券截止\n1.6 某某生日SP 拍立得贩售\n1.8 某某生日SP延期\n17:00 糖炒油栗生日SP\n【1/24の人生-某某生诞祭】")
+
+
 class Camera(unittest.TestCase):
     """能不能拍：写法都来自真实的公告。"""
 
     def says(self, text, *want):
         self.assertEqual(find_cam(text), [list(w) for w in want], text)
+
+    def test_a_rule_inside_brackets(self):
+        self.says("VVIP HK$888 包括一次合照及签名,可优先入场并于最前排观看演出(除VVIP外禁止拍摄)", (0, "除VVIP外禁止拍摄"))
+        self.says("VIP 特典 可与成员合照一张并签名,数量有限先到先得(特典会禁止拍摄成员)")
 
     def test_whole_show(self):
         self.says("⚠️本场演出全场禁止摄影摄像及录音!", (0, "全场禁止摄影、摄像、录音"))

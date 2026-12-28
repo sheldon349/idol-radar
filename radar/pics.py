@@ -203,13 +203,21 @@ def _acts(ev: dict, text: str) -> int:
     return sum(k in text for a in ev["lineup"] if len(k := norm_name(a)) > 1)
 
 
+_CUTS = r"(?:应援|拍立得|宿题|主题切|生写)"
+_SHOP = re.compile(rf"{_CUTS}\W{{0,3}}(?:贩售|販售)|(?:贩售|販售)(?:开始|启动|中)\W{{0,8}}{_CUTS}|{_CUTS}[^\n]{{0,8}}(?:共\s*\d+\s*张|[¥￥]\s*\d+)")  # 「生日应援拍立得 贩售开始」：卖周边的图
+
+
 def proof(ev: dict, n: dict) -> tuple | None:
     """图上找得到这一场的日子、名字或者阵容，才算是这一场的图：越小越合适；找不到是 None。"""
     _, m, d = map(int, ev["date"].split("-"))
     lines = _wrote(n)
     text, days = norm_name(" ".join(lines)), find_days(lines)
+    if _SHOP.search(" ".join(lines)) and not re.search(r"open|start|开演|开场|入场|进场", " ".join(lines), re.I):
+        return None
     named = _named(ev["title"], [s["author"] for s in ev["sources"] if s.get("author")], text)
     many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))
+    if not days and re.search(rf"(?<!\d)0?{m}[/1l|]?0?{d}[/1l|]?{ev['date'][:4]}(?!\d)", " ".join(lines)):  # 斜线读成了 1：「1/9/2027」→「119/2027」
+        days = {(m, d)}
     wrong, aside = bool(days) and (m, d) not in days, bool(_ASIDE.search("".join(lines)))
     there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
     if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:

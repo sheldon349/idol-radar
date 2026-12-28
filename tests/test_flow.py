@@ -523,6 +523,31 @@ class Flow(unittest.TestCase):
         e.ingest_post(plan, "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events() if x["city"] == GZ], ["岁末 LIVE", "VERGE · 永昼Eternal Oneman", "永昼Eternal 新年 LIVE"])
 
+    def test_a_groups_own_big_nights_hold_a_place(self):
+        """团体行程里写着「(多莉生日sp)」「最终场」的那几行先占位；正式公告出来换成正式的，改了行程跟着改。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        trip = lambda n, *rows: post(text="行程预告:\n" + "\n".join(rows), author="永昼Eternal", id=f"wb:{n}:0", url=f"https://weibo.com/8/T{n}", uid="8")
+        have = lambda e: [(x["date"], x["title"], x["city"], bool(x.get("plan"))) for x in e.store.events()]
+        d = lambda n: D(n).isoformat()
+        e = eng(); one = trip(1, f"{l(3)} 广州", f"{l(4)} 武汉 (昼生日sp)", f"{l(6)} 武汉 (多莉生日sp)", f"{l(8)} 最终场🔚")
+        e.ingest_post(one, "团体"); e.prune()
+        self.assertEqual(have(e), [(d(4), "永昼Eternal 昼生日SP", "武汉", True), (d(6), "永昼Eternal 多莉生日SP", "武汉", True), (d(8), "永昼Eternal 最终场", GZ, True)])  # 没写城市的，按她们常驻的算
+        e.ingest_post(one, "团体"); e.prune(); self.assertEqual(len(have(e)), 3)
+        e.ingest_post(post(text=show("检查点 vol.20", D(4), "阵容:\n@永昼Eternal\n@KiraNeko", city="武汉市某某LIVE"), author="检查点", id="wb:2:0", url="https://weibo.com/7/B", uid="7"), "主催"); e.prune()
+        self.assertEqual(have(e)[0], (d(4), "检查点 vol.20", "武汉", False)); self.assertEqual(len(have(e)), 3)
+        e.ingest_post(post(text=show("别家 LIVE", D(6), "阵容:\n@永昼Eternal\n@KiraNeko", city="上海市某某LIVE"), author="别家", id="wb:3:0", url="https://weibo.com/6/B", uid="6"), "主催"); e.prune()
+        self.assertEqual(sorted(x[1] for x in have(e) if x[0] == d(6)), ["别家 LIVE", "永昼Eternal 多莉生日SP"])  # 不是一座城市
+        e.ingest_post(trip(1, f"{l(3)} 广州", f"{l(4)} 武汉 (昼生日sp)", f"{l(7)} 武汉 (多莉生日sp)"), "团体"); e.prune()
+        self.assertEqual([x[:2] for x in have(e) if x[3]], [(d(7), "永昼Eternal 多莉生日SP")])
+
+    def test_a_show_written_only_on_the_picture(self):
+        """日子只写在图上的：更正表里写着整场的，读到那条帖子就建出来；重读不会多一场。"""
+        book = {"A": {D(5).isoformat(): {"add": {"title": "三周年公演", "city": "成都", "lineup": ["永昼Eternal"]}}, D(-5).isoformat(): {"add": {"title": "演过的", "city": "成都"}}}}
+        with mock.patch("radar.engine.MEND", book), mock.patch("radar.store.MEND", book):
+            e = eng(); p = post(text="敬请期待", author="永昼Eternal", id="wb:1:0", url="https://weibo.com/8/A", uid="8")
+            e.ingest_post(p, "团体"); e.ingest_post(p, "团体"); e.prune()
+            self.assertEqual([(x["title"], x["city"], x["lineup"]) for x in e.store.events()], [("三周年公演", "成都", ["永昼Eternal"])])
+
     def test_named_schedule_of_an_organizer(self):
         """「主催日程预告」只有日子和名字：城市按主催常驻的算，先占位；正式公布了换成正式的。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"; rows = {3: "黑塔生诞祭", 5: "四一生诞祭", 9: "过小年包饺子(马年封箱)"}

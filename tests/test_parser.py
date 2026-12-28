@@ -917,6 +917,8 @@ class Details(unittest.TestCase):
         for text, day in {"周六TT有调整": 26, "12.26mini厅tt变动": 26, "今晚的TT": 25, "明天": 26, "下周日": 34}.items():
             self.assertEqual(parser.days_said(text, d), {d + dt.timedelta(days=day - 25)}, text)
         self.assertEqual(parser.days_said("tt有调整，13:30开场", d), set())
+        for text, days in {"26号因一些原因某某团无法出席!很抱歉大家": ["2026-12-26"], "1号的演出": ["2027-01-01"], "聚一场8号馆 1号线3号出口 5号桌": [], "7日内可退": [], "缺席本月27日与31日的行程": ["2026-12-27", "2026-12-31"], "12月31日": ["2026-12-31"]}.items():
+            self.assertEqual(sorted(map(str, parser.days_said(text, d))), days, text)
 
     def test_a_short_opening_act_still_belongs_to_the_timetable(self):
         rows = "14:00 - 14:05 甲团\n14:05 - 14:25 乙团\n14:25 - 14:45 丙团\n14:45- 15:10 丁团 (初披露)\n15:10 -15:20 戊团\n15:20 -15:45 己团\n15:45 -15:50 大合影\n16:10 -18:00 特典"
@@ -1161,6 +1163,14 @@ class Feasts(unittest.TestCase):
         self.assertEqual([x[:2] for x in trips(text, ref)], [("2027-01-03", "苏州"), ("2027-01-09", "苏州")])
         self.assertEqual([(e["date"], e["city"]) for e in feasts(text, ref, "甲团")], [("2027-01-09", "苏州")])
         self.assertEqual(trips("1.9:30 苏州", ref), [])  # 钟点，不是日子
+
+    def test_a_form_with_labels(self):
+        """「📅日程:2026年12月31日」下面接着「2026年1月2日」：写的是明年；「@ 聚八场」写的是在哪；「活动时间:12.25-12.27」是整场活动。"""
+        ref = dt.date(2026, 12, 28)
+        self.assertEqual(trips("📅日程:2026年12月31日\n🎧活动:\n📍地点:(四川省成都市)\n\n📅日程:2026年1月2日\n🎧活动:\n📍地点:(四川省成都市)", ref), [("2026-12-31", "成都", None), ("2027-01-02", "成都", None)])
+        self.assertEqual(trips("1.1(五) 某某mini Vol.8\n@ 聚八场\n演出时间:18:40-19:00\n1.3(日) 某某FES\n@ 世界树", ref), [("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-03", "上海", "新世界树剧场")])
+        self.assertEqual(trips("12月29日\n18:00-19:00演出\n活动时间:2026.12.28-12.30\n活动地址:山西省晋中市榆次区某某路1号", ref), [("2026-12-29", "晋中", None)])
+        self.assertEqual(trips("2026.12.20 上海\n2026.12.13 北京\n2026.1.10 长沙\n2026.1.3 上海", ref), [])
 
     def test_a_plan_from_this_month_into_spring(self):
         ref = dt.date(2026, 12, 24)

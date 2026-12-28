@@ -2665,7 +2665,7 @@ class Cast:
             b = {i: d for i, m in enumerate(crew) if (d := self.bye.get(f"{h}|{m['u']}"))}  # b：哪天毕业，之后的场次不再列她
             out[h] = {"m": [[*row(m), *(["", *also[h][m["u"]]] if m["u"] in also.get(h, ()) else [])] for m in crew], **({"z": z} if z else {}), **({"b": b} if b else {}), **({"g": 1, "l": self._mark(h, have)} if len(crew) < 2 else {}), **({"s": days} if days else {})}  # g：是一个团，只是还没认全
         for h in dict.fromkeys(homes.values()):  # t：自己写的特典时间
-            if t := {d: v for d, x in self._load(f"stand:{h}").items() if d >= today and (v := [v for v in x["v"] if v[0] is not None or v[2]])}:  # 只知道在哪、几点截止的，网页上没法列
+            if t := {d: v for d, x in self._load(f"stand:{h}").items() if d >= today and (v := [v for v in x["v"] if v[0] is not None or v[2] or v[3]])}:  # 只知道几点截止的，网页上没法列
                 out.setdefault(h, {"m": []})["t"] = t
         return out
 

@@ -1149,7 +1149,7 @@ class Engine:
     def rota(self) -> list[str]:
         """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""
         at = lambda u: self.store.meta(f"glance:{u}") or ""
-        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(hours=3)).isoformat()
+        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(minutes=90)).isoformat()
         return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
 
     def glance(self, wb: sources.Weibo, u: str) -> int:

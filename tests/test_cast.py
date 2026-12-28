@@ -1005,6 +1005,13 @@ class Keeping(unittest.TestCase):
         self.assertEqual(joined([[910, 1000, "", "", None]], old), [[910, 1000, "平", "场外A", 860], [None, None, "终", "", 860]])
         self.assertEqual(joined([[1200, 1320, "终", "", None]], old), [[900, 990, "平", "场外A", 860], [1200, 1320, "终", "", 860]])
 
+    def test_where_without_when(self):
+        """「📍特典在五楼B区」：没说几点，地方也写到网页上；只知道几点截止的不写。"""
+        day = now().date().isoformat()
+        self.cast.keep("7", CREW)
+        self.cast._save("stand:7", {day: {"at": now().isoformat(), "v": [[None, None, "", "五楼B区", None], [None, 1200, "", "", None], [None, None, "终", "", None]]}})
+        self.assertEqual([v[2:4] for v in self.cast.tell({"甲团Alpha": "7"})["7"]["t"][day]], [["", "五楼B区"], ["终", ""]])
+
     def test_the_schedule_under_a_groups_own_repost(self):
         """团体把自己的行程又转发了一遍：底下的原文也要听。"""
         day = now().date() + dt.timedelta(days=1)
@@ -1368,11 +1375,11 @@ class Keeping(unittest.TestCase):
             self.assertEqual((got.get("wear"), bool(got.get("dots") or got.get("here"))), ("圣诞主题", True), first)
 
     def test_where_they_are_right_now(self):
-        """当天的「平特开始啦,在五楼B区」没有日期、没有「出席」：也要听；只知道在哪的，先记着，网页不列。"""
+        """当天的「平特开始啦,在五楼B区」没有日期、没有「出席」：也要听；只知道在哪的，写地方。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
         wb = mock.Mock()
         today = now().date().isoformat()
-        for text, kept, shown in (("平特开始啦,在五楼B区", 1, 1), ("特典会开始啦\n📍场外走廊D", 1, 0), ("谢谢大家", 0, 0)):
+        for text, kept, shown in (("平特开始啦,在五楼B区", 1, 1), ("特典会开始啦\n📍场外走廊D", 1, 1), ("谢谢大家", 0, 0)):
             self.store.meta("stand:7", "{}")
             wb.timeline.return_value = [self.post(text, id="n", made=now(), at=now())]
             self.cast._seat(wb, "7", lambda: None)

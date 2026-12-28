@@ -1252,11 +1252,13 @@ def tt_talk(text: str) -> str | None:
 
 def days_said(text: str, at: dt.date) -> set[dt.date]:
     """话里说的是哪天：写了日期的、「周六」「今晚」「明天」。"""
-    text = normalize(text)
+    text = re.sub(r"[本这]月(?=\s*\d)", "", normalize(text))
     out = {d for _, d in find_event_dates(text, at)}
     for m in re.finditer(r"(?<![\d.:/])(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])(?![\d.:/])", text):  # 「12.26mini厅tt变动」
         with contextlib.suppress(ValueError):
             out |= {d for y in (at.year, at.year + 1) if -1 <= ((d := dt.date(y, int(m[1]), int(m[2]))) - at).days <= 60}
+    for m in re.finditer(r"(?<![\d.:/年月\-~] )(?<![\d.:/年月\-~])(3[01]|[12]\d|[1-9]) ?(?:号(?![馆线楼厅店场桌门铺区院机位台棚仓柜])|日(?!内|后|前|间|场)(?=[^\w]|[因的上下晚演活成我与和及跟]))(?! ?(?:入|出)口)", text):  # 「26号因故无法出席」：最近的那个 26 号
+        out |= {d for k in range(-1, 28) if (d := at + dt.timedelta(days=k)).day == int(m[1])}
     out |= {at + dt.timedelta(days=("今", "明", "后").index(m[1])) for m in re.finditer(r"([今明后])[天日晚]", text)}
     for m in re.finditer(r"(下)?(?:周|星期|礼拜)([一二三四五六日天])(?!年)", text):
         w = "一二三四五六日".index(m[2].replace("天", "日"))
@@ -1308,7 +1310,7 @@ def _blank(**kw) -> dict:
     return e
 
 
-_TRIP = re.compile(r"^\W*(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*(?:[:.]\s*\d|[%\d])|\s*[-~–]\s*\d+:|の)\s*[日号]?|^\W*(?P<y2>(?:20)?2\d)?(?P<m2>0[1-9]|1[0-2])(?P<d2>0[1-9]|[12]\d|3[01])(?!\d|\s*[:.%])")
+_TRIP = re.compile(r"^\W*(?:(?:(?:演出|活动|出演)?(?:日期|日程|时间)|date)\s*[:|](?!.*\d\s*[日号]?\s*[-~–至到]\s*\d{1,2}\s*[./月])\s*\W{0,3})?(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*(?:[:.]\s*\d|[%\d])|\s*[-~–]\s*\d+:|の)\s*[日号]?|^\W*(?P<y2>(?:20)?2\d)?(?P<m2>0[1-9]|1[0-2])(?P<d2>0[1-9]|[12]\d|3[01])(?!\d|\s*[:.%])")
 _BYGONE = re.compile(r"(?:已(?:经|参[与加演]|结束|完成|举办)|往期|过[往去]|以往|历史|回顾|past|finished|去年)", re.I)
 _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定|upcoming|next|schedule|行程一览|(?:行程|日程|课程|活动)安排", re.I)
 _FEAST = re.compile(r"生日\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
@@ -1395,8 +1397,11 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
                 rest += next((x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,60}?)\s*$", l) for l in below) if x), "")
             elif len(rest) <= 40 and not stages(rest):  # 「1月3日(日) 广州」下面一行「📍SD Livehouse(南馆)」；「12月31日(四) 某某FES」下面一行「地点:广州·MAO」
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
-                rest = rest[:26] + next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,34}?)\s*$", l) for l in below) if x and stages(x[1])), rest[26:])
+                rest = rest[:26] + next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) for l in below) if x and stages(x[1])), rest[26:])
             rows += [(y, mo, d + j, rest, part) for j in range(more + 1)]
+    slip = [i for i, r in enumerate(rows) if r[0] and r[1] < 3 and any(x[0] == r[0] and x[1] == 12 for x in rows[:i])]  # 「2026年12月31日」下面接着「2026年1月1日」：写的是明年
+    if slip and (new := [(str(int(r[0]) + 1), *r[1:]) if i in slip else r for i, r in enumerate(rows)]) and (when := [(int(r[0]) % 100, r[1], r[2]) for r in new if r[0]]) == sorted(when):
+        rows = new
     near = {n for n in range(part + 1) if len(ms := {(mo - ref.month) % 12 for y, mo, _, _, k in rows if k == n and not y}) and 0 in ms and max(ms) <= 4}  # 「12.31 … 2.27、3.6、3.7」：从这个月排到明年春天的，是往后的行程
     far = [n for y, mo, _, _, n in rows if not y and n not in near and 3 <= (mo - ref.month) % 12 <= 9]  # 没写年份、一整年都列着的：多半是演过的。只听最上面那一段
     only = rows[0][4] if len(far) > 1 and far.count(rows[0][4]) < 2 else -1 if len(far) > 1 else None

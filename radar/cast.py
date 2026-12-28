@@ -23,7 +23,7 @@ from .who import _OFFICIAL, _ONE, _RUN, _bare, _fans, _key, star
 HEARTS = {"❤": "红", "♥": "红", "🧡": "橙", "💛": "黄", "💚": "绿", "💙": "蓝", "🩵": "水", "💜": "紫", "🩷": "粉", "💗": "粉", "💖": "粉", "💕": "粉", "🤍": "白", "🖤": "黑", "🩶": "灰", "🤎": "棕"}
 HEXES = {"红": "#ee5566", "橙": "#ff9a4d", "黄": "#ffd147", "绿": "#6fcf86", "蓝": "#4c78e8", "水": "#62cfe6", "紫": "#a67be0", "粉": "#f78fbf", "白": "#f4f2f7", "黑": "#5a4450", "灰": "#a9a7b3", "棕": "#a9785a",
          "银": "#c9ced8", "金": "#e6bd4f", "青": "#3fbfb0"}
-_NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青?|藏青|靛青?"), ("青", "浅葱|水浅葱|蒂芙尼蓝?|青"),
+_NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "雪青|丁香|香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "珊瑚珠?|酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青?|藏青|靛青?"), ("青", "浅葱|水浅葱|蒂芙尼蓝?|青"),
           ("黄", "奶黄|柠檬|鹅黄|黄"), ("橙", "橘|橙|蜜柑"), ("白", "棉花白|奶白|白|雪"), ("黑", "黑|玄"), ("蓝", "[深宝海]*蓝"), ("灰", "灰"), ("银", "银"), ("金", "金"), ("棕", "棕|咖啡|巧克力")]
 _C = r"[\u4e00-\u9fff]{0,3}?[赤红粉橙橘黄绿青绀蓝水紫白黑灰银金棕]"
 _SAID = re.compile(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,4}}?担(?:当|(?=\W|$))|" r"(?:^|[|丨/,，·\s])\W{0,3}(?!担当|应援|代表|印象)([\u4e00-\u9fff]{1,3}色)(?=\W|$)|(?:(?:担当|应援|代表|成员|印象)(?:色|颜色|カラー)?|(?<![A-Za-z])[Cc]olou?r(?=\s*[::]))\s*[::丨|]?\s*([\u4e00-\u9fff]{1,5}|[^\w\s])|([\u4e00-\u9fff]{1,3})色担")
@@ -35,6 +35,7 @@ _NO_DM = re.compile(r"(?:dm|私信).{0,8}?(?:不[会能回]|🚫|只看|会看|�
 _IN = re.compile(r"成员|担当|所属|研修生|偶像|\bdm\b|私信|特典", re.I)
 
 
+_ENGLISH = {"red": "红", "orange": "橙", "yellow": "黄", "green": "绿", "blue": "蓝", "purple": "紫", "violet": "紫", "pink": "粉", "white": "白", "black": "黑", "gray": "灰", "grey": "灰", "silver": "银", "gold": "金"}
 _FAN_TI = str.maketrans("銀紅綠黃藍緋純淺紺擔當應顏飛見習", "银红绿黄蓝绯纯浅绀担当应颜飞见习")
 
 
@@ -53,6 +54,8 @@ def colour(text: str) -> str:
     for m in _SAID.finditer(text):
         if c := hue(next(filter(None, m.groups()), "")):
             return c
+    if m := re.search(r"(?:^|[|丨/·,，\n])\s*(" + "|".join(_ENGLISH) + r")\s*(?=$|[|丨/·,，\n])", text, re.I):  # 「广州偶像团某某成员|RED|DM禁止」
+        return _ENGLISH[m[1].lower()]
     hearts = {HEARTS[x] for x in re.findall("[" + "".join(HEARTS) + r"](?=\s*担当)|(?<=担当)\s*[" + "".join(HEARTS) + "]", text) if x in HEARTS}
     return hearts.pop() if len(hearts) == 1 else ""
 
@@ -236,7 +239,7 @@ def parts(text: str) -> dict[str, str]:
     return out
 
 
-_INTRO = re.compile(r"成员\s*(?:公开|披露|介绍|档案|登场)|新体制|新アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*:", re.I)
+_INTRO = re.compile(r"成员\s*(?:公开|披露|介绍|档案|登场)|新体制|新视觉|公式照|アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*:", re.I)
 
 
 def introduced(text: str) -> tuple[str, str, str] | None:
@@ -571,10 +574,16 @@ _LIKE = {"青": "绿蓝水", "银": "白灰", "金": "黄橙"}  # 没有自己�
 _BEAT = {"绿": "💚", "蓝": "💙", "水": "🩵", "白": "🤍", "灰": "🩶", "黄": "💛", "橙": "🧡"}
 
 
+def _unlogo(text: str) -> str:
+    """「💖🤍🧠@甲 / 💖💜🔔@乙 / 💖💚🌱@丙」：每一行打头的都是同一颗心，那是团标，去掉再认。"""
+    rows = re.findall(rf"^\s*({_HEART})\s*({_HEART})[^\w@\n]{{0,6}}@", text, re.M)
+    return re.sub(rf"^(\s*){rows[0][0]}(?=\s*{_HEART}[^\w@\n]{{0,6}}@)", r"\1", text, flags=re.M) if len(rows) > 2 and len({x for x, _ in rows}) == 1 and len({x for _, x in rows}) > 2 else text
+
+
 def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, str]]:
     """官号置顶的成员表，一行一位：「💛@甲_某团」「红色担当🔮@乙」「丙(粉色):@丙_某团」，或者上一行写「丁|桃色担当」下一行是账号 → [(账号, 颜色, 小图标)]。
     颜色有三种以上，或者三位以上的账号里都写着团名（mine），才算一张表，不是随手点名。飞行成员写在表里、有自己颜色的也算；嘉宾、毕业了的不在里面。"""
-    lines, best, run, pend, off, blank = unicodedata.normalize("NFKC", text).replace("\ufe0f", "").split("\n"), [], [], "", False, 0
+    lines, best, run, pend, off, blank = _unlogo(unicodedata.normalize("NFKC", text).replace("\ufe0f", "")).split("\n"), [], [], "", False, 0
     for line in [*lines, "#", "#"]:
         line = re.sub(r"(@\S+\s*)[*(\[【]?\s*(?:兼任|所属)\s*:?\s*@[\w·\-]+\s*[)\]】]?", r"\1", line)  # 「@甲 *兼任@别的团」
         ats = re.findall(r"@([\w·\-]+)", line)
@@ -829,7 +838,7 @@ _TAG = re.compile(rf"({_HEART})(?:\s*[(（]?[\u4e00-\u9fff]{{1,2}}色?[)）]?)?[
 
 
 _LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|推し|メンバー)\s*(?:代表|应援|担当)?(?:色|颜色|花色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
-_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕桃銀紅綠黃藍]|薄荷)(?:色?系?|色[^\w\s]{{1,3}}[\u4e00-\u9fff]{{1,4}})担(?:当|成员|研修|(?=\W|$))")
+_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕桃銀紅綠黃藍]|薄荷|珊瑚珠?)(?:色?系?|色[^\w\s]{{1,3}}[\u4e00-\u9fff]{{1,4}})担(?:当|成员|研修|(?=\W|$))")
 _NOT_ME = re.compile(r"想[当做成]|一[天日]|今[天日]的|不是|曾|[前原]|毕业|喜欢|推|如果|假如|变成|临时|代班|哪|什么|双|恭喜|生日快乐|应该|适合")
 
 
@@ -929,7 +938,7 @@ def _ranks(text: str) -> list[tuple[str, str]]:
 
 def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     """一条微博里，谁是什么颜色：(账号, 颜色, 几票)。官号和本人写的算三票。"""
-    text = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", "")
+    text = _unlogo(unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", ""))
     n = 3 if str(p["uid"]) == home or any(m["u"] == str(p["uid"]) for m in crew) else 1
     by = {_key(m["a"]): m["a"] for m in crew}
     tags = _TAG.findall(text)
@@ -951,6 +960,8 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
         who, said = [m["a"] for m in crew if re.search(rf"@{re.escape(_plain(m['a']))}(?![\w-])", _plain(line))], [m for m in _ROLE.finditer(line) if "担当" in m[0]]
         if len(who) == len(said) == 1 and line.count("@") < 3 and not _NOT_ME.search(line[max(0, said[0].start() - 6):said[0].end()]) and (c := hue(said[0][1])):
             out.append((who[0], c, 3))
+    if str(p["uid"]) == home and not p.get("via") and (one := introduced(p["text"])) and one[1]:  # 官号一条介绍一位，写了「担当色:紫色」
+        out = [*((a, c, 1) for a, c, _ in out if _key(a) != _key(one[0])), (by.get(_key(one[0]), one[0]), one[1], 3)]
     seen = {a for a, _, _ in out}
     table = {a: x for a, x in listed(text, crew).items() if a not in seen} if len(crew) > 1 else {}
     kinds, official = [c for c, _ in table.values()], str(p["uid"]) == home
@@ -1104,6 +1115,7 @@ class Cast:
         self.out = set(self.book.pop("out", ()))  # 核对过，已经不在或者从来不在这个团的：「团|成员」
         self.roles = {h: dict(x) for h, x in self.book.pop("parts", {}).items()}  # 核对过的：「团」→ 成员 → 兼任、飞行、支援
         self.rest = self.book.pop("rest", {})  # 核对过的暂休：「团|成员」→ [哪天起, 哪天止, [这几天照常来]]
+        self.hues = self.book.pop("hues", {})  # 核对过的应援色，别处读到什么都不改：「团|成员」→ 颜色
         self.aka = self.book.pop("aka", {})  # 账号名看不出是谁、核对过艺名的：uid → [名字, 罗马字, 知道的话还有应援色]
         self.at: dict[str, tuple[str, str]] | None = None  # 账号 → (团, uid)
         self.soon: dict[str, dict] = {}
@@ -1143,7 +1155,8 @@ class Cast:
         self.store.meta(k, json.dumps(x, ensure_ascii=False, separators=(",", ":")))
 
     def rows(self, home: str) -> list[dict]:
-        return json.loads(raw) if (raw := self.store.meta(f"crew:{home}")) else [dict(zip(_ROW, x)) for x in self.book.get(home, ())]
+        got = json.loads(raw) if (raw := self.store.meta(f"crew:{home}")) else [dict(zip(_ROW, x)) for x in self.book.get(home, ())]
+        return [{**m, "c": c} if (c := self.hues.get(f"{home}|{m['u']}")) else m for m in got]
 
     def crew(self, home: str) -> list[dict]:
         return [m for m in self.rows(home) if not self.left(home, m["u"])]

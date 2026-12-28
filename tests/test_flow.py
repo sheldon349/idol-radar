@@ -233,6 +233,17 @@ class Flow(unittest.TestCase):
         e.ingest_roundup([row], post(author="地下偶像相关揭示板", id="wb:8", url=board), False); e.flush()
         self.assertEqual((len(e.store.events()), len(e.out)), (1, 1))
 
+    def test_a_group_edits_the_date(self):
+        """团体改了自己原帖里的日期：总表先收过的也是挪过去，写上原定哪天；总表再发一遍不会变回去。"""
+        e = eng(); url, board = "https://weibo.com/5/A", "https://weibo.com/7/板"
+        p = lambda n, d: post(text=show("新年专场 vol.9", D(d)), author="KiraNeko", uid="5", id=f"wb:5:{n}", url=url, secs=600 - n)
+        row = {**BLANK, "title": "新年专场 vol.9", "date": D(5).isoformat(), "city": "广州", "detail_url": url}
+        roundup = lambda n: e.ingest_roundup([row], post(author="地下偶像相关揭示板", id=f"wb:8:{n}", url=board), False)
+        roundup(0); e.ingest_post(p(0, 5), "团体"); e.dedupe(); [x] = e.store.events(); e.flush()
+        e.ingest_post(p(1, 6), "团体"); e.dedupe(); e.flush(); roundup(1); e.dedupe(); [y] = e.store.events()
+        self.assertEqual((y["id"], y["date"], y["old"]), (x["id"], D(6).isoformat(), {"date": D(5).isoformat()}))
+        self.assertIn("日期", e.out[-1][1])
+
     def test_showstart_show_recognised_later(self):
         e = eng(); day = D(9).isoformat(); e.store.meta("seeded:sscity:广州", "1")
         with mock.patch.object(sources, "showstart_city", return_value=[ss(7, "MIDNIGHT PARTY", day, lineup=())]): e._poll_showstart_city(GZ)

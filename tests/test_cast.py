@@ -822,6 +822,16 @@ class Keeping(unittest.TestCase):
         self.assertEqual(stands(text, AT), {"2027-01-01": [[1200, 1320, "终", "", None]], "2027-01-02": [[1180, 1320, "终", "", None]]})
         self.assertEqual({d: x["h"] for d, x in who("1.1&1.2\n出席成员:❤️💙\n1月2日 琉璃因身体不适无法出席").items()}, {"2027-01-01": ["莫莫", "琉璃"], "2027-01-02": ["莫莫"]})
 
+    def test_colours_on_cards_and_lists(self):
+        """官号一条介绍一位的、每行都带团标心的、简介里用英文写的；核对过的颜色别处改不动。"""
+        crew = [dict(zip(("u", "a", "n", "r", "c", "p"), (str(i), f"{n}_甲团", n, "", "", ""))) for i, n in enumerate(("虞殷", "落幻", "天南星"), 1)]
+        said = lambda t: {a.partition("_")[0]: c for a, c, n in shades({"text": t, "uid": "9", "author": "甲团", "mentions": []}, crew, "9") if n == 3}
+        self.assertEqual(said("🌟虞殷\n担当色:雪青色❄️\n生日:09.21\n特技:吃辣🌶️\nーーーー\n@虞殷_甲团"), {"虞殷": "紫"})
+        self.assertEqual(said("【新视觉公开】\n🪸虞殷(@虞殷_甲团)\n🪸珊瑚珠色担当\n抽特典券两张❤️"), {"虞殷": "红"})
+        lines = "👼微博指路:\n💖🤍🧠@虞殷_甲团\n💖💜🔔@落幻_甲团\n💖💚🌱@天南星_甲团"
+        self.assertEqual((said(lines), [x[:2] for x in enrolled(lines)]), ({"虞殷": "白", "落幻": "紫", "天南星": "绿"}, [("虞殷_甲团", "白"), ("落幻_甲团", "紫"), ("天南星_甲团", "绿")]))
+        self.assertEqual([colour(x) for x in ("广州偶像团某某成员|RED|DM禁止|", "Red Velvet 的粉丝", "成员 / pink")], ["红", "", "粉"])
+
     def test_said_in_one_breath(self):
         """转发时一句话说完的：「1.9&1.10长沙某某见~参演成员:甲、乙@账号(飞行嘉宾)」「1.10出席!🩵💙」。"""
         got = seats("1.1&1.2长沙某某 FES见~参演成员:莫莫、琉璃、氿音@金枪鱼仙人 (飞行嘉宾)", AT, CREW, ["甲团"])

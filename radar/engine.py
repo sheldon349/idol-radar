@@ -804,7 +804,8 @@ class Engine:
         if kind == "团体":
             fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料
             mine = big_news(post["text"], post["at"].date())
-            found = [e for e in found if not fresh or mine or self._matches_known(e)]
+            kept = fresh and not mine and len(found) == 1 and any(any(s["url"] == post["url"] for s in x["sources"]) and same_event({**x, "date": found[0]["date"], "start": None, "detail_url": None}, found[0]) for x in self.store.events())  # 收过的这一条，改了日期
+            found = [e for e in found if not fresh or mine or kept or self._matches_known(e)]
             self._own_bill(found, post)
         if kind == "主催" and all(e["date"] < now().date().isoformat() for e in found) and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
             with self.store.lock:
@@ -849,7 +850,7 @@ class Engine:
                 target["date"] = found[0]["date"]
         if len(found) == 1 and kind in ("主催", "团体") and not into:  # 原帖改了日期，还是那一场，不是又多一场
             new = found[0]["date"]
-            was = [x for x in self.store.events() if x["sources"][0]["url"] == post["url"] or kind == "主催" and any(s["url"] == post["url"] for s in x["sources"])]
+            was = [x for x in self.store.events() if next((s["url"] for s in x["sources"] if s["kind"] != "揭示板"), None) == post["url"] or kind == "主催" and any(s["url"] == post["url"] for s in x["sources"])]
             if len(was) == 1 and was[0]["date"] != new and same_event({**was[0], "date": new, "start": None, "detail_url": None}, found[0]) \
                     and not any(x["date"] == new and same_event(x, found[0]) for x in self.store.events(new)):
                 self.store.redate(was[0]["id"], new)

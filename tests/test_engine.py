@@ -40,6 +40,18 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(Store._merge(old, new, {"kind": "秀动", "author": "秀动", "url": "u"}), [])
         self.assertEqual(old["venue"], "MAO")
 
+    def test_an_added_address_is_not_a_new_venue(self):
+        src = {"kind": "主催", "author": "甲", "url": "a"}
+        def told(a, b):
+            old = {"title": "x", "lineup": [], "prices": [], "sources": [src], "venue": a}
+            return len(Store._merge(old, {**old, "venue": b}, src)), old["venue"]
+        for a, b in (("某某剧场", "某某剧场(黄浦区某某路2-68号 某某城12楼6号馆)"), ("某某LIVE武汉店", "某某LIVE武汉店(洪山区某某广场5号门旁3F)")):
+            self.assertEqual((told(a, b), told(b, a)), ((0, b), (0, b)))
+        self.assertEqual([told("某某LIVE", b)[0] for b in ("某某LIVE(二号馆)", "某某LIVE(中山路店)")], [1, 1])
+        self.assertEqual(told("某某剧场(甲区某某路1号)", "某某剧场(乙区某某街9号)")[0], 1)
+        old = {"title": "x", "lineup": [], "prices": [], "sources": [src], "venue": "ThreeLive", "sale_at": "2099-01-01T20:00"}
+        self.assertEqual(Store._merge(old, {**old, "venue": "NEXTLIVE", "sale_at": "2099-01-02T20:00"}, src), ["开票时间：2099-01-01 20:00 → 2099-01-02 20:00", "场地：ThreeLive → NEXTLIVE"])
+
     def test_end_time_is_filled_in_quietly(self):
         blank = {"title": "x", "lineup": [], "prices": []}
         old, org = {**blank, "sources": [{"kind": "主催", "author": "甲", "url": "a"}], "start": "14:00"}, {"kind": "主催", "author": "甲", "url": "b"}
@@ -48,6 +60,39 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(old["end"], "18:00")
         self.assertEqual(len(Store._merge(old, {**blank, "start": "15:00"}, org)), 1)  # 时间改了，旧的散场就不算数
         self.assertIsNone(old["end"])
+
+    def test_checked_values_stay_after_rereading(self):
+        e = engine()
+        ev, day = self.show(e)
+        url, names, d = "https://weibo.com/1/HOST", ev["lineup"], day.isoformat()
+        book = {"HOST": {d: {"cut": names[:1], "end": "23:30", "rows": [[780, 810, names[1]]], "tags": ["会员专场"], "fill": {"lineup": ["别的"]}}, f"{d} 别的演出名": {"lineup": []}}, "groups": ["某新团"]}
+        p = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), bid="HOST", url=url)
+        with mock.patch("radar.store.MEND", book):
+            with mock.patch.object(e.store, "patch", wraps=e.store.patch) as patch:
+                e.store.mend_all(); e.store.mend_all()
+            self.assertEqual((patch.call_count, e.store.counts().get("某新团")), (1, 1))  # 一版只套一次
+            for again in (lambda: None, lambda: e.ingest_post(p, "主催"), lambda: e._reread(p, e.store.events()[0], e.store.events()[0]["sources"][0])):
+                again()
+                x, = e.store.events()
+                self.assertEqual((x["lineup"], x["end"], x["sources"][0]["rows"], x["tags"]), (names[1:], "23:30", [[780, 810, names[1]]], ["会员专场"]))
+            e.store.upsert({**x, "lineup": [*names, "新来的"]}, {"kind": "团体", "author": "某团", "url": "https://weibo.com/5/D"})
+            self.assertEqual(e.store.events()[0]["lineup"], [*names[1:], "新来的"])  # 别家写的名单更长，也不带回来
+        self.assertEqual(e.sent, [])
+
+    def test_checked_values_fill_what_is_missing(self):
+        store, e = Store(":memory:"), {"title": "某团二周年", "date": DAY.isoformat(), "lineup": [], "prices": [], "tags": []}
+        with mock.patch("radar.store.MEND", {"B": {f"{DAY} 某团": {"fill": {"lineup": ["某团"]}}}}):
+            store.upsert(e, {"kind": "揭示板", "author": "板", "url": "https://weibo.com/2/B"})
+            store.upsert({**e, "title": "另一场甲乙丙"}, {"kind": "揭示板", "author": "板", "url": "https://weibo.com/2/B"})
+            self.assertEqual([x["lineup"] for x in store.events()], [["某团"], []])
+            store.upsert({**e, "lineup": ["某团", "甲", "乙"]}, {"kind": "主催", "author": "主", "url": "https://weibo.com/3/C"})
+            self.assertEqual(store.events()[0]["lineup"], ["某团", "甲", "乙"])
+
+    def test_birthday_shows_are_tagged_wherever_they_come_from(self):
+        store = Store(":memory:")
+        for i, t in enumerate(("甲生日公演", "乙 BIRTHDAY 2027", "聖誕2026")):
+            store.upsert({"title": t, "date": (DAY + dt.timedelta(days=i)).isoformat(), "lineup": [], "prices": [], "tags": ["免费"]}, {"kind": "秀动", "author": "秀动", "url": str(i)})
+        self.assertEqual([x["tags"] for x in store.events()], [["免费", "生诞"], ["免费", "生诞"], ["免费"]])
 
     def show(self, e, **kw):
         """一场明天的演出，主催的原帖在 weibo.com/1/HOST。"""

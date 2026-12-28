@@ -102,6 +102,7 @@ class Pool(list):
         self.n: Counter = Counter()
         self.at: dict[str, str] = {}  # 去掉标点大小写 → 最常见的写法
         self.uid: dict[str, str] = {}
+        self.full: dict[str, str] = {}  # 「星辰」→「星辰PROJECT」
         best: Counter = Counter()
         for raw, n in counts.items():
             name = tidy(raw)
@@ -113,6 +114,8 @@ class Pool(list):
                 continue
             if uid:
                 self.uid[k] = uid
+                if n > 1 and raw.lower() == name.lower() + "project":
+                    self.full[k] = raw
             self.n[k] += n
             if n > best[k]:
                 best[k], self.at[k] = n, name
@@ -139,9 +142,12 @@ class Pool(list):
         self._names: dict[str, list[str]] = {u: ks for u, ks in teams.items()}
 
     def right(self, name: str) -> str:
-        """池子里写错了的，换成正确写法；别的原样。"""
+        """池子里写错了的，换成正确写法；叫「某团PROJECT」的写全；全小写的照最常见的大小写；别的原样。"""
         k = key(tidy(name))
-        return self.at[self.same[k]] if k in self.same else tidy(name) if name.endswith("公式") else name
+        if k in self.same:
+            return self.at[self.same[k]]
+        name = tidy(name) if name.endswith("公式") else name
+        return self.full.get(k) or (got if name.islower() and (got := self.at.get(k, "")).lower() == name else name)
 
     def exact(self, name: str) -> str | None:
         k = key(tidy(name))

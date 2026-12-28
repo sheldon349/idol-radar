@@ -31,6 +31,10 @@ class Names(unittest.TestCase):
         self.assertEqual(tt.who("Nemesis", ["燼骸Nemesis"], POOL), "燼骸Nemesis")
         self.assertEqual(tt.spelled({"lineup": ["StarFiary", "Rolipo公式", "新团"]}, POOL)["lineup"], ["StarFairy", "Rolipo", "新团"])
 
+    def test_the_full_name_and_the_right_capitals(self):
+        pool = Pool({"某星": 12, "某星PROJECT": 5, "UMELive": 3, "甲团_Project": 4, "甲团": 4}, {"某星": "1", "某星PROJECT": "1", "甲团": "2", "甲团_Project": "2"}.get)
+        self.assertEqual([pool.right(n) for n in ("某星", "某星PROJECT", "umelive", "UmeLive", "甲团", "新团")], ["某星PROJECT", "某星PROJECT", "UMELive", "UmeLive", "甲团", "新团"])
+
     def test_people_from_the_posts(self):
         self.assertEqual(people_in("🎂小弥、四白、宮澤紗良生日Special time", ["松弥Matsumi-ANNYX", "ANNYX_official", "路人甲"], POOL), {"小弥", "四白", "宮澤紗良", "松弥Matsumi"})
         self.assertEqual([POOL.person(n, True) for n in ("宫澤紗長生日SP", "ANNYX+宫澤紗長生日SP", "小夜生日SP", "跨年SP")], ["宮澤紗良生日SP", "ANNYX+宮澤紗良生日SP", "小夜生日SP", "跨年SP"])

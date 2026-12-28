@@ -496,6 +496,8 @@ class Cloud(unittest.TestCase):
         self.assertEqual(of("随便", url="https://www.showstart.com/event/2")[:2], [23.0887, 113.2528])
         self.assertEqual(of("中大Mao LiveHouse(1号馆)")[2], "MAO Livehouse广州中大店（二号馆）")
         self.assertEqual(of("海珠区新港西路 82 号某层")[2:], ["", "广州市海珠区新港西路82号中大门"])
+        self.assertEqual(of("中大Mao LiveHouse(广州市海珠区某某城3层)")[:2], of("中大Mao LiveHouse")[:2])  # 带着地址也是同一家
+        self.assertNotEqual(cloud.Places.key("某某LIVE(甲乙路店)"), cloud.Places.key("某某LIVE(丙丁路店)"))
         self.assertIsNone(of("MAO Livehouse"))  # 哪家店没写明
         self.assertIsNone(of("聚一场", "上海"))  # 两家分店，分不清
         self.assertIsNone(of("中大Mao LiveHouse", "上海"))
@@ -730,13 +732,13 @@ class Cloud(unittest.TestCase):
 
     def test_hong_kong_shows_go_on_the_page_quietly(self):
         (self.dir / "cities.txt").write_text("香港")
-        d = {"name": "某某Fes", "startDate": "2099-01-02T19:00:00+08:00", "location": {"name": "CHAMAME"}, "performer": [{"name": "Melty S"}], "organizer": {"name": "Reversi-アイドル計画"}, "offers": [{"name": "Normal", "price": 250}]}
+        d = {"name": "某某生誕祭", "startDate": "2099-01-02T19:00:00+08:00", "location": {"name": "CHAMAME"}, "performer": [{"name": "Melty S"}], "organizer": {"name": "Reversi-アイドル計画"}, "offers": [{"name": "Normal", "price": 250}]}
         web = lambda url: '"event_path":"A","event_start_date":"2099-01-02T11:00:00"' if url.endswith("/events") else f'<script type="application/ld+json">{json.dumps(d)}</script>'
         for _ in range(2):
             self.run_once({"BARK": "k" * 22}, hk=web)
-        self.assertFalse([t for t in self.pushed if "某某Fes" in t])
+        self.assertFalse([t for t in self.pushed if "某某生誕祭" in t])
         e = next(e for e in json.loads((self.dir / "site/state.json").read_text("utf-8"))["events"] if 800000 <= e["id"] < 900000)
-        self.assertEqual((e["title"], e["city"], e["start"], e["lineup"], e["prices"]), ("某某Fes", "香港", "19:00", ["Melty S"], [{"name": "普通票", "price": 250, "cur": "HK$"}]))
+        self.assertEqual((e["title"], e["city"], e["start"], e["lineup"], e["prices"], e["tags"]), ("某某生誕祭", "香港", "19:00", ["Melty S"], [{"name": "普通票", "price": 250, "cur": "HK$"}], ["生诞"]))
 
     def test_chosen_city_is_checked_more_often(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})

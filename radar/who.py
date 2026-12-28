@@ -185,7 +185,7 @@ class Homes:
             uid = got and got[-1]
             if uid and got[0] == 2 and not got[1] and not self._stage(wb, uid):
                 uid = None
-        if uid:
+        if uid and self.known.get(k) != f"-{uid}":
             self._found(k, uid)
             return 1
         self.store.meta(f"who:{k}", json.dumps({**x, "at": now().isoformat()}, ensure_ascii=False))

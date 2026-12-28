@@ -6,8 +6,10 @@ import json
 import re
 import sqlite3
 import threading
+import zlib
+from pathlib import Path
 
-from .parser import is_other, norm_name, same_event, shop_url, showstart_id
+from .parser import bare_venue, born, is_other, norm_name, same_event, shop_url, showstart_id
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -26,6 +28,7 @@ CREATE TABLE IF NOT EXISTS candidates(key TEXT PRIMARY KEY, name TEXT, uid TEXT,
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 """
 
+MEND = json.loads(Path(__file__).with_name("mend.json").read_text("utf-8"))  # 原帖编号 → 「日期」或「日期 演出名里的字」→ 核对过的值；groups 是团名池里要有的
 WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "入场时间", "venue": "场地", "status": "状态"}
 
 
@@ -71,6 +74,24 @@ def own_words(e: dict, src: dict) -> dict:
     return {**({"rows": e["table"]} if e.get("table") else {}), **({"slot": [e["start"], e["end"]]} if long else {})}
 
 
+def mend(e: dict) -> dict:
+    """核对过的值直接写上：cut 是这天不来的团，fill 只补空着的，rows 是这条帖子的时间表。演出名里写着生日的标「生诞」。"""
+    for s in e.get("sources") or ():
+        for when, fix in MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {}).items():
+            day, _, word = when.partition(" ")
+            if day != e.get("date") or word not in e["title"]:
+                continue
+            e.update({k: v for k, v in fix.items() if k not in ("cut", "fill", "rows", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            if "rows" in fix:
+                s["rows"] = fix["rows"]
+            if cut := set(map(norm_name, fix.get("cut", ()))):
+                e["lineup"] = [n for n in e["lineup"] if norm_name(n) not in cut]
+            e["tags"] = list(dict.fromkeys([*(e.get("tags") or []), *fix.get("tags", ())]))
+    if born(e.get("title")) and "生诞" not in (e.get("tags") or []):
+        e["tags"] = [*(e.get("tags") or []), "生诞"]
+    return e
+
+
 class Store:
     def __init__(self, path: str):
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
@@ -79,6 +100,15 @@ class Store:
         self.moved = lambda old, new, told, was=False: None  # 场次 old 并进 new（或删掉）时告诉外面
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
+        self.mend_all()
+
+    def mend_all(self) -> None:
+        """更正表换了新的：已经在库里的场次也套一遍。"""
+        if self.meta("mend-book") != (v := str(zlib.crc32(json.dumps(MEND, sort_keys=True).encode()))):
+            for e in self.events():
+                self.patch(e["id"])
+            self.learn_groups(MEND.get("groups", []))
+            self.meta("mend-book", v)
 
     def tidy(self) -> None:
         """清掉半年前的去重记录并关库，存档不会越滚越大。"""
@@ -134,7 +164,7 @@ class Store:
         """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
         stamp = now().isoformat()
         src = {**src, **own_words(e, src)}
-        e = {k: v for k, v in e.items() if k != "table"}
+        e = {k: v for k, v in mend({**e, "sources": [src]}).items() if k not in ("table", "sources")}
         with self.lock, self.db:
             rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall()
             if all(r["id"] != into for r in rows):
@@ -153,6 +183,7 @@ class Store:
                     e, edited = bare, True  # 写在拼盘名下的几点到几点，说的是当天自己的专场（见 evenings）
                 if (r["id"] == into) if into else (edited or same_event(old, e)):
                     changes = self._merge(old, e, src)
+                    mend(old)
                     self.db.execute("UPDATE events SET data=?, updated=? WHERE id=?",
                                     (json.dumps(old, ensure_ascii=False), stamp, r["id"]))
                     return ("updated" if changes else "same"), changes, dict(old, id=r["id"], first_seen=r["first_seen"])
@@ -194,7 +225,7 @@ class Store:
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
                 continue
-            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and not re.search("店|馆", b)):
+            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b)))):
                 old[k] = max(a, b, key=len)  # 一个地方的两种写法，不算变更，留写得细的；新写明是哪家店、哪个馆的照报
                 continue
             if k == "sale_at" and b <= now().isoformat():
@@ -203,11 +234,11 @@ class Store:
             if k == "status" and src["kind"] not in ("主催", "团体", "秀动") and not same_author:
                 continue
             old[k] = b
-            shown = {"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else b.replace("T", " ")
-            changes.append(f"{label}：{a.replace('T', ' ')} → {shown}" if a and k != "status" else f"{label}：{shown}")
+            was, shown = (x and x.replace("T", " ") if k == "sale_at" else x for x in (a, b))
+            changes.append(f"{label}：{was} → {shown}" if a and k != "status" else f"{label}：" + ({"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else shown))
         if bare and (known := [n for n, ks in (("时间", ("start", "open")), ("地点", ("venue",))) if any(old.get(k) for k in ks)]):
             changes.append("、".join(known) + "已公布")  # 官宣时两样都还没定的，定下来要说一声
-        for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed", "tags"):
+        for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
                 continue  # 秀动的标题里已经带了 Day1
             if new.get(k) and (not old.get(k) or k == "ticket_url" and shop_url(new[k]) and not shop_url(old[k])):
@@ -220,6 +251,7 @@ class Store:
                     changes.append("已获得演出批文")
                 if k == "on_sale" and not listed:  # 主催早就贴过这个链接的，不算新上架
                     changes.append("秀动上架")
+        old["tags"] = list(dict.fromkeys([*(old.get("tags") or []), *(new.get("tags") or [])]))
         if any(c.startswith("开") and "→" in c for c in changes):
             old["end"] = old["perk"] = None  # 时间改了，散场也要重新看
         if new.get("end") and (not old.get("end") or same_author or src["kind"] == "主催"):
@@ -313,7 +345,7 @@ class Store:
             if not r:
                 return False
             self.db.execute("UPDATE events SET data=? WHERE id=?",
-                            (json.dumps(dict(json.loads(r["data"]), **kw), ensure_ascii=False), eid))
+                            (json.dumps(mend(dict(json.loads(r["data"]), **kw)), ensure_ascii=False), eid))
             return True
 
     def delete(self, eid: int) -> None:

@@ -83,6 +83,33 @@ class Reader(unittest.TestCase):
         rows = [cell(100, 200 + 60 * i, f"{17 + i // 3}:{20 * (i % 3):02d}") for i in range(4)] + [cell(300, 200 + 60 * i, n) for i, n in enumerate((A, B, C, D))]
         self.assertEqual(brief(self.fit(rows)), [[(1020, 1040, A), (1040, 1060, B), (1060, 1080, C), (1080, None, D)]])
 
+    def test_a_full_date_is_not_a_time(self):
+        """「2026.12.31」不是 12:31；开始、结束各占一列。"""
+        rows = [cell(400, 40, "2026.12.31 星期四")] + [cell(x, 200 + 60 * i, t) for i, (n, a, b) in enumerate(((A, "19:30", "19:45"), (B, "19:45", "20:00"), (C, "20:00", "20:15"), (D, "20:15", "20:30"), ("最后的歌声+新年好运", "20:30", "20:45"))) for x, t in ((100, n), (500, a), (700, b))]
+        got = self.fit(rows, event(date="2026-12-31", start="19:30"))
+        self.assertEqual(brief(got)[0], [(1170, 1185, A), (1185, 1200, B), (1200, 1215, C), (1215, 1230, D), (1230, 1245, "最后的歌声+新年好运")])
+        self.assertEqual([r.get("rest") for r in got[0]], [None] * 4 + [1])
+
+    def test_perks_at_the_gate_and_the_encore(self):
+        """「检票口E 17:40~19:10」是特典；最底下「18:00 返场安可」只写了几点开始。"""
+        rows = [cell(400, 40, "2026.12.26")] + [cell(x, 200 + 60 * i, t) for i, n in enumerate((A, B, C)) for x, t in ((60, f"17:{20 * i:02d}-{17 + (i == 2)}:{20 * (i + 1) % 60:02d}"), (320, n), (600, f"{('场内A', '检票口E', '检票口E')[i]} {18 + i}:00-{19 + i}:30"))]
+        got = self.fit(rows + [cell(60, 380, "18:00"), cell(320, 380, "返场安可!")])[0]
+        self.assertEqual([(r["a"], r["b"], r["n"], r.get("pa"), r.get("p")) for r in got], [(1020, 1040, A, 1080, "场内A"), (1040, 1060, B, 1140, "检票口E"), (1060, 1080, C, 1200, "检票口E"), (1080, None, "返场安可!", None, None)])
+        for text in ("别的话", D):
+            self.assertEqual(len(self.fit(rows + [cell(60, 380, "18:00"), cell(320, 380, text)])[0]), 3, text)
+
+    def test_lines_set_in_the_middle(self):
+        """整行居中，长短不一：看中间对不对齐；「特典会」那一行也留着。"""
+        lines = ("17:00-17:20演出part1", "17:30-18:30互动1", "18:40-19:00演出part2", "19:00-20:00用餐+特典会", "20:00-21:00特典会")
+        got = self.fit([cell(300, 40, "2026.12.26")] + [cell(500 - w // 2, 200 + 110 * i, x, w, 90) for i, (x, w) in enumerate(zip(lines, (900, 720, 910, 930, 740)))], event(lineup=[A]))
+        self.assertEqual([(r["a"], r["b"], r["n"], r.get("rest")) for r in got[0]], [(1020, 1040, A, None), (1050, 1110, "互动1", 1), (1120, 1140, A, None), (1140, 1200, "用餐+特典会", 1), (1200, 1260, "特典会", 1)])
+
+    def test_a_lost_name_beside_the_meet_and_greet(self):
+        """名字没认出来、旁边写着「特典会」的，还是那一组在演，不是特典。"""
+        rows = [cell(400, 40, "2026.12.26")] + [cell(x, 200 + 60 * i, t) for i, n in enumerate((A, B, "", D)) for x, t in ((60, f"{17 + i // 3}:{20 * (i % 3):02d}-{17 + (i > 1)}:{20 * (i + 1) % 60:02d}"), (320, n), (600, "特典会")) if t]
+        self.assertEqual([i[2] for i in tt.read_tables(rows, SIZE)[0]["items"]], [A, B, "", D])
+        self.assertEqual(brief(self.fit(rows))[0][2], (1060, 1080, C))
+
     def grid(self, dy, times=("17:00-17:20", "17:20-17:40", "17:40-18:00", "18:00-18:20"), names=(A, B, C, D)):
         rows = []
         for i, (t, n) in enumerate(zip(times, names)):
@@ -323,6 +350,105 @@ class Shelf(unittest.TestCase):
                             (("OPEN 17:30", "17:45 - 18:05", "START 19:00"), (None, "19:00"))):
             self.says(self.a, "2026.12.26", name, *lines); self.assertEqual(pics.doors(ev, self.store), want, lines)
 
+    def test_only_the_entry_time_is_on_the_poster(self):
+        """知道几点开演，图上只写了几点入场：早不过一小时才补。"""
+        ev = {**self.events[0], "open": None, "start": "14:00", "title": "海盐之夜"}; name = ev["title"]
+        for lines, want in ((("0PEN:13:45入场",), "13:45"), (("特典入场 13:30",), None), (("Open14:00",), None), (("OPEN 12:30",), None), (("VIP入场 13:30",), None), (("OPEN 13:30", "START 15:00"), None)):
+            self.says(self.a, "2026.12.26", name, *lines); self.assertEqual(pics.doors(ev, self.store), (want, None), lines)
+        self.says(self.a, "2026.12.26", "OPEN:13:45"); self.assertEqual(pics.doors(ev, self.store), (None, None))  # 只有日子对得上，说不定是别的场
+        self.says(self.a, "2026.12.26", name, "OPEN", "13:40", "某某SP", "另一位SP", "START", "14:00"); self.assertEqual(pics.doors({**ev, "start": None}, self.store), ("13:40", "14:00"))
+
+    def test_the_other_hall_on_the_same_day(self):
+        """两个馆的海报名字和日子都一样：写着一堆别人、这场的一组都没有的那张，排在写着好几组的后面。"""
+        self.says(self.a, "偶像之夜", "2026.12.26", *(f"别的团{x}" for x in "ABCDEFGHIJKLMNOPQRS")); self.says(self.b, "偶像之夜", "2026.12.26", A, B, C, D)
+        ev = {**self.events[0], "title": "偶像之夜"}
+        self.assertEqual(pics.cover(ev, self.store), self.b)
+        self.assertEqual(pics.cover({**ev, "lineup": [A, B, C]}, self.store), self.a)
+        for lines in ((A,), ("OPEN 13:30",)):  # 只画了主视觉、没写阵容的，照样是正式海报
+            self.says(self.a, "偶像之夜", "2026.12.26", *lines)
+            self.assertEqual(pics.cover(ev, self.store), self.a)
+
+    def test_a_signed_setlist_is_a_ticket_gift(self):
+        for text, aside in (("SVIP 全员签名歌单", False), ("本场歌单", True)):
+            self.says(self.a, "2026.12.26", *self.events[0]["lineup"], text)
+            self.assertEqual(pics.proof(self.events[0], pics.notes(self.store, self.a))[1], aside, text)
+
+    def test_one_price_or_free_on_the_poster(self):
+        ev = {**self.events[0], "prices": [], "tags": []}
+        for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),
+                                  (("TICKET", "39R", "无料入场"), [], True), (("无料场",), [], False), (("特典无料入场",), [], False), (("FREE",), [], False), (("预售68", "学生", "无料入场"), [], False),
+                                  (("TICKET", "VIP", "128元"), [], False), (("凭漫展门票", "免费入场"), [], False), (("仅限会员", "无料入场"), [], False)):
+            self.says(self.a, "2026.12.26", *ev["lineup"], *lines)
+            got = self.shelf.dress(ev, self.events, [])
+            self.assertEqual(([x["price"] for x in got.get("prices", [])], "免费" in got.get("tags", [])), (cost, free), lines)
+        self.says(self.a, "2026.12.24", *ev["lineup"], "无料入场", "TICKET", "39R")  # 别的日子
+        self.assertFalse({"prices", "tags"} & {*self.shelf.dress(ev, self.events, [])})
+        for lines in (("无料入场",), ("TICKET", "39R")):  # 只有日子对得上：同一条帖子里同一天的另一场
+            self.says(self.a, "2026.12.26", "另一场", *lines)
+            self.assertFalse({"prices", "tags"} & {*self.shelf.dress(ev, self.events, [])}, lines)
+
+    def test_where_it_is_from_the_poster(self):
+        ev = {**self.events[0], "city": "沈阳", "venue": None}; name = ev["title"]
+        place = lambda **kw: pics.place({**ev, **kw}, self.store)
+        self.says(self.a, "2026.12.26", *ev["lineup"], "领取地点:二楼前台", "地点:某某岛吧", "辽宁省沈阳市和平区某某街14号(院内)")
+        self.assertEqual(place(), "某某岛吧(和平区某某街14号 院内)")
+        self.assertEqual(place(venue="某某岛吧"), "某某岛吧(和平区某某街14号 院内)")
+        self.assertIsNone(place(venue="某某岛吧(和平区某某街14号)")); self.assertIsNone(place(venue="另一家")); self.assertIsNone(place(city="上海", venue="某某岛吧"))
+        self.store.meta("spot:1", json.dumps([41.8, 123.4, "某某岛吧", "和平区某某街14号", "沈阳"]))
+        self.assertIsNone(place(venue="某某岛吧"))  # 地图上找得到
+        self.says(self.a, "2026.12.26", *ev["lineup"], "地点:沈阳市和平区某某街14号"); self.assertEqual(place(), "沈阳市和平区某某街14号")
+        self.says(self.a, "2026.12.26", *ev["lineup"], "领取地点:二楼前台", "特典会场地:三楼"); self.assertIsNone(place())
+        self.says(self.a, "2026.12.27", *ev["lineup"], "地点:某某岛吧"); self.assertIsNone(place())
+        self.says(self.a, "2026.12.26", "地点:某某岛吧"); self.assertIsNone(place())  # 只有日子对得上
+        self.says(self.a, "2026.12.26", *ev["lineup"], "地点:甲剧场", "地点:乙剧场"); self.assertIsNone(place())
+        self.says(self.a, "2026.12.26", *ev["lineup"], "地点:上海某某剧场"); self.assertIsNone(place())
+        self.says(self.a, "2026.12.26", *ev["lineup"], "甲剧场", "和平区甲街14号广场", "乙剧场", "和平区乙街15号广场"); self.assertIsNone(place(venue="乙剧场"))
+        self.says(self.a, "2026.12.26", *ev["lineup"], "某某岛吧", "观众席A区3楼5号"); self.assertIsNone(place(venue="某某岛吧(二店)")); self.store.drop_meta(["spot:1"]); self.assertIsNone(place(venue="某某岛吧"))
+        self.says(self.a, "2026.12.26", *ev["lineup"], "南方2区4楼萌萌厂"); self.assertEqual(place(city="上海", venue="萌萌厂"), "萌萌厂(南方2区4楼)")
+
+    def two(self, *names):
+        """同一条帖子写了两天，名单只有一份。"""
+        src = [{"kind": "主催", "author": "某某社", "url": "u", "pics": [self.a, self.b, self.c]}]
+        self.events = [{**event(id=i, date=d, start=None, title="某某漫展", lineup=list(names), sources=src), "prices": [], "tags": ["免费"]} for i, d in ((1, "2027-01-01"), (2, "2027-01-02"))]
+        return lambda: [self.shelf.dress(e, self.events, []) for e in self.events]
+
+    def test_who_comes_on_which_day(self):
+        dress = self.two("甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")
+        self.says(self.a, "1月1-2日", "丁团Delta", "【1月1日】演出13:00~13:30签售14:00~17:00", "【1月2日】演出13:00~13:20签售14:30~17:00", "0101-01.02某某会展中心")
+        self.says(self.b, "1月2日", "甲团Alpha", "演出12:20", "0101-01.02某某会展中心")
+        self.says(self.c, "1月2日", "乙团Beta", "丙团Gamma", "0101-01.02某某会展中心")
+        self.assertNotIn("lineup", dress()[0])  # 三组里只有一组有自己的图
+        self.says(self.c, "1月2日", "乙团Beta", "0101-01.02某某会展中心")
+        self.assertNotIn("lineup", dress()[0])  # 还有一组不知道哪天来
+        dress = self.two("甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta", "丁团Delta2")
+        self.assertNotIn("lineup", dress()[0])
+        self.says(self.a, "1月1-2日", "丁团Delta", "丙团Gamma", "【1月1日】演出13:00~13:30签售14:00~17:00", "0101-01.02某某会展中心")
+        dress = self.two("甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")
+        one, both = dress()
+        self.assertEqual((one["lineup"], one["start"]), (["丙团Gamma", "丁团Delta"], "13:00")); self.assertNotIn("lineup", both)
+
+    def test_who_is_missing_from_the_days_timetable(self):
+        dress = self.two("断月Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")
+        day = lambda d, *names: [cell(400, 40, d)] + [cell(x, 200 + 60 * i, t) for i, n in enumerate(names) for x, t in ((100, f"13:{15 * i:02d}-13:{15 * i + 14:02d}"), (400, n))]
+        self.says(self.c, "观演区域"); self.learn(self.a, day("2027.1.1", "斷月Alpha", "乙团Beta", "丙团Gamma")); self.learn(self.b, day("2027.1.2", "断月Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"))
+        one, two = dress()
+        self.assertEqual(one["lineup"], ["断月Alpha", "乙团Beta", "丙团Gamma"]); self.assertNotIn("lineup", two)
+        self.says(self.c, "1月1日", "???"); self.assertNotIn("lineup", dress()[0])  # 这一天的，没认出写着谁
+        self.store.drop_meta([f"pic:{self.c}"]); self.assertNotIn("lineup", dress()[0])  # 还没读
+        self.says(self.c, "观演区域")
+        self.learn(self.a, day("2027.1.1", "断月Alpha", "乙团Beta", "丙团Gamma", "认不出的名字"))
+        self.assertNotIn("lineup", dress()[0])
+        dress = self.two("断月Alpha", "乙团Beta", "丙团Gamma", "丁团Delta", "戊团Epsilon")  # 少了好几组：另一个舞台的表还没出来
+        self.learn(self.a, day("2027.1.1", "断月Alpha", "乙团Beta", "丙团Gamma")); self.learn(self.b, day("2027.1.2", *self.events[0]["lineup"]))
+        self.assertNotIn("lineup", dress()[0])
+
+    def test_one_line_a_day(self):
+        """只有一组的场次：「【1月1日】演出13:00~13:30 签售14:00~17:00」就是整场。"""
+        dress = self.two("丁团Delta")
+        self.says(self.a, "1月1-2日", "丁团Delta", "【1月1日】演出13:00~13:30签售14:00~17:00", "【1月2日】演出13:00~13:20签售14:30~17:00")
+        self.assertEqual([(d["start"], d["end"], d["aft"]) for d in dress()], [("13:00", "13:30", [840, 1020]), ("13:00", "13:20", [870, 1020])])
+        self.assertFalse({"end", "aft"} & {*self.two("丁团Delta", "甲团Alpha")()[0]})
+
     def test_the_poster_corrects_the_start(self):
         """帖子写的开演比第一组上台早，海报写的开演正好是第一组上台的时间：听海报的。"""
         ev = {**self.events[0], "open": None, "start": "13:45"}; name = ev["title"]
@@ -475,6 +601,7 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.last([{"rows": acts}]), {"last": 1000})
         self.assertEqual(pics.last([{"rows": [*acts, row("特典会", 1000, 1200, rest=1)]}]), {"last": 1000})
         self.assertEqual(pics.last([{"rows": [*acts, row("换气时间", 1000, 1010, rest=1), row("跨年SP环节", 1010, 1030, rest=1), row("终演后特典", 1030, 1100, rest=1)]}]), {"last": 1030})
+        self.assertEqual(pics.last([{"rows": [*acts, row("最后的歌声+新年好运", 1000, 1015, rest=1)]}]), {"last": 1015})
         self.assertEqual(pics.last([{"rows": [*acts, row("丁", 1000, None)]}]), {"est": 1020})  # 最后一组只写了上台时间
         self.assertEqual(pics.last([{"rows": [*acts, row("丁", 1000, None)]}, {"rows": [row("戊", 1000, 1080)]}]), {"last": 1080})  # 另一个场地演得更晚
         self.assertEqual(pics.last([{"rows": [row(n, a, None) for n, a in (("甲", 600), ("乙", 625), ("丙", 650))]}]), {"est": 675})
@@ -501,6 +628,7 @@ class Shelf(unittest.TestCase):
             self.assertEqual(pics.after({**ev, "end": "16:40"}, [], mock.Mock(meta=lambda k: json.dumps(words))), [1020, None])
         self.assertEqual(read([[10, 900, 400, 940], "开场12:40开演13:00特典17:00"]), [1020, None])
         self.assertEqual(read([[10, 900, 200, 940], "特典会"], [[600, 902, 800, 940], "17:00-19:00"]), [1020, 1140])  # 隔得远，同一行
+        self.assertEqual(read([[10, 900, 200, 940], "最早的特典会"], [[400, 902, 480, 940], "17:00"], [[600, 902, 680, 940], "19:00"]), [1020, 1140])  # 开始、结束各占一列
         for no in ("平特17:00-19:00", "特典券 17:00-19:00", "特典时间13:40-15:10"):  # 平特、卖券，还有台上没演完的
             self.assertIsNone(read([[10, 900, 400, 940], no]), no)
 

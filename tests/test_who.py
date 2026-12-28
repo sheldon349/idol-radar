@@ -97,6 +97,9 @@ class Find(unittest.TestCase):
         self.assertEqual((self.homes.seek(wb, k), self.homes.of("花丸hanamaru")), (1, "6"))
         self.homes.known["花丸hanamaru"] = "-6"  # 名单里写明不是她
         self.assertIsNone(self.homes.of("花丸hanamaru"))
+        self.homes.lack = None
+        self.assertIn(k, self.homes.due())
+        self.assertEqual((self.homes.seek(wb, k), k in self.homes.due()), (0, False))  # 找到的还是那个，过半个月再找
 
     def test_birthday_star_belongs_to_one_show(self):
         eid = self.store.events()[0]["id"]
@@ -130,6 +133,7 @@ class Find(unittest.TestCase):
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("homes.json").read_text("utf-8"))
         self.assertTrue(len(book) > 300 and all(u.lstrip("-").isdigit() and k for k, u in book.items()))
+        self.assertEqual([Homes(Store(":memory:")).of(n) for n in ("NERUNERU", "Y-sonva", "波子汽水")], [None, "4039352242", "7446728986"])
 
 
 if __name__ == "__main__":

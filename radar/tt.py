@@ -14,9 +14,11 @@ from .parser import clean_group, norm_name
 _T = r"(?<![\d:])([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
 _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
 _ONE = re.compile(_T)
-_PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后")
+_PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后|检票口")
 _ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d? ?(?:区域?|桌|台)")  # 「谷多星A区」
-_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱", re.I)
+_REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票(?!口)|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱|返场|安可|(?<![a-z])encore(?![a-z])|好运|最后的歌声", re.I)
+_FAIR = re.compile(r"\W*(?:[终終]?特典[会會]?|[终終]特)(?:时间|時間|环节|環節)?\W*")
+_LAST = re.compile(r"返场|安可|(?<![a-z])encore(?![a-z])|倒(?:计时|数|數)", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
 _PART = re.compile(r"(?:演出|舞台|公演|表演|live)\s*(?:part|第)?\s*[\d一二三]?\s*部?分?", re.I)  # 自己的专场，写「演出part1」就是自己上台
 _SOLO = re.compile(r"生日|生诞|生誕|birthday|毕业|\bsp\b|SP\b|生.{0,4}sp", re.I)
@@ -24,6 +26,7 @@ CLEAR = 0.93  # 读得有这么大把握的，名字才算一个字母都不会�
 _NTH = re.compile(r"(?<![a-z])day\W?([1-4])(?!\d)", re.I)
 _DASH = str.maketrans("—–−〜～", "---~~")
 _DATE = re.compile(r"(?<!\d)(?<!\d:)(?:20\d\d ?[./年:-] ?)?(1[0-2]|0?[1-9]) ?[./月-] ?(3[01]|[12]\d|0?[1-9])(?:日|(?=\d\d:\d\d)|(?![\d:]))")
+_FULL = re.compile(r"(?<!\d)20\d\d ?[./年-] ?(?:1[0-2]|0?[1-9]) ?[./月-] ?(?:3[01]|[12]\d|0?[1-9])日?(?![\d:])")
 
 
 def _clean(s: str) -> str:
@@ -45,7 +48,8 @@ def _pieces(rows: list) -> list[dict]:
         s, last = _clean(raw), 0
         wide = [2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s] or [1]
         px = lambda i: x0 + (x1 - x0) * sum(wide[:i]) / sum(wide)
-        base = {"y": (y0 + y1) / 2, "h": y1 - y0, "c": conf}
+        s = _FULL.sub(lambda m: " " * len(m[0]), s)  # 「2026.12.31」不是 12:31
+        base = {"y": (y0 + y1) / 2, "h": y1 - y0, "c": conf, "mid": (x0 + x1) / 2}
 
         def text(a: int, b: int) -> None:
             t = s[a:b].strip(" -~|/·:,、")
@@ -120,9 +124,11 @@ def _name(p: dict) -> bool:
 
 
 def _columns(spans: list[dict], width: int) -> list[list[dict]]:
+    """左边对齐的算一栏；字居中排的，看整行的中间对不对齐。"""
     cols: list[list[dict]] = []
+    off = lambda p, c, k: abs(p[k] - sorted(q[k] for q in c)[len(c) // 2]) / width
     for p in sorted(spans, key=lambda p: p["x"]):
-        c = next((c for c in cols if abs(p["x"] - sorted(q["x"] for q in c)[len(c) // 2]) < width * 0.035), None)
+        c = next((c for c in cols if off(p, c, "x") < 0.035), None) or next((c for c in cols if off(p, c, "x") < 0.12 and off(p, c, "mid") < 0.02 and all(q["n"] != p["n"] for q in c)), None)
         c.append(p) if c else cols.append([p])
     return cols
 
@@ -200,10 +206,13 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
                     where.append(re.sub(r"(?<=[特典]) [12]$", "", q["text"]))  # 「终特 19:20」断开了，多出来一个 1
                 elif _name(q) and q["text"] not in name:
                     break
+            if not name and len(where) == 1 and _FAIR.fullmatch(where[0]) and (p["b"] is None or (p["b"] - p["a"]) % 1440 >= 45) and not any("a" in q and q["x"] > p["x"] for q in lines[p["n"]]):
+                name = where.pop(0)  # 整行就是「17:00-18:00 特典会」
             items.append([p["a"], p["b"], name, [perk["a"], perk["b"]] if perk else None, " ".join(where)])  # 名字没认出来的先留着，对阵容时再补
         items = _in_order(_mend(items))
         _share(items, spans, ps)
-        if sum(bool(i[2]) for i in items) >= max(3, 0.5 * len(items)):
+        items += _encore(items, c[-1], lines, side, width)
+        if sum(bool(i[2]) and not _FAIR.fullmatch(i[2]) for i in items) >= max(3, 0.5 * len(items)):
             over = lambda q: q["y"] < c[0]["y"] and q["x"] < c[0]["r"] + width * .12 and q["r"] > c[0]["x"] - width * .06
             days = _in_turn({d for _, d in dates})
             near = [d for q, d in dates if over(q)]
@@ -218,6 +227,16 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     if dim := sorted({p["text"] for p in ps if "text" in p and p["c"] < CLEAR}):
         out = [{**t, "dim": dim} for t in out]
     return out
+
+
+def _encore(items: list, end: dict, lines: list, side: str, width: int) -> list:
+    """一栏最底下「23:50 返场安可」，只写了几点开始。"""
+    for p in (p for l in lines for p in l if "a" in p and p["b"] is None and abs(p["x"] - end["x"]) < width * 0.035 and 0 < p["y"] - end["y"] < 3 * end["h"]):
+        near = [q for q in lines[p["n"]] if "text" in q and (q["x"] > p["x"]) == (side == "右") and _name(q)]
+        name = _glue(near[::-1] if side == "左" else near, side)
+        if items and items[-1][1] and _LAST.search(name) and 0 <= (a := _late(p["a"], items[0][0])) - items[-1][1] <= 30:
+            return [[a, None, name, None, ""]]
+    return []
 
 
 def _share(items: list, spans: list[dict], ps: list[dict]) -> None:

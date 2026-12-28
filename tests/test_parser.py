@@ -171,7 +171,7 @@ class Variants(unittest.TestCase):
         self.assertEqual(find_venue("📌 如需退票请于12.30前联系客服\n📍 广州MAO Livehouse"), "广州MAO Livehouse")
         e = parse_post("『🎄LUMEN FES🎄偶像日 』开催决定!!\n\n⏰2026.12.26-27\n🗺️地点:待解禁\n\n🎂小弥生日Special time🎂", at)
         self.assertEqual([(x["date"], x["venue"]) for x in e], [("2026-12-26", None), ("2026-12-27", None)])
-        self.assertEqual((clean_venue("待解禁"), clean_title("下次见 甲&乙 跨年twoman live")), (None, "甲&乙 跨年twoman live"))
+        self.assertEqual((clean_venue("待解禁"), clean_title("下次见 甲&乙 跨年twoman live"), clean_title("下次见 12.27 某某live")), (None, "下次见 甲&乙 跨年twoman live", "12.27 某某live"))
 
     def test_roundup(self):
         def line(t, i): return f'{t} <a  href="https://weibo.com/7716940453/{i}" data-hide=""><span>网页链接</span></a>'
@@ -767,11 +767,46 @@ class Details(unittest.TestCase):
         self.assertEqual(parser.shop_url(parser.buy_page(card)), "微博购")
         self.assertEqual(parser.extract_links(f'<a href="{card}">票</a><a href="https://weibo.com/1/a">原帖</a>'), [card])
 
+    def test_prices_and_times_written_another_way(self):
+        def read(t): return [(p["name"], p["price"]) for p in find_prices(parser.normalize(t))]
+        self.assertEqual(read("🎫 58CNY (现场)\n演出阵容"), [("现场票", 58)])
+        self.assertEqual(read("预售票:¥58RMB"), [("预售票", 58)])
+        self.assertEqual(read("单日通票 ¥158\n双日VIP通票 ¥468"), [("单日通票", 158), ("双日VIP通票", 468)])
+        self.assertEqual(read("全日通票:105 CNY\n全日VIP:145 CNY"), [("全日通票", 105), ("全日VIP票", 145)])
+        self.assertEqual([read(t) for t in ("入场仍需购买🔗0.01门票", "10.01门票开售", "1.01门票")], [[("普通票", 0.01)], [], []])
+        self.assertEqual(parser.find_times(parser.normalize("开场时间:1520\n开演时间:1530")), ("15:20", "15:30"))
+        self.assertEqual(parser.normalize("开演时间:2026年1月3日\n开演时间:2026.1.3"), "开演时间:2026年1月3日\n开演时间:2026.1.3")
+
+    def test_free_and_members_only(self):
+        def read(t, name="某某拼盘"): return parse_post(f"【{name}】\n2027年1月2日\nOPEN 14:00 START 14:30\n地点:某某空间\n{t}", dt.datetime(2026, 12, 28, 12, 0))[0]
+        def tags(*a): return read(*a)["tags"]
+        self.assertEqual([tags(t) for t in ("🎫购票方式:无料", "入场方式:无料➕1d", "特典无料", "特典入场:免费", "入场:免费(限女生)", "儿童门票:免费")], [["免费"], [], [], [], [], []])
+        self.assertEqual({read(t)["ticket_hint"] for t in ("仅会员观演,升级会员请关注会员制度", "【无门票】:此次为非公开排练场", "本场仅限会员入场")}, {"会员可入场"})
+        self.assertEqual({read(t)["ticket_hint"] for t in ("会员优先入场", "购票:会员购", "非公开排练", "13:50仅限会员入场 14:00普通入场", "预售票:58\n第二部仅会员观演")}, {None})
+        self.assertEqual([parser.born(n) for n in ("再生日记", "先生日和", "新生日常")], [False] * 3)
+        self.assertEqual([tags("", n) for n in ("甲的生日SP", "霙誕2027", "聖誕2026")], [["生诞"], ["生诞"], []])
+        self.assertEqual([tags(t) for t in ("泉IZUMI2027生诞·「某某拼盘」", "预祝甲生日快乐", "甲团 乙生日SP")], [["生诞"], [], []])
+
+    def test_the_address_on_the_next_line(self):
+        for text, venue in {"📍演出地点:某某购物广场\n(未央区某某路168号 五楼)": "某某购物广场(未央区某某路168号 五楼)", "📍某某剧场\n吉林省长春市朝阳区 某某购物广场5F": "某某剧场(长春市朝阳区 某某购物广场5F)",
+                            "地点:某某空间\n详细地址:海珠区某某路82号": "某某空间(海珠区某某路82号)", "📍某某剧场\n特典会在某某路5号楼": "某某剧场", "📍某某剧场\n2026年12月31号 周四": "某某剧场", "📍某某剧场\n请从3号门进入": "某某剧场", "📍某某剧场\n导航搜某某路5号": "某某剧场", "📍某某剧场\n海珠区某某路82号🏠": "某某剧场(海珠区某某路82号)", "📍某某剧场\n🎫票价88 某某路3号取票": "某某剧场", "📍某某LIVE(下沙店)\n福田区某某中心5F": "某某LIVE(下沙店)"}.items():
+            self.assertEqual(find_venue(parser.normalize(text)), venue, text)
+
+    def test_the_bands_are_not_in_the_lineup(self):
+        self.assertEqual(find_lineup("✨乐队阵容:甲乐、乙乐、丙乐、丁乐\n💕地偶阵容:甲团、乙团、丙团"), ["甲团", "乙团", "丙团"])
+        self.assertEqual(find_lineup("地偶阵容:\n甲团\n乙团\n丙团\n乐队阵容:\n甲乐\n乙乐"), ["甲团", "乙团", "丙团"])
+
+    def test_live_news_with_only_a_name_and_a_day(self):
+        e, = parse_post("【Live情报解禁】\n\n[某某副本:一心不乱]\n甲@甲团_official ×乙@乙团_Official\nTWOMAN LIVE\n\n2027/1/17\ncoming soon...\n昆明", dt.datetime(2026, 12, 27, 19, 59))
+        self.assertEqual((e["title"], e["date"], e["city"]), ("某某副本:一心不乱", "2027-01-17", "昆明"))
+        e, = parse_post("甲团跨年特别演出\n[哆啦A梦花心]\n2027年1月3日 上海\nSTART 14:30\n地点:某某空间", dt.datetime(2026, 12, 27, 19, 59))
+        self.assertEqual(e["title"], "甲团跨年特别演出")  # 单独一行的表情不是演出名
+
     def test_talk_about_a_changed_timetable(self):
-        for text in ("周六TT有调整，别记错时间哟", "12.15演出tt改动请注意时间！", "由于前序团队有所调整，开场时间调整为13:30/14:00，tt表也相应调整了", "tt已更新，演出时间及终特时间均有调整。", "由于迟到导致TT延迟，演出顺序变更", "12.26mini厅tt变动以最新时间表为准"):
+        for text in ("周六TT有调整，别记错时间哟", "12.15演出tt改动请注意时间！", "由于前序团队有所调整，开场时间调整为13:30/14:00，tt表也相应调整了", "tt已更新，演出时间及终特时间均有调整。", "由于迟到导致TT延迟，演出顺序变更", "12.26mini厅tt变动以最新时间表为准", "从某团开始,后续团队的时间后延25分钟"):
             self.assertEqual(parser.tt_talk(text), "moved", text)
         self.assertEqual(parser.tt_talk("timetable已更新，请注意查收"), "new")
-        for text in ("时间表如有调整以现场为准", "特典时间视现场情况调整", "演出时间可能会有变动", "本场演出时间表见下图", "周末上活调整一下心情\n大家对不起TT", "对不起TT 调整一下心情"):
+        for text in ("时间表如有调整以现场为准", "特典时间视现场情况调整", "后续开票时间会提前通知", "后面的时间会延长特典", "演出时间可能会有变动", "本场演出时间表见下图", "周末上活调整一下心情\n大家对不起TT", "对不起TT 调整一下心情"):
             self.assertIsNone(parser.tt_talk(text), text)
         d = dt.date(2026, 12, 25)  # 周五
         for text, day in {"周六TT有调整": 26, "12.26mini厅tt变动": 26, "今晚的TT": 25, "明天": 26, "下周日": 34}.items():

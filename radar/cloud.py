@@ -27,7 +27,7 @@ from . import sources
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
-from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop_url
+from .parser import CITIES, bare_venue, born, buy_page, is_band_account, is_other, norm_name, shop_url
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, now
@@ -782,7 +782,7 @@ class Places:
     @staticmethod
     def key(v: str | None) -> list[str]:
         """「中大Mao LiveHouse(1号馆)」和「MAO Livehouse广州中大店（二号馆）」都是 {中大, mao}。"""
-        v = re.sub(r"live\s*house|(?<![a-z])live(?![a-z])", " ", unicodedata.normalize("NFKC", v or "").lower())
+        v = re.sub(r"live\s*house|(?<![a-z])live(?![a-z])", " ", bare_venue(v).lower())
         v = re.sub("|".join(CITIES) + r"|音乐|[一二三四五六七八九十\d]号|[一二三四五六七八九十](?=店|馆)|[南北]馆|场?馆|店", " ", v)
         return [norm_name(x) for x in re.findall(r"[a-z\d]+|[\u4e00-\u9fff]+", v)]
 
@@ -851,10 +851,10 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     hub = Hub(engine.store, shelf.dir if shelf else None)
-    events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
+    events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v not in (e[k], e[k].replace("T", " "))}}) for e in events if e["date"] >= at[:10] or running(e, now())]
     more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
     events = [e if e.get("pic") else {**e, **hub.flyer(e)} for e in events]
-    events += [e for e in more if e["date"] >= at[:10] or running(e, now())]
+    events += [{**e, "tags": [*(e.get("tags") or []), "生诞"]} if born(e["title"]) and "生诞" not in (e.get("tags") or []) else e for e in more if e["date"] >= at[:10] or running(e, now())]
     events, cities = [gather(e) for e in events], list(dict.fromkeys(map(region, cities)))
     events.sort(key=lambda e: e["date"])
     own = alone([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])

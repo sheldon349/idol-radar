@@ -22,10 +22,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, find_cam, find_end, find_perk, norm_name, split_names
+from .parser import CITIES, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names
 from .store import now
 from .pool import gap, key as plain_key
-from .tt import _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
+from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
 
 log = logging.getLogger("radar")
 CDN = "https://wx1.sinaimg.cn"
@@ -131,15 +131,27 @@ def tables(n: dict | None) -> list[dict]:
 
 _PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七八九十]+[回场届弹周]年?|周年|生日|生诞祭?|诞生|圣诞|跨年|新年|特别|专场|演出|公演|活动|纪念|偶像|地下|拼盘|主催|待公布|名字|"
                     r"anniversary|birthday|festival|special|oneman|one man|idol|live|mini|party|stage|vol|fes|in" % "|".join(CITIES), re.I)
-_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
+_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|(?<!签名)歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
 
 
 _PACK = re.compile(r"(?:礼包|福利|权益|票档|特典|周边)(?:一览|明细|内容|对照|说明|详情|清单)|(?:一览|明细).{0,4}(?:礼包|福利|权益)|票[种档](?:福利|权益|说明)")  # 买票送什么的那张，不是海报
 _FARE = re.compile(r"\W*((?:预售|现场|普通|优先|早鸟|单人|双人|双日|单日|学生|超级|尊享)?(?:[SV]*VIP|票|普票|套票|应援票)(?:票)?)\W*", re.I)
 
 
+_TICKET, _FREE = re.compile(r"\W*(?:TICKETS?|票价|门票)\W*", re.I), re.compile(r"\W*FREE\W*", re.I)
+_GRATIS = re.compile(r"\W*(?:(?:全场|本场|演出|普通|普票|票价|门票)\W*|¥?0\W*)?(?:(?:无料|無料|免费)(?:入[场場])|入[场場](?:无料|無料|免费))\W*")
+_COST = re.compile(r"\W*([1-9]\d{1,2})\s*[Rr元]\W*")
+_PAID = re.compile(r"(?<!VIP)(?:普通票?|普票|单人票|预售票?|现场票?|当日票?|早鸟票?|门票|票价)\W{0,3}[1-9]\d{1,2}(?![\d:.张分日])|¥\s*[1-9]\d|会员|漫展.{0,3}票|[凭持购].{0,3}票入[场場]", re.I)
+
+
+def gratis(ev: dict, store) -> bool:
+    """帖子里没写票价，海报上写着「无料入场」或者「TICKET FREE」。只有日子对得上的不算：同一天还有别的场。"""
+    some = [_wrote(n) for p in of(ev) if (n := notes(store, p)) and (fit := proof(ev, n)) and not fit[0] and not fit[-1]]
+    return any(_GRATIS.fullmatch(x) or _FREE.fullmatch(x) and any(map(_TICKET.fullmatch, w)) for w in some for x in w) and not any(_PAID.search(x) for w in some for x in w)
+
+
 def fares(ev: dict, store) -> list[dict]:
-    """帖子里没写票价，图上写了的：「普票 VIP SVIP」一排，下面「¥68 ¥148 ¥209」一排，一样多就按顺序对上。"""
+    """帖子里没写票价，图上写了的：「普票 VIP SVIP」一排，下面「¥68 ¥148 ¥209」一排，一样多就按顺序对上；「TICKET」底下只有一个「39R」的，就是它。"""
     for p in of(ev):
         n = notes(store, p)
         if not (w := words(n)) or not (fit := proof(ev, n)) or fit[0]:
@@ -153,6 +165,11 @@ def fares(ev: dict, store) -> list[dict]:
             cost = [y for _, y in kinds[j:j + k]] if j else []
             if len(cost) == k == len({t for t, _ in kinds[i:i + k]}) and all(cost) and not (kinds[j + k:] and kinds[j + k][1]) and cost == sorted(cost) and (rank := [2 * ("S" in t.upper()) + ("VIP" in t.upper()) for t, _ in kinds[i:i + k]]) == sorted(rank):
                 return [{"name": t, "price": y} for (t, _), y in zip(kinds[i:i + k], cost)]
+        w = _wrote(n)
+        i = next((i for i, x in enumerate(w) if _TICKET.fullmatch(x)), len(w))
+        cost = [(j, int(m[1])) for j, x in enumerate(w) if (m := _COST.fullmatch(x))]
+        if len(cost) == 1 and 0 < (j := cost[0][0]) - i < 4 and not fit[-1] and not any(map(_GRATIS.fullmatch, w)) and not re.search(r"(?i)VIP|特典|优先|套餐|周边", "".join(w[i:j])):
+            return [{"name": "票价", "price": cost[0][1]}]
     return []
 
 
@@ -176,15 +193,23 @@ def _named(title: str, hosts: list[str], text: str) -> bool:
 _SPANS = re.compile(r"\d{1,2}:[0-5]\d ?[-~–—] ?\d{1,2}:[0-5]\d")
 
 
+def _wrote(n: dict) -> list[str]:
+    """图上的字，右下角的水印不要：写的是谁发的。"""
+    return [re.sub(r"[@@].*", "", unicodedata.normalize("NFKC", x)) for x in words(n) or []]
+
+
+def _acts(ev: dict, text: str) -> int:
+    """图上写着这场阵容里的几组。"""
+    return sum(k in text for a in ev["lineup"] if len(k := norm_name(a)) > 1)
+
+
 def proof(ev: dict, n: dict) -> tuple | None:
     """图上找得到这一场的日子、名字或者阵容，才算是这一场的图：越小越合适；找不到是 None。"""
     _, m, d = map(int, ev["date"].split("-"))
-    lines = [re.sub(r"[@@].*", "", unicodedata.normalize("NFKC", x)) for x in words(n) or []]  # 右下角的水印写的是谁发的
+    lines = _wrote(n)
     text, days = norm_name(" ".join(lines)), find_days(lines)
-    acts = [k for a in ev["lineup"] if len(k := norm_name(a)) > 1]
-    here = sum(k in text for k in acts)
     named = _named(ev["title"], [s["author"] for s in ev["sources"] if s.get("author")], text)
-    many = here >= max(2, min(3, len(acts)))
+    many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))
     wrong, aside = bool(days) and (m, d) not in days, bool(_ASIDE.search("".join(lines)))
     there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
     if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
@@ -196,9 +221,11 @@ def proof(ev: dict, n: dict) -> tuple | None:
 
 _OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
 _CLOCK = r"((?:[01]?\d|2[0-3]):[0-5]\d)(?![\d:])"
-_BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|\n[^\n:]{{2,30}}\n)(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}"
+_BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|(?:\n[^\n:]{{2,30}}){{1,3}}\n)(?:{_START}|开场(?:时间)?)\W{{0,4}}{_CLOCK}|{_OPEN}\W{{0,6}}{_START}\W{{0,6}}{_CLOCK}\W{{0,6}}{_CLOCK}"
                    rf"|{_CLOCK} ?open\W{{0,4}}{_CLOCK} ?start|{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n)start\W{{0,4}}{_CLOCK}", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」的
 _OVER = re.compile(rf"{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n){_CLOCK}\W{{0,3}}start(?!\W{{0,4}}\d\d?:)", re.I)  # 时间写在上面、字写在底下
+_SHOW = re.compile(rf"演出\W{{0,3}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
+_DOOR = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
 _ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
 
 
@@ -211,7 +238,7 @@ def _door(m: re.Match) -> str:
 def doors(ev: dict, store) -> tuple[str | None, str | None]:
     """帖子里没写几点，海报上写了的：(入场, 开演)。图上只有这一天、几张图说法一致才用。"""
     _, m, d = map(int, ev["date"].split("-"))
-    got = {}  # 图上写着这一场名字或阵容的，跟只有日子对得上的分开
+    got, lone = {}, set()  # 图上写着这一场名字或阵容的，跟只有日子对得上的分开；lone：只写了入场的
     for p in of(ev):
         n = notes(store, p)
         w = [re.sub(r"(?<![\d.])(\d{1,2})\.([0-5]\d)(?![\d.])", lambda x: x[0] if (int(x[1]), int(x[2])) == (m, d) or int(x[2]) % 5 else f"{x[1]}:{x[2]}", unicodedata.normalize("NFKC", x)) for x in words(n) or []]
@@ -220,19 +247,30 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
         if find_days(w) != {(m, d)}:  # 几天写在一张图上：「【1月1日】演出13:00~13:30」
             got.setdefault(fit[-1], set()).update((None, x[1].zfill(5)) for l in w if find_days([l]) == {(m, d)} and (x := re.search(rf"演出\W{{0,3}}{_CLOCK}", l)))
             continue
-        text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", x)) for x in w).replace("丨", "|")
+        text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", re.sub(r"(?i)(?<!\d)0pen", "OPEN", x))) for x in w).replace("丨", "|")
         if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)):
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
             here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)}
+            lone |= set() if here or fit[-1] else {x[1].zfill(5) for x in _DOOR.finditer(re.sub(r"(?im)^.*(?:VIP|优先|提前|再入|二次|特典).*$", "", text))}
         got.setdefault(fit[-1], set()).update(here)
+    lone = set() if any(got.values()) else lone
     got = {(o, s) for o, s in got.get(False) or got.get(True) or () if not o or o < s and int(s[:2]) - int(o[:2]) <= 2}
     s = ev.get("start")
     if s or ev.get("open"):  # 知道一个，只补对得上的另一个。「入场 14:05 开场 14:15」只记下了 14:15 的，两个都补
         got = {(o, a) for o, a in got if o and (a == s if s else ev["open"] in (o, a))}
     starts = {a for _, a in got}
     opens = {o for o, _ in got if o}
+    mins = lambda t: int(t[:2]) * 60 + int(t[3:])
+    if s and len(lone) == 1 and 0 < mins(s) - mins(*lone) <= 60:
+        return lone.pop(), None
     return (opens.pop() if len(opens) == 1 else None, starts.pop()) if len(starts) == 1 else (None, None)
+
+
+def _today(ev: dict, n: dict) -> list[str]:
+    """几天写在一张图上：「【1月1日】演出13:00~13:30 签售14:00~17:00」。只有一组的场次，这一行就是整场。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    return [x for x in _wrote(n) if find_days([x]) == {(m, d)} and _SHOW.search(x)] if len(ev["lineup"]) == 1 else []
 
 
 def closes(ev: dict, store) -> tuple[str | None, str | None]:
@@ -241,9 +279,12 @@ def closes(ev: dict, store) -> tuple[str | None, str | None]:
     ends, perks, start = set(), set(), ev.get("start") or ev.get("open")
     for p in of(ev) if start else ():
         n = notes(store, p)
-        if not (w := words(n)) or not (fit := proof(ev, n)) or fit[1] or fit[2] or find_days(w) != {(m, d)}:
+        if not (w := words(n)) or not (fit := proof(ev, n)) or fit[1] or fit[2]:
             continue
-        lines = [re.sub(r"[@@].*", "", unicodedata.normalize("NFKC", x)) for x in w]
+        if find_days(w) != {(m, d)}:
+            ends |= {x[2].zfill(5) for l in _today(ev, n) if (x := _SHOW.search(l))[1].zfill(5) == start}
+            continue
+        lines = _wrote(n)
         lines = [f"{lines[i - 1]} {x}" if i and _SPANS.fullmatch(x.strip()) and not _SPANS.search(lines[i - 1]) else x for i, x in enumerate(lines)]  # 「终演后特典」「16:00-18:00」分成了两行
         lines = [re.sub(r"^\D*(?:20\d\d\W)?1?\d[月./-][0-3]?\d日?(?=\d\d:)", "", x) for x in lines]  # 「2027年1月1日18:00~21:30」
         text = "\n".join(lines)
@@ -260,7 +301,9 @@ def cover(ev: dict, store) -> str | None:
     _, m, d = map(int, ev["date"].split("-"))
     seen = [(p, n) for p in of(ev) if (n := notes(store, p))]
     film = {p for s in ev["sources"] if s.get("still") for p in s.get("pics") or ()}
-    good = [(r[:3], p in film, r[3:], i, p) for i, (p, n) in enumerate(seen) if words(n) is not None and (r := proof(ev, n))]  # 视频的封面只是暂时顶着，正式海报一出来就换
+    fits = [(p, r, _acts(ev, norm_name(" ".join(_wrote(n)))), len(words(n))) for p, n in seen if words(n) is not None and (r := proof(ev, n))]
+    most = max((k for _, _, k, _ in fits), default=0)
+    good = [(r[:3], p in film, not k and z > 20 and most > 3, r[3:], i, p) for i, (p, r, k, z) in enumerate(fits)]  # 视频的封面只是暂时顶着，正式海报一出来就换；密密麻麻写着别人、另一张写着这几组的，是同一天别的场
     if good:
         return min(good)[-1]
     old = [(any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], i, p) for i, (p, n) in enumerate(seen) if words(n) is None and [m, d] in n["dates"]]
@@ -316,6 +359,33 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     return out
 
 
+def absent(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str]) -> set[str]:
+    """两天发在一起、共用一份名单的，哪几组只在另一天来。这一天有完整的时间表，或者各组自己的图上写着是哪天，其余的又都在这一天的图上，才算得准。"""
+    day, lineup, mine = tuple(map(int, ev["date"].split("-")[1:])), ev["lineup"], of(ev)
+    both = {p for x in events if x["date"] != ev["date"] for p in of(x)} & {*mine}
+    if len(lineup) < 4 or not both or any(notes(store, p) is None for p in mine):  # 还有图没读，先不算
+        return set()
+    acts = [r["n"] for t in tt for r in t["rows"] if not r.get("rest")]
+    listed = {n for a in acts if (n := match(whose(a), lineup))}
+    here, there, own = {*listed}, set(), set()
+    for p in mine:
+        w = [unicodedata.normalize("NFKC", x) for x in words(notes(store, p)) or []]
+        text, days = norm_name(" ".join(w)), [find_days([x]) for x in w]
+        head = {d for x, k in list(zip(w, days))[:max(8, len(w) // 3)] if k and not re.search(r"\d:\d\d", x) and len(re.sub(r"[\d\W月日年]", "", x)) < 4 for d in k}
+        on = {n for n in lineup if (k := norm_name(n)) and k in text}
+        if p not in both or head == {day} or any(day in k and re.search(r"\d:\d\d", x) for x, k in zip(w, days)):
+            on |= {n for x in w for y in re.split("[、,+]", x) if (n := match(y.strip(), lineup))}
+            if head == {day} and not on:
+                return set()  # 是这一天的，却没认出写着谁
+            here |= on
+        elif len(head) == 1:
+            there |= on
+            own |= on if len(on) == 1 else set()
+    gone = there - here
+    full = len(listed) >= 3 * len(gone) and listed == {*lineup} - gone and all(match(whose(a), lineup) or told(whose(a), groups) or _SOLO.search(a) for a in acts)  # 少了一大半的，是另一个舞台的表还没出来
+    return gone if gone and {*lineup} - gone <= here and here and (full or 2 * len(own & gone) >= len(gone)) else set()
+
+
 _HEADING = re.compile(r"(?:参演|参与|出演|参加|登场|演出).{0,10}(?:团体|偶像|组合|阵容|艺人)|^\W*(?:阵容|line\s*-?\s*up)\W*$", re.I)
 
 
@@ -351,6 +421,40 @@ def _as_said(rows: list[dict], s: dict, out: list[dict], at: dict, host: set) ->
     perks = {r["n"]: r for t in same for r in t["rows"]}
     rows = [{**{k: v for k, v in perks.get(r["n"], {}).items() if k in ("pa", "pb", "p")}, **r} for r in rows]
     return [{"pic": same[0]["pic"] if same else None, "rows": rows, "said": 1}, *(t for t in out if t not in same)]
+
+
+_SPOT = re.compile(r"\W*(?:演出|活动)?(?:地点|场地|会场)\s*:\s*(?!.*(?:official|_))(\S.{1,39})", re.I)
+_ADDR = re.compile(r"(?=.{8})(?!.*(?:票|特典|时间|地铁|观演|:))[\u4e00-\u9fff]{2}(?:.{0,8}?[^A-Za-z])??[市区县].*(?:[\d一二三四五六七八九十]\s*[号楼层F]|中心|广场|巷).{0,20}")
+
+
+def place(ev: dict, store) -> str | None:
+    """帖子里没写在哪、或者只写了场地名的，看海报：「地点:」后面的，加上挨着场地名的那一行地址。地图上已经找得到的不用补；一张图上写着几处的，分不清是哪处。"""
+    venue, city = ev.get("venue"), ev.get("city") or "-"
+    if venue and re.search(r"[市区县路街]|[)）]$", venue):
+        return None
+    for p in of(ev):
+        n = notes(store, p)
+        if not (fit := proof(ev, n) if n else None) or fit[0]:
+            continue
+        w = _wrote(n)
+        said, roads = {v for x in w if (m := _SPOT.fullmatch(x)) and (v := clean_venue(m[1]))}, {x for x in w if _ADDR.fullmatch(x)}
+        name = venue or (said.pop() if len(said) == 1 and not fit[-1] else None)
+        if not name or not venue and ev.get("city") and find_city(name) not in (None, city):
+            continue
+        near = {x for i, y in enumerate(w) if (k := plain_key(name)) and k in plain_key(y) for x in w[max(0, i - 1):i + 4]}
+        if len(roads) == 1 and roads <= near and not re.search("[)）]$", name) and find_city(*roads) in (None, city) and not (venue and _mapped(ev, store)):
+            road = re.sub(rf"^(?:[\u4e00-\u9fff]{{2,8}}?(?:省|自治区))?(?:{city}市)?", "", roads.pop()).replace(name, "")
+            if road := re.sub(r"[()]+", " ", road).strip():
+                return f"{name}({road})"
+        if not venue:
+            return name
+    return None
+
+
+def _mapped(ev: dict, store) -> bool:
+    """票务页上有这一场、或者同名场地的坐标。"""
+    spots = {k[5:]: json.loads(store.meta(k)) for k in store.meta_keys("spot:")}
+    return bool(spots.get(sources.showstart_id(ev))) or any(v and v[4] == ev.get("city") and plain_key(v[2]) == plain_key(ev["venue"]) for v in spots.values())
 
 
 _ROAD = re.compile(r"[\u4e00-\u9fff]{1,20}?(?:路|街|道|巷)\s*\d+(?:-\d+)?\s*[号弄]")
@@ -436,7 +540,7 @@ def halls(ev: dict, tt: list[dict], store) -> None:
             t["hall"] = next((x for x in w if plain_key(x) == plain_key(names[j])), names[j])
 
 
-_FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])")
+_FINALE = re.compile(r"(?i)跨年|倒计时|倒數|合影|合照|随机舞|抽奖|安可|返场|谢幕|致辞|[闭閉]幕|encore|ending|(?<![a-z])SP(?![a-z])|好运|最后的歌声")
 
 
 def last(tt: list[dict]) -> dict:
@@ -454,7 +558,7 @@ def last(tt: list[dict]) -> dict:
     return {} if not ends else {"last": end} if sure else {"est": end}
 
 
-_BONUS = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?)(?:典?会?|典?會)(?:时间|時間|环节|環節|开始|開始|开场)?\W*$")
+_BONUS = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?|签售)(?:典?会?|典?會)(?:时间|時間|环节|環節|开始|開始|开场)?\W*$")
 _NOT_BONUS = re.compile(r"[平前]特|平行|券|须知|优先|免单|入场|区域|流程")
 
 
@@ -487,9 +591,11 @@ def after(ev: dict, tt: list[dict], store=None, own: list = ()) -> list | None:
     own, found = {t["pic"] for t in tt}, []
     for p in of(ev):
         n = notes(store, p)
-        if not (w := words(n)) or p not in own and (not (fit := proof(ev, n)) or fit[0] or find_days(w) != {(m, d)}):
+        if not (w := words(n)) or p not in own and (not (fit := proof(ev, n)) or fit[0]):
             continue
-        ps = _pieces(n["rows"]) if n.get("rows") else [{**q, "y": i, "h": 1, "x": k, "r": k + 1} for i, l in enumerate(w) for k, q in enumerate(_pieces([[[0, 0, 100, 1], l, 1]]))]
+        if part := p not in own and find_days(w) != {(m, d)}:
+            w = _today(ev, n)
+        ps = _abreast(_pieces(n["rows"])) if n.get("rows") and not part else [{**q, "y": i, "h": 1, "x": k, "r": k + 1} for i, l in enumerate(w) for k, q in enumerate(_pieces([[[0, 0, 100, 1], l, 1]]))]
         for q in ps:
             if "text" not in q or not _BONUS.search(q["text"]) or _NOT_BONUS.search(q["text"]):
                 continue
@@ -757,6 +863,8 @@ class Pics:
         """网页上这一场要用的：封面、有没有大图、时间表、最后一组几点下台。"""
         said, e = e["lineup"], spelled(e, groups)
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
+        if gone := absent(e, tt, self.store, events, groups):
+            e = {**e, "lineup": [n for n in e["lineup"] if n not in gone]}
         c = c if c and (self.small(c).exists() or self.large(c).exists()) else None
         if c and c == frame(e, self.store) and self.small(c).exists() and self.small(c).stat().st_size < 4000:
             c = None  # 视频开头是一片黑的，封面上什么都没有
@@ -777,8 +885,13 @@ class Pics:
                 self.store.meta(f"bill:{e['id']}", json.dumps(seen))  # 找成员、取头像时也要用
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
-        if not e.get("prices") and "免费" not in (e.get("tags") or ()) and (cost := fares(e, self.store)):
-            more["prices"] = cost
+        if not e.get("prices") and "免费" not in (tags := e.get("tags") or []):
+            if cost := fares(e, self.store):
+                more["prices"] = cost
+            elif gratis(e, self.store):
+                more["tags"] = [*tags, "免费"]
+        if spot := place(e, self.store):
+            more["venue"] = spot
         halls(e, tt, self.store)
         if dj := decks(tt, self.store, [n for s in e["sources"] for n in s.get("dj") or ()]):
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]

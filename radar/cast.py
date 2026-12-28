@@ -1448,7 +1448,7 @@ class Cast:
             if d >= today and (d not in days or x[3] >= days[d][3] and (x[1] or not days[d][1] or x[0] != days[d][0]) or x[1] and not days[d][1]):
                 days[d] = x
         if days != had:
-            self._save(k, {"name": p["author"], "days": days})
+            self._save(k, {"name": (self.soon.get(p["uid"], {}).get("names") or [p["author"]])[0], "days": days})  # 官号没了、由成员代发的，写团名
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:

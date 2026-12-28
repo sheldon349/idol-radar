@@ -308,7 +308,6 @@ class Engine:
         for k in self.store.meta_keys("trip:"):
             book = json.loads(self.store.meta(k) or "{}")
             if book.get("name") and not is_other(book["name"]) and not self._band(book["name"]):
-                book["name"] = (self.cast.soon.get(k[5:], {}).get("names") or [book["name"]])[0]  # 官号没了、由成员代发的，写团名
                 for day, (city, spot, url, at) in book["days"].items():
                     if day >= today:
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at)

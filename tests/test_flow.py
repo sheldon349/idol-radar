@@ -534,6 +534,40 @@ class Flow(unittest.TestCase):
         e.ingest_post(plan, "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events() if x["city"] == GZ], ["岁末 LIVE", "VERGE · 永昼Eternal Oneman", "永昼Eternal 新年 LIVE"])
 
+    def test_several_groups_going_to_the_same_place(self):
+        """官宣以前：两个团都写着同一天同一个场地，或者三个团写着同一座城市，先占个位；公布了换成正式的，占位不推送。"""
+        e, d = eng(), lambda n: f"{D(n).month}.{D(n).day}"
+        names = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"]
+        e.homes.known.update({n.lower(): f"90000000{i}" for i, n in enumerate(names)})
+        def says(i, text, n=1, ago=2): e.cast.route(post(text=f"近期行程:\n{text}", author=f"{names[i]}_official", uid=f"90000000{i}", id=f"wb:9{i}{n}:0", url=f"https://weibo.com/90000000{i}/P{i}{n}", secs=ago * 3600))
+        held = lambda: sorted((x["date"], x["city"], x["venue"], sorted(x["lineup"])) for x in e.store.events() if x.get("act") == engine.MET)
+        says(0, f"{d(9)} 上海 世界树🎂\n{d(12)} 广州"); e.settle_plans()
+        self.assertEqual(held(), [])  # 只有一个团
+        says(1, f"{d(9)} 新世界树剧场\n{d(12)} 广州"); says(2, f"{d(12)} 广州\n{d(9)} 上海"); e.settle_plans()
+        tree, gz = (D(9).isoformat(), "上海", "新世界树剧场", names[1:2] + names[:1]), (D(12).isoformat(), GZ, None, names[2:3] + names[1:2] + names[:1])
+        tree, gz = (*tree[:3], sorted(tree[3])), (*gz[:3], sorted(gz[3]))
+        self.assertEqual(held(), [tree, gz])
+        e.settle_plans(); e.flush()
+        self.assertEqual((held(), e.out), ([tree, gz], []))
+        says(2, f"{d(12)} 深圳", ago=1); e.settle_plans()  # 同一条行程改了，广州只剩两个团
+        self.assertEqual(held(), [tree])
+        old = next(x for x in e.store.events() if x.get("act") == engine.MET); e.store.patch(old["id"], starred=True)
+        e.ingest_post(by(show("星之夜 Vol.3", D(9), "出演团体:甲团Alpha/乙团Beta/丁团Delta", "上海·新世界树剧场(黄浦区南京西路2-68号)"), 5), "主催"); e.settle_plans()
+        new = [x for x in e.store.events() if x["date"] == D(9).isoformat()]
+        self.assertEqual([(x["title"], x["starred"], x.get("act")) for x in new], [("星之夜 Vol.3", True, None)])
+        self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
+        e.settle_plans(); self.assertEqual(held(), [])
+
+    def test_a_group_joins_the_show_at_that_hall(self):
+        """那天那个场地只有一场、阵容还没公布：行程里写了要去那里的团补进去。阵容已经公布的不动。"""
+        for extra, want in (("", ["甲团Alpha", "丁团Delta"]), ("OPEN 12:30 START 13:00", ["甲团Alpha"])):
+            e = eng(); e.homes.known["丁团delta"] = "900000003"
+            row = {**BLANK, "title": "甲团 小夏生日SP", "date": D(6).isoformat(), "venue": "广州·音乐唐人馆", "lineup": ["甲团Alpha"], "start": "13:00" if extra else None}
+            e.store.upsert(row, src("团体"))
+            e.cast.route(post(text=f"NEXT:\n{D(6).month}.{D(6).day}🏷唐人馆", author="丁团Delta", uid="900000003", id="wb:77:0", url="https://weibo.com/900000003/P77"))
+            e.settle_plans(); e.settle_plans()
+            self.assertEqual([x["lineup"] for x in e.store.events()], [want])
+
     def test_a_groups_own_big_nights_hold_a_place(self):
         """团体行程里写着「(多莉生日sp)」「最终场」的那几行先占位；正式公告出来换成正式的，改了行程跟着改。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"

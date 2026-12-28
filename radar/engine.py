@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, stage_at, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -71,6 +71,9 @@ DEFAULTS = {
     "showstart": {"interval": 600, "keywords": ["偶像", "idol", "地下偶像"]},
     "push": {"bark_key": "", "bark_server": "https://api.day.app", "ntfy_url": "", "cities": [], "groups": []},
 }
+
+
+MET = "拼"  # 照着几个团的行程占的位
 
 
 def same_org(a: str, b: str) -> bool:
@@ -289,17 +292,79 @@ class Engine:
         with self.store.lock:
             all_ = self.store.events()
             for e in all_:
-                if e.get("plan") and (x := self.hers(all_, e) if e.get("act") else told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
-                    x["was"] = [*(x.get("was") or []), *(e.get("was") or []), f"{e['id']}|{e['first_seen']}"]
-                    self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}), **({} if x.get("city") or not e.get("city") else {"city": e["city"]}))
-                    self.store.delete(e["id"])
+                if e.get("plan") and e.get("act") != MET and (x := self.hers(all_, e) if e.get("act") else told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
+                    self._yield(e, x)
                     n += 1
+        return n + self.converge()
+
+    def _yield(self, e: dict, x: dict) -> None:
+        x["was"] = [*(x.get("was") or []), *(e.get("was") or []), f"{e['id']}|{e['first_seen']}"]
+        self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}), **({} if x.get("city") or not e.get("city") else {"city": e["city"]}))
+        self.store.delete(e["id"])
+
+    def converge(self) -> int:
+        """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
+        today, said, want, n = now().date().isoformat(), {}, {}, 0
+        for k in self.store.meta_keys("trip:"):
+            book = json.loads(self.store.meta(k) or "{}")
+            if book.get("name") and not is_other(book["name"]) and not self._band(book["name"]):
+                for day, (city, spot, url, at) in book["days"].items():
+                    if day >= today:
+                        said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at)
+        with self.store.lock:
+            live = self.store.events()
+            mine = {(x["date"], x["city"], x.get("venue")): x for x in live if x.get("act") == MET}
+            for (day, city), who in sorted(said.items()):
+                near = [x for x in live if x["date"] == day and x.get("act") != MET]
+                here = [x for x in near if x.get("city") in (city, None)]
+                on = lambda uid, x: any(self.homes.of(m) == uid or norm_name(m) == norm_name(clean_group(who[uid][0])) for m in x["lineup"])
+                free, spots = {u: w for u, w in who.items() if not any(on(u, x) for x in near)}, {}
+                for u, w in list(free.items()):
+                    if w[1]:
+                        spots.setdefault(w[1], []).append(u)
+                for spot, us in spots.items():
+                    if there := [x for x in here if (stage_at(x.get("venue")) or [None])[0] == spot]:
+                        x = there[0]
+                        if len(there) == 1 and self._open(x):
+                            new = [clean_group(free[u][0]) for u in us]
+                            self.store.patch(x["id"], lineup=[*x["lineup"], *new], met=[*(x.get("met") or []), *new])
+                            n += 1
+                    elif len(us) > 1:
+                        want[day, city, spot] = [free[u] for u in us]
+                    else:
+                        continue
+                    for u in us:
+                        del free[u]
+                if len(free) >= (5 if city in ("上海", "北京") else 3) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x) for x in here):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
+                    want[day, city, None] = [*free.values()]
+            for (day, city, spot), who in want.items():
+                who = sorted(who, key=lambda w: w[3], reverse=True)
+                names, x = [clean_group(w[0]) for w in who], mine.pop((day, city, spot), None)
+                src = {"kind": "团体", "author": who[0][0], "url": who[0][2], "at": who[0][3], "delay": 0}
+                if not x:
+                    x = self.store.upsert(_blank(title=f"{spot or city} 拼盘演出（名字待公布）", date=day, city=city, venue=spot, lineup=names, plan=names), src)[2]
+                    n += 1
+                elif {*x["lineup"]} == {*names} and x["sources"][0]["url"] == src["url"]:
+                    continue
+                self.store.patch(x["id"], lineup=names, plan=names, of=1, act=MET, pv=PARSER, told=True, sources=[src])  # 正式公布的时候再推送
+            for (day, city, spot), x in mine.items():
+                same = lambda y: spot and (stage_at(y.get("venue")) or [None])[0] == spot, lambda y: len({*map(norm_name, x["lineup"])} & {*map(norm_name, y["lineup"])}) > 1
+                if y := next((y for f in same for y in live if y["date"] == day and y.get("act") != MET and y.get("city") in (city, None) and f(y)), None):
+                    self._yield(x, y)
+                else:
+                    self.store.delete(x["id"])
+                n += 1
         return n
+
+    @staticmethod
+    def _open(x: dict) -> bool:
+        """这一场的阵容还没公布全。"""
+        return not (x.get("start") or x.get("open")) and x.get("status") != "cancelled" and len(x["lineup"]) - len(x.get("met") or []) < 3 and not re.search(r"(?i)one[\s-]?man|two[\s-]?man|ワンマン|专场|off\s*会", x["title"])
 
     def _planned(self, e: dict, post: dict) -> int | None:
         """主催自己发的正式公告，说的是日程里占着位的哪一场。"""
         day = [x for x in self.store.events(e["date"]) if x["date"] == e["date"]]
-        mine = [x for x in day if x.get("plan") and x["sources"][0]["author"] == post["author"]]
+        mine = [x for x in day if x.get("plan") and x.get("act") != MET and x["sources"][0]["author"] == post["author"]]
         mine = [x for x in mine if x["city"] == e["city"]] if e["city"] else mine if len(mine) == 1 else []
         if not mine or any(same_event(x, e) for x in day):
             return None

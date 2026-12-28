@@ -1249,6 +1249,52 @@ def _by_heart(text: str, me: str) -> dict[str, str]:
 _AT_HALL = re.compile(r"新?世界树(?:剧场)?|又又(?:中心)?|聚[一八五](?:场|\d号馆)*|迷笛|喜邻里|MAO(?:live)?|鼎植\w*|育音堂\w*|唐人馆|\w{2,}(?:live\s?house|剧场|中心|空间|广场|livespace)", re.I)
 
 
+_STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
+    ("新世界树剧场", "上海", "世界[树樹]"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\s*8"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\s*5"),
+    ("十二夜剧场", "上海", "十二夜"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", "育音堂"), ("萌趣厂", "上海", "萌趣厂"),
+    ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|南馆|北馆)"),
+    ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", "(?:^|[^a-z])mask(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
+    ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", "[胜勝]记冰室"),
+    ("九序音乐中心", "深圳", "九序"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("ThreeLive", "武汉", r"three\s*live"),
+    ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
+    ("MAO Livehouse", None, "(?:^|[^a-z])mao(?![a-z])"))]  # 地偶常去的场地，各家的写法
+
+
+def stage_at(text: str | None) -> tuple[str, str | None] | None:
+    hit = [(n, c) for n, c, r in _STAGES if r.search(text or "")]
+    return hit[0] if len(hit) == 1 else None
+
+
+def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
+    """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。"""
+    gone, rows = False, []
+    for line in normalize(text).split("\n"):
+        m = _TRIP.match(line)
+        if not m:
+            if len(line) < 40 and _BYGONE.search(line):
+                gone = True
+            elif len(line) < 40 and _AHEAD.search(line):
+                gone = False
+        elif not gone:
+            g = m.groupdict()
+            rows.append((g["y"] or g["y2"], int(g["m"] or g["m2"]), int(g["d"] or g["d2"]), line[m.end():]))
+    old = any(not y and 3 <= (mo - ref.month) % 12 <= 9 for y, mo, _, _ in rows)  # 没写年份、一整年都列着的：多半是演过的
+    out = {}
+    for y, mo, d, rest in rows:
+        if old and not y or len(rest) > 60 or rest[:1] in "~-–至到" or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线", rest):
+            continue
+        try:
+            day = dt.date(int(y) % 100 + 2000, mo, d) if y else _near(mo, d, ref)
+        except ValueError:
+            continue
+        spot, city = stage_at(rest), find_city(rest)
+        if spot and spot[1] and city not in (None, spot[1]):  # 「武汉 某某」：同名的别处
+            spot = None
+        if day and ref <= day <= ref + dt.timedelta(days=60) and (city := city or spot and spot[1]):
+            out.setdefault(day.isoformat(), (day.isoformat(), city, spot and spot[0]))
+    return list(out.values())
+
+
 def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
     """团体的行程里写明了是什么场的那几行：「1.10 武汉 (多莉生日sp)」「某某生日SP定档27.1.2」。先占个位，等正式公布。me：是哪个团。"""
     out, gone, rows, me = {}, False, [], clean_group(me)

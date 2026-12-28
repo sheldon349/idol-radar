@@ -142,10 +142,11 @@ class Posters(unittest.TestCase):
         """港澳台的名字不经过团名池，只差符号、假名大小的也统一；太短的、字不同的不动。"""
         from radar.cloud import spell
         ev = lambda city, *names, **k: {"city": city, "lineup": [*names], **k}
-        events = [ev("台湾", "月宵◇クレシエンテ", "Flora Fiore", "ECHO"), ev("台湾", "月宵◇クレシェンテ", "Flora・Fiore", "StarEcho", tt=[{"rows": [{"n": "Flora Fiore"}]}]), ev("香港", "Stardust Novel", "PON!", "Right Now", who=1),
+        events = [ev("台湾", "月宵◇クレシエンテ", "Flora Fiore", "ECHO", who={"Flora Fiore": "https://x.com/f"}), ev("台湾", "月宵◇クレシェンテ", "Flora・Fiore", "StarEcho", tt=[{"rows": [{"n": "Flora Fiore"}]}]), ev("香港", "Stardust Novel", "PON!", "Right Now", who=1),
                   ev("香港", "Stardust☆Novel", who=1), ev("上海", "PON", "RightNow!!", out={"RightNow!!": "x"})]
         spell(events, Pool({}))
         self.assertEqual([e["lineup"] for e in events], [["月宵◇クレシェンテ", "Flora・Fiore", "ECHO"], ["月宵◇クレシェンテ", "Flora・Fiore", "StarEcho"], ["Stardust☆Novel", "PON!", "RightNow!!"], ["Stardust☆Novel"], ["PON", "RightNow!!"]])
+        self.assertEqual(events[0]["who"], {"Flora・Fiore": "https://x.com/f"})
         self.assertEqual((events[1]["tt"][0]["rows"], events[4]["out"]), ([{"n": "Flora・Fiore"}], {"RightNow!!": "x"}))
 
     def test_half_a_bracket_is_a_heart(self):

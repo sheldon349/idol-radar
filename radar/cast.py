@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import clean_group, fete, is_other, is_overground, norm_name
+from .parser import clean_group, fete, is_other, is_overground, norm_name, trips
 from .pics import notes, words
 from .sources import Locked
 from .store import now
@@ -1403,6 +1403,7 @@ class Cast:
             self.hear(deep, names)
         if not crew and home not in self.soon or (p := own_words(p)) is None or now() - p["at"] > dt.timedelta(days=40):
             return 0
+        self.route(p)
         if new := {d: {"at": p["at"].isoformat(), "v": v, "k": p["url"]} for d, v in stands(p["text"], p["at"]).items()}:
             old = self._load(f"stand:{home}")
             for d, x in new.items():
@@ -1434,6 +1435,20 @@ class Cast:
         whole = not re.search(r"全文\W*$", p["text"])
         self._save(f"seat:{home}", {d: g for d, g in sorted(book.items()) if d >= today and (d in got or g["k"] != p["url"] or not whole)})  # 同一条重读，已经不说这一天了的，去掉
         return n
+
+    def route(self, p: dict) -> None:
+        """记下官号的行程：哪天、在哪座城市、哪个场地。几个团都写着同一处，主催还没官宣的，见 engine.converge。"""
+        if p.get("said") or p.get("via"):
+            return
+        k, today = f"trip:{p['uid']}", now().date().isoformat()
+        got, had = {d: [c, h, p["url"], p["at"].isoformat()] for d, c, h in trips(p["text"], p["at"].date())}, self._load(k).get("days", {})
+        whole = not re.search(r"全文\W*$", p["text"])
+        days = {d: x for d, x in had.items() if d >= today and (d in got or x[2] != p["url"] or not whole)}  # 改过的行程里没有这一天了
+        for d, x in got.items():
+            if d >= today and (d not in days or x[3] >= days[d][3] and (x[1] or not days[d][1] or x[0] != days[d][0]) or x[1] and not days[d][1]):
+                days[d] = x
+        if days != had:
+            self._save(k, {"name": p["author"], "days": days})
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:
@@ -1491,6 +1506,7 @@ class Cast:
         for p in every:
             self.songs(p)
             self.first(p)
+            self.route(p)
         self.herald(wb, every)
         says = lambda p: bool(_OUT.search(t := own_words(p)["text"]) or not p.get("said") and _PLAN.search(t))
         posts = [p for p in every if (says(p) or not p.get("said") and _INTRO.search(p["text"]) or p["long"] and not p.get("said") and re.search(r"派对|活动|演出|公演|live|sp(?![a-z])", p["text"], re.I)) and now() - own_words(p)["at"] < dt.timedelta(days=9)]  # 长文前半截没提名单的，也展开看看
@@ -1566,6 +1582,7 @@ class Cast:
             seen.append(mark)
             self.store.meta(f"top:{home}", " ".join(seen))
             self.sort(p)
+            self.route(p)
             us = (mark == marks[0] or _ROLL.search(p["text"])) and self._enrol(wb, home, p, met, rest)
             here = {norm_name(m["a"]) for m in self.crew(home)}
             if p["at"] > now() - dt.timedelta(days=60) and (some := parts(p["text"])) and any(norm_name(a) in here for a in re.findall(r"@([\w·\-]+)", unicodedata.normalize("NFKC", p["text"]))):

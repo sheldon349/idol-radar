@@ -1018,6 +1018,8 @@ def spell(events: list[dict], pool) -> None:
             t["rows"] = [{**r, "n": best.get(r["n"], r["n"])} for r in t["rows"]]
         if isinstance(out := e.get("out"), dict):
             e["out"] = {best.get(k, k): v for k, v in out.items()}
+        if isinstance(who := e.get("who"), dict):  # 主页也跟着换成统一后的名字
+            e["who"] = {best.get(k, k): v for k, v in who.items()}
 
 
 def lengths(store: Store, events: list[dict]) -> None:

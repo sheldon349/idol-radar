@@ -535,6 +535,10 @@ class Keeping(unittest.TestCase):
         wb.search.side_effect = lambda q: [{**self.post("甲团Alpha 绿色担当 莫莫Momo 请多指教"), "uid": "1"}] if q.endswith(" 担当") else []
         self.assertEqual(self.cast.do(wb, "hue", "1"), 1)
         self.assertEqual((self.cast.her("1")["c"], wb.search.call_count), ("绿", 1))
+        self.cast.keep("7", [her(1, "莫莫", "Momo", c="绿"), her(3, "云羽", "Kumoha")])  # 自我介绍只露出开头：展开再看
+        wb.timeline.return_value = [{**self.post("【自我介绍】初次见面 ...全文"), "uid": "3", "long": True}, {**self.post("今天吃了什么 ...全文"), "uid": "3", "long": True}]
+        wb.full_text.side_effect = lambda p: {**p, "text": "【自我介绍】初次见面\n甲团Alpha 橙色担当 云羽です", "long": False}
+        self.cast.do(wb, "hue", "3"); self.assertEqual((self.cast.her("3")["c"], wb.full_text.call_count), ("橙", 1))
 
     def test_the_pinned_list_tells_two_of_one_colour_apart(self):
         """两位都是蓝色，官号置顶的「成员微博」里只有琉璃：写着 💙 的就是琉璃；写「全员」时，名单以外的那位说不准。"""

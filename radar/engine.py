@@ -715,7 +715,7 @@ class Engine:
         have, hour = {(s["url"], e["date"]) for e in self.store.events() for s in e["sources"]}, (t - dt.timedelta(hours=1)).isoformat()
         for u, k in LEADS:  # 整场写在更正表里的，库里却没有：再看一遍
             if (self.store.meta(f"visit:{u.rpartition('/')[2]}") or "") < hour and any(d >= t.date().isoformat() and (u, d) not in have for d in by_hand(u)):
-                out[u] = ((True, -1e8), u, k)
+                out[u] = ((True, -1e9, first(u)), u, k)
         for e in self.store.events():
             if e.get("plan") or e.get("status") == "cancelled":
                 continue

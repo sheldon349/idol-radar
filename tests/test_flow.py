@@ -561,7 +561,7 @@ class Flow(unittest.TestCase):
             [x] = e.store.events(); e.store.patch(x["id"], pv=0)
             self.assertEqual(e.to_reread(), [])  # 解析规则升级了，也不拿正文去重读
             with mock.patch("radar.engine.LEADS", [["https://weibo.com/8/A", "团体"]]):
-                e.store.meta("visit:A", (now() - dt.timedelta(hours=2)).isoformat()); self.assertEqual([u for x, u, _ in e.to_visit() if x[1] == -1e8], [])
+                e.store.meta("visit:A", (now() - dt.timedelta(hours=2)).isoformat()); self.assertEqual([u for x, u, _ in e.to_visit() if x[1] == -1e9], [])
                 e.store.delete(x["id"]); self.assertEqual([u for _, u, _ in e.to_visit()], ["https://weibo.com/8/A"])  # 库里没了，再看一遍
 
     def test_whole_shows_in_the_book_are_visited(self):

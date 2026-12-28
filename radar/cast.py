@@ -1884,6 +1884,10 @@ class Cast:
                 posts = look(x)
             except Locked:
                 posts = []
+            cut = [i for i, p in enumerate(posts) if p.get("long") and re.search(r"担当|應援|应援|代表色|印象色|自我介绍|自我介紹|初次见面|成员", p["text"])][:2]  # 只露出开头的长帖：展开再找
+            for i in cut:
+                rest()
+                posts[i] = wb.full_text(posts[i])
             said = [x for p in posts if str(p["uid"]) == home and (x := introduced(p["text"])) and (norm_name(x[0]) == norm_name(m["a"]) or len(m["n"]) > 1 and m["n"] in x[0])]  # 官号单独介绍她的那条，账号后来可能改过名
             self._vote(home, crew, [v for p in posts for v in shades(p, crew, home) if v[0] == m["a"]] + [(m["a"], x[1], 3) for x in said])
             if next((x["c"] for x in crew if x["u"] == uid), ""):

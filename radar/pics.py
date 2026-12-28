@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names
+from .parser import CITIES, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names, stages
 from .store import now
 from .pool import gap, key as plain_key
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -222,6 +222,12 @@ def proof(ev: dict, n: dict) -> tuple | None:
         said = {(int(a), int(b)) for a, b in re.findall(r"(?<!\d)(0?[1-9]|1[0-2])[./月]?([0-2]\d|3[01])(?!\d)", " ".join(lines))}
         if said and (m, d) not in said:
             return None
+    if ev.get("venue") and not named and not many and (halls := stages(" ".join(lines))) and not halls.keys() & stages(ev["venue"]).keys():  # 同一条里别的场次的海报：写着别处的场馆
+        return None
+    if ev.get("plan") and (m, d) not in days:  # 行程表里拆出来的场次，配的多半是成员介绍、行程的图
+        return None
+    if len(text) > 100 and re.search(r"(?:毕业|畢業|退团|解散|卒[业業])(?:的)?(?:公告|声明|通知)|公告.*感谢大家一直以来", "".join(lines)) and not re.search(r"open|start|开演|票价|预售", "".join(lines), re.I):  # 整张都是字的公告
+        return None
     wrong, aside = bool(days) and (m, d) not in days, bool(_ASIDE.search("".join(lines)))
     there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
     if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
@@ -678,14 +684,24 @@ class Pics:
     def face(self, pid: str) -> Path:
         return self.dir / f"a_{pid}.jpg"
 
-    def faces(self, pids: list[str], seconds: float = 20) -> None:
-        """成员的头像。换下来的、演完的，一起清掉。"""
+    def faces(self, pids: list[str], seconds: float = 20, python: str = "") -> None:
+        """成员的头像。换下来的、演完的，一起清掉。「编号_左_上_边长」是从公式照上裁下来的脸。"""
         stop, want = time.time() + seconds, {self.face(p).name for p in pids}
         for f in self.dir.glob("a_*"):
             if f.name not in want and not f.name.startswith("a_tw"):
                 f.unlink()
+        todo = [p for p in pids if not self.face(p).exists() and (self.store.meta(f"face-try:{p}") or "") < now().date().isoformat()]
         with ThreadPoolExecutor(4) as pool:
-            list(pool.map(lambda p: time.time() < stop and self._get(p, "orj360", self.face(p)), [p for p in pids if not self.face(p).exists() and (self.store.meta(f"face-try:{p}") or "") < now().date().isoformat()]))
+            list(pool.map(lambda p: time.time() < stop and self._get(p, "orj360", self.face(p)), [p for p in todo if "_" not in p]))
+        with tempfile.TemporaryDirectory() as d:
+            box, cut = Path(d), [p for p in todo if "_" in p][:24 if python else 0]
+            with ThreadPoolExecutor(4) as pool:
+                got = [p for p, ok in zip(cut, pool.map(lambda p: time.time() < stop and self._get(p.partition("_")[0], "mw2000", box / f"a_{p}.jpg"), cut)) if ok]
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                got and subprocess.run([python, "-I", str(Path(__file__).with_name("tint.py")), d, *(f"a_{p}" for p in got)], capture_output=True, timeout=40, env={"PATH": os.environ.get("PATH", ""), "HOME": tempfile.gettempdir()})
+            for p in got:
+                if (f := box / f"c_{p}.jpg").exists():
+                    shutil.move(f, self.face(p))
         for p in pids:
             if not self.face(p).exists() and time.time() < stop:
                 self.store.meta(f"face-try:{p}", now().date().isoformat())

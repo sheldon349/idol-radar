@@ -390,6 +390,13 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.do(wb, "seat", "7"), 1)
         self.assertNotIn(("seat", "7"), self.cast.due())
 
+    def test_a_drawing_gives_way_to_the_official_photo(self):
+        self.cast.look = {"1": "q1_10_20_300"}
+        self.cast.hear(self.post(f"{self.md()} 演出\n出席成员：莫莫、琉璃"))
+        row = lambda **k: [m[4] for m in self.cast.tell({"甲团Alpha": "7"}, **k)["7"]["m"][:2]]
+        self.assertEqual((row(), row(have=lambda p: "_" not in p)), (["q1_10_20_300", "p2"], ["p1", "p2"]))  # 还没取回来，先用账号的头像
+        self.assertEqual(self.cast.faces()[:3], ["q1_10_20_300", "p1", "p2"])
+
     def test_said_long_ago_about_a_coming_day(self):
         """置顶的行程早就写好了：还没演的那天，照样听它的。空的名单也要重听。"""
         old = now() - dt.timedelta(days=20)
@@ -771,6 +778,20 @@ class Keeping(unittest.TestCase):
         self.assertNotIn(("bye", "7"), self.cast.due())
         self.assertIsNone(self.cast.who("莫莫Momo_甲团Alpha"))
 
+    def test_goodbye_told_by_the_agency(self):
+        """事务所代发的公告写明了是哪个团，也算；她之后只转发过，不是又回来了。"""
+        wb, ago = mock.Mock(), lambda n: now() - dt.timedelta(days=n)
+        day = ago(90)
+        text = f"@甲团Alpha_Official 成员莫莫 毕业公告\n将于{day.month}月{day.day}日的演出后正式毕业。"
+        wb.search.return_value = [self.post(text, at=ago(93), uid="99", mentions=["甲团Alpha_Official"]), self.post(text.replace("莫莫", "可可"), at=ago(93), uid="98")]
+        self.cast.homes.of = lambda n: "7" if n.startswith("甲团") else None
+        said = {"author": "莫莫", "at": ago(2), "text": "", "url": ""}
+        for post, left in ((self.post("今天的甲团Alpha", uid="1", at=ago(2), via="莫莫", said=said), 1), (self.post("今天的甲团Alpha", uid="1", at=ago(2)), 0)):
+            wb.timeline.side_effect = lambda u: [post]
+            self.cast.bye.clear()
+            self.assertEqual(self.cast.do(wb, "bye", "7"), left)
+        self.assertNotIn("7|4", self.cast.bye)
+
     def test_the_table_comes_second(self):
         """置顶了两条，成员表是第二条：第一条不是成员表才看它，而且比下一条旧、全文里有「成员微博」这样的标题。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [], "near": True, "at": self.day}}
@@ -965,6 +986,8 @@ class Keeping(unittest.TestCase):
             self.assertTrue(a <= (b or "9") and all(a <= d <= (b or "9") for d in but))
         for k, c in book.pop("hues").items():
             self.assertEqual([m[4] for m in book[k.split("|")[0]] if m[0] == k.split("|")[1]], [c], k)
+        for u, p in book.pop("look").items():
+            self.assertRegex(f"{u} {p}", r"^\d+ \w{32}_\d{1,3}_\d{1,3}_\d{1,4}$")
         for h, crew in book.items():
             self.assertTrue(h.isdigit() and crew)
             for m in crew:

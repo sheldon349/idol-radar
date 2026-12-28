@@ -832,7 +832,7 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
             hub.tints(str(eye / "bin" / "python"), TINT)
         shelf.tidy()
         engine.cast.plan(engine.store.events(), set(engine.near))
-        shelf.faces(engine.cast.faces(), 6 if brief else 20)
+        shelf.faces(engine.cast.faces(), 6 if brief else 20, str(eye / "bin" / "python") if (eye / "bin").exists() else "")
         for e, what, url in shelf.moved(engine.store.events((now() - dt.timedelta(days=1)).date().isoformat()), engine.pool()):
             engine.notify_event("updated", [what], e, {"kind": "主催", "url": url})
         engine.flush()

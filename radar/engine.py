@@ -304,9 +304,13 @@ class Engine:
 
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
-        today, said, want, n = now().date().isoformat(), {}, {}, 0
+        today, said, want, n, known = now().date().isoformat(), {}, {}, 0, {}
+        for x in sorted(self.store.names(), key=len):
+            if (u := self.homes.of(x)) and x == clean_group(x):
+                known.setdefault(u, x)
         for k in self.store.meta_keys("trip:"):
             book = json.loads(self.store.meta(k) or "{}")
+            book["name"] = self.cast.soon.get(k[5:], {}).get("names", [known.get(k[5:]) or book.get("name")])[0]  # 官号没了、由成员代发的，写团名
             if book.get("name") and not is_other(book["name"]) and not self._band(book["name"]):
                 for day, (city, spot, url, at) in book["days"].items():
                     if day >= today:

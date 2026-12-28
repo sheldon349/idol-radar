@@ -430,6 +430,30 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "偶像之夜", "2026.12.26", A, B, C); self.says(self.b, "偶像之夜", "2026.12.26", A, B, C)
         self.assertEqual([pics.cover({**self.events[0], "title": "偶像之夜", **k}, self.store) for k in ({}, {"pic": self.b}, {"pic": "x"})], [self.a, self.b, self.a])  # 更正表里可以指定用哪一张
 
+    def test_a_portrait_or_a_notice_is_not_the_poster(self):
+        """行程表里拆出来的场次配的是成员介绍图；毕业公告整张都是字。"""
+        ev = {**self.events[0], "title": "甲团 小苏生诞", "lineup": ["甲团"]}
+        self.says(self.a, "小苏生诞")
+        self.assertEqual([bool(pics.proof({**ev, **k}, pics.notes(self.store, self.a))) for k in ({}, {"plan": ["甲团"]})], [True, False])
+        self.says(self.a, "小苏生诞", "12.26")
+        self.assertTrue(pics.proof({**ev, "plan": ["甲团"]}, pics.notes(self.store, self.a)))
+        for end, ok in (("感谢大家", False), ("OPEN 13:00", True)):
+            self.says(self.a, "小苏毕业公告", "小苏生诞将于12月26日举行" + "很高兴在这里遇见大家" * 11, end)
+            self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, end)
+
+    def test_a_face_cut_from_the_photo(self):
+        def run(args, **k):
+            for p in args[4:]:
+                (Path(args[3]) / f"c{p[1:]}.jpg").write_bytes(b"cut")
+        whole, cut = PID.format(7), PID.format(8) + "_100_50_400"
+        with mock.patch.object(pics.subprocess, "run", side_effect=run) as ran:
+            self.shelf.faces([whole, cut])
+            self.assertFalse(self.shelf.face(cut).exists() or ran.called)  # 没有工具裁，下次再说
+            self.store.drop_meta(self.store.meta_keys("face-try:"))
+            self.shelf.faces([whole, cut], python="py")
+        self.assertEqual([self.shelf.face(p).read_bytes()[:3] for p in (whole, cut)], [b"xxx", b"cut"])
+        self.assertEqual([u.split("/")[-2] for u in self.got], ["orj360", "mw2000"])
+
     def test_one_price_or_free_on_the_poster(self):
         ev = {**self.events[0], "prices": [], "tags": []}
         for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),

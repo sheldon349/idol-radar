@@ -1161,6 +1161,7 @@ class Cast:
         self.roles = {h: dict(x) for h, x in self.book.pop("parts", {}).items()}  # 核对过的：「团」→ 成员 → 兼任、飞行、支援
         self.rest = self.book.pop("rest", {})  # 核对过的暂休：「团|成员」→ [哪天起, 哪天止, [这几天照常来]]
         self.hues = self.book.pop("hues", {})  # 核对过的应援色，别处读到什么都不改：「团|成员」→ 颜色
+        self.look = self.book.pop("look", {})  # 账号头像是卡通图、玩偶的，用官号公式照上的脸：uid → 图的编号_左_上_边长（千分之几）
         self.aka = self.book.pop("aka", {})  # 账号名看不出是谁、核对过艺名的：uid → [名字, 罗马字, 知道的话还有应援色]
         self.at: dict[str, tuple[str, str]] | None = None  # 账号 → (团, uid)
         self.soon: dict[str, dict] = {}
@@ -1489,7 +1490,7 @@ class Cast:
             if d >= today and (d not in days or x[3] >= days[d][3] and (x[1] or not days[d][1] or x[0] != days[d][0]) or x[1] and not days[d][1]):
                 days[d] = x
         if days != had:
-            self._save(k, {"name": (self.soon.get(p["uid"], {}).get("names") or [p["author"]])[0], "days": days})  # 官号没了、由成员代发的，写团名
+            self._save(k, {"name": p["author"], "days": days})
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:
@@ -1736,18 +1737,19 @@ class Cast:
         found = wb.search(f"{names[0]} 毕业 公告")
         rest()
         for p in {(p["id"], p["text"]): p for p in [*found, *wb.search(f"{names[0]} 暂休")]}.values():
-            if str(p["uid"]) != home or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"])):
+            ours = str(p["uid"]) == home or bool(_LEAVE.search(p["text"])) and "公告" in p["text"] and any(self.homes.of(clean_group(a)) == home for a in p["mentions"])  # 事务所代发的，写明是哪个团
+            if not ours or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"])):
                 continue
             if p["long"]:
                 rest()
                 p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions")}}
-            if p["at"] > now() - dt.timedelta(days=150):
+            if str(p["uid"]) == home and p["at"] > now() - dt.timedelta(days=150):
                 self.nap(p)
             for u, d in leavers(p, crew, home).items():
                 got[u] = max(d, got.get(u, ""))
         seats = {u: d for d, g in sorted(self._load(f"seat:{home}").items()) for u in g.get("here", ())}
         for u, d in [*got.items()]:
-            if d < today.isoformat() and (u in self.on(home) or seats.get(u, "") > d or d < (today - dt.timedelta(days=60)).isoformat() and self._still(wb, u, sides(*names), rest)):
+            if d < today.isoformat() and (u in self.on(home) or seats.get(u, "") > d or d < (today - dt.timedelta(days=60)).isoformat() and self._still(wb, u, sides(*names), rest, since=d)):
                 got.pop(u)
         if new := {f"{home}|{u}": d for u, d in got.items() if self.bye.get(f"{home}|{u}") != d}:
             self.bye.update(new)
@@ -1925,14 +1927,14 @@ class Cast:
         except Locked:
             return True
 
-    def _still(self, wb, uid: str, mine: set[str], rest, u: dict | None = None) -> str | None:
-        """最近一个半月还提到这个团的，才算在团；顺便找出她的艺名。"""
+    def _still(self, wb, uid: str, mine: set[str], rest, u: dict | None = None, since: str = "") -> str | None:
+        """最近一个半月还提到这个团的，才算在团；顺便找出她的艺名。写了 since 的只看那天以后她自己写的，转发不算。"""
         rest()
         try:
             posts = wb.timeline(uid)
         except Locked:
             return None
-        said = [p for p in posts if any(s in _key(p["text"] + " ".join(p["mentions"])) for s in mine) and not re.search(r"毕业|卒业|退团", p["text"])]
+        said = [p for p in posts if any(s in _key(p["text"] + " ".join(p["mentions"])) for s in mine) and not re.search(r"毕业|卒业|退团", p["text"]) and not (since and (p.get("via") or p["at"].date().isoformat() <= since))]
         if not any(now() - p["at"] < dt.timedelta(days=30 if p.get("via") else 45) for p in said):
             return ""
         return once(posts, uid, mine) or u and not all(called(u["name"])) and "".join(stage(u, posts, lambda s: bool(self.homes.of(s)))) or "1"
@@ -2117,7 +2119,7 @@ class Cast:
     # ---- 给网页
     def tell(self, homes: dict[str, str], have=lambda pid: True, shown: dict[str, int] = {}) -> dict:
         """网页要的：每个团有谁，哪天谁来。"""
-        row = lambda m: [m["u"], m["n"], m.get("r") or "", m.get("c") or "", m["p"] if m.get("p") and have(m["p"]) else 0]
+        row = lambda m: [m["u"], m["n"], m.get("r") or "", m.get("c") or "", next((p for p in (self.look.get(m["u"]), m.get("p")) if p and have(p)), 0)]
         out, today = {}, (now().date() - dt.timedelta(days=1)).isoformat()
         also = self._both(homes, shown)
         for h in dict.fromkeys(homes.values()):
@@ -2187,13 +2189,13 @@ class Cast:
 
     def faces(self) -> list[str]:
         """最近几天要用的头像，近的在前。"""
-        out = []
+        out, mug = [], lambda some: [p for m in some if m for p in (self.look.get(m.get("u")), m.get("p")) if p]
         for u in sorted(self.soon, key=lambda u: (not self.soon[u]["near"], self.soon[u]["at"])):
-            out += [m["p"] for m in self.crew(u) if m.get("p")]
+            out += mug(self.crew(u))
             for g in self._load(f"seat:{u}").values():
-                out += [m["p"] for n in [*g.get("guest", ()), *g.get("plus", ())] if (m := self.face(n, u)) and m.get("p")]
+                out += mug(self.face(n, u) for n in [*g.get("guest", ()), *g.get("plus", ())])
             if not self.crew(u) and (m := self._load(f"logo:{u}")):
                 out.append(m["p"])
         for u in self.solo:
-            out += [m["p"] for m in [self.her(u) or {} if (self.her(u) or {}).get("p") else self._load(f"logo:{u}"), *self.guests(u)[0]] if m.get("p")]
+            out += mug([self.her(u) or {} if (self.her(u) or {}).get("p") else self._load(f"logo:{u}"), *self.guests(u)[0]])
         return list(dict.fromkeys(out))

@@ -74,6 +74,12 @@ if __name__ == "__main__":
                 if os.path.getsize(f + ".part") < os.path.getsize(f + ".jpg"):
                     os.replace(f + ".part", f + ".jpg")
                 continue
+            if pid.startswith("a_"):  # 公式照上的脸，裁成头像：「a_编号_左_上_边长」，都是千分之几
+                im = Image.open(os.path.join(sys.argv[1], pid + ".jpg")).convert("RGB")
+                x, y, s = map(int, pid.split("_")[-3:])
+                x, y, s = x * im.width / 1000, y * im.height / 1000, s * im.width / 1000
+                im.resize((360, 360), Image.LANCZOS, (x, y, min(x + s, im.width), min(y + s, im.height))).save(os.path.join(sys.argv[1], "c" + pid[1:] + ".jpg"), "JPEG", quality=86)
+                continue
             if pid.startswith("t_"):
                 lighten(os.path.join(sys.argv[1], pid))
             print(json.dumps({"pid": pid, "tint": tints(Image.open(os.path.join(sys.argv[1], pid + ".jpg")))}), flush=True)

@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 import unicodedata
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -58,6 +59,8 @@ def read_accounts(text: str) -> tuple[list[dict], set[str]]:
         if not line:
             continue
         minus, line = line[0] in "-－", line.lstrip("-－ ").lstrip("@") if line[0] in "-－@" else line
+        if not line:  # 只有一串减号的是分隔线
+            continue
         m = re.search(r"weibo\.(?:com|cn)/(?:u/|profile/)?(\d{6,})", line) or re.fullmatch(r"(\d{8,})", line)
         if minus:
             drop.add(m[1] if m else norm_name(line))
@@ -188,10 +191,12 @@ class CloudEngine(Engine):
         self.store.patch(ev["id"], told=True)
         if not self.rush and (ev.get("city") in self.cfg["push"]["cities"] or time.time() - self.last.get("full", 0) < 600):  # 别的城市消息再多，也隔一阵完整地看一轮
             self.rush = time.time()
-        if self.ledger and (key := self.key(ev)) and ("秀动上架" in changes or state == "new") and not self.ledger.claim(key):  # 另一个程序已经推过这张票
+        tick = [c for c in changes if c in ("秀动上架", "购票链接：秀动")]  # 说的是同一张票，两个程序一共只响一次
+        twin = lambda: state == "new" and any(x["id"] != ev["id"] and x.get("told") and self.key(x) == key for x in self.store.events(ev["date"]))  # 同一天的午场、晚场共用一个票页：记着的是说过的那一场，这一场照说
+        if self.ledger and (key := self.key(ev)) and (tick or state == "new") and not self.ledger.claim(key) and not twin():  # 另一个程序已经推过这张票
             sid = sources.showstart_id(ev)
             self.store.patch(ev["id"], said=sid, rang=sid)
-            changes = [c for c in changes if c != "秀动上架"]
+            changes = [c for c in changes if c not in tick]
             if state == "new" or not changes:
                 return
         self._add({"id": ev["id"], "state": state, "changes": changes, "kind": src["kind"], "url": src["url"]})
@@ -364,7 +369,7 @@ class CloudEngine(Engine):
                     if m["got"]:
                         seen = True
                         for q in m["q"]:
-                            if "id" in q:
+                            if q.get("id"):  # 场次已经并掉、删掉的是 None，短帖的原话没有编号
                                 known.setdefault(q["id"], set()).update(c.split("：")[0] for c in q["changes"])
                         continue
                     left = []
@@ -445,7 +450,13 @@ class CloudEngine(Engine):
         for sid in [s for s in ids if not read[s]] + [s for s in ids if read[s] and read[s] != today][:6]:
             if time.time() > stop:
                 break
-            spot, sale = sources.showstart_page(sid)
+            try:
+                spot, sale = sources.showstart_page(sid)
+            except urllib.error.HTTPError as ex:
+                if ex.code not in (404, 410):
+                    raise
+                self.store.meta(f"sale:{sid}", json.dumps({"art": "", **seen[sid], "at": today}, ensure_ascii=False))  # 票页没有了：明天再看，不挡后面的
+                continue
             if spot or self.store.meta(f"spot:{sid}") is None:
                 self.store.meta(f"spot:{sid}", json.dumps(spot, ensure_ascii=False))
             self.store.meta(f"sale:{sid}", json.dumps({"art": "", **sale, "at": today}, ensure_ascii=False))

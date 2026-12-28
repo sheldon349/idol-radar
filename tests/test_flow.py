@@ -132,6 +132,46 @@ class Steady(unittest.TestCase):
             f.ingest_post(by(show("乙之夜", D(10)), 2), "主催"); f.flush()
         self.assertEqual((len(got), got.count(got[0]), len(set(got))), (4, 3, 2), got)
 
+    def test_postponed_without_a_new_day(self):
+        """主催只说「某某延期」、没写新日子：记到那一场上；后来定了新日子，挪的是原来那条。"""
+        a = "星月协奏曲 Vol.9"
+        for say, want in ((f"非常抱歉,原定的「{a}」因场地原因延期举办,新的日期另行通知", "postponed"), (f"「{a}」预售票截止时间延期至本周五", None), (f"另一场「星光」延期了,「{a}」如期举办", None)):
+            self.e = eng(); self.said(by(show(a, D(9)), 1, 3)); self.said(by(say, 2, 2))
+            self.assertEqual([x["status"] for x in self.e.store.events()], [want], say)
+            self.assertEqual(self.said(by(show(a, D(16)), 3, 1)), ["日期"] if want else ["新场次"], say)
+        self.e = eng(); self.said(by(show(a, D(9)), 1, 3)); self.said(by(f"「{a}」因故延期,新的日期另行通知", 2, 2)); self.said(by(show(a, D(16)), 3, 1))
+        self.assertEqual([(x["date"], x["status"]) for x in self.e.store.events()], [(D(16).isoformat(), None)])
+
+    def test_a_guest_does_not_correct_the_host(self):
+        """来演的团发几条都改不了主催写的时间、场地，自己不来了也不算演出取消；说售罄了的照记，主催自己改的照样算。"""
+        a = show("霜降之夜 Vol.3", D(9)); self.said(by(a, 1, 5)); n = 10
+        say = lambda more, n, city="广州MAO": self.e.ingest_post(post(text=f"【霜降之夜 Vol.3】\n日期:{D(9):%Y年%m月%d日}\n地点:{city}\n{more}", author="KiraNeko_Official", uid="5", id=f"wb:{n}:0", bid=f"K{n}", url=f"https://weibo.com/5/K{n}", secs=9000 - n * 60), "团体")
+        look = lambda: next((x["start"], x["venue"], x["status"]) for x in self.e.store.events())
+        for n, (more, city, want) in enumerate((("期待与大家见面", "广州MAO", None), ("OPEN 14:00 START 14:30", "广州MAO", None), ("期待与大家见面", "广州SD Livehouse", None), ("非常抱歉,我们因故取消本场演出,改日再见", "广州MAO", None), ("预售票已售罄", "广州MAO", "soldout")), 11):
+            say(more, n, city); self.assertEqual(look(), ("13:00", "广州市天河区MAO", want), more)
+        self.said(by(a.replace("13:00", "14:00"), 1, 1, 1)); self.assertEqual(look()[0], "14:00")
+
+    def test_an_old_post_edited_after_the_move(self):
+        """改期以后主催又去编辑旧帖（加一句话），写着的还是老日子：不改回去，也不响。"""
+        a = show("星月协奏曲 Vol.9", D(9)); d = lambda n: f"{D(n).month}月{D(n).day}日"; old = now() - dt.timedelta(hours=9)
+        self.said(by(a, 1, 9)); self.assertEqual(self.said(by(f"延期公告\n原定于{d(9)}举办的「星月协奏曲 Vol.9」因场地原因,现延期至{d(16)}举办。", 2, 1)), ["日期"])
+        self.assertEqual(self.said(by(a + "\n谢谢大家的支持", 1, 0, 1, made=old)), [])
+        self.assertEqual([x["date"] for x in self.e.store.events()], [D(16).isoformat()])
+
+    def test_a_postponed_show_is_not_the_next_one(self):
+        """标了延期的那场，不会变成同一家主催下周在同一个场地、同几个团的另一场。"""
+        who = "出演团体:甲团Alpha / 乙团Beta / 丙团Gamma / 丁团Delta"
+        self.said(by("【延期公告】\n" + show("绮丽偶像日mini Vol.220", D(9), who), 1, 3)); self.assertEqual(self.e.store.events()[0]["status"], "postponed")
+        self.assertEqual(self.said(by(show("2027偶像之夜", D(16), who), 2, 1)), ["新场次"])
+        self.assertEqual([(x["date"], x["title"]) for x in self.e.store.events()], [(D(9).isoformat(), "绮丽偶像日mini Vol.220"), (D(16).isoformat(), "2027偶像之夜")])
+
+    def test_a_later_sale_keeps_the_closing_time(self):
+        """只改了开票时间：散场、特典几点照旧；开演改了才重新看。"""
+        a = show("星尘引力场 Vol.1", D(9)); sale = lambda h: f"{a}开票时间：{D(3).month}月{D(3).day}日 {h}:00"
+        self.said(by(sale(21), 1, 3)); i = self.e.store.events()[0]["id"]; self.e.store.patch(i, end="17:20", perk="20:30")
+        self.assertEqual(self.said(by(sale(22), 1, 2, 1)), ["开票时间"]); x, = self.e.store.events(); self.assertEqual((x["end"], x["perk"]), ("17:20", "20:30"))
+        self.said(by(sale(22).replace("13:00", "14:00"), 1, 1, 2)); x, = self.e.store.events(); self.assertEqual((x["start"], x["end"], x["perk"]), ("14:00", None, None))
+
 
 class Flow(unittest.TestCase):
     def setUp(self):
@@ -935,6 +975,14 @@ class Flow(unittest.TestCase):
         said = {**one, "lineup": [], "prices": [], "venue": None, "open": None, "start": None}
         _, _, hit = e.store.upsert(said, {**src("团体"), "author": "五团丙", "url": "https://weibo.com/3/Rc"})
         self.assertEqual((hit["start"], len(e.store.events()), e.out), ("17:25", 3, []))
+
+    def test_two_days_behind_one_link(self):
+        """总表先把 9 日写成 8 日，改正以后又补上 10 日，两天是同一个链接：10 日是另一场。"""
+        e = eng(); row = lambda n: {**BLANK, "title": "VOLT FES 3.0V", "date": D(n).isoformat(), "detail_url": "https://weibo.com/7/5377566070279659"}
+        more = [{**BLANK, "title": f"别的演出{i}", "date": D(20).isoformat(), "city": "上海", "detail_url": f"https://weibo.com/1/A{i}"} for i in range(3)]
+        for days in ((8,), (9,), (9, 10), (9, 10)):
+            e.ingest_roundup([*map(row, days), *more], post(author="地下偶像相关揭示板", id=f"wb:8:{len(e.out)}", url="https://weibo.com/7/B"), False); e.flush()
+        self.assertEqual([x["date"] for x in e.store.events() if "VOLT" in x["title"]], [D(9).isoformat(), D(10).isoformat()])
 
 if __name__ == "__main__":
     unittest.main()

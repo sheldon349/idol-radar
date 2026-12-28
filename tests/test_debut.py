@@ -31,6 +31,12 @@ class Marked(unittest.TestCase):
         self.assertEqual(titled("丁团 初披露公演", ["丁团", "甲团"]), ["丁团"])
         self.assertEqual(titled("某某祭 vol.3", ["丁团"]), [])
 
+    def test_only_the_last_of_a_row(self):
+        """「甲 / 乙 / 丙 (初披露)」写在一行：括号跟着谁，说的就是谁。"""
+        self.assertEqual(marked("参演团: 甲团 / 乙团 / 丁团 (初披露)"), ["丁团"])
+        self.assertEqual(marked("甲团、丁团(初披露)、乙团", False), ["丁团"])
+        self.assertEqual(marked("初披露:丁团、戊团"), ["丁团", "戊团"])
+
 
 class Firsts(unittest.TestCase):
     def pick(self, days=(), before=lambda n: False, new=("丁团",), date="2026-12-27", **o):

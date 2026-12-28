@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, stages, ticket_links, tt_talk, venue_city
+from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stages, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -150,7 +150,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 42  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 43  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -394,9 +394,11 @@ class Engine:
     def _shift(self, found: list[dict], post: dict, kind: str, src: dict, silent: bool) -> tuple[list[dict], list[dict]]:
         """改期：「原定1月16日的演出延期至1月17日」，或者早先只说延期、现在定了新日子。原来那条挪过去，不另起一条。"""
         out, text, at = [], norm_name(post["text"]), post["at"].isoformat()
+        made = (post.get("made") or post["at"]).isoformat()  # 改期以后又去编辑旧帖（加一句话、换张图），写着的还是老日子
+        only = lambda e: {**e, "start": None, "open": None, "venue": None, "lineup": []}  # 隔着日子认是不是同一场，只看演出名：每周都是那几个团、同一个场地
         with self.store.lock:
             for e in found:  # 改期以前的旧帖又读到一遍，还是按新日子算
-                if y := next((y for y in self.store.events() if e["date"] in (y.get("moved") or ()) and (at < y["moved_at"] or e["status"] == "postponed") and same_event({**y, "date": e["date"], "start": None}, e)), None):
+                if y := next((y for y in self.store.events() if e["date"] in (y.get("moved") or ()) and (made < y["moved_at"] or e["status"] == "postponed") and same_event({**only(y), "date": e["date"]}, only(e))), None):
                     e.update(date=y["date"], start=y.get("start"), open=y.get("open"), venue=y.get("venue"), status=None)
             ours = lambda x: any(s["author"] == post["author"] for s in x["sources"]) and (kind == "主催" or all(s["kind"] != "主催" for s in x["sources"]))
             pairs = moved_days(post["text"], post["at"].date())
@@ -411,7 +413,7 @@ class Engine:
                 if new and new.get("status") == "postponed":
                     new["status"] = None
             for e in found if not pairs else ():
-                was = [x for x in self.store.events() if x.get("status") == "postponed" and x["date"] != e["date"] and ours(x) and e["status"] is None and same_event({**x, "date": e["date"], "start": None}, e)]
+                was = [x for x in self.store.events() if x.get("status") == "postponed" and x["date"] != e["date"] and ours(x) and e["status"] is None and same_event({**only(x), "date": e["date"]}, only(e))]
                 if len(was) == 1 and at > max((s.get("at") or "" for s in was[0]["sources"]), default=""):
                     out.append(self._move(was[0], e["date"], post, src, silent))
         return found, out
@@ -740,7 +742,7 @@ class Engine:
                     continue
                 names = list(dict.fromkeys([*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))
                 host = any(s["kind"] not in ("揭示板", "秀动", "团体") and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"])
-                me = match(name, names, strict=True)
+                me = self._me(who, names, strict=True)
                 if gone := [n for n in quitters(say, names, me) if (host or n == me) and norm_name(n) not in norm_name(e["title"])] if host or me else []:
                     todo.append((e, gone))
             this = lambda e: any(s["url"] == p["url"] for s in e["sources"])
@@ -764,15 +766,25 @@ class Engine:
                     if old < dt.timedelta(days=1):
                         self.notify_event("updated", [f"阵容变更：{'、'.join(new)} 取消出演"], e, {"kind": "主催", "url": said["url"]})
 
+    def _me(self, who: str, names: list[str], strict: bool = False) -> str | None:
+        """这些名字里哪个是 who。名字只是像、却各有各的主页的，是两个团：永昼Eternal、永恆劇場_ETERNAL。"""
+        name, home = clean_group(who), self.homes.of(who)
+        while n := match(name, names, strict):
+            if not home or norm_name(clean_group(n)) == norm_name(name) or self.homes.of(n) in (None, home):
+                return n
+            names = [x for x in names if x != n]
+        return None
+
     def _heed(self, who: str, words: str, kind: str, said: dict, p: dict) -> None:
         name, day, old = clean_group(who), said["at"].date(), now() - said["at"]
         if old > dt.timedelta(days=7):
             return
         with self.store.lock:
             mine = [e for e in self.store.events(max(day, now().date()).isoformat()) if e.get("status") != "cancelled"
-                    and (any(s["kind"] != "揭示板" and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"]) or match(name, [*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))]
+                    and (any(s["kind"] != "揭示板" and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"]) or self._me(who, [*e["lineup"], *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))]
             if days := {d.isoformat() for d in days_said(words, day)}:
-                hit = [e for e in mine if e["date"] in days]
+                here = [e for d in sorted(days) for e in self.store.events(d) if e["date"] == d and e.get("status") != "cancelled" and any(s["url"] == p["url"] for s in e["sources"])] if p.get("said") else []
+                hit = here or [e for e in mine if e["date"] in days]  # 转发的就是那天某一场的原帖：说的是那一场，不是她那天的另一场
             else:
                 there = {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())} if p.get("said") else set()
                 hit = [e for e in mine if any(s["url"] == p["url"] for s in e["sources"])] or ([e for e in mine if e["date"] in there] if there else mine)  # 转发的是 24 日的表，就不关 31 日的事
@@ -844,9 +856,15 @@ class Engine:
 
     def visit(self, wb: sources.Weibo, url: str, kind: str) -> int:
         """回头看一条原帖：改过的重读一遍，再看发帖人自己在评论区补了什么。"""
-        self.store.meta(f"visit:{url.rpartition('/')[2]}", now().isoformat())
+        had = self.store.meta(key := f"visit:{url.rpartition('/')[2]}")
+        self.store.meta(key, now().isoformat())
         self._rest(0.6, 1.4)
-        p = wb.original(url)
+        try:
+            p = wb.original(url)
+        except Exception as ex:
+            if not had and getattr(ex, "code", 0) not in (400, 404) and "不是数据" not in str(ex) and self.store.spare(f"visit:{url}", 6):  # 头一回就没读到，又不是被删了：下次再读
+                self.store.drop_meta([key])
+            raise
         if not p:
             return 0
         p.update(long=False, url=url)
@@ -955,7 +973,7 @@ class Engine:
             twin = next((x for x in self.store.events(found[0]["date"]) if x["id"] != into and same_event(x, found[0])), None)
             if twin:  # 正确的日期上早就有这一场，并过去
                 self.store.absorb(twin, target)
-                self.store.patch(twin["id"], detail_url=target.get("detail_url"), detailed=True, redated=True)
+                self.store.patch(twin["id"], detail_url=target.get("detail_url"), detailed=True, redated=True, astray=[*(target.get("astray") or []), target["date"]])
                 target = into = None
             else:
                 self.store.redate(into, found[0]["date"])
@@ -1042,13 +1060,14 @@ class Engine:
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""
         out = re.search(r"出演\W*取消|取消\W*(?:出演|参演|登场)|(?:无法|不能|不再)(?:参加|出演|参演|登场|出席|到场)|缺席|退出", post["text"])
-        part = out or re.search(r"照常|正常(?:进行|举|演)|凭票|代替|特典|抽奖|预约", post["text"])  # 只是一部分取消，或者说的是别的场：不下结论，原话照推
+        part = out or re.search(r"照常|(?<!无法)(?<!不能)(?<!未能)(?<!没能)如期|正常(?:进行|举|演)|凭票|代替|特典|抽奖|预约", post["text"])  # 只是一部分取消，或者说的是别的场：不下结论，原话照推
         mine = [e for e in self.store.events() if any(s["author"] == post["author"] for s in e["sources"])
                 and (kind == "主催" or all(s["kind"] != "主催" for s in e["sources"]) and not out)]
         text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())}
         named = [e for e in mine if len(n := norm_name(e["title"])) >= 4 and n in text]
         hit = [e for e in named or mine if e["date"] in days] or named
-        if st == "cancelled" and len(hit) == 1 and not part and days <= {hit[0]["date"], post["at"].date().isoformat()}:
+        off = st == "cancelled" or bool(named) and show_status(post["text"]) == "postponed" and bool(re.search(r"延期|改期", post["text"])) and all(post["at"].isoformat() > (e.get("moved_at") or "") for e in named)  # 只说延期、还没有新日子的；定了新日子以后才读到的旧公告不算
+        if off and len(hit) == 1 and not part and days <= {hit[0]["date"], post["at"].date().isoformat()}:
             blank = {k: ([] if isinstance(v, list) else None) for k, v in hit[0].items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
             state, changes, ev = self.store.upsert({**blank, "title": hit[0]["title"], "date": hit[0]["date"], "status": st}, src, hit[0]["id"])
             if state != "same":
@@ -1602,7 +1621,13 @@ class Engine:
     def _trace(self, wb: sources.Weibo, ev: dict) -> int:
         self.store.patch(ev["id"], traced=True)
         word = re.sub(r"[^\w\s.]+", " ", ev["title"]).strip()[:30]
-        return self._take_posts(wb, wb.search(word), f"trace:{ev['id']}", self.role_of)
+        try:
+            found = wb.search(word)
+        except Exception:
+            if self.store.spare(f"trace:{ev['id']}", 6):  # 没搜成，不算查过
+                self.store.patch(ev["id"], traced=False)
+            raise
+        return self._take_posts(wb, found, f"trace:{ev['id']}", self.role_of)
 
     def _poll_account(self, wb: sources.Weibo, a: dict) -> int:
         if not a.get("uid"):

@@ -541,6 +541,25 @@ class Pipeline(unittest.TestCase):
         e.ingest_post(post(author="某拼盘主办"), "微博")
         self.assertEqual({c["name"] for c in e.store.candidates()}, {"某拼盘主办"})
 
+    def test_a_repost_about_one_of_two_shows_that_day(self):
+        """她转发甲场的原帖说「周几TT有调整」，同一天还有乙场：改的是甲场，乙场不提醒。"""
+        e = engine()
+        ev, day = self.show(e)
+        week, who = "周" + "一二三四五六日"[day.weekday()], ev["lineup"][0]
+        e.store.upsert({"title": "别处的夜场", "date": day.isoformat(), "city": "上海", "venue": "别的剧场", "start": "21:00", "lineup": [who], "prices": [], "tags": []}, {"kind": "主催", "author": "别的主催", "url": "https://weibo.com/7/B", "at": now().isoformat(), "delay": 0})
+        self.assertEqual(len(e.store.events()), 2)
+        e.heed([{**post(bid="B", id="wb:7:B", url="https://weibo.com/7/B", author="别的主催", text="【别处的夜场】时间表公开"), "said": {"author": f"{who}_Official", "at": now(), "text": f"{week}TT有调整，别记错时间哟", "url": "https://weibo.com/9/SAY"}}])
+        self.assertEqual({x["title"]: bool(x.get("tt_note")) for x in e.store.events()}, {ev["title"]: False, "别处的夜场": True})
+
+    def test_two_groups_whose_names_only_look_alike(self):
+        """永昼Eternal、永恆劇場_ETERNAL 是两个团：一家说来不了、改时间，不记到另一家的场次上。"""
+        for text in ("永昼Eternal因故无法出席明天的演出", "明天TT有调整，别记错时间哟"):
+            for home, want in (({"永昼Eternal": "8", "永恆劇場_ETERNAL": "9"}, 0), ({"永昼Eternal": "8"}, 1)):
+                e = engine(); ev, day = self.show(e); e.store.patch(ev["id"], lineup=["永恆劇場_ETERNAL", "MOMENTIA"])
+                with mock.patch.object(e.homes, "of", side_effect=home.get):
+                    e.heed([post(text=text.replace("明天", f"{day.month}月{day.day}日"), author="永昼Eternal", uid="8", bid="Z", url="https://weibo.com/8/Z")])
+                x, = e.store.events(); self.assertEqual((bool(x.get("out") or x.get("tt_note")), len(e.sent)), (bool(want), want), (text, home))
+
 
 class Coverage(unittest.TestCase):
     """主催名单齐不齐：内置名单、锁住的主页、自动发现、秀动主办方核对。"""
@@ -672,6 +691,21 @@ class Coverage(unittest.TestCase):
     def test_same_org(self):
         self.assertTrue(same_org("绮丽偶像日KFC", "绮丽偶像日KileFestivalCity"))
         self.assertFalse(same_org("星极STUDIO", "星辰iDols"))
+
+    def test_a_first_look_that_failed_is_tried_again(self):
+        """主催原帖、按演出名反查，头一次请求超时：不算看过，下次再读；读到的 404 才算。"""
+        for boom, want in ((TimeoutError("timed out"), None), (sources.Blocked("HTTP 418"), None), (urllib.error.HTTPError("u", 404, "", {}, None), str)):
+            e = engine(); wb = mock.Mock()
+            wb.original.side_effect = boom
+            with mock.patch.object(e, "_rest"), self.assertRaises(type(boom)):
+                e.visit(wb, "https://weibo.com/7/RwAbCdEfG", "主催")
+            self.assertEqual(bool(e.store.meta("visit:RwAbCdEfG")), bool(want), boom)
+        e = engine(); e.store.learn_groups(["Vitaleet"]); wb = mock.Mock()
+        ev = e.ingest_showstart({"id": "ss:1", "url": "https://www.showstart.com/event/1", "title": "闪耀偶像日 TiARA FES VOL.24", "date": DAY.isoformat(), "start": "15:00", "city": "太原", "venue": "The Boo", "price": 80, "lineup": ["Vitaleet"]}, silent=True)
+        wb.search.side_effect = TimeoutError("timed out")
+        for n in range(8):
+            with self.assertRaises(TimeoutError): e._trace(wb, ev)
+            self.assertEqual(bool(e.store.events()[0].get("traced")), n >= 6, n)  # 一直不成的，几次以后不再试
 
 
 class Sources(unittest.TestCase):

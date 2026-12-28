@@ -38,6 +38,8 @@ def marked(text: str, loose: bool = True) -> list[str]:
             else:
                 under = False
             continue
+        if len(row := [x for x in re.split(r"[/、,|]", line) if re.search(r"\w", x)]) > 1 and (one := [x for x in row if re.search(rf"\w\W*[(\[【「『〔]\s*(?:{_MARK.pattern})\s*[)\]】」』〕]\s*$", x, re.I)]):
+            line = "/".join(one)  # 「甲 / 乙 / 丙(初披露)」：括号只跟着丙，说的就只是丙
         rest = _bare(line)
         under = loose and not re.search(r"\w", rest)
         if not _OTHER.search(rest):

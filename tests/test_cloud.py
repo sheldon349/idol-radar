@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import urllib.error
 from collections import Counter
 from pathlib import Path
 from unittest import mock
@@ -1142,6 +1143,41 @@ class Cloud(unittest.TestCase):
         with self.assertRaises(sources.Blocked):
             e._find(wb, "星屑")
         self.assertEqual((e._find(wb, "星屑"), e.idle, wb.search.call_count), ([], True, 1))
+
+    def test_a_show_with_a_ticket_word_in_its_name(self):
+        """「绮星现场v1」：演出名里的「现场」不是现场票；真正的现场票还是不要。"""
+        goods = [("1", "北京·绮星现场v1 预售票", 88, "13:30,单人预售票"), ("2", "北京·绮星现场v1 现场票", 98, "13:30,单人现场票")]
+        ev = {"title": "绮星现场v1", "date": "2026-12-31", "city": "北京", "start": "13:30", "venue": "梓驿Space", "prices": [{"name": "单人预售票", "price": 88}]}
+        with mock.patch.object(self, "GOODS", goods, create=True), mock.patch.object(mall, "_get", side_effect=self.goods):
+            self.assertEqual(mall.find(ev), "https://shop.sc.weibo.com/h5/goods/index?iid=91")
+
+    def page(self, names, run):
+        """网页里的几个小函数单独拿出来跑。"""
+        page = (cloud.WEB / "index.html").read_text("utf-8")
+        code = "\n".join(re.search(rf"(?m)^(?:const {n}=|function {n}\().*(?:\n[ ].*)*", page)[0] for n in names)
+        r = subprocess.run(["node", "-e", code + "\nconsole.log(JSON.stringify(" + run + "))"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-400:])
+        return json.loads(r.stdout)
+
+    def test_a_ticket_page_that_is_gone(self):
+        """一张票下架了（404）：排在它后面的照读，它自己第二天再看。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        rows = [{"city": c, "date": "2026-12-26", "ticket_url": f"https://www.showstart.com/event/{i}", "sources": []} for i, c in ((8, "广州"), (7, "上海"))]
+
+        def page(sid):
+            if sid == "8":
+                raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+            return [], {"tiers": []}
+        with mock.patch.object(e.store, "events", return_value=rows), mock.patch.object(sources, "showstart_page", side_effect=page) as ask, mock.patch.object(e, "_sleep"):
+            e.locate()
+            e.locate()
+        self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7"])
+
+    def test_a_line_of_dashes(self):
+        """名单里拿一串减号当分隔线：不是「去掉」，下面加的账号都留着。"""
+        for text in ("某某新主催\n-\n", "某某新主催\n----\n另一家\n"):
+            names = [a["name"] for a in cloud.build_config({}, {}, text, "广州")["weibo"]["accounts"]]
+            self.assertEqual([n for n in ("某某新主催", "另一家") if n in names], ["某某新主催", "另一家"][:text.count("\n") - 1], text)
 
 
 if __name__ == "__main__":

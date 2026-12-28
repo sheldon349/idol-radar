@@ -419,6 +419,12 @@ class Selling(unittest.TestCase):
         for s, want in (("应援拍立得贩售启动\n(今日20:00开售~1月3日20:00截止)", None), ("📷3寸宿题:120元(12月24日20:00开售)", None), ("开票时间：12月24日 20:00", "2026-12-24T20:00"), ("门票12月24日20:00开售~12月30日20:00截止", "2026-12-24T20:00")):
             self.assertEqual(parser.find_sale_time(s, at), want, s)
 
+    def test_midnight(self):
+        """「今晚0点」「今晚12点」「24:00」都是第二天零点；中午十二点照旧。"""
+        at = dt.datetime(2026, 12, 28, 20)
+        for s, want in (("门票今晚0点开票", "2026-12-29T00:00"), ("门票今晚12点开票", "2026-12-29T00:00"), ("门票12月31日24:00开票", "2027-01-01T00:00"), ("门票12月29日0点开票", "2026-12-29T00:00"), ("门票明天中午12点开票", "2026-12-29T12:00"), ("门票今晚9点开票", "2026-12-28T21:00")):
+            self.assertEqual(find_sale_time(parser.normalize(s), at), want, s)
+
 
 class Own(unittest.TestCase):
     """主催和团体自己主页上说的：主催日程、周年、专场、生诞。"""
@@ -648,6 +654,62 @@ class ManyDates(unittest.TestCase):
         for tail in ("📅2027年1月9日(六)\n广州再见!", "——————&——————\n1.9\n暂定"):
             self.assertEqual(self.rows(first + tail, "date"), [("2026-12-30",)], tail)
         self.assertEqual(self.rows("这个账号真不是客服号,但看到会回。\n旗下团体:\n@Party2x \n@拡散性Eclipa\n预计举办活动日期:\n\n2026.12.26\n2027.1.9", "date", "title"), [])
+
+    def test_the_day_of_a_draw_is_not_a_show(self):
+        """「12月21日抽2人」「抽1位…12月23日晚上开」「(12月30日中午 12:00 开)」：都是开奖的日子。"""
+        for more in ("🧱关注转发,12月30日抽2人各送门票一张", "🧱关+转抽1位送预售票,12月30日晚上开", "转发抽3位送特典券(12月30日中午 12:00 开)", "转发抽3位送特典券(12月30日下午 15:00 开)"):
+            self.assertEqual(self.rows(f"【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n{more}", "date"), [("2027-01-09",)], more)
+        self.assertEqual([str(d) for _, d in find_event_dates("【霜降之夜】\n1月9日晚上开演", dt.date(2026, 12, 25))], ["2027-01-09"])
+
+    def test_sale_times_listed_by_day(self):
+        """「开票时间:」下面一天一行，截止写成「中午12点前」：都不是演出日，票价也不能被它们分走。"""
+        got = self.rows("【某某祭】\n📅2027年1月9日(六)-1月10日(日)\n📍广州·粤發Live\n🎫预售票75元\n\n📅开票时间:\n9日:2026/12/30 19:00\n10日:2026/12/31 19:00\n\n投稿请于1月6日中午12点前私信联系", "date", "prices")
+        self.assertEqual([(d, [p["price"] for p in x]) for d, x in got], [("2027-01-09", [75]), ("2027-01-10", [75])])
+
+    def test_meet_and_greet_hours_listed_by_day(self):
+        """「特典时间:」下面一天一行：那两天前面写过开演了，这是特典会几点。前面没写过的，仍然是一场。"""
+        self.assertEqual(self.rows("【霜降生诞祭】\n⏰演出时间:\n2027.1.9(六)| OPEN 20:15 & START 20:30\n2027.1.10(日)| OPEN 14:15 & START 14:30\n📍广州·粤發Live\n\n特典时间:\n1.9 23:10-24:30 前20min为VIP提前入场时间\n1.10 19:10-20:40 前20min为VIP提前入场时间", "date", "open", "start"),
+                         [("2027-01-09", "20:15", "20:30"), ("2027-01-10", "14:15", "14:30")])
+        self.assertEqual(self.rows("【霜降特典会】\n📍广州·粤發Live\n特典时间:\n1.9 14:00-16:00", "date"), [("2027-01-09",)])
+
+    def test_free_entry_said_once_for_every_day(self):
+        """「(无料入场)」写在开头，下面一天一段：每一天都免费。开头写了票价的不算。"""
+        days = "⏰1月9日·Live 时间:\n【19:50】:入场\n【20:00-20:20】:甲团\n\n⏰1月10日·Live 时间:\n【20:20】:入场\n【20:30-20:50】:甲团\n\n🏠地点:四川省成都市成华区某某剧场"
+        self.assertEqual(self.rows("🎄圣诞之夜🍎\n(无料入场)!\n\n" + days, "date", "tags"), [("2027-01-09", ["免费"]), ("2027-01-10", ["免费"])])
+        self.assertEqual(self.rows("🎄圣诞之夜🍎\n预售票68元,会员免费入场\n\n" + days, "date", "tags"), [("2027-01-09", []), ("2027-01-10", [])])
+
+    def test_a_countdown_that_ends_next_year(self):
+        """「12.31(周四) 19:30-1.1(周五) 00:30」：跨年的一场，后面那个日期是散场。"""
+        for text, start in (("⏰2026.12.31(周四) 19:30-2027.1.1(周五) 00:30", "19:30"), ("⏰时间:2026年12月31日(周四)16:30-2027年1月1日 01:00", "16:30")):
+            self.assertEqual(self.rows(f"【甲乙跨年祭】\n{text}\n📍广州·粤發Live", "date", "start"), [("2026-12-31", start)])
+
+    def test_three_days_in_a_row_or_not(self):
+        """「1日、2日、3日」三天都有；「1日、3日」只有写着的两天；「1日-3日」是连着三天。"""
+        for text, want in (("1月1日、2日、3日", "123"), ("1月1日、3日", "13"), ("1月1日-3日", "123"), ("1月1日(五)、2日(六)、3日(日)", "123")):
+            self.assertEqual([d for d, in self.rows(f"【某某祭】\n日期:2027年{text}\n📍广州·粤發Live\nSTART 19:00", "date")], [f"2027-01-0{x}" for x in want], text)
+
+    def test_a_name_in_brackets_right_under_its_date(self):
+        """一条写两天，日期自己占一行，下一行只有【演出名】：第二天有自己的名字，不套用第一天的。"""
+        show = "\n网页链接\n\n👤出演成员:❤️甲🤍乙\n🎤演出地址:%s\n\n⏰演出时间:%s\n⌚️特典时间:12:45-14:15\n"
+        got = parse_post("✧ 甲团 演出安排 ✧\n12.31\n【2026偶像之夜 in 上海】" + show % ("新世界树剧场", "20:05-20:30") + "\n——————&——————\n1.2\n【ULTIMATUM GAME & 小茜 Akane BIRTHDAY SPECIAL】" + show % ("上海·MAO Livehouse", "12:00-12:25"), dt.datetime(2026, 12, 25, 12))
+        self.assertEqual([(e["date"], e["title"]) for e in got], [("2026-12-31", "2026偶像之夜 in 上海"), ("2027-01-02", "ULTIMATUM GAME & 小茜 Akane BIRTHDAY SPECIAL")])
+
+    def test_a_week_of_one_group(self):
+        """团体的「Yours 1.9-1.10活动情报」：一天一段，没写演的是哪一场。主催自己有帖子，和「本周行程」一样不收；写了演出名的那天照收。"""
+        week = "Yours 2027.1.9-1.10活动情报\n\n1月9日\n📍广州·粤發Live\n演出时间 14:00-14:20\n特典时间 14:40-16:00\n\n1月10日%s\n📍广州·MAO Livehouse\n演出时间 15:00-15:20\n特典时间 15:40-17:00"
+        self.assertEqual(self.rows(week % "", "date"), [])
+        self.assertEqual(self.rows(week % "【霜降之夜】", "date", "title"), [("2027-01-10", "霜降之夜")])
+        self.assertEqual(self.rows("【霜降之夜】\n📅2027年1月9日-1月10日\n📍广州·粤發Live\nSTART 19:00", "date"), [("2027-01-09",), ("2027-01-10",)])
+
+    def test_numbered_days_in_a_schedule(self):
+        """「【167】2026.12.27」下一行「【某某 】」：每一天用自己的演出名，不沿用上一天的。"""
+        text = "演出情报\n\n【167】2026.12.27\n【 绮丽偶像日mini Vol.220】\n活动地址:上海市黄浦区南京西路2-68号新世界城12F\n演出时间:19:40 - 20:00\n\n【168】2026.12.28\n【 降雪预告 Vol.59 】\n活动地址:上海市闵行区虹许路731号\n演出时间:13:30 - 13:50\n\n【169】2026.12.30\n【绮丽偶像日mini 】\n活动地址:上海市黄浦区南京西路2-68号新世界城12F\n演出时间:14:20 - 14:40"
+        self.assertEqual(self.rows(text, "date", "title"), [("2026-12-27", "绮丽偶像日mini Vol.220"), ("2026-12-28", "降雪预告 Vol.59"), ("2026-12-30", "绮丽偶像日mini")])
+
+    def test_handshake_hours_listed_by_day(self):
+        """两天的入场、开演写过了，后面「特典时间:」下面又按日子写钟点：不是又一场。"""
+        text = "【1/24の人生-生诞前夜祭&生诞祭】\n\n演出时间:\n2026.12.28(一)| OPEN 20:15 & START 20:30\n2026.12.29(二)| OPEN 14:15 & START 14:30\n\n特典时间:\n12.28 23:10-24:30 前20min为VIP提前入场时间\n12.29 19:10-20:40 前20min为VIP提前入场时间\n\n活动地址:福州市台江区苍霞路13号"
+        self.assertEqual(self.rows(text, "date", "open", "start"), [("2026-12-28", "20:15", "20:30"), ("2026-12-29", "14:15", "14:30")])
 
 
 class Details(unittest.TestCase):
@@ -911,6 +973,37 @@ class Details(unittest.TestCase):
                 e, = parse_post(head + body, dt.datetime(2026, 12, 20), keep_schedule=True)
                 self.assertEqual((e["end"], e.get("perk")), want)
 
+    def test_a_gap_in_the_running_order_is_not_a_postponement(self):
+        """排期里留的一行「时间调整 18:30-18:40」、惯例的「(根据现场演出时间调整)」：照常演出。真改了时间的还是改了。"""
+        rows = "\n".join(f"{x}团 {17 + i // 3}:{i % 3 * 20:02d}-{17 + i // 3}:{i % 3 * 20 + 15}" for i, x in enumerate("甲乙丙丁戊己"))
+        for text, want in ((f"{rows}\n时间调整 19:00-19:10\n庚团 19:10-19:25", None), ("特典时间:19:00-20:00(根据现场演出时间调整)", None), (f"{rows}\n演出时间调整至18:00", "postponed"), ("演出时间调整:18:30-20:00", "postponed")):
+            self.assertEqual(find_status(text), want, text)
+
+    def test_a_date_is_not_a_price(self):
+        """「抽3张门票 2026.8.21开」「TICKET」下一行「06.05」是日子；「58.8元」的小数留着。"""
+        for text, want in (("抽3张门票 2026.8.21开", []), ("TICKET\n06.05 :某某", []), ("门票:58.8元", [58.8]), ("票价:¥2026", [2026]), ("票价 88元", [88]), ("TICKET 128", [128])):
+            self.assertEqual([p["price"] for p in find_prices(text)], want, text)
+
+    def test_a_free_ticket_as_a_prize(self):
+        """「普票🎫:💰78」加「关抽3位无料入场🎫」：收费的场次，免费的是奖品。「🎫 ¥58 (秀动)」也是票价。"""
+        base = "【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n"
+        for more, price, tags in (("普票🎫:💰78(含 手机合影一张)\nSVIP🎫:💰188\n🧱+关抽3位无料入场🎫", [78, 188], []), ("🎫 ¥58 (秀动)", [58], []), ("🎫普票75元", [75], []), ("🎫无料入场", [], ["免费"])):
+            e = self.one(base + more)
+            self.assertEqual(([p["price"] for p in e["prices"]], e["tags"]), (price, tags), more)
+
+    def test_changes_that_are_not_about_the_show(self):
+        """排期里夹着一行「时间调整 18:30-18:40」、开票改时间、周边延期发货：演出没有延期。"""
+        base = "【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n"
+        for more, want in (("演出排期:\n甲团 19:00-19:15\n时间调整 19:15-19:25\n乙团 19:25-19:45", None), ("甲团 19:00-19:15\n19:15-19:25 时间调整\n乙团 19:25-19:45", None), ("开票时间调整为12月26日 22:00", None),
+                           ("周边发货延期,非常抱歉", None), ("因场地原因,演出时间调整", "postponed"), ("【延期公告】非常抱歉,本场演出延期", "postponed")):
+            self.assertEqual(self.one(base + more)["status"], want, more)
+
+    def test_the_day_of_a_prize_draw(self):
+        """「(12月30日中午 12:00 开)」是开奖，那天没有演出。"""
+        text = "【瞳战:HIBIKI BIRTHDAY】\n\n生诞预告视频公开\n\n2027.1.1 in空格现场\nOPEN 13:00 START 13:30\n\n抽:60元*1\n(12月30日中午 12:00 开)\n昆明"
+        self.assertEqual([e["date"] for e in parse_post(text, dt.datetime(2026, 12, 25, 12))], ["2027-01-01"])
+        self.assertEqual(parse_post("抽一位送签名海报\n(12月30日下午 15:00 开)\n昆明", dt.datetime(2026, 12, 25, 12)), [])
+
 
 class GroupsOwnParty(unittest.TestCase):
     def test_a_party_with_tickets(self):
@@ -937,6 +1030,14 @@ class SlashTimes(unittest.TestCase):
     def test_a_slash_before_the_time(self):
         for t, want in (("🕐时间 | 入场/13:20 开场/13:30", ("13:20", "13:30")), ("OPEN/18:00 START/18:30", ("18:00", "18:30")), ("OPEN/START 18:00/18:30", ("18:00", "18:30")), ("开场/13:30", (None, "13:30"))):
             self.assertEqual(parser.find_times(t), want, t)
+
+    def test_other_ways_to_write_the_hours(self):
+        """STRAT 是 START 打错了；「下午12:45」「演出时间段」；日期和时间在同一行；日期写了两遍，钟点跟着第二遍。"""
+        day = "【霜降之夜】\n📍广州·粤發Live\n"
+        for text, want in (("📅2027.1.9\nOPEN:18:10 STRAT:18:30", ("18:10", "18:30", None)), ("📅2027.1.9\n入场时间:下午12:45\n开演时间:下午1:00", ("12:45", "13:00", None)), ("📅2027.1.9\n演出时间段:16:00-22:00", (None, "16:00", "22:00")),
+                           ("日期:2027年1月9日 时间:14:00-19:00", (None, "14:00", "19:00")), ("2027/1/9 霜降之夜\n\n🕒 2027.1.9 14:00", (None, "14:00", None))):
+            e, = parse_post(day + text, dt.datetime(2026, 12, 25, 12))
+            self.assertEqual((e["open"], e["start"], e["end"]), want, text)
 
 
 class PlainWords(unittest.TestCase):
@@ -971,6 +1072,10 @@ class PlainWords(unittest.TestCase):
         self.assertEqual([(e["date"][5:], e["city"], e["title"]) for e in parser.parse_plan(text, self.AT, "TiARA_Official")],
                          [("12-26", "太原", "闪耀偶像日 VOL.24 圣诞派对"), ("01-03", "太原", "小藻生日SP"), ("01-23", "太原", "TiARA 主催演出（名字待公布）")])
 
+    def test_a_meet_and_greet_that_ends_early(self):
+        """「特典时间将提前结束」：特典会收得早，时间表没有改。"""
+        self.assertEqual([parser.tt_talk(x) for x in ("特典时间:平特12:20-14:00(因转场需要,特典时间将提前结束)", "安琪的特典时间将会提前30min结束🙇", "TT有调整,别记错时间哟", "时间表提前20分钟")], [None, None, "moved", "moved"])
+
 
 class Goods(unittest.TestCase):
     AT = dt.datetime(2026, 12, 9, 9)
@@ -980,6 +1085,12 @@ class Goods(unittest.TestCase):
         text = "🩷某某2027生诞祭🩷\n🗓️2027年1月17日\n🩷详情将在日后解禁…\n\n* 物贩信息 *\n\n应援拍立得抢先售卖中💞\n🔍VD【某社】\n12月9日12:00上架\n12月9日20:00开售"
         self.assertEqual([find_sale_time(t, self.AT) for t in (text, text + "\n🎫优先票 12月10日20:00开票", "Mini Fes In CD\n※限量礼包:268⏰开售:12.22 20:00")], [None, "2026-12-10T20:00", "2026-12-22T20:00"])
         self.assertTrue(parser.only_goods(text) and not parser.only_goods(text + "\n票务:秀动"))
+
+    def test_a_photo_ticket_has_its_own_sale_time(self):
+        """「摄影票:¥98(限10张)【12.24 晚20:00开票】」：说的只有摄影票，不是门票几点开票。"""
+        at = dt.datetime(2026, 12, 23, 12)
+        self.assertEqual([find_sale_time(x, at) for x in ("预售票:¥68\n摄影票:¥98(限10张)【12.24 晚20:00开票】", "🎫摄影票 12.24 20:00开票", "预售票、摄影票 12.24 20:00开票", "门票 12.24 20:00开票\n摄影票:¥98")],
+                         [None, None, "2026-12-24T20:00", "2026-12-24T20:00"])
 
 
 class Feasts(unittest.TestCase):
@@ -1084,7 +1195,7 @@ class Camera(unittest.TestCase):
         t = "✧ 某团 演出安排 ✧\n12.31\n【2026偶像之夜 in 上海】\n网页链接\n\n🎤演出地址:大树剧场\n⏰演出时间:1:05-1:30\n\n————&————\n1.2\n【%s】\n网页链接\n\n🎤演出地址:上海·MAO Livehouse\n⏰演出时间:12:00-12:25"
         got = lambda x: [(e["date"], e["title"]) for e in parse_post(t % x, dt.datetime(2026, 12, 28, 18), own=True)]
         self.assertEqual(got("ULTIMATUM GAME & 小茜 BIRTHDAY SPECIAL"), [("2026-12-31", "2026偶像之夜 in 上海"), ("2027-01-02", "ULTIMATUM GAME & 小茜 BIRTHDAY SPECIAL")])
-        self.assertEqual(got("本场出席成员")[1][1], "2026偶像之夜 in 上海")
+        self.assertEqual(got("本场出席成员"), [("2026-12-31", "2026偶像之夜 in 上海")])  # 那天演的是哪一场，没有说
 
     def test_both_waves_of_a_title(self):
         for t, want in (("💚DOKIFES!Vol.81 ~黑塔生诞祭~🥎\n📅2027.1.2", "DOKIFES!Vol.81 ~黑塔生诞祭~"), ("星之夜 Vol.2~🥎\n📅2027.1.2", "星之夜 Vol.2"), ("A~B 公演🥎\n2027.1.2", "A~B 公演")):
@@ -1112,6 +1223,12 @@ class Camera(unittest.TestCase):
         self.assertEqual([stage_at(x) for x in ("北京 Mask Stage", "戴masks", "聚一场5号馆", "聚5场", "中大MAO 一号馆", "某地")], [("Mask", "北京"), None, ("聚一场5号馆", "上海"), ("聚一场5号馆", "上海"), ("MAO Livehouse", None), None])
         self.assertEqual(trips("本周活动情报\n12月31日(四) 某某 World~Day&Night~\n地点:广州·MAO LIVE HOUSE中大二号馆\n1月2日(六) 广州\n【某某 Fes】\nOPEN 11:45\n📍 音乐唐人馆\n1月3日(SUN.)广州\n📍 SD LiveHouse 南馆\n【1/24の人生-某某生诞祭】\n演出地点:福州市某某路13号 回响福气厂", ref),
                          [("2026-12-31", "广州", "MAO Livehouse"), ("2027-01-02", "广州", "音乐唐人馆"), ("2027-01-03", "广州", "SD Livehouse")])  # 场地写在下面几行的；歌名里的分数不是日子
+
+    def test_not_forbidden(self):
+        self.says("▸ 拍摄|全场不禁摄", (1, "全场可摄影"))
+        self.says("全场不禁摄", (1, "全场可摄影"))
+        self.says("本场演出不禁止摄影", (1, "可摄影"))
+        self.says("全场禁摄", (0, "禁止摄影"))
 
 
 if __name__ == "__main__":

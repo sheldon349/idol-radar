@@ -11,6 +11,7 @@ import re
 import time
 import unicodedata
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import quote
 
 from . import tw

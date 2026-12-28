@@ -208,6 +208,16 @@ class Receipts(unittest.TestCase):
         old = dict(self.saved); self.run_once(show("甲号之夜", D(9))); self.saved = old; self.store = Store(":memory:"); self.store.meta("told", "1")
         self.run_once(show("甲号之夜", D(9))); self.assertEqual(self.phone.seen(), {"甲": 1})
 
+    def test_a_note_without_a_number(self):
+        """错过的是没有编号的短帖原话，收到的那条说的场次后来并掉了：照样对得完、补得上，不在每一轮开头中断。"""
+        self.run_once(show("甲号之夜", D(9))); ev, = self.store.events(); self.phone.online = False
+        e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22}, self.saved, "", GZ), self.store, self.saved); e.no_app = True
+        e._notify_loose_status(post(text="因场地原因,本次公演延期,已购票的可退", author="眠梦莉丝IDOLworks", url="https://weibo.com/9/N"), "postponed"); e.flush(); self.clock += 20
+        e.notify_event("updated", ["开演时间：13:00 → 14:00"], ev, ev["sources"][0]); e.flush()
+        self.store.delete(ev["id"]); self.phone.connect(); self.saved = json.loads(json.dumps(e.dump()))
+        for _ in range(12): self.run_once()
+        self.assertEqual((sum("本次公演延期" in m["body"] for m in self.phone.screen.values()), self.saved["sent"]), (1, []))
+
 
 if __name__ == "__main__":
     unittest.main()

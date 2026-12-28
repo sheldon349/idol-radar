@@ -70,6 +70,7 @@ class Tickets:
             raise ValueError("页面可访问，但内容为空")
         e = self.engine
         e.take_listings(items, True)
+        e.queue, e.wave = ([q for q in x if q.get("state") == "new" or "秀动上架" in q.get("changes", ())] for x in (e.queue, e.wave))  # 这边只说新上架的；改时间、日期、场地由扫描程序说
         if not e.queue:
             return []
         began, had = time.time(), {m["id"] for m in e.sent}
@@ -88,6 +89,7 @@ class Tickets:
             self.ledger.release(list(keys.values()))
             keys = {}
         e.queue, self.turn = [], e.turn
+        self.ledger.mine.update(dict.fromkeys(keys.values(), False))  # 说过了。换上的存档可能是上架以前读的列表，再看到这张票也不再响
         log.info("新上架 %d 张，用时 %.1f 秒", len(keys), time.time() - began)
         self._after(e, keys, had)
         return list(keys.values())

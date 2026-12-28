@@ -718,7 +718,7 @@ class Pics:
         def one(p: str) -> bool:
             return time.time() < stop and self._get(p, "orj360", self.small(p))
         with ThreadPoolExecutor(4) as pool:
-            return sum(pool.map(one, todo))
+            return sum(map(bool, pool.map(one, todo)))  # 网络不通的那张是 None
 
     def tints(self, python: str) -> None:
         """每张封面取一次主色，网页上那一场的时间条就用它。"""

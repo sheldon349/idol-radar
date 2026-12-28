@@ -842,5 +842,10 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
             for r in perks:
                 for k in ("pa", "pb", "p"):
                     r.pop(k, None)
+        perks = [r for r in rows if r.get("pa") is not None]
+        if 3 * sum(r["pa"] <= r["a"] and None not in (r["b"], r["pb"]) and r["b"] <= r["pb"] for r in perks) > len(perks):  # 特典把自己上台的时间整个盖住了：右边那一栏是全场共用的安排，跟左边不是一行对一组
+            for r in perks:
+                for k in ("pa", "pb", "p"):
+                    r.pop(k, None)
         (cells if grid else lists).append(rows)
     return cells if most[1] > most[0] else lists

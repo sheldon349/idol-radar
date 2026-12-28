@@ -925,6 +925,12 @@ class Shelf(unittest.TestCase):
         self.assertTrue(pics.notes(self.store, self.a) and pics.notes(self.store, self.c))
         self.assertEqual(self.shelf.unread(), [])
 
+    def test_one_cover_times_out(self):
+        """有一张封面没取到：其余的照取，后面的图片工作照做。"""
+        self.says(self.a, "2026.12.26")
+        with mock.patch.object(self.shelf, "_get", return_value=None):
+            self.assertEqual(self.shelf.covers(), 0)
+
 
 class OldShows(unittest.TestCase):
     """改版以前收的场次，海报从哪补。"""

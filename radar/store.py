@@ -204,7 +204,8 @@ class Store:
     def _merge(old: dict, new: dict, src: dict) -> list[str]:
         changes = []
         kinds = {s["kind"] for s in old["sources"]}
-        same_author = src["author"] in {s["author"] for s in old["sources"]}
+        guest = src["kind"] == "团体" and any(s["kind"] == "主催" and s["author"] != src["author"] for s in old["sources"])  # 来演的团：主催写的时间、场地、状态，她们再发几条也改不了；说售罄了的照记
+        same_author = not guest and src["author"] in {s["author"] for s in old["sources"]}
         late = any(s["author"] == src["author"] and s["url"] != src["url"] and (s.get("at") or "") > (src.get("at") or "") for s in old["sources"])  # 同一个人更早的帖子，反而后看到
         listed = showstart_id(old)
         bare = bool(kinds & {"主催", "团体"}) and not late and not old.get("plan") and not any(old.get(k) for k in ("start", "open", "venue"))
@@ -239,7 +240,7 @@ class Store:
             if k == "sale_at" and b <= now().isoformat():
                 old[k] = b  # 已经开票了，不用再说开票时间
                 continue
-            if k == "status" and src["kind"] not in ("主催", "团体", "秀动") and not same_author:
+            if k == "status" and (guest and (a or b != "soldout") or src["kind"] not in ("主催", "团体", "秀动") and not same_author):
                 continue
             old[k] = b
             was, shown = (x and x.replace("T", " ") if k == "sale_at" else x for x in (a, b))
@@ -263,7 +264,7 @@ class Store:
                 if k == "on_sale" and not listed:  # 主催早就贴过这个链接的，不算新上架
                     changes.append("秀动上架")
         old["tags"] = list(dict.fromkeys([*(old.get("tags") or []), *(new.get("tags") or [])]))
-        if any(c.startswith("开") and "→" in c for c in changes):
+        if any(c.startswith("开演") and "→" in c for c in changes):
             old["end"] = old["perk"] = None  # 时间改了，散场也要重新看
         if new.get("end") and (not old.get("end") or same_author or src["kind"] == "主催"):
             old["end"] = new["end"]
@@ -322,7 +323,7 @@ class Store:
         have = {s["url"] for s in a["sources"]}
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
         if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来
-            a.update(redated=True, detail_url=b.get("detail_url"))
+            a.update(redated=True, detail_url=b.get("detail_url"), astray=b.get("astray"))
         a["said"] = a.get("said") or b.get("said")
         a["starred"], a["told"] = bool(a.get("starred") or b.get("starred")), bool(a.get("told") or b.get("told"))
         a["was"] = [*(a.get("was") or []), *(b.get("was") or []), f"{b['id']}|{b['first_seen']}"]  # 网页上的收藏按这个认
@@ -341,14 +342,15 @@ class Store:
         """总表写错过日期、已经按主催原帖改正的场次，总表再发一遍也不变回去。"""
         if e.get("detail_url"):
             for r in self.db.execute("SELECT date, data FROM events WHERE data LIKE '%\"redated\"%'").fetchall():
-                if json.loads(r["data"]).get("detail_url") == e["detail_url"]:
+                if (x := json.loads(r["data"])).get("detail_url") == e["detail_url"] and e["date"] in (x.get("astray") or [e["date"]]):  # 同一个链接的另一天，是另一场
                     return r["date"]
         return e["date"]
 
     def redate(self, eid: int, date: str) -> None:
         with self.lock, self.db:
+            r = self.db.execute("SELECT date, data FROM events WHERE id=?", (eid,)).fetchone()
             self.db.execute("UPDATE events SET date=? WHERE id=?", (date, eid))
-        self.patch(eid, date=date, redated=True)
+        self.patch(eid, date=date, redated=True, astray=[*(json.loads(r["data"]).get("astray") or []), r["date"]] if r else [])  # 以前写错的是哪几天
 
     def patch(self, eid: int, **kw) -> bool:
         with self.lock, self.db:

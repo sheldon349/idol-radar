@@ -190,6 +190,88 @@ class Tickets(unittest.TestCase):
             t.run(120)
         self.assertEqual(waits[:5], [15, 30, 60, tickets.PAUSE, tickets.PAUSE])
 
+    def test_an_older_store_does_not_ring_again(self):
+        """盯票说过以后，换上的存档是扫描在上架以前读的：再看到这张票不再响。"""
+        folder, store = self.state()
+        self.known(store)
+        old = Path(self.box.name) / "older"
+        shutil.copytree(folder, old)
+        t = self.watcher(folder)
+        with mock.patch.object(sources, "showstart_newest", return_value=[listing()]):
+            t.look()
+            t.use(old)
+            t.look()
+        self.assertEqual([x[0][:5] for x in self.sent], ["秀动上架｜"])
+
+    def test_a_link_in_a_post_is_the_same_ticket(self):
+        """秀动上架，主催同时发微博贴出链接：盯票说过「秀动上架」，扫描不再说一遍「购票链接：秀动」。"""
+        from tests.test_flow import by, show
+        day = now() + dt.timedelta(days=6)
+        item = listing("319777", "星月协奏曲 Vol.9", lineup=("KiraNeko",))
+        for first in ("盯票", "扫描"):
+            self.sent.clear()
+            self.shelf = Shelf()
+            folder, store = self.state(first)
+            e = self.scan(store)
+            e.ingest_post(by(show("星月协奏曲 Vol.9", day), 1, 30), "主催")
+            e.catch_up()
+            e.flush()
+            self.sent.clear()
+            store.db.commit()
+            t = self.watcher(folder)
+
+            def tick():
+                with mock.patch.object(sources, "showstart_newest", return_value=[item]):
+                    t.look()
+
+            def scan():
+                e.ledger = self.shelf.ledger()
+                e.ingest_post(by("星月协奏曲 Vol.9 开票啦！购票在这里", 2, .05, links=[item["url"]]), "主催")
+                e.flush()
+                e.take_listings([item], True)
+                e.flush()
+            for f in (tick, scan) if first == "盯票" else (scan, tick):
+                f()
+            self.assertEqual(len(self.sent), 1, (first, self.sent))
+
+    def test_two_shows_on_one_ticket_page(self):
+        """同一天的午场、晚场共用一个票页，晚场下一轮才读到：两场都说。"""
+        _, store = self.state()
+        for n, (title, start) in enumerate((("DOKIFES!Vol.80", "13:40"), ("仮面之夜", "18:30"))):
+            e = self.scan(store)
+            _, _, ev = store.upsert({"title": title, "day": None, "date": DAY, "open": None, "start": start, "city": "广州", "venue": "MAO", "status": None, "sale_at": None, "prices": [], "lineup": [], "tags": [],
+                                     "ticket_url": "https://www.showstart.com/event/319005", "ticket_hint": None, "on_sale": True}, {"kind": "主催", "author": f"主催{n}", "url": f"https://weibo.com/{n}/A", "at": now().isoformat(), "delay": 0})
+            e.notify_event("new", [], ev, ev["sources"][0])
+            e.flush()
+        self.assertEqual(len(store.events()), 2)
+        self.assertEqual([title in "".join(x[:2]) for title, x in zip(("DOKIFES!Vol.80", "仮面之夜"), self.sent)], [True, True])
+
+    def test_a_changed_listing_is_left_to_the_scan(self):
+        """只在秀动上有的一场改了开演时间：扫描程序说一次，盯票的不说。"""
+        folder, store = self.state()
+        store.learn_groups(["胧月", "Solstella", "青苔法则"])
+        item = listing("319777", "偶像之夜 地下偶像拼盘")
+        e = self.scan(store)
+        e.take_listings([item], True)
+        e.flush()
+        store.db.commit()
+        t = self.watcher(folder)
+        self.sent.clear()
+        with mock.patch.object(sources, "showstart_newest", return_value=[{**item, "start": "14:30"}]):
+            t.look()
+        self.assertEqual(self.sent, [])
+        e = self.scan(store)
+        e.take_listings([{**item, "start": "14:30"}], True)
+        e.flush()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_record_cut_off_halfway(self):
+        """「已推送记录」只传来一半：当作没有记录，照推。"""
+        import http.client
+        x = self.shelf.ledger()
+        x.call = mock.Mock(side_effect=http.client.IncompleteRead(b"{", 900))
+        self.assertTrue(x.claim("319456/2027-01-01"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,15 +37,22 @@ def core(title: str) -> str:
     return max(re.findall(r"[\w·]+", s), key=len, default="")
 
 
+def _late(name: str, ev: dict) -> bool:
+    """当日票、特典券这些，不是要找的预售票。演出名、场地名里自带的「现场」不算：「绮星现场v1 预售票」。"""
+    for w in re.findall(r"[\u4e00-\u9fff]+?(?:当日|现场|特典|周边)", f"{ev['title']} {ev.get('venue') or ''}"):
+        name = name.replace(w, " ")
+    return bool(_LATE.search(name))
+
+
 def find(ev: dict) -> str | None:
     """这一场在微博购的商品页。日期、城市、场馆都对得上，而且只剩一张票，才算找到。"""
     if len(word := core(ev["title"])) < 3:
         return None
-    goods = [g for g in _get(f"search?page_num=1&count=50&keyword={quote(word)}").get("items") or () if g.get("cate_id") == TICKET and not _LATE.search(g["name"])]
+    goods = [g for g in _get(f"search?page_num=1&count=50&keyword={quote(word)}").get("items") or () if g.get("cate_id") == TICKET and not _late(g["name"], ev)]
     goods = [g for g in goods if not (city := re.match(r"\s*([\u4e00-\u9fff]{2,4})\s*[·・]", g["name"])) or city[1] == ev.get("city")]
     room, prices, left = halls(f"{ev['title']} {ev.get('venue') or ''}"), {float(p["price"]) for p in ev.get("prices") or () if p.get("price")}, []
     for g in goods[:8]:
-        text = " ".join(s.get("name") or "" for s in _get(f"product/detail?ids={g['goods_id']}").get("skus") or () if not _LATE.search(s.get("name") or ""))
+        text = " ".join(s.get("name") or "" for s in _get(f"product/detail?ids={g['goods_id']}").get("skus") or () if not _late(s.get("name") or "", ev))
         days = set(re.findall(r"20\d\d-\d\d-\d\d", text))
         if ev["date"] not in days or (h := halls(g["name"])) and room and not h & room:
             continue

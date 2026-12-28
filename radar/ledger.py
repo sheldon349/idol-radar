@@ -49,7 +49,7 @@ class Ledger:
         if key not in self.mine:
             try:
                 self.mine[key] = self.change(lambda b: False if key in b else b.update({key: {"at": round(time.time(), 1)}}))
-            except (OSError, ValueError, KeyError) as ex:
+            except Exception as ex:  # 断网、内容只传来一半，都算
                 log.warning("已推送记录打不开：%s", type(ex).__name__)
                 self.mine[key] = True
         return self.mine[key]

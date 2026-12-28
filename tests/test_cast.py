@@ -417,6 +417,10 @@ class Attendance(unittest.TestCase):
                      "12.27\n⏰出演14:20-14:40\n/特典 15:10-17:10(二楼A区)\n❤️💙💛"):
             self.assertEqual(self.names(text).get("h"), ["莫莫", "琉璃", "可可"], text)
 
+    def test_the_list_comes_before_any_date(self):
+        """零点发的「今天是某某的生日」：第一行就是一个人的名字，不算名单，也读得下去。"""
+        self.assertEqual(seats("💙今天是甲团蓝色担当琉璃的生日💙\n @琉璃Ruri_甲团 \n让我们祝琉璃生日快乐", AT.replace(hour=0, minute=0), CREW, ["甲团"]), {})
+
     def test_what_is_not_a_list(self):
         """歌单、结课、宿题、成员表、限定切里点到的名字，不是出席。"""
         for text in ("12.27 歌单\n第一首:❤️💙\n第二首:💛❤️", "12.27\n宿题成员:莫莫 琉璃 可可", "12.27\n成员表\n❤️莫莫\n💙琉璃\n🩷云羽\n💛可可", "12.27\n主题切:❤️💙💛",

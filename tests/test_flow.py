@@ -605,6 +605,19 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_a_birthday_notice_does_not_hide_the_shared_day(self):
+        """那天已经有别的团的生日预告、或者一场专场：几个团都写着那座城市，照样占位；有一场没公布阵容的拼盘，就先不占。"""
+        for had, more, n in (({"title": "戊团 小红 生诞", "lineup": ["戊团"]}, {"act": "900000009", "plan": ["戊团"]}, 1), ({"title": "戊团 Mini Oneman-Live", "lineup": []}, {}, 1), ({"title": "某夏 主催演出（名字待公布）", "lineup": []}, {}, 0)):
+            e, day = eng(), D(9)
+            e.homes.known |= {"甲团alpha": "900000001", "乙团beta": "900000002", "丙团gamma": "900000003"}
+            e.store.upsert({**BLANK, "date": day.isoformat(), "city": GZ, "start": None, "venue": None, **had}, src("团体"))
+            if more:
+                e.store.patch(e.store.events()[0]["id"], **more)
+            for i, x in enumerate(("甲团Alpha", "乙团Beta", "丙团Gamma"), 1):
+                e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} 广州", author=x, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+            e.converge()
+            self.assertEqual(sum(x.get("act") == engine.MET for x in e.store.events()), n, had["title"])
+
     def test_an_organizer_is_not_a_group(self):
         """主催的行程写的是它办的场，不是有个叫「夏至」的团去演；以前补进去的也拿掉。自己也是团的主催照旧。"""
         e, day = eng(), D(9)

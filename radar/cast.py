@@ -826,6 +826,8 @@ def _crewed(lines: list[str], days: list, crew: list[dict], mine: set[str]) -> d
             start(day, m[1].strip() if m else re.sub(r"[\W_]", "", line) if len(line) < 14 and not re.search(r"\d|[,，。!！?？~～]", line) else "", line)
         if not (hearts or known or ats):
             continue
+        if now_ is None:  # 哪一天是从别处知道的，第一行就是名单
+            start(day, "", line)
         listed = re.fullmatch(rf"\W*(?:{_HEART}\W*@?[\w·\-]+\W*)+", line)  # 「💜甲 🩷乙」
         if len(words) - len(known) > (len(known) > 3 and bool(m)):
             if listed:

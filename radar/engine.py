@@ -86,6 +86,7 @@ def same_org(a: str, b: str) -> bool:
     return bool(p and q and p[0] == q[0])
 
 
+_ALONE = re.compile(r"(?i)one[\s-]?man|two[\s-]?man|ワンマン|专场|off\s*会")  # 只有一两个团的场，别的团不会在这里
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
@@ -384,7 +385,7 @@ class Engine:
                     for u in us:
                         del free[u]
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] for x in here if x["city"] or not bill[x["id"]] or any(on(u, x) for u in who)):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算）
                     want[day, city, None] = [*free.values()]
             for (day, city, spot), who in want.items():
                 who = sorted(who, key=lambda w: w[3], reverse=True)
@@ -412,7 +413,7 @@ class Engine:
     @staticmethod
     def _open(x: dict, bill: list[str]) -> bool:
         """这一场的阵容还没公布全。"""
-        return not (x.get("start") or x.get("open")) and x.get("status") != "cancelled" and len({*bill}) - len(x.get("met") or []) < 3 and not re.search(r"(?i)one[\s-]?man|two[\s-]?man|ワンマン|专场|off\s*会", x["title"])
+        return not (x.get("start") or x.get("open")) and x.get("status") != "cancelled" and len({*bill}) - len(x.get("met") or []) < 3 and not _ALONE.search(x["title"])
 
     def _planned(self, e: dict, post: dict) -> int | None:
         """主催自己发的正式公告，说的是日程里占着位的哪一场。"""

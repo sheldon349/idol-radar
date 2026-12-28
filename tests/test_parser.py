@@ -713,6 +713,26 @@ class Details(unittest.TestCase):
         self.assertEqual((parser.find_lineup(text), parser.find_djs(text)), (["甲团Alpha", "乙团Beta", "丙团Gamma"], ["某甲", "某乙"]))
         self.assertEqual(parser.find_djs("阵容:\n@甲团Alpha\n@乙团Beta"), [])
 
+    def test_frills_and_times_in_brackets(self):
+        """花边字不当字看；名单里跟在账号后面的「(20:00-20:20)」是上台时间。"""
+        e, = parse_post('''☆"𓂂˙✞🐾꙳✧𓏻˚. ⑅ ☆"𓂂˙✞🐾꙳✧𓏻˚. ⑅
+某某广场 ✖️ 某某企划
+跨年偶像之夜 IDOL Festival
+
+⏰活动时间:2026.12.31 20:00-21:15
+地点:郑州市金水区某某路58号 某某广场 L2舞台(地铁3号线某某站)
+
+🍬参演团体及演出时间表
+@甲团_SIX (20:00-20:20)
+@MaruMaruMaru (20:20-20:35)
+@AuroraAurora_official (20:35-20:55)
+@-丙丙Lovely- (20:55-21:15)
+
+场地提供:某某广场
+主办方:某某企划''', dt.datetime(2026, 12, 27, 21))
+        self.assertEqual((e["title"], e["start"], e["end"], e["city"]), ("跨年偶像之夜 IDOL Festival", "20:00", "21:15", "郑州"))
+        self.assertEqual(e["lineup"], ["甲团_SIX", "MaruMaruMaru", "AuroraAurora", "丙丙Lovely"])
+
     def test_the_first_show_of_the_year_is_not_a_name(self):
         self.assertEqual(parser.find_title("27年的第一场演出🎊🎊\n初光共振偶像见面会\n📆 2027年1月3日(周日)"), "初光共振偶像见面会")
 

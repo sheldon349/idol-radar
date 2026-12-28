@@ -78,6 +78,9 @@ _OLD = dict(zip("地點 場地 會場 場館 時間 日期時間 開場 開演 �
 _OLD_WORD = re.compile("|".join(sorted(_OLD, key=len, reverse=True)))
 
 
+_FRILLS = re.compile("[\u0b00-\u0b7f\u0f00-\u0fff\u1000-\u109f\u1400-\u167f\u18b0-\u18ff\u1c00-\u1c4f\uaa80-\uaadf\U00013000-\U0001345f]")  # 「𓂂𓏻୨୧ଘᰔ」都是当花边用的字
+
+
 def normalize(s: str) -> str:
     if len(re.findall("[點會時開場進價門當優劵參團體辦賣預舉賓陣於為與]", s)) > 3:  # 有几个繁体字才算，别去动日文名
         s = re.sub(r"(开场|开演)\s*/\s*(?=\d{1,2}:\d{2})", r"\1 ", _OLD_WORD.sub(lambda m: _OLD[m[0]], s))  # 「上半部开场 / 11:45」
@@ -89,6 +92,7 @@ def normalize(s: str) -> str:
         unicodedata.normalize("NFKC", c) if "\U0001d400" <= c <= "\U0001d7ff" or "！" <= c <= "～" else c
         for c in s
     )
+    s = _FRILLS.sub(" ", s)
     s = re.sub(r"[ \t]+", " ", s)
     s = re.sub(r"(?<!\d)(20\d\d)\s?[·・•]\s?(\d{1,2})\s?[·・•]\s?(\d{1,2})(?!\d)", r"\1.\2.\3", s)  # 「2026·12·26」
     s = re.sub(r"\b(open|start)(?:ing)?(?:[ \t]*time)?[ \t]*[:|][ \t]*([01]\d|2[0-3])([0-5]\d)(?![\d:.])", r"\1:\2:\3", s, flags=re.I)  # 「OPENING TIME:1900」
@@ -601,7 +605,7 @@ def find_city(*parts: str | None) -> str | None:
 
 _LINEUP_HEAD = re.compile(
     r"^\W*(?:day\s*\d+\s*)?(?:[当本两双]日)?(?:参演|出演|演出|登场|出席|参与|参加|活动|派对|地偶|乐队|偶像|嘉宾|特邀)*(?:团体|团队|阵容|偶像|嘉宾|艺人|人员|名单|者)"
-    r"\s*(?:一览|名单)?(?:\([^)\n]*\))?(?:\W+(?P<rest>.*))?$"
+    r"\s*(?:一览|名单)?(?:\s*[及和与&]\s*(?:演出|出演|登场)?(?:时间表?|排期|顺序))?(?:\([^)\n]*\))?(?:\W+(?P<rest>.*))?$"
     r"|^(?:[^\s:,。@]{2,8}(?:参演|参与|出演)|特邀[^\s:,。@]{1,6})(?:团体|团队|阵容|偶像)\s*:(?P<rest3>.*)$"
     r"|^\W*(?:day\s*\d+\s*)?(?:(?:参演|出演|line\s*-?\s*up)(?!\s*(?:成员|人员))\s*[:|】\]]?|(?:cast|act|idol)\s*(?:[:|】\]]|$)|groups?\s*:)\s*(?P<rest2>.*)$",
     re.I,
@@ -617,11 +621,15 @@ _BREAK = re.compile(r"^[^\w\n]*(?P<a>\d{1,2}:\d{2})[ \t]*[-~–—]+[ \t]*(?P<b>
 _NOT_ACT = re.compile(r"特典|[平终終前后後]特|物[贩販]|[入开進进]场|终演|换场|休息|转场|撤场|彩排|演出|出演|观众|时间|环节|见面|合影|拍摄|宅舞|大赛|抽奖|签售|\d:\d")
 
 
+_FROM_TO = r"\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}"
+
+
 def find_table(text: str) -> list[tuple[int, int, str, bool]]:
     """正文里一行一组、一组接一组的排期：「1(甲) 21:30-21:50」「【20:30-20:50】:乙」→ [(几点上, 几点下, 团名, 是不是团)]。
     抽奖、倒计时这些环节也留着，前后才接得上。中间断开的不算，那是自己的行程；五组以上的，歇一会儿不要紧。"""
     rows, mins = [], lambda t: int(t.split(":")[0]) * 60 + int(t.split(":")[1])
     for line in text.split("\n"):
+        line = re.sub(rf"\({_FROM_TO}\)\s*$", lambda m: f" {m[0].strip()[1:-1]}", line)  # 「@某团 (20:00-20:20)」
         m = _ROW.match(line)
         name = (m["n1"] or m["n2"] or m["n3"]).strip() if m else ""
         act = bool(name) and not _NOT_ACT.search(name)
@@ -629,7 +637,7 @@ def find_table(text: str) -> list[tuple[int, int, str, bool]]:
             continue
         a, b = (mins(m["a"] or m["a2"]), mins(m["b"] or m["b2"])) if act else (mins(m["a"]), mins(m["b"]))
         a += 1440 if rows and a < rows[0][0] - 360 else 0  # 过了零点
-        rows.append((a, b + 1440 if b < a % 1440 or a >= 1440 else b, name if act else m["n"].strip(), act))
+        rows.append((a, b + 1440 if b < a % 1440 or a >= 1440 else b, (clean_group(name) or name) if act else m["n"].strip(), act))
     acts = [i for i, r in enumerate(rows) if r[3]]
     long = [rows[i][1] - rows[i][0] for i in acts]
     if len(acts) < 2 or any(not 5 <= x <= 60 for x in long) or 3 * sum(x < 10 for x in long) > len(long):  # 开场的暖场可能只有五分钟
@@ -735,7 +743,7 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
 
 def clean_group(name: str) -> str:
     """@BubbleLabo_Official → BubbleLabo，方便和秀动、批文里的写法对上。"""
-    n = re.sub(r"^\s*\((?:%s)\)\s*" % "|".join(CITIES), "", name)
+    n = re.sub(rf"\s*\({_FROM_TO}\)\s*$", "", re.sub(r"^\s*\((?:%s)\)\s*" % "|".join(CITIES), "", name))
     n = re.sub(r"^\W*(?:\d{3,4}|\d{1,2}:\d{2})\s*[-~–]+\s*(?:\d{3,4}|\d{1,2}:\d{2})\s+|^\W*团体?\s*:\s*", "", n)
     n = re.sub(r"^(?:(?![±≠≒∞])[@\W_])+(?=[±≠≒∞]?[\w\u3040-\u9fff])", "", n).split("@")[0].strip()  # 「团名@账号」取前面
     n = re.sub(r"[\s」』】]+$", "", n) if not re.search("[「『【]", n) else n
@@ -859,6 +867,8 @@ def _raw_title(text: str) -> str:
         if name := next((l for l in above[::-1] if 4 <= len(l) <= 40 and _SHOW_WORD.search(l) and not re.search(r"[,，。]|情报|公开|解禁", re.sub(r"[“\"][^”\"]*[”\"]", "", l)) and not _FIELD_LINE.search(l) and not _NOISE.search(l) and not _STOP.fullmatch(l) and not _is_heading(l)), None):
             return name
     if not _SHOW_WORD.search(good[first]):
+        if re.fullmatch(r"[^×✖✕]{2,20}[×✖✕]\ufe0f?[^×✖✕]{2,20}", good[first]) and first + 1 < len(good) and _SHOW_WORD.search(good[first + 1]):
+            return good[first + 1]  # 第一行是「场地 ✖️ 主办」，下一行才是演出名
         if j := next((j for j in range(first + 1, min(first + 4, len(good))) if re.search(r"周年|公演|演出其|专场", good[j]) and not re.search(r"[,，。!?]", good[j])), None):
             return (good[j - 1] + " " if j - 1 > first else "") + good[j]  # 第一行是招呼语，下面才是「某某 周年庆系列演出其二」
         if len(good[first]) > 12 and re.search(r"[!?,，。].", good[first]):  # 开头是玩笑话：从后面的句子里找「某地圣诞拼盘启动!」

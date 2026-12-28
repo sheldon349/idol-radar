@@ -222,6 +222,35 @@ class Attendance(unittest.TestCase):
     def test_her_name_without_the_family_name(self):
         self.assertEqual(who("12.27\n出席成员:霜霜 莫莫", [*CREW, her(9, "黒川霜霜")])["2026-12-27"], {"h": ["黒川霜霜", "莫莫"]})
 
+    def test_lists_written_in_other_ways(self):
+        """行程行、另一种分隔、写在一行中间、图标加账号、几天写在一起。"""
+        plan = "【近期行程】\n12.31武汉❤️💙🩷💛\n2027.1.1-3 上海 ❤️🩷\n1.9 长沙 ❤️💙🎂\n1月16日 ???"
+        got = who(plan)
+        self.assertEqual({d: g["h"] for d, g in got.items()}, {"2026-12-31": ["莫莫", "琉璃", "云羽", "可可"], **{f"2027-01-0{d}": ["莫莫", "云羽"] for d in (1, 2, 3)}})
+        self.assertEqual(who("12.31武汉❤️💙🩷"), {})  # 只有一行，不一定是行程
+        self.assertEqual(who(plan + "\n12.31 演出情报\n出席成员:💙")["2026-12-31"]["h"], ["琉璃"])  # 单独写了名单的，听名单的
+        self.assertEqual(who("✦ 12/31 Thu ✦\n💖出席成员 · 莫莫 、 云羽")["2026-12-31"], {"h": ["莫莫", "云羽"]})
+        self.assertEqual(who("12.31 演出情报\n和我们一起跨年吧 出席成员@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha")["2026-12-31"], {"h": ["莫莫", "琉璃"]})
+        self.assertEqual(who("12.31日全员出席")["2026-12-31"]["h"], ["莫莫", "琉璃", "云羽", "可可"])
+        self.assertEqual(who("甲团🗡️1.1-2衣装预告\n出席成员: ❤️🩷")["2027-01-02"], {"h": ["莫莫", "云羽"]})
+        self.assertEqual(who("特典 1.1-2张\n出席成员: ❤️🩷"), {})
+        self.assertEqual(who("12.31\n出席成员：\n❄️@莫莫Momo_甲团Alpha\n🌻@可可Koko_甲团Alpha")["2026-12-31"], {"h": ["莫莫", "可可"]})  # 名字前面的图标说的就是她
+        self.assertEqual(who("12.31\n出席成员：@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 上海 聚一场8号馆 我们不见不散")["2026-12-31"], {"h": ["莫莫", "琉璃"]})
+        self.assertEqual(who("🎂1月21日 可可生日\n欢迎大家参加 | 一定参加"), {})
+
+    def test_guests_after_everyone(self):
+        g = who("1月2日\n🪽出席成员:全员+飞行成员🪽\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩶 起子Sonic\n🤍 蛋卷Moko@某某的号\n\n演出衣装:打歌服")["2027-01-02"]
+        self.assertEqual((g["h"], g["g"], g.get("p")), (["莫莫", "琉璃", "云羽", "可可"], ["起子Sonic", "某某的号"], None))
+
+    def test_a_sleeping_face_is_a_rest_or_an_icon(self):
+        self.assertEqual(parts("💜@莫莫Momo_甲团Alpha\n🩵@琉璃Ruri_甲团Alpha 💤\n💛@可可Koko_甲团Alpha 🎓"), {"琉璃Ruri_甲团Alpha": "暂休"})
+        self.assertEqual(parts("💀@莫莫Momo_甲团Alpha🎚️\n🐍@琉璃Ruri_甲团Alpha💤\n👿@可可Koko_甲团Alpha🧿"), {})
+        self.assertEqual([r[0] for r in enrolled("成员微博\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha\n💛@可可Koko_甲团Alpha 🎓", {"甲团alpha"})], ["莫莫Momo_甲团Alpha", "琉璃Ruri_甲团Alpha", "云羽Kumoha_甲团Alpha"])
+
+    def test_the_colour_of_one_introduced(self):
+        self.assertEqual(introduced("甲团 成员公开\n@莫莫Momo_甲团Alpha\n💜カラー:菖蒲色"), ("莫莫Momo_甲团Alpha", "紫", ""))
+        self.assertEqual(introduced("新成员公开\n@莫莫Momo_甲团Alpha\n颜色:金"), ("莫莫Momo_甲团Alpha", "金", ""))
+
     def test_a_time_is_not_a_day(self):
         self.assertEqual(list(who("时间:12.26\n演出:19:30~19:50\n出席:全员")), ["2026-12-26"])
 
@@ -360,6 +389,22 @@ class Keeping(unittest.TestCase):
         wb.timeline.return_value = [self.post(f"演出情报 {self.md()}\n出席成员：全员")]
         self.assertEqual(self.cast.do(wb, "seat", "7"), 1)
         self.assertNotIn(("seat", "7"), self.cast.due())
+
+    def test_said_long_ago_about_a_coming_day(self):
+        """置顶的行程早就写好了：还没演的那天，照样听它的。空的名单也要重听。"""
+        old = now() - dt.timedelta(days=20)
+        for i, (first, more) in enumerate(((f"近期活动\n{self.md()} 广州\n出席成员:❤️💙", "晚安"), ("近期活动", f"演出情报\n{self.md()} 广州\n出席成员:❤️💙"), (f"公告 剩余场次\n{self.md()} 出席成员:❤️💙", ""))):
+            with self.subTest(i):
+                self.setUp()
+                self.cast._save("seat:7", {})
+                for k, v in (("ear:7", "1"), ("hear-at:7", now().isoformat()), ("top:7", "-#5")):
+                    self.store.meta(k, v)
+                self.assertEqual([x for x in self.cast.due() if x[1] == "7" and x[0] in ("ear", "seat")], [("seat", "7")])
+                wb = mock.Mock()
+                wb.timeline.return_value = [self.post(first, id="1", at=old, url="https://weibo.com/7/a"), self.post(more, id="2", at=old - dt.timedelta(days=1), url="https://weibo.com/7/b")]
+                self.cast.do(wb, "seat", "7")
+                self.assertEqual(self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["h"], [0, 1])
+                self.assertNotIn(("seat", "7"), self.cast.due())
 
     def test_a_guest_by_an_odd_account_name(self):
         wb = mock.Mock()

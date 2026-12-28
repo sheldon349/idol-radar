@@ -171,6 +171,44 @@ class Leaving(unittest.TestCase):
 
 
 class Attendance(unittest.TestCase):
+    def test_a_gate_corridor_is_a_place(self):
+        self.assertEqual(stands("1.2\n演出时间:16:00-16:20\n特典时间:18:10-19:40门廊B", AT), {"2027-01-02": [[1090, 1180, "", "门廊B", 960]]})
+
+    def test_a_date_right_after_an_exclamation(self):
+        self.assertEqual(who("第一次出远门,全中文大紧张中!!1.10出席:全员")["2027-01-10"]["h"], ["莫莫", "琉璃", "云羽", "可可"])
+
+    def test_a_lineup_heading_without_a_colon(self):
+        text = "🚄2027.01.03(周日)\n【某某祭】in 天津\n\n入场时间:\n本番:16:40-17:05\n特典:17:40-19:40\n\n🎤本次出席阵容 \n💛 可可@可可Koko_甲团Alpha \n❤️ 莫莫@莫莫Momo_甲团Alpha"
+        self.assertEqual(sorted(who(text)["2027-01-03"]["h"]), ["可可", "莫莫"])
+        self.assertEqual(stands(text, AT), {"2027-01-03": [[1060, 1180, "", "", 1000]]})
+
+    def test_hearts_after_a_class_schedule(self):
+        crew = [{**m, "a": f"{m['n']}_甲团Alpha"} for m in CREW]
+        self.assertEqual(who("🎐1.2课程安排:❤️💙💛", crew)["2027-01-02"]["h"], ["莫莫", "琉璃", "可可"])
+        self.assertEqual(who("🎐1.2课程安排:下午见", crew), {})
+        p = {"uid": "8", "author": "主办", "text": "海报", "at": AT, "url": "https://weibo.com/8/A", "mentions": [], "said": {"uid": "9", "author": "甲团Alpha", "text": "🎐12.31课程安排:❤️💙💛", "at": AT, "url": "https://weibo.com/9/B"}}
+        self.assertIsNotNone(echoed(p, "9", {"2026-12-31"}))
+
+    def test_more_ways_to_say_the_costume(self):
+        for line, want in (("登台衣装:中国风", "中国风"), ("👗演出及服装:本番 中华风(不特)", "中华风(不特)"), ("👗衣服情报:舞台:寂静岭jk|特典:私服", "寂静岭jk"), ("👗衣服情报:跨年红黑", "跨年红黑"), ("演出服装:打歌服", "打歌服"), ("👗:舞台剧主题", "舞台剧主题")):
+            self.assertEqual(who(f"12.31\n出席成员:全员\n{line}")["2026-12-31"].get("w"), want, line)
+
+    def test_days_a_post_no_longer_reads_are_dropped(self):
+        store = Store(":memory:")
+        cast, day = Cast(store, Homes(store, [])), lambda n: (now() + dt.timedelta(days=n)).date()
+        cast.keep("9", CREW)
+        url = "https://weibo.com/9/A"
+        store.meta("stand:9", json.dumps({day(2).isoformat(): {"v": [[1440, 1560, "", "", None]], "k": url}, day(3).isoformat(): {"v": [[900, 960, "", "", None]], "k": "https://weibo.com/9/B"}}))
+        cast.hear({"id": "wb:1:1", "uid": "9", "author": "甲团Alpha", "url": url, "at": now(), "text": f"{day(1).month}.{day(1).day}\n特典时间:19:00-20:00", "mentions": [], "long": False})
+        self.assertEqual([*json.loads(store.meta("stand:9"))], [day(1).isoformat(), day(3).isoformat()])  # 同一条帖子以前读错的那天不留，别的帖子说的留着
+
+    def test_a_party_lists_who_joins_before_any_date(self):
+        text = "💗派对参与成员:\n🐰莫莫 🐹琉璃 🐱小夜\n\n🎫入场券 109/枚 【仅限15枚 2026.12.28 晚上22:00开🎫】\n\n⏰派对时间:2026.12.31 20:00-23:59\n⏰特典会时间:2027.01.01 24:00-2:00(凌晨)"
+        got = who(text)
+        self.assertEqual([*got], ["2026-12-31"])
+        self.assertEqual(got["2026-12-31"]["h"], ["莫莫", "琉璃"])
+        self.assertEqual(who("圣诞主题切\n参与成员:\n莫莫、琉璃\n上架时间:12月27日 20:00"), {})  # 卖照片的，不是出席
+
     def test_everyone(self):
         self.assertEqual(who("日期:12.26 19:55-20:15\n出席:全员\n演出服装:纯白"), {"2026-12-26": {"h": ["莫莫", "琉璃", "云羽", "可可"], "w": "纯白"}})
 

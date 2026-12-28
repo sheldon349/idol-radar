@@ -364,6 +364,7 @@ class Store:
     def delete(self, eid: int) -> None:
         with self.lock, self.db:
             self.db.execute("DELETE FROM events WHERE id=?", (eid,))
+            self.db.execute("DELETE FROM meta WHERE k IN (?,?,?)", (f"tt:{eid}", f"bill:{eid}", f"mall:{eid}"))  # 编号会给后来的场次接着用
         self.moved(eid, None, False)
 
     # ---- 团体名册与候选主催：从看到的阵容、转发、@ 里自动积累

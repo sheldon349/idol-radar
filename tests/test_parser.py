@@ -1005,6 +1005,16 @@ class Details(unittest.TestCase):
         self.assertEqual(parse_post("抽一位送签名海报\n(12月30日下午 15:00 开)\n昆明", dt.datetime(2026, 12, 25, 12)), [])
 
 
+class Fair(unittest.TestCase):
+    TEXT = "某某团2027的第一次见面✨\n和我们前往中原大地 逛郑州平行线动漫展\n📆2027.1.2📍郑州·中原国际会展中心 🕙10:00\n🎫B站 💰75 早鸟39 现场88 VIP168 🔗评论区\n*我团演出时间待定,建议大家尽早入场!"
+
+    def test_a_group_at_a_convention(self):
+        """团体说自己去漫展：演出名就是漫展的名字，场地后面跟着的时间不算在场地里。"""
+        [e] = parse_post(self.TEXT, dt.datetime(2026, 12, 4, 15, 30), own=True)
+        self.assertEqual((e["title"], e["date"], e["city"], e["venue"]), ("郑州平行线动漫展", "2027-01-02", "郑州", "郑州·中原国际会展中心"))
+        self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("普通票", 75), ("早鸟票", 39), ("现场票", 88), ("VIP票", 168)])
+
+
 class DayThenHall(unittest.TestCase):
     def test_the_hall_after_the_day(self):
         """「📍2027年1月17日(午场)in上海·MAO Livehouse」：日子后面才是地方；「📌1月17日前联系…」不是。"""
@@ -1103,6 +1113,22 @@ class Goods(unittest.TestCase):
 class Feasts(unittest.TestCase):
     """团体行程里写明了是什么场的那几行。"""
     AT = dt.date(2026, 12, 28)
+
+    def test_a_birthday_marked_with_her_own_sign(self):
+        text = "【成员微博指路】\n🎀 @小田-甲团 \n☘️ @Izumi-甲团 \n\n行程\n2.21 广州 🍀🥚???\n2.28 广州 🐟🥚???"
+        self.assertEqual([(e["date"], e["title"]) for e in feasts(text, dt.date(2026, 12, 19), "甲团")], [("2027-02-21", "甲团 Izumi 生诞")])
+
+    def test_a_colon_between_the_day_and_the_city(self):
+        text, ref = "🌲公开行程:\n1.3:苏州金地\n1.9:苏州南岸-Misuzu生日sp", dt.date(2026, 12, 26)
+        self.assertEqual([x[:2] for x in trips(text, ref)], [("2027-01-03", "苏州"), ("2027-01-09", "苏州")])
+        self.assertEqual([(e["date"], e["city"]) for e in feasts(text, ref, "甲团")], [("2027-01-09", "苏州")])
+        self.assertEqual(trips("1.9:30 苏州", ref), [])  # 钟点，不是日子
+
+    def test_a_plan_from_this_month_into_spring(self):
+        ref = dt.date(2026, 12, 24)
+        got = trips("行程\n12.31(四)成都\n1.9(六)长沙\n2.27(六)重庆\n3.6(六)重庆\n3.7(日)重庆", ref)
+        self.assertEqual([x[:2] for x in got][:2], [("2026-12-31", "成都"), ("2027-01-09", "长沙")])
+        self.assertEqual(trips("行程\n1.2 上海\n4.5 南京\n5.6 杭州", ref), [])  # 没有这个月的，还是当作演过的
 
     def says(self, text, *want, me="甲团Alpha"):
         self.assertEqual([(e["date"][5:], e["city"], e["title"]) for e in feasts(text, self.AT, me)], list(want), text)

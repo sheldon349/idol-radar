@@ -760,6 +760,8 @@ class Pics:
         for e in events:
             tt, had = timetable(e, self.store, events, groups), json.loads(self.store.meta(f"tt:{e['id']}") or "{}")
             if not tt:
+                if had.get("pics") and not of(e):  # 这一场一张图都没有：那是以前用过这个编号的场次留下的
+                    self.store.drop_meta([f"tt:{e['id']}"])
                 continue  # 换上的图还没读完，先留着上次的
             said = any(t.get("said") for t in tt)
             pics = sorted({t["pic"] for t in tt if t["pic"]})

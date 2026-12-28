@@ -16,6 +16,13 @@ POOL = Pool(COUNTS, HOMES.get, ["宮澤紗良", "小雪"])
 
 
 class Names(unittest.TestCase):
+    def test_first_show_mark_follows_the_new_spelling(self):
+        from radar.cloud import spell
+        n, homes = {"華": 3, "華SinoIdol": 9}, {"華": "1", "華sinoidol": "1"}
+        e = {"city": "北京", "lineup": ["華"], "new": ["華"]}
+        spell([e, {"city": "北京", "lineup": ["華SinoIdol"]}], Pool(n, lambda x: homes.get(norm_name(x))))
+        self.assertEqual(e["new"], e["lineup"])
+
     def test_close_enough_takes_the_right_spelling(self):
         for read, want in (("惠星VORTEX", "惑星VORTEX"), ("雾牌KiriHibiki", "霧響KiriHibiki"), ("Nemesis", "燼骸Nemesis"), ("夜明序曲", "夜明序曲Liora"), ("UMELOCK", "YUMELOCK"), ("StarFiary", "StarFairy"),
                            ("oozjopi", "idolzoo"), ("5TARL1GHT", "StarLight"), ("SORAYUME", "SORAYUME")):

@@ -151,7 +151,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 43  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 44  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -657,6 +657,9 @@ class Engine:
         """团体自己的专场、生诞祭，没写阵容的：就是她们自己。"""
         for e in found if len(found) == 1 and not found[0]["lineup"] and (big_news(post["text"], post["at"].date()) or hosted(post["author"], found[0]["title"])) else ():
             e["lineup"], e["title"] = own_bill(post["text"], clean_group(post["author"]), e["title"], self.pool().near)
+        for e in found:
+            if not e["lineup"] and re.search("漫展|动漫节|动漫嘉年华", e["title"]):  # 自己说要去的漫展：别家去不去没写，她们是去的
+                e["lineup"] = [clean_group(post["author"])]
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])

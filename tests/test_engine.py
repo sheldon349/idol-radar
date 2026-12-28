@@ -34,6 +34,23 @@ def post(text=TEXT, author="眠梦莉丝IDOLworks", secs=40, **kw):
 
 
 class Pipeline(unittest.TestCase):
+    def test_a_reused_number_starts_clean(self):
+        import tempfile
+        from pathlib import Path
+        from radar.pics import Pics
+        s, src = Store(":memory:"), {"kind": "主催", "author": "甲", "url": "a", "at": now().isoformat(), "delay": 0}
+        ev = lambda t: {"title": t, "date": DAY.isoformat(), "city": "上海", "lineup": [], "prices": [], "tags": [], "venue": None}
+        a = s.upsert(ev("甲之夜"), src)[2]["id"]
+        s.meta(f"tt:{a}", json.dumps({"pics": ["p"], "rows": [["乙团", 840, 860]]}))
+        s.meta(f"bill:{a}", '["乙团"]')
+        s.delete(a)
+        self.assertEqual((s.meta(f"tt:{a}"), s.meta(f"bill:{a}")), (None, None))
+        b = s.upsert(ev("丙之夜"), {**src, "url": "b"})[2]["id"]
+        s.meta(f"tt:{b}", json.dumps({"pics": ["p"], "rows": [["乙团", 840, 860]]}))  # 早先留下来的
+        with tempfile.TemporaryDirectory() as d:
+            Pics(s, Path(d)).moved(s.events(), [])
+        self.assertIsNone(s.meta(f"tt:{b}"))
+
     def test_showstart_venue_replaces_a_non_venue(self):
         old = {"title": "x", "sources": [], "lineup": [], "prices": [], "venue": "票务:秀动(稍后见🍎区)"}
         new = {"title": "x", "lineup": [], "prices": [], "venue": "MAO"}
@@ -343,6 +360,15 @@ class Pipeline(unittest.TestCase):
         with mock.patch("radar.engine.time.sleep"):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         self.assertEqual((e.store.events()[0]["ticket_url"], e.sent), (link, []))
+
+    def test_a_group_goes_to_a_convention(self):
+        """团体在自己主页说要去漫展：阵容里至少有她们。"""
+        e = engine()
+        e.homes.known["某某团"] = "77"
+        text = f"某某团的第一次见面✨\n逛郑州平行线动漫展\n📆{DAY.year}.{DAY.month}.{DAY.day}📍郑州·中原国际会展中心 🕙10:00\n🎫B站 💰75 早鸟39 现场88\n*我团演出时间待定"
+        e.herald(mock.Mock(), [post(text=text, author="某某团_official", uid="77", id="wb:6:0")])
+        [x] = e.store.events()
+        self.assertEqual((x["title"], x["lineup"], x["venue"]), ("郑州平行线动漫展", ["某某团"], "郑州·中原国际会展中心"))
 
     def test_an_organizer_shares_a_groups_own_show(self):
         """主催转发了名单以外的团说自己专场的帖子：算那个团自己说的，阵容就是她们。"""

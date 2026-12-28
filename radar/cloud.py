@@ -1018,6 +1018,8 @@ def spell(events: list[dict], pool) -> None:
         for t in e.get("tt") or ():
             t["rows"] = [{**r, "n": re.sub(r"(?<=[\u3040-\u9fff\d ])sp(?![a-z])", "SP", same.get(r["n"], r["n"]))} for r in t["rows"]]
         e["lineup"] = list(dict.fromkeys(same[n] for n in e["lineup"]))
+        if e.get("new"):
+            e["new"] = [same.get(n, n) for n in e["new"]]
         if out := e.get("out"):
             e["out"] = {same[k]: v for k, v in out.items()} if isinstance(out, dict) else [same[n] for n in out]
     shown, forms, seen = Counter(n for e in events for n in {*e["lineup"]}), defaultdict(set), {same[n] for n in shown}  # 只差符号、假名大小的（「Flora・Fiore」「Flora Fiore」「クレシエンテ」「クレシェンテ」），港澳台的也一起统一

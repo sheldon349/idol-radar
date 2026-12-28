@@ -109,6 +109,26 @@ class Tickets(unittest.TestCase):
         e.adopt()
         self.assertTrue(e.rang["title"].startswith("秀动上架｜"))
 
+    def test_a_scan_that_stopped_is_woken_up(self):
+        """扫描程序很久没有存新档：每隔一刻钟叫它一次，停满一小时说一声。"""
+        folder, _ = self.state()
+        t = self.watcher(folder)
+        for n, (kicks, says) in enumerate(((0, 0), (1, 0), (2, 0), (3, 0), (4, 1), (5, 1))):
+            with mock.patch.object(tickets.time, "time", lambda now=t.fresh + n * 901: now):
+                t.wake(); t.wake()
+            self.assertEqual((len(self.shelf.started), len(self.sent)), (kicks, says), n)
+        self.assertEqual({*self.shelf.started}, {"actions/workflows/scan.yml/dispatches"})
+
+    def test_web_push_tries_again(self):
+        folder, store = self.state()
+        self.known(store, city="上海")
+        t = self.watcher(folder, {"EDGEONE": "x"}.items())
+        t.engine.ring = mock.Mock(side_effect=[OSError, None])
+        with mock.patch.object(sources, "showstart_newest", return_value=[listing(city="上海")]):
+            t.look()
+        self.assertEqual([c.args[1] for c in t.engine.ring.call_args_list], ["now", "now"])
+        self.assertEqual(t.engine.ring.call_args.args[0][0]["id"], 1)
+
     def test_the_other_way_round(self):
         folder, store = self.state()
         self.known(store)

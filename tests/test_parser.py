@@ -1427,6 +1427,19 @@ class Feasts(unittest.TestCase):
         self.assertEqual([(e["date"], e["city"]) for e in feasts(text, ref, "甲团")], [("2027-01-09", "苏州")])
         self.assertEqual(trips("1.9:30 苏州", ref), [])  # 钟点，不是日子
 
+    def test_last_years_list_after_new_year(self):
+        """过了元旦再读「2026某团行程表」：从 1.11 排起的是去年演过的，十二月后面的才是今年的。"""
+        say = lambda head, *days: f"{head}\n\n" + "\n".join(f"✅ {d}" for d in days)
+        old = ("1.11 杭州 某某生日sp", "1.18 杭州", "3.8 杭州")
+        for ref in (dt.date(2027, 1, 2), dt.date(2027, 1, 9)):
+            for days, want in ((old, []), ((*old, "12.26 上海", "1.13 杭州 某某生日sp", "2.7 上海"), ["2027-01-13", "2027-02-07"]), (("12.26 上海", "1.13 杭州 某某生日sp"), ["2027-01-13"])):
+                self.assertEqual([d for d, *_ in trips(say("2026某团【行程表】", *days), ref)], want, (ref, days))
+                self.assertEqual([e["date"] for e in feasts(say("2026某团【行程表】", *days), ref, "某团")], [d for d in want if d == "2027-01-13"], (ref, days))
+
+    def test_yesterday_is_last_year(self):
+        for text in ("甲团 无法出席12.31的演出", "12.31公演因故取消"):
+            self.assertEqual(parser.days_said(text, dt.date(2027, 1, 1)), {dt.date(2026, 12, 31)}, text)
+
     def test_a_list_headed_by_this_year(self):
         """「2026某团【行程表】」下面从 1.11 排起：是这一年演过的，不当成明年一月。"""
         ref = dt.date(2026, 12, 8); say = lambda head, *days: f"{head}\n\n" + "\n".join(f"✅ {d}" for d in days)

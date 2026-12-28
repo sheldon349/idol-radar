@@ -9,7 +9,6 @@ import json
 import re
 import unicodedata
 from difflib import SequenceMatcher
-from itertools import dropwhile
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -1516,7 +1515,7 @@ def days_said(text: str, at: dt.date) -> set[dt.date]:
     out = {d for _, d in find_event_dates(text, at)}
     for m in re.finditer(r"(?<![\d.:/])(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])(?![\d.:/])", text):  # 「12.26mini厅tt变动」
         with contextlib.suppress(ValueError):
-            out |= {d for y in (at.year, at.year + 1) if -1 <= ((d := dt.date(y, int(m[1]), int(m[2]))) - at).days <= 60}
+            out |= {d for y in (at.year - 1, at.year, at.year + 1) if -1 <= ((d := dt.date(y, int(m[1]), int(m[2]))) - at).days <= 60}  # 元旦说的「12.31」是昨天
     for m in re.finditer(r"(?<![\d.:/年月\-~] )(?<![\d.:/年月\-~])(3[01]|[12]\d|[1-9]) ?(?:号(?![馆线楼厅店场桌门铺区院机位台棚仓柜])|日(?!内|后|前|间|场)(?=[^\w]|[因的上下晚演活成我与和及跟]))(?! ?(?:入|出)口)", text):  # 「26号因故无法出席」：最近的那个 26 号
         out |= {d for k in range(-1, 28) if (d := at + dt.timedelta(days=k)).day == int(m[1])}
     out |= {at + dt.timedelta(days=("今", "明", "后").index(m[1])) for m in re.finditer(r"([今明后])[天日晚]", text)}
@@ -1634,16 +1633,27 @@ def _days_on(line: str) -> tuple[str, int]:
     return (f"{m['y']}{m['m']}月{m['a']}日 {m['rest']}", n) if 0 < n < 3 else (line, 0)
 
 
-def _this_year(lines: list[str], ref: dt.date) -> bool:
-    """「2026某团【行程表】」下面从 1.11 排起：写的是这一年演过的，不是明年一月。"""
+def _this_year(lines: list[str], ref: dt.date) -> int | None:
+    """「2026某团【行程表】」下面从 1.11 排起：写的是那一年演过的，不是接下来的一月。返回标题上的年份。"""
     year = None
     for line in lines:
         if m := _TRIP.match(line):
             g = m.groupdict()
-            return year == ref.year and not (g["y"] or g["y2"]) and int(g["m"] or g["m2"]) < ref.month - 1
+            return year if year is not None and not (g["y"] or g["y2"]) and year * 12 + int(g["m"] or g["m2"]) < ref.year * 12 + ref.month - 1 else None
         if len(line) < 40 and re.search(r"行程|日程|(?:活动|演出)(?:一览|安排|汇总|日历|预告)|schedule", line, re.I) and (x := re.match(r"\D{0,6}(20\d\d)(?!\d|\s*[-./~年]\s*\d|\s*[-~])", line)):
             year = int(x[1])
-    return False
+    return None
+
+
+def _behind(year: int, months: list[tuple[object, int]], ref: dt.date) -> int:
+    """从标题上那一年排起，前面几行是这个月以前的。[(这行写没写年份, 几月), …]；十二月后面接着一月，就是下一年。"""
+    last = 0
+    for i, (own, mo) in enumerate(months):
+        year += last - mo > 7
+        if own or (year, mo) >= (ref.year, ref.month):
+            return i
+        last = mo
+    return len(months)
 
 
 def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[str, str, str | None]]:
@@ -1683,8 +1693,8 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
                 rows[i] = (str(day.year), *rows[i][1:])
         except ValueError:
             pass
-    if _this_year(lines, ref):
-        rows = [*dropwhile(lambda r: not r[0] and r[1] < ref.month, rows)]
+    if year := _this_year(lines, ref):
+        rows = rows[_behind(year, [r[:2] for r in rows], ref):]
     slip = [i for i, r in enumerate(rows) if r[0] and r[1] < 3 and any(x[0] == r[0] and x[1] == 12 for x in rows[:i])]  # 「2026年12月31日」下面接着「2026年1月1日」：写的是明年
     if slip and (new := [(str(int(r[0]) + 1), *r[1:]) if i in slip else r for i, r in enumerate(rows)]) and (when := [(int(r[0]) % 100, r[1], r[2]) for r in new if r[0]]) == sorted(when):
         rows = new
@@ -1725,8 +1735,8 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
             rows.append((m, line))
     hers, signs = _by_heart(normalize(text), me), _by_sign(normalize(text), me)
     part = lambda m, k: m.groupdict().get(k) or m.groupdict().get(k + "2")
-    if _this_year(lines, ref):
-        rows = [*dropwhile(lambda r: not part(r[0], "y") and int(part(r[0], "m")) < ref.month, rows)]
+    if year := _this_year(lines, ref):
+        rows = rows[_behind(year, [(part(r[0], "y"), int(part(r[0], "m"))) for r in rows], ref):]
     loose = {int(part(m, "m")) for m, _ in rows if not part(m, "y")} & {*range(4, 11)} if ref.month in (11, 12, 1, 2) else set()  # 没写年份、一整年都列着的：多半是演过的
 
     same = re.compile(r"[\W_]*".join(map(re.escape, re.sub(r"[\W_]+", "", short))), re.I)  # 「心電♡SiGNAL」去掉心以后断成两截

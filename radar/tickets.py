@@ -36,6 +36,8 @@ class Tickets:
         self.ledger = Ledger(env["GITHUB_REPOSITORY"], env["GH_TOKEN"])
         self.engine: CloudEngine | None = None
         self.sha, self.checked, self.turn, self.box, self.folder = "", 0.0, None, Path(tempfile.mkdtemp()), None
+        self.fresh = self.kicked = time.time()  # 上次看到新档、上次去叫扫描程序
+        self.said = False
 
     def git(self, *a: str) -> bytes:
         return subprocess.run(["git", *a], check=True, capture_output=True, timeout=60).stdout
@@ -45,13 +47,25 @@ class Tickets:
         self.checked = time.time()
         sha = self.git("ls-remote", "origin", "refs/heads/state").split()[0].decode()
         if sha == self.sha:
-            return
+            return self.wake()
+        self.fresh = self.kicked = time.time()
         self.git("fetch", "-q", "--depth", "1", "origin", sha)
         folder = Path(tempfile.mkdtemp(dir=self.box))
         for f in ("radar.db", "state.json"):
             (folder / f).write_bytes(self.git("show", f"{sha}:{f}"))
         self.use(folder)
         self.sha = sha
+
+    def wake(self) -> None:
+        """扫描程序每次都会存新档。隔了太久没有新的，就去叫它；叫了几次还是没有，说一声。"""
+        t = time.time()
+        if t - self.kicked > 900:
+            self.kicked = t
+            log.warning("扫描停了 %d 分钟，去叫它", (t - self.fresh) / 60)
+            self.ledger.start("scan.yml", auto="1")
+        if t - self.fresh > 3600 and self.engine and not self.said:
+            self.said = True
+            self.engine.push("扫描已停一小时", "场次暂时没有更新，请到 GitHub 的 Actions 页面查看", urgent=True)
 
     def use(self, folder: Path) -> None:
         old, (engine, _) = self.engine, assemble(self.env, folder)
@@ -102,9 +116,15 @@ class Tickets:
                 log.warning("%s没有完成：%s", what, type(ex).__name__)
 
     def _web(self, e: CloudEngine) -> None:
-        if e.bells(sale=False) and self.env.get("EDGEONE"):
-            e.ring(e.rung, "now")
+        todo = e.bells(sale=False) and self.env.get("EDGEONE") and e.rung
         e.wave, e.rung = [], []
+        for i in range(3 if todo else 0):  # 编号一样的，手机上只留一条
+            try:
+                return e.ring(todo, "now")
+            except Exception:
+                if i == 2:
+                    raise
+                self.over.wait(3)
 
     def _note(self, e: CloudEngine, keys: dict[int, str], had: set[str]) -> None:
         """这条推送的回执交给扫描程序去对：手机断网没收到的，它会补推。"""

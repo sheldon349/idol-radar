@@ -439,6 +439,10 @@ class Pipeline(unittest.TestCase):
         e.store.upsert({**{k: x[k] for k in ("title", "date", "day", "city", "venue", "start", "open", "end", "prices", "lineup", "tags")}, "ticket_url": page, "on_sale": True, "shop": "秀动"}, {"kind": "秀动", "author": "秀动", "url": page, "at": now().isoformat(), "delay": 0})
         self.assertEqual([(x["ticket_url"], x["shop"]) for x in e.store.events()], [(page, "秀动")])  # 有秀动的票页就用票页
 
+    def test_a_postponed_show_and_its_sale(self):
+        """公布过延期的，到了原定的开票时间：提醒里写明以公告为准。"""
+        self.assertEqual([bool(Engine.wavers({"status": s})) for s in (None, "soldout", "postponed")], [False, False, True])
+
     def test_a_singers_own_concert_stays_out(self):
         """去地偶拼盘当过嘉宾的歌手，自己的演唱会不收；简介写着偶像的照收。"""
         other = Engine._other

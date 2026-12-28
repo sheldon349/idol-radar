@@ -641,6 +641,68 @@ class Cloud(unittest.TestCase):
         self.assertEqual([c.args[0] for c in ask.call_args_list], ["8", "7", "7"])
         self.assertEqual(sorted(e.store.meta_keys("sale:")), ["sale:7", "sale:8"])
 
+    def test_one_broken_ticket_page_does_not_hold_up_the_rest(self):
+        """一张票页一直打不开：先看别的，过一小时再试它。连着三张都打不开才算秀动出了问题。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        rows, asked, down = [{"city": "广州", "date": "2027-01-09", "ticket_url": f"https://www.showstart.com/event/{i}", "sources": []} for i in range(30, 36)], [], {"30"}
+
+        def page(sid):
+            asked.append(sid)
+            if sid in down:
+                raise cloud.urllib.error.HTTPError(sid, 500, "", {}, None)
+            return [], {"tiers": []}
+        with mock.patch.object(e.store, "events", return_value=rows), mock.patch.object(sources, "showstart_page", side_effect=page), mock.patch.object(e, "_sleep"):
+            e.locate(); e.locate()
+            self.assertEqual(asked, ["30", "31", "32", "33", "34", "35"])
+            with mock.patch.object(cloud, "now", lambda: now() + dt.timedelta(minutes=70)):
+                e.locate()
+            self.assertEqual(asked[6:], ["30"])
+            e.store.drop_meta(e.store.meta_keys("sale:")); down.update(map(str, range(30, 36)))
+            with self.assertRaises(OSError):
+                e.locate()
+            self.assertEqual(len(asked), 10)
+
+    def test_the_ticket_page_is_read_again_when_the_sale_moves(self):
+        """主催改了开票时间、快要开票的时候，票页马上重看一次，提醒按新的时间响。"""
+        t, day = now(), (now() + dt.timedelta(days=5)).date().isoformat()
+        at = lambda h: (t + dt.timedelta(hours=h)).isoformat()[:16]
+        e, sale, asked = self.bell_engine(), {"tiers": [], "from": [["预售票", at(4), 88]], "day": day[5:], "a": 720, "b": 900}, []
+        i = self.add(e, "某某偶像日 Vol.9", city="广州", date=day, start="12:00", ticket_url="https://www.showstart.com/event/7", sale_at=at(4))
+        sold = lambda: cloud.next_sale(next(x for x in e.store.events() if x["id"] == i))[0]
+        with mock.patch.object(sources, "showstart_page", side_effect=lambda s: asked.append(s) or ([], sale)), mock.patch.object(e, "_sleep"):
+            e.locate(); e.locate()
+            self.assertEqual((len(asked), sold()), (1, at(4)))
+            sale["from"] = [["预售票", at(6), 88]]; e.store.patch(i, sale_at=at(6))
+            e.locate(); e.locate()
+            self.assertEqual((len(asked), sold()), (2, at(6)))
+            with mock.patch.object(cloud, "now", lambda: now() + dt.timedelta(hours=4.8)):  # 离开票一个多小时
+                e.locate(); e.locate()
+            self.assertEqual(len(asked), 3)
+
+    def test_two_days_named_in_one_list(self):
+        """主催一条帖子写了两天、名单合在一起：两天的时间表都有了，只在第二天上台的，第一天不列。"""
+        ev = lambda i, day, on, names: {"id": i, "date": f"2027-01-0{day}", "lineup": [*names], "tt": [{"rows": [{"n": n, "a": k, "b": k + 1} for k, n in enumerate(on)]}] if on else [], "sources": [{"kind": "微博", "url": "https://weibo.com/1/R"}]}
+        for on, want in (("甲乙丙丁戊", "甲乙丙丁戊庚"), ((), "甲乙丙丁戊己庚")):  # 庚：两天的表上都没有，不动她
+            days = [ev(1, 1, on, "甲乙丙丁戊己庚"), ev(2, 2, "甲乙丙丁戊己", "甲乙丙丁戊己庚")]
+            cloud.by_day(days)
+            self.assertEqual(["".join(e["lineup"]) for e in days], [want, "甲乙丙丁戊己庚"])
+        days = [ev(1, 1, "甲乙丙丁戊", "甲乙丙丁戊庚"), ev(2, 2, "甲乙丙丁戊己", "甲乙丙丁戊己")]
+        cloud.by_day(days)
+        self.assertEqual(["".join(e["lineup"]) for e in days], ["甲乙丙丁戊庚", "甲乙丙丁戊己"])  # 分开写的名单照原样
+
+    def test_a_source_only_for_the_page_is_quiet_for_a_day(self):
+        e = cloud.CloudEngine(cloud.build_config({"BARK": BARK}, {}, "", "广州"), Store(":memory:"), {})
+        book = mock.Mock(bad="", refresh=mock.Mock(return_value=3))
+        e._guard("香港场次", lambda: e._far(book))
+        self.assertEqual((e.health["香港场次"]["ok"], e.health["香港场次"]["n"]), (True, 3))
+        book.bad = "TimeoutError"
+        for _ in range(6):
+            e._guard("香港场次", lambda: e._far(book))
+        self.assertEqual((e.health["香港场次"]["fails"], e.down), (6, []))
+        e.health["香港场次"]["last_ok"] = (now() - dt.timedelta(days=2)).isoformat()
+        e._guard("香港场次", lambda: e._far(book)); e._guard("香港场次", lambda: e._far(book))
+        self.assertEqual(e.down, ["香港场次"])
+
     def test_poster_from_the_ticket_page(self):
         """帖子里没有海报的，封面用秀动页上的那张。"""
         page = r'<script>({detail:{title:"某\"公演\"",poster:"https:\u002F\u002Fs2.showstart.com\u002Fimg\u002F2026\u002Fa_1.0x0.jpg",site:{poster:"https:\u002F\u002Fs2.showstart.com\u002Fb.png"}}})</script>'

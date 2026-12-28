@@ -193,6 +193,7 @@ class Stall:
                 got = read()
             except Exception as ex:
                 log.warning("台湾售票页没读到：%s", type(ex).__name__)
+                self.bad = type(ex).__name__
                 got = [e for s, e in old.items() if s.startswith(mark)]
             rows += [e for e in got if not any(e["slug"] == x["slug"] or same_event(e, x) for x in rows)]  # 核对过的优先
         nums, born, out = self._load("stall-id"), (now() - dt.timedelta(days=0 if had else 2)).isoformat(timespec="seconds"), []  # 第一次整张导入的，不算新增

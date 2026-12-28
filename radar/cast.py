@@ -374,7 +374,7 @@ _NOT_NICK = re.compile(r"成[员員]|嘉宾|研[究修]|感谢|欢迎|担当|联
 
 def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = False) -> None:
     """一行名单：名字、@账号、应援色爱心混着写。"""
-    s = re.sub(r"\[(?!飞行|兼任|支援|研修)[\u4e00-\u9fff]{1,4}\]", " ", s.replace("\ufe0f", ""))  # 微博表情「[猪头]」
+    s = re.sub(r"\[(?!飞行|兼任|支援|研修)[\u4e00-\u9fff]{1,8}\]", " ", s.replace("\ufe0f", ""))  # 微博表情「[猪头]」「[给你小心心]」
     s = re.sub(r"(\S)(?:\u200d\S)+|🐦⬛", lambda m: m[1] or "🐦", s)  # 「🐦‍⬛」「🐻‍❄️」是一个图标
     s = re.sub(r"[^\W\d_]", lambda m: m[0] if re.match(r"[A-Za-z\u00c0-\u024f\u0370-\u04ff\u3005-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U0003ffff]", m[0]) else " ", s)  # 花边「ʚɞ」「ৎ」「𐙚」
     s = re.sub(r"[^\w\s@(),、，+＋\ufe0f]\s*(?=\(@[\w·\-]+\s*(?:飞行|支援)[^)]*\))", "", s)  # 「🍐🥬🍊+🍬(@某某 飞行)」：🍬 说的是后面这位
@@ -410,7 +410,7 @@ def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = Fal
         if re.search(r"。|将于|感谢", part):  # 「飞行研究员@某某 将于1月2日结束……」：一句话，只认写了账号的
             continue
         for w in re.split(r"[、,，/&+\s;；]+", re.sub(rf"{_HEART}|\([^)]*\)|[^\w\s、,，/&+·・ー'.]", " ", part)):
-            if not re.search(r"\w", w) or len(w) > 16 or _key(w) in mine or re.fullmatch(r"[\d.]+|网页链接|(?:研修|练习|预备|见习|实习|候补|训练)生|成员|嘉宾|的|和|以及|欢迎|感谢|SP|暂?无|没有|随机\S{0,3}|[待未][定公通]\S{0,3}|保密|神秘\S{0,3}|惊喜\S{0,3}|秘密|敬请期待|\S{0,4}(?:特典|切|演出|舞台|活动|时间|结束后?|开始|环节|到场|入场|合影|物贩)\S{0,4}|之?后|现场|均可|员|常驻|门票\S{0,4}|[\u4e00-\u9fff]{0,3}[红橙黄绿青蓝水紫粉白黑灰银金棕草]色|(?:一定|肯定)?(?:参加|到场)|\S+因\S{0,6}(?:原因|不适|行程|冲突|安排)\S*|\S*(?:不参[与加]|仅(?:参|限|出席))\S*", w) or crew and re.fullmatch(r"\S{2,}了[吧吗呢哦啦喔]", w):
+            if not re.search(r"\w", w) or len(w) > 16 or _key(w) in mine or re.fullmatch(r"[\d.]+|网页链接|(?:研修|练习|预备|见习|实习|候补|训练)生|成员|嘉宾|的|和|以及|欢迎|感谢|SP|暂?无|没有|随机\S{0,3}|[待未][定公通]\S{0,3}|保密|神秘\S{0,3}|惊喜\S{0,3}|秘密|敬请期待|\S{0,4}(?:特典|切|演出|舞台|活动|时间|结束后?|开始|环节|到场|入场|合影|物贩)\S{0,4}|之?后|现场|均可|员|常驻|门票\S{0,4}|[\u4e00-\u9fff]{0,3}[红橙黄绿青蓝水紫粉白黑灰银金棕草]色|(?:一定|肯定)?(?:参加|到场)|\S+因\S{0,6}(?:原因|不适|行程|冲突|安排)\S*|\S*(?:不参[与加]|仅(?:参|限|出席))\S*", w) or crew and re.fullmatch(r"\S{2,}了[吧吗呢哦啦喔]|祝\S{3,}|\S{2,}快乐|一起\S{3,}|\S{5,}[吧啦呀哦]", w):
                 continue
             w = _bare_name(w)
             if fly and any(len(_key(w)) > 1 and _key(w) in _key(at) for at in got.get("at", ())):  # 「花枝@高级的花枝仙人」：同一个人
@@ -1390,7 +1390,7 @@ def _date(m: re.Match, at: dt.datetime) -> dt.date | None:
     mon, day = int(m[1] or m[3]), int(m[2] or m[4])
     if (y := re.search(r"(?<!\d)(20\d\d)\s*[年./-]\s*$", m.string[:m.start(1 if m[1] else 3)])) and int(y[1]) < at.year - (at.month < 3):  # 「2025.12.22 初披露」是去年的事；年初常把年份写错，照算
         return None
-    for y in (at.year, at.year + 1):
+    for y in (at.year, at.year + 1, at.year - 1):  # 元旦说的「12.31」是昨天
         try:
             if abs(((d := dt.date(y, mon, day)) - at.date()).days) < 180:
                 return d
@@ -1618,7 +1618,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
-EAR = 16  # 名单的读法改进了就加一，读过的行程重新读一遍
+EAR = 17  # 名单的读法改进了就加一，读过的行程重新读一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -1636,7 +1636,7 @@ _TWO = r"[\u3040-\u30ff\u4e00-\u9fff]{1,4}\s*[A-Za-z][a-z]{1,11}"  # 「暮雨ku
 _STAGE = (re.compile(rf"({_TWO}|[\w·]{{2,8}})的?(?:个人|本周|近期)行程", re.I), re.compile(rf"^\W*({_TWO})\W*$", re.I | re.M), re.compile(rf"(?:姓名|艺名|名字|name)\s*:\s*\W?({_TWO}|[\w·]{{2,8}})\W*$", re.I | re.M))
 
 
-_NOT_HER = re.compile(r"周[一二三四五六日天]|星期|今[天日晚]|明[天日]|本周|\d月|^(?:所属|来自|隶属|成员|前|现|喜欢|合作|商务|禁止|关闭|关注|感谢|每天|颜值|圣诞|元旦|新年|生日|我|你|这|那)|(?:live|livehouse|fes|vol|idol|idols|day|sp|bgm|ootd|vlog|cos|dm|merry|happy|project|studio)$", re.I)
+_NOT_HER = re.compile(r"周[一二三四五六日天]|星期|今[天日晚]|明[天日]|本周|\d月|^(?:所属|来自|隶属|成员|前|现|喜欢|合作|商务|禁止|关闭|关注|感谢|每天|颜值|圣诞|元旦|新年|生日|我|你|这|那)|(?:live|livehouse|fes|vol|idol|idols|day|sp|bgm|ootd|vlog|cos|dm|merry|happy|project|studio|博主|达人|作者|主播|模特|摄影师?|画师|爱好者|coser)$", re.I)
 
 
 def stage(u: dict, posts: list[dict], taken=lambda name: False) -> tuple[str, str]:
@@ -1909,7 +1909,7 @@ class Cast:
         part = [u for u in line if u.isdigit() and self.crew(u) and old(f"bye-at:{u}", 24 * 9)]
         ear = lambda u: int(self.store.meta(f"ear:{u}") or 0)
         seat.sort(key=lambda u: (far(u) > 1, any(d in self.soon[u]["days"] for d in self._load(f"seat:{u}")), fresh(u), ear(u), not self.soon[u]["near"], self.soon[u]["at"]))  # 还没有名单的先听
-        again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for d, g in self._load(f"seat:{u}").items())]
+        again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for k in ("seat", "stand") for d, g in self._load(f"{k}:{u}").items())]
         return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("bye", u) for u in part[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
 
     def _faceless(self, home: str) -> bool:
@@ -2148,19 +2148,22 @@ class Cast:
 
     def _ear(self, wb, home: str, rest) -> int:
         """听法改进以后：知道名单写在哪几条里的，直接翻出来重听，不用再搜一遍。"""
-        self.store.meta(f"ear:{home}", str(EAR))
-        n, today = 0, now().date().isoformat()
+        n, miss, today = 0, False, now().date().isoformat()
         top = [f"https://weibo.com/{home}/{wb.bid(m[1])}" for m in re.finditer(r"wb:(\d+)", self.store.meta(f"top:{home}") or "")][:1] if home.isdigit() else []  # 置顶那条常写着往后几场谁来
-        for i, url in enumerate(dict.fromkeys([*top, *[*dict.fromkeys(g["k"] for d, g in sorted(self._load(f"seat:{home}").items()) if d >= today and "weibo.com/" in (g.get("k") or ""))][:2]])):
+        for i, url in enumerate(dict.fromkeys([*top, *[*dict.fromkeys(g["k"] for d, g in sorted([*self._load(f"seat:{home}").items(), *self._load(f"stand:{home}").items()], key=lambda x: x[0]) if d >= today and "weibo.com/" in (g.get("k") or ""))][:3]])):
             if i:
                 rest()
-            if (p := wb.original(url)) and p["uid"] != home:
+            p = wb.original(url)
+            miss |= not p
+            if p and p["uid"] != home:
                 n += self.hear(x) if (x := self._echo(p, home)) else 0
             elif p:
                 n += self.hear(p := {**p, "url": url, "long": False})
                 self.learn(p)
                 self.sort(p)
                 self.also(p)
+        if not miss or not self.store.spare(f"ear~{home}~{EAR}", 3):  # 有一条没取到：过会儿再来，最多三回
+            self.store.meta(f"ear:{home}", str(EAR))
         return n
 
     def times(self, e: dict, events: list[dict]) -> list[list]:
@@ -2570,6 +2573,8 @@ class Cast:
         x = self._load(f"her:{norm_name(name)}")
         if not x and len(_key(name)) > 4 and (old := self._load(f"face:{norm_name(name)}")) and _key(old["a"]).startswith(_key(name)):  # 以前查的，名字对得上才接着用
             x = old
+        if x and _NOT_HER.search(x.get("n") or ""):  # 以前把「动漫博主」这样的身份当成了艺名
+            x = {**x, **dict(zip("nr", called(x["a"])))}
         return self.face(x["a"]) if x and norm_name(x["a"]) != norm_name(name) and self.who(x["a"]) else x or None
 
     def _elsewhere(self, name: str, home: str, mine: set[str]) -> bool:
@@ -2744,8 +2749,10 @@ class Cast:
             for d, g in self._load(f"seat:{h}").items():
                 if d < today:
                     continue
-                f = finish(g, crew, self.up(h))
-                f["q"] = [u for u in f.get("q", ()) if not (g.get("all") and self.part(h).get(u, "")[:1] == ["飞行"]) and not ((z := self.napping(h, u)) and z[0] <= d and (not z[1] or d <= z[1]))]  # 正在暂休的，网页上写「暂休」，不算说不准
+                f, off = finish(g, crew, self.up(h)), {m["u"] for m in crew if (z := self.napping(h, m["u"])) and z[0] <= d and (not z[1] or d <= z[1]) and d not in (z[2:] or [[]])[0]}
+                f["q"] = [u for u in f.get("q", ()) if not (g.get("all") and self.part(h).get(u, "")[:1] == ["飞行"]) and u not in off]  # 正在暂休的，网页上写「暂休」，不算说不准
+                if g.get("all"):  # 「全员出席」：暂休的不在里面，点了名的才算来
+                    f["h"] = [u for u in f.get("h", ()) if u not in off or u in g.get("here", ())]
                 ix = {m["u"]: i for i, m in enumerate(crew)}
                 x = {k: [ix[u] for u in f[k]] for k in "hxq" if f.get(k)}
                 ours = lambda n: self.face(n, h) if crew or n in g.get("at", ()) else self._load(f"her:{h}|{norm_name(n)}")

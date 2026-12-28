@@ -125,6 +125,7 @@ class Desk:
             rows = self.hz(fresh, today)
         except Exception as ex:
             log.warning("香港场次没读到：%s", type(ex).__name__)
+            self.bad = type(ex).__name__
             rows = list(fresh.values())
         rows += [e for e in self.listed() if not any(same_event(e, x) for x in rows)]
         nums, born = json.loads(self.store.meta("hk-id") or "{}"), (now() - dt.timedelta(days=0 if had else 2)).isoformat(timespec="seconds")  # 第一次整张导入的，不算新增

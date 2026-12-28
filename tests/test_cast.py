@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, _DAY, _date, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -178,6 +178,19 @@ class Attendance(unittest.TestCase):
 
     def test_a_date_right_after_an_exclamation(self):
         self.assertEqual(who("第一次出远门,全中文大紧张中!!1.10出席:全员")["2027-01-10"]["h"], ["莫莫", "琉璃", "云羽", "可可"])
+
+    def test_last_december_told_in_january(self):
+        """元旦说的「12.31」「2026.12.31」是昨天，不是年底。"""
+        day = lambda s, at: _date(_DAY.search(s), at)
+        for s, at, want in (("12.31 某某毕业典礼", dt.datetime(2027, 1, 1, 0, 5), "2026-12-31"), ("2026.12.31 某某毕业典礼", dt.datetime(2027, 1, 1, 12), "2026-12-31"), ("1.3 出席", dt.datetime(2026, 12, 29), "2027-01-03"),
+                            ("2026.1.9 出席", dt.datetime(2027, 1, 2), "2027-01-09"), ("2025.12.22 初披露", dt.datetime(2027, 1, 2), "None")):
+            self.assertEqual(str(day(s, at)), want, s)
+
+    def test_a_wish_after_the_names(self):
+        """名单后面的祝福和长表情不是人名。"""
+        got = who("12.31\n出席成员:莫莫、琉璃、云羽 一起度过2026的最后一天吧[给你小心心]")["2026-12-31"]
+        self.assertEqual((got["h"], got.get("p")), (["莫莫", "琉璃", "云羽"], None))
+        self.assertIsNone(who("12.31\n出席成员:莫莫、琉璃、云羽 祝可可生日快乐")["2026-12-31"].get("p"))
 
     def test_a_lineup_heading_without_a_colon(self):
         text = "🚄2027.01.03(周日)\n【某某祭】in 天津\n\n入场时间:\n本番:16:40-17:05\n特典:17:40-19:40\n\n🎤本次出席阵容 \n💛 可可@可可Koko_甲团Alpha \n❤️ 莫莫@莫莫Momo_甲团Alpha"
@@ -597,6 +610,23 @@ class Keeping(unittest.TestCase):
         self.cast.bye["7|3"] = self.day
         got = self.cast.tell({"甲团Alpha": "7"})["7"]
         self.assertEqual((got["z"], got["b"]), ({1: [self.day, "", []]}, {2: self.day}))
+
+    def test_everyone_but_the_one_on_leave(self):
+        """写「全员出席」：暂休中的不算来；名单上点了她的名，才算来。"""
+        self.cast.rest = {"7|2": ["2000-01-01", "", []]}
+        for g, want in (({"all": 1}, [0, 2, 3]), ({"all": 1, "here": ["2"]}, [0, 1, 2, 3])):
+            self.cast._save("seat:7", {self.day: {"here": [], "dots": [], "plus": [], "guest": [], "k": "https://weibo.com/7/a", **g}})
+            self.assertEqual(sorted(self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["h"]), want, g)
+
+    def test_listening_again(self):
+        """听法改进以后重听：特典时间那条也翻出来；这次没取到的，过会儿再来，三回为限。"""
+        self.cast._save("seat:7", {}); self.cast._save("stand:7", {self.day: {"v": [[1050, 1110, "", "", None]], "k": "https://weibo.com/7/s", "at": "2026-01-01T00:00:00"}})
+        self.store.meta("ear:7", "1")
+        self.assertIn(("ear", "7"), self.cast.due())
+        wb = mock.Mock(); wb.original.return_value = None
+        for n in range(1, 5):
+            self.cast.do(wb, "ear", "7")
+            self.assertEqual((wb.original.call_args.args[0], self.store.meta("ear:7")), ("https://weibo.com/7/s", "1" if n < 4 else str(EAR)))
 
     def test_who_really_misses_the_show(self):
         for s, want in (("谷雨无法出演，成员莫莫、琉璃正常出演", []), ("莫莫因身体不适无法出演，琉璃正常出演", ["1"]), ("云羽仅参与舞台，不参加演出后的特典会", []), ("琉璃不参加特典", []), ("*琉璃不出演", ["2"])):
@@ -1261,6 +1291,13 @@ class Keeping(unittest.TestCase):
                             ("四一Kokona生日拼盘", []), ("丙团二周年", []), ("四一Kokona 主题Live", [])):
             self.assertEqual(cast.whose(title), want, title)
         self.assertEqual([cast.whose("小溪生诞祭", x) for x in (["甲团Alpha", "丙团"], ["甲团Alpha", "乙团"], ["丙团"])], [["甲团Alpha"], [], []])  # 主办自己旗下的团里只有她叫这个
+
+    def test_a_trade_is_not_her_name(self):
+        """认证「某团成员 动漫博主」：博主是身份，不是艺名；以前记错的，按账号名来。"""
+        self.assertEqual(stage(user(1, "森里Rika", "朝凪Asanagi偶像团体成员 动漫博主"), []), ("", ""))
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("没有这个文件"))
+        cast._save("her:森里rika", {"s": 2, "u": "1", "a": "森里Rika", "n": "动漫博主", "r": "", "c": "紫", "p": "", "t": "朝凪Asanagi"})
+        self.assertEqual([cast.face("森里Rika")[k] for k in "nr"], ["森里", "Rika"])
 
     def test_who_does_not_belong(self):
         """认证是大团成员的、账号名写着另一个团研修生的，不算这个团的人。"""

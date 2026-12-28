@@ -1507,6 +1507,11 @@ class Engine:
             errors.append("尚未设置推送")
         return errors
 
+    @staticmethod
+    def wavers(e: dict) -> str:
+        """公布过延期、变更的，开票照不照旧说不准。"""
+        return "演出已公布延期或变更，开票安排请以主办公告为准" if e.get("status") == "postponed" else ""
+
     def remind_sales(self, lead: int = 600) -> None:
         """开票前 lead 秒内提醒，每场一次。"""
         t, said = now(), set()
@@ -1521,7 +1526,7 @@ class Engine:
                     continue
                 said.add(key)
                 if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{shown(ev['title'])}",
-                             "\n".join(x for x in (kinds and "、".join(kinds) + " " + ev["sale_at"][11:16] + " 开票", ev.get("ticket_hint") or ("点按直达购票页" if self.ticket_link(ev) else f"购票平台：{ev['shop']}" if ev.get("shop") else "点按查看微博原文"), sid and f"秀动编号 {sid}，长按可复制") if x),
+                             "\n".join(x for x in (kinds and "、".join(kinds) + " " + ev["sale_at"][11:16] + " 开票", self.wavers(ev), ev.get("ticket_hint") or ("点按直达购票页" if self.ticket_link(ev) else f"购票平台：{ev['shop']}" if ev.get("shop") else "点按查看微博原文"), sid and f"秀动编号 {sid}，长按可复制") if x),
                              self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True, extra={"id": hashlib.sha256(f"开票{key}".encode()).hexdigest()[:16]}):
                     self.store.forget(f"remind:{ev['id']}:{ev['sale_at']}")  # 没发出去，下次再提醒
 

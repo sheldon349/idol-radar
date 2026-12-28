@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -149,7 +150,18 @@ class CloudEngine(Engine):
         super()._mark(name, ok, self.scrub(msg), n)
 
     def _warn(self, name, h):
+        if name[:2] in ("香港", "台湾") and (h.get("last_ok") or "") > (now() - dt.timedelta(days=1)).isoformat():  # 只上网页的，一整天都读不到才说
+            self._warned.discard(name)
+            return
         self.down.append(name)
+
+    @staticmethod
+    def _far(book) -> int:
+        """港台来源读一遍。有网站没读到的，用上次的，也记下来。"""
+        n = book.refresh()
+        if bad := getattr(book, "bad", ""):
+            raise OSError(bad)
+        return n
 
     def tell_down(self) -> None:
         """一次运行里不管几处掉线，合成一条。这会儿已经好了的不说。"""
@@ -296,7 +308,7 @@ class CloudEngine(Engine):
             e = days[0]
             if q["state"] == "sale":
                 left = (dt.datetime.fromisoformat(e["sale_at"]) - now()).total_seconds()
-                title, body = f"{max(1, round(left / 60))} 分钟后开票｜{e['title']}", "\n".join(x for x in (" ".join((q["c"][0], e["sale_at"][11:16], "、".join(e["kinds"]) + "开票")), e.get("ticket_hint") or "点按查看购票方式") if x)
+                title, body = f"{max(1, round(left / 60))} 分钟后开票｜{e['title']}", "\n".join(x for x in (" ".join((q["c"][0], e["sale_at"][11:16], "、".join(e["kinds"]) + "开票")), self.wavers(e) or e.get("ticket_hint") or "点按查看购票方式") if x)
             else:
                 gone = q["state"] == "new" and e.get("status") == "cancelled"
                 title, body, *_ = self.message("updated" if gone else q["state"], ["状态：取消"] if gone else q["changes"], e, q, list({d["date"]: d for d in days}.values()))
@@ -447,22 +459,31 @@ class CloudEngine(Engine):
         stop, mine = time.time() + seconds, set(self.cfg["push"]["cities"])
         ids = list(dict.fromkeys(s for e in sorted(self.store.events(), key=lambda e: (e.get("city") not in mine, e["date"])) if (s := sources.showstart_id(e))))
         seen = {s: json.loads(self.store.meta(f"sale:{s}") or "{}") for s in ids}
-        read = {s: x.get("at") if "from" in x else None for s, x in seen.items()}
-        stamp, old = now().isoformat()[:16], (now() - dt.timedelta(hours=5)).isoformat()[:16]  # 会加票种、改开票时间，一天看几回
+        ago = lambda **k: (now() - dt.timedelta(**k)).isoformat()[:16]
+        stamp, old, soon, bad = now().isoformat()[:16], ago(hours=5), ago(hours=-1.5), []  # 会加票种、改开票时间，一天看几回
+        said = {}  # 帖子上写的几点开票
+        for e in self.store.events():
+            if e.get("sale_at") and (s := sources.showstart_id(e)):
+                said[s] = max(said.get(s, ""), e["sale_at"])
+        near = lambda s, x: any(stamp < t <= soon for _, t, *_ in x["from"]) and x["at"] < ago(minutes=25)  # 快开票了，再确认一次
+        read = {s: x.get("at") if "from" in x and x.get("said", said.get(s)) == said.get(s) and not near(s, x) else None for s, x in seen.items()}  # 主催改了开票时间，票页跟着重看
         for sid in [s for s in ids if not read[s]] + sorted((s for s in ids if read[s] and read[s] < old), key=read.get)[:6]:
             if time.time() > stop:
                 break
             try:
                 spot, sale = sources.showstart_page(sid)
-            except urllib.error.HTTPError as ex:
-                if ex.code not in (404, 410):
-                    raise
-                self.store.meta(f"sale:{sid}", json.dumps({"art": "", "from": [], **seen[sid], "at": stamp}, ensure_ascii=False))  # 票页没有了：过些时候再看，不挡后面的
+            except OSError as ex:  # 票页没有了、这一页打不开：过些时候再看，不挡后面的
+                gone = getattr(ex, "code", 0) in (404, 410)
+                self.store.meta(f"sale:{sid}", json.dumps({"art": "", "from": [], **seen[sid], "at": stamp if gone else ago(hours=4), "said": said.get(sid)}, ensure_ascii=False))
+                bad += [] if gone else [ex]
+                if len(bad) > 2:
+                    raise ex
                 continue
             if spot or self.store.meta(f"spot:{sid}") is None:
                 self.store.meta(f"spot:{sid}", json.dumps(spot, ensure_ascii=False))
-            self.store.meta(f"sale:{sid}", json.dumps({"art": "", "from": [], **sale, "at": stamp}, ensure_ascii=False))
+            self.store.meta(f"sale:{sid}", json.dumps({"art": "", "from": [], **sale, "at": stamp, "said": said.get(sid)}, ensure_ascii=False))
             self.price(sid, sale)
+            bad = []
             self._sleep(1)
         self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
 
@@ -799,22 +820,13 @@ class CloudEngine(Engine):
             return
         if self.due("hk", 1500):
             self.last["hk"] = time.time()
-            try:
-                Desk(self.store).refresh()
-            except Exception as ex:
-                log.warning("香港场次这次没读到：%s", type(ex).__name__)
+            self._guard("香港场次", lambda: self._far(Desk(self.store)))
         if self.due("stall", 5400):
             self.last["stall"] = time.time()
-            try:
-                Stall(self.store).refresh()
-            except Exception as ex:
-                log.warning("台湾售票页这次没读到：%s", type(ex).__name__)
+            self._guard("台湾售票页", lambda: self._far(Stall(self.store)))
         if self.due("hub", 600):
             self.last["hub"] = time.time()
-            try:
-                Hub(self.store).refresh()
-            except Exception as ex:  # 只上网页、不推送，读不到就用上次的
-                log.warning("台湾场次这次没读到：%s", type(ex).__name__)
+            self._guard("台湾场次", Hub(self.store).refresh)  # 读不到就用上次的
         if self.due("approvals", self.cfg["approvals"]["interval"]):
             self.last["approvals"] = time.time()
             for src in self.cfg["approvals"]["sources"]:
@@ -936,6 +948,23 @@ _HERS = re.compile(r"生日|生[诞誕]|birthday|b-?day|毕业|畢業|卒業|出
 _OWN = re.compile(r"周年|週年|anniv|最终|最終|专场|one ?man|\bom\b|om$|off会|解散|毕业", re.I)
 
 
+def by_day(events: list[dict], team=norm_name) -> None:
+    """主催一条帖子写了连着两天，出演名单合在一起：两天的时间表都出来了，只在另一天上台的，这一天就不列。"""
+    on = lambda e: {team(r["n"]) for t in e.get("tt") or () for r in t["rows"] if not r.get("rest")}
+    posts, gone = {}, {}
+    for e in events:
+        for s in e["sources"]:
+            if s["kind"] != "团体" and len(on(e)) > 4:
+                posts.setdefault(s["url"], []).append(e)
+    for days in posts.values():
+        for a, b in itertools.permutations(days, 2):
+            if a["date"] != b["date"] and {*map(team, a["lineup"])} == {*map(team, b["lineup"])}:
+                gone.setdefault(a["id"], set()).update(on(b) - on(a))
+    for e in events:
+        if off := gone.get(e["id"]):
+            e["lineup"] = [n for n in e["lineup"] if team(n) not in off]
+
+
 def portraits(e: dict, homes: dict[str, str], cast: dict) -> list[str]:
     """还没有海报的：演出名写着谁的生诞、毕业，先用她的照片；一个团自己的周年、最终场，用在籍成员的。正式海报出来就换掉。"""
     flat = lambda s: unicodedata.normalize("NFKC", s or "")
@@ -1018,6 +1047,12 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     events = [e if e.get("pic") else {**e, **hub.flyer(e)} for e in events]
     events += [{**e, "tags": [*(e.get("tags") or []), "生诞"]} if born(e["title"]) and "生诞" not in (e.get("tags") or []) else e for e in more if e["date"] >= at[:10] or running(e, now())]
     events, cities = [gather(e) for e in events], list(dict.fromkeys(map(region, cities)))
+    by_day(events, lambda n: engine.homes.of(n) or norm_name(n))
+    for e in events:
+        if re.search(r"band\s?set", e["title"], re.I) and "带乐队" not in (e.get("tags") or []):
+            e["tags"] = [*(e.get("tags") or []), "带乐队"]
+        if e.get("city") == "上海" and e.get("venue"):
+            e["venue"] = e["venue"].replace("黄埔区", "黄浦区")  # 帖子常写错字
     events.sort(key=lambda e: e["date"])
     own = alone([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])
     events = [{**e, "own": 1} if e["id"] in own else e for e in events]

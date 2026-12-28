@@ -703,6 +703,18 @@ class Keeping(unittest.TestCase):
         self.assertEqual([(m["c"], m["p"]) for m in cast.crew("7") if m["u"] in "15"], [("橙", "p1"), ("紫", "p5")])
         self.assertEqual([(m["n"], m["r"], m["a"][-4:]) for m in cast.crew("7") if m["u"] in "68"], [("六六", "Sati", "0103"), ("無名", "Nana", "lpha")])
 
+    def test_whose_day_it_is(self):
+        """只写「谁的生诞」「哪个团周年」的，也知道是哪个团；名字对不全、两个团都有这个人、拼盘，都不猜。"""
+        store = Store(":memory:")
+        for h, *ms in (("7", her(1, "四一"), her(2, "小溪")), ("8", her(3, "小溪"))):
+            store.meta(f"crew:{h}", json.dumps([{**m, "r": {"四一": "Kokona", "小溪": "Miru"}[m["n"]]} for m in ms]))
+        with store.db:
+            store.db.executemany("INSERT INTO groups(name, n) VALUES (?, ?)", [("甲团Alpha", 5), ("甲团alpha", 1), ("乙团", 3)])
+        cast = Cast(store, mock.Mock(of=lambda n: {"甲团alpha": "7", "乙团": "8"}.get(n.lower())), Path("没有这个文件"))
+        for title, want in (("四一Kokona生诞祭", ["甲团Alpha"]), ("乙团二周年om", ["乙团"]), ("四一生诞祭", []), ("小溪Miru生诞祭", []), ("路人Kokona生诞祭", []),
+                            ("四一Kokona生日拼盘", []), ("丙团二周年", []), ("四一Kokona 主题Live", [])):
+            self.assertEqual(cast.whose(title), want, title)
+
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("cast.json").read_text("utf-8"))
         for k, day in book.pop("bye").items():

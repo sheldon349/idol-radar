@@ -11,11 +11,11 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import is_other, norm_name
+from .parser import fete, is_other, norm_name
 from .pics import notes, words
 from .sources import Locked
 from .store import now
-from .tt import _SOLO, tonight, tt_rows
+from .tt import _MANY, _SOLO, tonight, tt_rows
 from .who import _OFFICIAL, _ONE, _RUN, _bare, _fans, _key, star
 
 # 应援色：爱心、说法 → 网页上写的颜色
@@ -921,6 +921,23 @@ class Cast:
         h = next((h for h, u in self.at.values() if u == uid), None)
         return next((m for m in self.crew(h) if m["u"] == uid), None) if h else None
 
+    def whose(self, title: str) -> list[str]:
+        """「四一Kokona生诞祭」「波子汽水二周年」：没写阵容，也知道是哪个团。她的两种名字都写着、只有一个团对得上的才算。"""
+        if _MANY.search(title) or not (who := fete(title)):
+            return []
+        hers: dict[frozenset, set] = {}
+        for h in dict.fromkeys([*self.book, *(k.partition(":")[2] for k in self.store.meta_keys("crew:"))]):
+            for m in self.crew(h):
+                if m["n"] and m["r"] and m["n"] in title and len(w := fete(f"{m['n']}{m['r']}生诞").get(True, ())) > 1 and w <= who.get(True, set()):
+                    hers.setdefault(frozenset(w), set()).add(h)
+        homes, teams, seen = {h for x in hers.values() for h in x}, {}, self.store.counts()
+        if any(len(x) > 1 for x in hers.values()):
+            return []
+        for n in sorted(seen, key=seen.get, reverse=True):  # 见得最多的写法
+            if (homes or who.get(False) and fete(f"{n} 1周年").get(False) == who[False]) and (h := self.homes.of(n)) and (h in homes or not homes):
+                teams.setdefault(h, n)
+        return list(teams.values()) if homes or len(teams) == 1 else []
+
     # ---- 该看谁
     def plan(self, events: list[dict], near: set[str] = frozenset(), days: int = 35) -> dict[str, dict]:
         """最近一个月要演的团：主页 → 怎么写的、最近是哪天、是不是要推送的城市。"""
@@ -929,7 +946,7 @@ class Cast:
             if e["date"] > (today + dt.timedelta(days=days)).isoformat() or e.get("status") == "cancelled":
                 continue
             rows = [r[0] for r in tt_rows(self.store, e["id"])]
-            acts = list(dict.fromkeys([*rows, *tonight(e)])) or json.loads(self.store.meta(f"bill:{e['id']}") or "[]")  # 阵容只写在海报上的
+            acts = list(dict.fromkeys([*rows, *tonight(e)])) or json.loads(self.store.meta(f"bill:{e['id']}") or "[]") or self.whose(e["title"])  # 阵容只写在海报上的
             for n in acts:
                 if _SOLO.search(n) and (u := self.homes.of(n) or self.homes.hers(n, e["id"])) and not self.crew(u):
                     x = self.solo.setdefault(u, {"name": star(n), "days": [], "with": set(), "near": False})

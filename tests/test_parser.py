@@ -1633,6 +1633,126 @@ class Camera(unittest.TestCase):
             self.assertEqual(find_title(normalize(t)), want)
         self.assertEqual(find_shop("🎫票务：叔叔家绘圆购"), "会员购")
 
+    def test_words_of_posts_from_years_ago(self):
+        """往年宣传博里见过的写法。"""
+        at = dt.datetime(2026, 4, 21, 18, 0)
+        one = lambda t, **k: (parser.parse_post(t, at, own=True, **k) or [None])[0]
+        e = one("#某场演出预告# \n5月3日 甲团与乙女孩|你不会是谁 首张专辑巡演 武汉站\n\n时间:14:00\n票价:预售90/ 全价120\n购票:网页链接\n\n曾参演2025草莓音乐节、音乐竞演真人秀《某某星球来的人》。")
+        self.assertEqual((e["title"], e["city"], e["start"]), ("甲团与乙女孩|你不会是谁 首张专辑巡演 武汉站", "武汉", "14:00"))
+        e = one("甲团主催 vol.06\n2026.5.6\n\n@乙团A_official\n@丙团B\n@丁团C_Official\n\nopen12:30 star13:00")
+        self.assertEqual((e["open"], e["start"]), ("12:30", "13:00"))
+        e = one("偶像革命 某某 (偶像拼盘公演!!!)\n\n活动日期:6月21日⏰\n\n演出地点:杭州市某某广场二楼大舞台\n\n参演团体\n@乙团A_official\n@丙团B\n@丁团C\n tt请稍后!\n依旧是🧱抽🎫✖️2")
+        self.assertEqual(e["lineup"], ["乙团A", "丙团B", "丁团C"])
+        e = one("📅 定档!11.11\n边缘某某:甲团 × 某某美术馆\n\n5月11日,上海某某美术馆。\n🕐活动时间:\n5月11日 18:30开始入场,19:00活动正式开始(持续至22:00)\n\n🎨 活动地址:\n上海市浦东新区滨江大道1号·某某美术馆".replace("11.11", "5.11"))
+        self.assertEqual((e["title"], e["open"], e["start"]), ("边缘某某:甲团 × 某某美术馆", "18:30", "19:00"))
+        self.assertIsNone(one("甲团_official#某某计划# \n2026.4.30 某某2U 平特\n时间:14:00~17:00\n地点:聚一场门口\n成员:@某某A @某某B"))
+
+    def test_more_words_of_posts_from_years_ago(self):
+        at = dt.datetime(2026, 4, 21, 18, 0)
+        one = lambda t, **k: (parser.parse_post(t, at, own=True, **k) or [None])[0]
+        e = one("🦁5.14,甲团.32x idol某某 🤍白色主题公演(🎂甲甲 X 🎂乙乙生日SP)开催!!!\n\n🎉于5.14正式开园啦🎉\n\n【Open time】13:00\n【Live time】13:10\n(*仅供参考)\n\n【出演嘉宾】:\n乙团A\n丙团B(重庆)\n丁团C\n(排名不分先后)\n\n🏠地址:四川省成都市成华区某某公园4号仓 某某剧场")
+        self.assertEqual((e["date"], e["open"], e["start"], e["city"], e["lineup"]), ("2026-05-14", "13:00", "13:10", "成都", ["乙团A", "丙团B", "丁团C"]))
+        self.assertTrue(e["title"].startswith("甲团.32x idol某某"), e["title"])
+        e = one("2026/05/06\n甲乙idol Live Vol.04 / 广州 / 191Space livehouse\n\n⛰️参演成员:@甲甲-甲团 @乙乙-甲团 \n⛰️演出时间:13:50-14:10\n⛰️特典时间:终演后")
+        self.assertEqual((e["title"], e["city"], e["venue"]), ("甲乙idol Live Vol.04", "广州", "191Space livehouse"))
+        e = one("@甲团与乙女孩 4周年特别公演(某某转学场)\n2026年5月26日 14:00 @红节奏livehouse长沙 \n演出嘉宾:\n乙团DIVER(@乙团DIVER )\n丙团12点(@丙团12点偶像团 )\n丁团timeless(@丁团Timeless )\n原po指路:网页链接\n甲团与乙女孩的微博视频")
+        self.assertEqual((e["title"], e["city"], e["venue"], e["start"], e["lineup"]), ("甲团与乙女孩 4周年特别公演(某某转学场)", "长沙", "红节奏livehouse长沙", "14:00", ["乙团DIVER", "丙团12点", "丁团timeless"]))
+        e = one("🔊5.02成都·超次元某某音乐节Vol.6🔊\n【活动时间】2026年5月2日 \n地下偶像舞台❕15:30-18:00\nAnison DJ Time❕18:00-18:30\nACG乐队Live❕18:30-22:50\n【活动地点】@MAOLivehouse成都(Live厅)\n【购🎫】秀动/大麦\n\n【活动嘉宾】\n🌟地下偶像@甲团_OFFICIAL |@乙团A |@丙团official |@丁天使west 🌟ACG乐队@某某乐队 |@空气某某🌟Anison DJ@某某13")
+        self.assertEqual((e["start"], e["lineup"]), ("15:30", ["甲团", "乙团A", "丙团", "丁天使west"]))
+        e = one("甲乙 IDOL FES VOL.1\n『“赶海”行动』\n这个暑假来大连赶海吧!\n\n时间:2026.5.17\n地点:大连某某 null island\n开演时间:17:00\n\n参与团体(排名不分先后)\n\n大连\n@-甲团-\n@乙团A\n沈阳\n@丙团B")
+        self.assertEqual((e["title"], e["lineup"]), ("甲乙 IDOL FES VOL.1", ["甲团", "乙团A", "丙团B"]))
+        text = "杭州某某城即将迎来周末狂欢!\n📍 活动地点:杭州某某城\n本周双休!5月2日-5月3日,开启周末模式!👇\n5月2日(周六)\n⏰出演&特典会时间 14:00 - 19:00\n出演团队\n甲团 @甲团_official \n丙某子(有飞行嘉宾哦)@丙某子Nana \n乙团 @乙团_Official \n\n其余活动:\n 1. 5月3日(周日):乐队&随机舞蹈专场\n 2. 5月2日-3日 :15:00 - 18:00\n凭消费凭证参与抽奖"
+        got = parser.parse_post(text, at, own=True, keep_schedule=True)
+        self.assertEqual([(e["date"], e["start"], e["lineup"]) for e in got], [("2026-05-02", "14:00", ["甲团", "丙某子", "乙团"])])
+        self.assertEqual(parser.clean_title("迎来一场超燃的某某祭·宅舞嘉年华💥"), "某某祭·宅舞嘉年华")
+        self.assertEqual(parser.clean_title("说来都来了地下偶像专场Live【免费入场】"), "说来都来了地下偶像专场Live")
+        self.assertEqual(parser.clean_title("甲乙 POP Vol.11 正式定档🔥"), "甲乙 POP Vol.11")
+
+    def test_small_words_in_old_posts(self):
+        at = dt.datetime(2026, 4, 21, 18, 0)
+        one = lambda t, **k: (parser.parse_post(t, at, own=True, **k) or [None])[0]
+        e = one("参与 Fuzhou Idol Live\n2026年第一场 福州偶像拼盘Live\n时间:2026.05.14\n入场时间:14:00\n开始时间:14:15\n特典时间:15:30\n地址:福州市鼓楼区湖滨路66号(灵犀 LIVE HOUSE )\n\n🌸 本次Live无料入场^_^")
+        self.assertEqual((e["title"], e["open"], e["start"]), ("Fuzhou Idol Live", "14:00", "14:15"))
+        e = one("甲海星梦&某某偶像拼盘计划\n演出地点:北京海洋馆鲨鱼小镇(北京市海淀区气象路6号)\n特典会地点:北京海洋馆鲟鱼馆\n\n百场福利🧧延期:买5⃣️送1⃣️,延期至2026.5.11(双十一场结束)\n\n演出时间:2026.05.08 20:05\n特典时间:20:30-22:30\n\n📌5月福利:每场第一次购买的第一张价格为50~")
+        self.assertEqual((e["date"], e["venue"]), ("2026-05-08", "北京海洋馆鲨鱼小镇(北京市海淀区气象路6号)"))
+        self.assertEqual({x["date"] for x in parser.parse_post("甲海星梦&某某偶像拼盘计划\n演出地点:北京海洋馆\n福利延期:买5送1,延期至2026.5.11\n演出时间:2026.05.08 20:05", at, own=True)}, {"2026-05-08"})
+        e = one("【活动速览】👉「克某星IDOL FES」VOL.1 2026NEW START\n\n出演团体/环节:@甲团_Official @乙团_official @丙团播报\n(活动整体流程详见p2)\n\n本期活动设有【枕头大战】环节,【枕头大战】规则详见p3\n\n📍地点:温州市鹿城区某某广场4楼-L401(意空间)\n🕙时间:2026年5月2日 17:30\n🎫票务:预售58元,现场78元")
+        self.assertEqual((e["title"], e["lineup"]), ("克某星IDOL FES VOL.1", ["甲团", "乙团", "丙团播报"]))
+        self.assertEqual(parser.clean_title("本周是与甲乙丙丁一起举办的术力口Only哦!"), "术力口Only")
+        e = one("甲魏填海 Vol.012\n2026年5月23日\nOPEN: 13: 00\nSTART: 13: 30\n\nADDRESS:\nin游声空间\n天津市南开区中南道46号增1号-负107")
+        self.assertEqual((e["venue"], e["city"]), ("游声空间(天津市南开区中南道46号增1号-负107)", "天津"))
+        t = parser.normalize("2026年第一场活动来啦~\n\n时间🕰️:2026年5月18日\n\n地点🧭:重庆解放碑五一路95号某某商场\n\n出席人员:\n@甲甲_某团 \n@乙乙_某团 \n\n出席曲目:\n某某主义 \nshooting star \n(曲目顺序)\n\n服装:\n某某熊")
+        self.assertEqual((parser.find_venue(t), parser.find_lineup(t, True)), ("重庆解放碑五一路95号某某商场", []))
+        t = "🌸5.18🌸上海偶像节SIF2026 图1\n演出地点:上海正大广场 9F主会场\n演出时间:19:00-19:20\n\n🌸5.19🌸【魔境Fes 260519】海外专场 图2\n演出地点:上海·ROJO A馆THE VENUE(上海市长宁区淮海西路570号)\n演出时间:16:00-16:20"
+        self.assertEqual([x[:2] for x in parser.trips(t, at.date())], [("2026-05-18", "上海"), ("2026-05-19", "上海")])
+
+    def test_notice_words_are_not_the_name(self):
+        at = dt.datetime(2026, 4, 21, 18, 0)
+        one = lambda t, **k: (parser.parse_post(t, at, own=True, **k) or [None])[0]
+        e = one("【5.11活动一宣】开催!\n🍬CandyDolly Idol Fes🍬\n🤍糖豆&然也🩵联合生诞~糖果色梦境~\n\n🫧TIME:2026.05.11\n💭OPEN:12:45 |START:13:00\n📍整点剧场DO.Livehouse\n沈阳市沈河区中街某某大家庭4楼\n\n💌参演团体\n@甲团 \n@乙团Official \n(以上排名不分先后)\n🎫TICKET:预售¥68 /现场¥78")
+        self.assertEqual((e["title"], e["lineup"]), ("CandyDolly Idol Fes", ["甲团", "乙团"]))
+        e = one("【一宣•5.6日】\n转抽3张初披露新团团切\n☁2NG云与梦的纪念 idol live Vol.04☁\n主催:\n@2NG_Official \n票价:\n5月6日单日预售88现场108\n6+7日联票预售108现场128\n时间:\n2026年5月6日11:00入场\n地点:\n整点剧场DO.Livehouse\n沈阳市沈河区中街某某大家庭4楼\n参演团体:\n@甲团_offical \n@乙团_Official \n@丙芋KaImo 抽奖详情 沈阳·DO Livehouse整点现场")
+        self.assertEqual((e["title"], e["open"], e["lineup"]), ("2NG云与梦的纪念 idol live Vol.04", "11:00", ["甲团", "乙团", "丙芋KaImo"]))
+        self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("单日预售票", 88), ("现场票", 108), ("联票预售票", 108), ("联票现场票", 128)])
+        e = one("线上蓄能💫线下相见💫\n某遇企划|偶像新章大典 北京第二站启动✨\n⏰5月19日 某遇企划北京站第二场\n📍地点:THE BOX 朝外|年轻力中心 B馆 L4层\nGUEST: 甲团/乙团/丙团!!/丁团\n\n现场MC:\n@甲甲Mio-甲团\n@乙乙Hina-乙团\n\n期待与大家本周六相见🌟\n\n🎫:无料")
+        self.assertEqual((e["title"], e["date"], e["city"], e["lineup"]), ("某遇企划北京站第二场", "2026-05-19", "北京", ["甲团", "乙团", "丙团!!", "丁团"]))
+        self.assertEqual([(p["name"], p["price"]) for p in parser.find_prices("两日联票:预售168 现场198\n单日票:预售88 现场108")][:2], [("双日预售票", 168), ("双日现场票", 198)])
+
+    def test_halls_learned_from_years_of_posts(self):
+        for hall, city in {"乐活livehouse": "长春", "音浪 LIVE HOUSE": "长春", "背影骑士LIVEHOUSE国祯广场店": "合肥", "候朋现场": "南宁", "麓湖水上剧场": "成都", "蜚声Livehouse": "重庆", "扩列Space": "重庆", "坚果NUTS LIVE HOUSE": "重庆",
+                           "Echo Space": "杭州", "瞬MATATAKI Livehouse": "杭州", "不晚Intime 403店": "武汉", "TK360 L2舞台": "郑州", "空格现场": "昆明", "Riff Livehouse": "长沙", "白玉兰剧场3层": "上海", "191Space livehouse": "广州"}.items():
+            self.assertEqual(parser.venue_city(hall), city, hall)
+        at = dt.datetime(2026, 4, 21, 18, 0)
+        e = parser.parse_post("【💥活动解禁💥】\n某某 vol.8\n\n🌍时间2026.5.14\nOPEN 13:15\nSTART 13:30\n📍乐活livehouse\n朝阳区-工农大路1128号某某商都A座10F\n——————\n@甲团_Official \n@乙团_official", at, own=True)[0]
+        self.assertEqual((e["city"], e["date"]), ("长春", "2026-05-14"))
+
+    def test_trips_that_begin_next_month(self):
+        rows = parser.trips("未来可公开行程:\n6.1 北京 某某 space 地下偶像拼盘live 网页链接\n6.9 北京\n6.23 天津\n7.13 北京\n7.27 重庆\n7.28 重庆", dt.date(2026, 5, 3))
+        self.assertEqual([x[:2] for x in rows], [("2026-06-01", "北京"), ("2026-06-09", "北京"), ("2026-06-23", "天津")])
+        self.assertEqual(parser.trips("【行程速报】2026年4月28日 某某『LIVE Vol.010』in 长沙 红节奏LIVEHOUSE", dt.date(2026, 4, 19)), [("2026-04-28", "长沙", "红节奏Livehouse")])
+        self.assertEqual(parser.clean_title("上海 闇夜祭vol.2 主催活动"), "上海 闇夜祭vol.2")
+        self.assertEqual(parser.split_names("甲团/乙团/Kiya Birthday Special🎂"), ["甲团", "乙团"])
+
+    def test_two_days_told_in_one_line(self):
+        a, b = parser.parse_post("【活动情报】\n2026年8月1-2日 双日拼盘情报公开\n⭐️某某 Idol Party Vol.18 \n⭐️某某 Idol Party Vol.19 ~ 瑠璃の海 ~\n【砖关赞】抽2位分别得[Vol.18入场] 、[Vol.19入场]\n\n📍地点:广西南宁市兴宁区 三街两巷人民剧院\n🕐时间:8月1日 18:05 OPEN | 8月2日 12:55 OPEN\n🌟嘉宾:@甲团_official、@乙团\n🎫入场:8月1日 预售票68元 当日票78元 | 8月2日 预售票88元 三人票238元 当日票98元 【取伙】\n\n村里最好的偶活,来袭!1组上海、4组广州的拼盘,8月2日设有某人的生日SP环节!", dt.datetime(2026, 7, 20, 15), own=True)
+        self.assertEqual((a["date"], a["title"], a["open"], a["prices"]), ("2026-08-01", "某某 Idol Party Vol.18", "18:05", [{"name": "预售票", "price": 68}, {"name": "当日票", "price": 78}]))
+        self.assertEqual((b["date"], b["title"], b["open"], [x["price"] for x in b["prices"]]), ("2026-08-02", "某某 Idol Party Vol.19 ~ 瑠璃の海 ~", "12:55", [88, 238, 98]))
+        self.assertEqual({a["city"], b["city"]}, {"南宁"})
+
+    def test_names_among_notices(self):
+        at = dt.datetime(2026, 5, 19, 19, 0)
+        read = lambda t: parser.parse_post(t, at, own=True)[0]
+        e = read("票务偶像革命 IDOL REBELLION (首次拼盘活动!)\n\n活动日期:6月1日\n演出地点:杭州市万达广场未来科技城店二楼大舞台\n特典票价:早鸟票58/现场票68\n参演团体:\n@甲团 \n@乙团_Official \ntt稍后更新! ")
+        self.assertEqual(e["title"], "偶像革命 IDOL REBELLION (首次拼盘活动!)")
+        e = read("【情报公开】\n为了庆祝小狗出道550天🐶\n小狗拼盘2.0—小狗年会来袭!\n@甲团_Official @乙团\n🐾日期:2026年6月26日\n🐾地点:南宁市青秀区金浦路23号民歌湖广场福馆Full house\n🐾开场:14:20\n🐾开演:14:30\n🐾门票:20元")
+        self.assertEqual(e["title"], "小狗拼盘2.0—小狗年会")
+        e = read("某期ACG【🎸乐队偶像日🎙️—杭州场】重磅归来!!\n6月3日,📍杭州下沙龙湖吾角天街EchoSpace!期待与你相遇🌟\n🎸参演乐队:\n@某某乐队 \n🎤参演偶像团体:\n@甲团_official \n@乙团 ")
+        self.assertEqual((e["title"], e["venue"], e["lineup"]), ("乐队偶像日🎙️—杭州场", "杭州下沙龙湖吾角天街EchoSpace", ["甲团", "乙团"]))
+        e = read("#某某Fes!# vol.2地下偶像拼盘Live in杭州 开催!\n【时间】6月4日\nopen 13:30 start14:00\n【🎤嘉宾阵容】\n甲团/乙团/🆕丙团\n【地点】吉吉partyhouse(吉吉跳舞街)")
+        self.assertEqual(e["title"], "某某Fes! vol.2地下偶像拼盘Live in杭州")
+        e = read("6月大悦城某某偶像拼盘开冲!\n活动时间:2026.6.17 14:00-20:00\n活动地点:杭州大悦城(拱墅区隐秀路一号)地下一楼舞台区\n参与团队\n甲团 @甲团 \n乙团 @乙团_official \n\n@某某bot @某某揭示板 麻烦各位板板转发~")
+        self.assertEqual((e["title"], e["lineup"]), ("6月大悦城某某偶像拼盘", ["甲团", "乙团"]))
+        e = read("【🎮FINALONEMAN情报】转+评+关 抽💰32.8*6 \n\n💠甲团 Final Oneman 💠\n🚏2026.6.28(Sat.)\n🚏音乐唐人馆\n🚏OPEN 18:40 START 19:00")
+        self.assertEqual(e["title"], "甲团 Final Oneman")
+
+    def test_dated_rows_under_past_trips(self):
+        text = "甲团某某 \n🌟往期行程:\n2025.3.9 宁波 某某嘉年华 地下偶像专场 \n2026.4.12 杭州 某某专场\n2026.4.25 杭州 某某周年\n2026.5.16 厦门 某某演出"
+        ref = dt.date(2026, 4, 21)
+        self.assertEqual([x[:2] for x in parser.trips(text, ref)], [("2026-04-25", "杭州"), ("2026-05-16", "厦门")])
+        self.assertEqual(parser.parse_post(text, dt.datetime(2026, 4, 21, 9, 0), own=True), [])
+        self.assertEqual(parser.trips("甲团行程\n往期行程\n4.25 杭州\n5.16 厦门", ref), [])  # 没写年份的，照小标题说的算过去
+
+    def test_a_park_is_not_the_city(self):
+        self.assertIsNone(parser.find_city("龙之梦城市生活中心 某某 in 中山公园龙之梦"))
+        self.assertEqual(parser.find_city("中山 某某广场"), "中山")
+
+    def test_a_city_and_stage_under_the_day(self):
+        """日期下面单独一行「图标 城市· 场地」，演出名很长、后面还跟着链接。"""
+        t = "#某团# 本周活动情报!♪\n\n2026/12/31(四) Nemuless IDOL World~暮れ明けDay&Night~ 网页链接\nℹ️ 广州· MAO Livehouse(中大二号馆)\n\n2027/01/02(六) MOMENTIA LAND 网页链接\nℹ️ 广州· MAO Livehouse(中大一号馆)\n\n2027/01/03(日)???\nℹ️ 广州· SD Livehouse(南馆)\n\n一起来见面吧♪"
+        self.assertEqual(trips(t, dt.date(2026, 12, 28), dt.date(2026, 12, 29)), [("2026-12-31", "广州", "MAO Livehouse"), ("2027-01-02", "广州", "MAO Livehouse"), ("2027-01-03", "广州", "SD Livehouse")])
+        self.assertEqual(trips("2026年12月26日(周六)\n武汉•Beach No.11\n\n演出时间:16:50-17:10\n出席成员:❤️💚", dt.date(2026, 12, 24)), [("2026-12-26", "武汉", "Beach No.11")])
+        self.assertEqual(trips("12月26日(周六)\n武汉 某某商场\n演出时间:16:50", dt.date(2026, 12, 24)), [])  # 不认得的地方不算场地
+
     def test_titles_in_odd_places(self):
         """前后一对的表情去掉一个，另一个也不留；招呼语下面单独一行的漫展名；平台名不是演出名；日期、城市开头的见面会；一连两天的日期。"""
         for t, want in (("⬛⬜检查甲点vol.19 💥2027跨年回💥⬛⬜\n🕒时间:2026.12.31 17:00开场\n📍地点:某某剧场\n🎫票价:88元", "检查甲点vol.19 2027跨年回"),

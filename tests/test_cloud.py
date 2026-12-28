@@ -1005,7 +1005,7 @@ class Cloud(unittest.TestCase):
             with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), \
                     mock.patch.object(e, "_guard", side_effect=lambda n, fn: (fn(), e._mark(n, True), 0)[2]), \
                     mock.patch.object(cloud.time, "time", side_effect=lambda: next(clock)):
-                e.scan_weibo(10**9 + 25)  # 每次都在看账号的途中到点
+                e.scan_weibo(10**9 + 45)  # 每次都在看账号的途中到点
             saved = e.dump()
             uids = {a["name"]: a["uid"] for a in e.cfg["weibo"]["accounts"]}
             self.assertEqual([n for n in saved["checked"] if uids[n] not in polled], [])
@@ -1061,14 +1061,37 @@ class Cloud(unittest.TestCase):
         auto = [a for a in e.cfg["weibo"]["accounts"] if a.get("auto") and a.get("uid")]
         her, late = auto[5], auto[6]
         e.fed = {a["uid"]: time.time() for a in auto}  # 关注流里都看得到
-        e.cast.soon = {a["uid"]: {"days": [(now().date() + dt.timedelta(days=n)).isoformat()]} for a, n in ((her, 1), (late, 9))}
-        e.cast.plan, e.cast.due, seen = lambda *a, **k: None, list, []
+        for a, n in ((her, 1), (late, 9)):
+            e.homes.known[engine.norm_name(engine.clean_group(a["name"]))] = a["uid"]
+            e.store.upsert({**BLANK, "title": f"某某拼盘 {n}", "date": (now().date() + dt.timedelta(days=n)).isoformat(), "city": "成都", "lineup": [a["name"]]}, {"kind": "主催", "author": "某夏", "url": f"https://weibo.com/1/x{n}", "text": ""})
+        e.cast.due, seen = list, []
+        self.assertEqual(e.cast.soon, {})  # 每次都是新机器，排队之前自己算好
         for name, _ in e.weibo_jobs(mock.Mock(logged_in=False)):
             if e.round_no >= 150:
                 break
             seen += [name[3:]] if name and name.startswith("微博·") else []
         self.assertGreater(seen.count(her["name"]), 1.5 * seen.count(late["name"]))
         self.assertGreaterEqual(seen.count(late["name"]), 1)
+
+    def test_chores_and_pages_take_turns(self):
+        """补资料的活再多再慢，主催的主页照样轮得到：两边各用一半时间；补资料的几样活也各有进展。"""
+        clock, seen = [1e9], []
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        e.prefer, e.batch, e.feed_ok = set(), 45, True
+        e.cast_due, e.rota, e.to_reread = lambda: [("crew", str(i)) for i in range(40)], lambda: [str(i) for i in range(40)], lambda: [{"id": i} for i in range(5)]
+        e.to_visit = e.homes.due = list
+        slow = {"find_cast": 9, "glance": 12, "reread": 5, "_poll_account": 3}
+        for m, sec in slow.items():
+            setattr(e, m, lambda *a, m=m, sec=sec: (seen.append(m), clock.__setitem__(0, clock[0] + sec)))
+        with mock.patch("radar.engine.time.time", lambda: clock[0]):
+            for name, fn in e.weibo_jobs(mock.Mock(logged_in=False)):
+                if clock[0] > 1e9 + 190:
+                    break
+                if name.startswith(("微博·", "补全")):
+                    fn()
+        used = {m: seen.count(m) * sec for m, sec in slow.items()}
+        self.assertGreater(used["_poll_account"], 80)
+        self.assertGreater(min(used["find_cast"], used["glance"], used["reread"]), 9)
 
     def test_alt_account_is_used_sparingly(self):
         """锁着的主页，一次运行里小号最多看 2 个，要推送的城市看得更勤，其余走搜索；被拦了就歇着，只读关注流。"""

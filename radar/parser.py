@@ -1779,6 +1779,29 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
     return sorted(out.values()) if bare else list(out.values())
 
 
+def outings(text: str) -> dict[tuple[int, int], str]:
+    """行程里每一天写的是什么活动：{(月, 日): 「杭州 波浪线文化年会 参与年会汇报成员」}。认得出是哪一场，就不用另外占位。"""
+    out, lines = {}, normalize(text).split("\n")
+    for i, line in enumerate(lines):
+        if m := _TRIP.match(line):
+            g, below = m.groupdict(), lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
+            what = " ".join([line[m.end():], *(l for l in below if len(l) < 60 and not re.search(r"服[装饰]|衣装|规则|微店|抽奖|客服|@.*@", l))])
+            out.setdefault((int(g["m"] or g["m2"]), int(g["d"] or g["d2"])), re.sub(r"网页链接|https?://\S+", " ", what)[:160])
+    return out
+
+
+_SORTS = re.compile(r"年会|漫展|嘉年华|音乐节|同人展|茶话会|游园会|园游会|文化节|美食节")
+_EVERYDAY = re.compile(r"[^\u4e00-\u9fff]+|(?:地下|女子)?偶像(?:活动|演出|日|团体)?|地偶|联合|主办|主催|拼盘|跨年|元旦|新年|圣诞|活动|演出|公演|专场|特典会?|生[诞日][祭会]?|毕业|周年|成员|时间|地点|具体|地址|现场|舞台|城市|动漫|文化|" + "|".join(CITIES))
+
+
+def is_the_one(what: str, title: str) -> bool:
+    """行程里写的，跟这一场的名字是不是一回事：都说是「年会」，或者有三个字以上一样。"""
+    if {*_SORTS.findall(what)} & {*_SORTS.findall(title)}:
+        return True
+    words = " ".join(_EVERYDAY.split(what))
+    return any(w[i:i + 3] in words for w in _EVERYDAY.split(title) for i in range(len(w) - 2))
+
+
 def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
     """团体的行程里写明了是什么场的那几行：「1.10 武汉 (多莉生日sp)」「某某生日SP定档27.1.2」。先占个位，等正式公布。me：是哪个团。"""
     out, gone, rows, slots, me = {}, False, [], [], clean_group(me)

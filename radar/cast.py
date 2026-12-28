@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import clean_group, fete, is_other, is_overground, norm_name, trips
+from .parser import clean_group, fete, is_other, is_overground, norm_name, outings, trips
 from .pics import notes, words
 from .sources import Locked
 from .store import now
@@ -2140,11 +2140,13 @@ class Cast:
         got, had = {d: [c, h, p["url"], p["at"].isoformat()] for d, c, h in trips(p["text"], p["at"].date(), now().date())}, self._load(k).get("days", {})
         whole = not re.search(r"全文\W*$", p["text"])
         days = {d: x for d, x in had.items() if d >= today and (d in got or x[2] != p["url"] or not whole)}  # 改过的行程里没有这一天了
+        names, said = self._load(k).get("what", {}), outings(p["text"]) if got else {}
         for d, x in got.items():
             if d >= today and (d not in days or x[3] >= days[d][3] and (x[1] or not days[d][1] or x[0] != days[d][0]) or x[1] and not days[d][1]):
                 days[d] = x
-        if days != had:
-            self._save(k, {"name": p["author"], "days": days})
+        what = {**{d: w for d, w in names.items() if d in days}, **{d: w for d in got if d in days and (w := said.get((int(d[5:7]), int(d[8:])), "").strip())}}
+        if days != had or what != names:
+            self._save(k, {"name": p["author"], "days": days, **({"what": what} if what else {})})
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:

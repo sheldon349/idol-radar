@@ -22,7 +22,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _NOT_ACT, _blank, apart, bad_title, based, big_news, born, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stages, ticket_links, tt_talk, venue_city
+from .parser import _NOT_ACT, _blank, apart, bad_title, based, big_news, born, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stages, ticket_links, tt_talk, venue_city
 from .hk import Desk
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, next_sale, now, own_words, shown
@@ -324,7 +324,7 @@ class Engine:
 
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
-        today, said, want, n, known = now().date().isoformat(), {}, {}, 0, {}
+        today, said, want, n, known, named = now().date().isoformat(), {}, {}, 0, {}, {}
         for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
             if (u := self.homes.of(x)) and x == clean_group(x):
                 known.setdefault(u, x)
@@ -339,6 +339,7 @@ class Engine:
                 for day, (city, spot, url, at) in book["days"].items():
                     if day >= today:
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at)
+                        named[day, k[5:]] = book.get("what", {}).get(day, "")
         for x in self.store.events():  # 团体自己发的「1.16 某某生日SP」也是一条行程
             if _solo(x) and x.get("city"):
                 her = said.setdefault((x["date"], x["city"]), {}).setdefault(x["act"], (x["plan"][0], None, x["sources"][0]["url"], x["sources"][0]["at"]))
@@ -386,6 +387,9 @@ class Engine:
                     x, kin = hosts[0], same_team(hosts[0]["plan"])
                     if new := [u for u, w in free.items() if u in kin and not (w[1] and x.get("venue") and w[1] not in stages(x["venue"]))]:
                         join(x, [clean_group(free.pop(u)[0]) for u in new])
+                for u in list(free):  # 行程里写了活动的名字：「参与年会汇报成员」，去的就是那天的年会
+                    if len(there := [x for x in here if x.get("city") == city and x.get("status") != "cancelled" and not _ALONE.search(x["title"]) and not born(x["title"]) and clean_group(free[u][0]) not in (x.get("out") or ()) and is_the_one(named.get((day, u), ""), x["title"])]) == 1:
+                        join(there[0], [clean_group(free.pop(u)[0])])
                 for u, w in list(free.items()):
                     if w[1]:
                         spots.setdefault(w[1], []).append(u)
@@ -1782,6 +1786,7 @@ class Engine:
                 yield "微博搜索·各地", lambda w=w: self._take_posts(wb, wb.search(w), f"kw:{w}", self.role_of)
             # 关注流里能看到的不用再去主页，隔一阵补看一次防漏；这次没读到关注流就照常全看
             fed = {u for u, t in self.fed.items() if time.time() - t < 7 * 86400} if self.feed_ok else set()
+            self.cast.plan(self.store.events(), set(self.near if self.public else self.cfg["push"]["cities"]))  # 谁快要演了，排队之前就要知道
             lost = {u for _, s in self.no_pics() if (u := s["url"].split("weibo.com/")[1].split("/")[0]) and not self.store.meta(f"album:{u}")}  # 缺海报的先看一次主页
             edge = (now() + dt.timedelta(days=2)).date().isoformat()
             near = {u for u, x in self.cast.soon.items() if any(d <= edge for d in x.get("days", ()))}  # 这两天就要演的：禁摄规则、临时改动都在这时候说
@@ -1803,47 +1808,57 @@ class Engine:
             # 要推送的城市，过一会儿再看一遍：关注流里有的，直接看公开主页，不多用小号；近一半的帖子定时在整点、半点发，这时候全都再看
             hot = now().minute % 30 < 5
             began, twice = time.time(), [a for a in c["accounts"] if a.get("uid") in first_of - self.locked.keys() and (hot or a["uid"] in fed)] if now().hour in range(9, 24) else []
+            chores, spent = self.chores(wb, lost), 0.0  # 补资料比看主页多用了多少秒
             for i, a in enumerate([*pinned, *batch, None]):
                 if twice and i > first and (not a or time.time() - began > 90):
                     for b in twice:
                         yield f"微博·{b['name']}", lambda b=b: self._poll_account(wb, b)
                     twice = []
-                if i == first:  # 放在轮流看的账号前面：排最后的话，每次到点都轮不到
-                    todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
-                    todo.sort(key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))
-                    for ev in todo[:2]:
-                        yield "补全详情", lambda ev=ev: self.fill_detail(wb, ev)
-                    look = self.to_visit()
-                    first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
-                    for _, url, kind in [*first3, *(x for x in look if x[0][0])][:7 if any(x[0][1] == -1e9 for x in look) else 5]:
-                        yield "补全详情", lambda url=url, kind=kind: self.visit(wb, url, kind)
-                    self.homes.lack = None  # 这一轮又多了几场
-                    for k in self.homes.due()[:3]:
-                        yield "补全详情", lambda k=k: self.find_home(wb, k)
-                    for u in self.baseless()[:2]:
-                        yield "补全详情", lambda u=u: self.find_base(wb, u)
-                    for u, name in list(self.gateless().items())[:2]:
-                        yield "补全详情", lambda u=u, name=name: self.find_gate(wb, u, name)
-                    for u in self.rota()[:12]:
-                        yield "补全详情", lambda u=u: self.glance(wb, u)
-                    for what, x in self.cast_due():
-                        yield "补全详情", lambda what=what, x=x: self.find_cast(wb, what, x)
-                    for ev in self.to_reread()[:5]:
-                        yield "补全详情", lambda ev=ev: self.reread(wb, ev)
-                    for u in list(dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost))[:4 if lost else 10]:  # 主页第一页翻不到的，单独问
-                        yield "补全详情", lambda u=u: self.ask_pics(wb, u)
-                    for u in self.no_cam()[:6]:
-                        yield "补全详情", lambda u=u: self.ask_pics(wb, u)
+                while i >= first and (not a or spent <= 0) and (job := next(chores, None)):  # 跟看主页轮着来，各用一半时间：谁排在后面，谁就每次到点都轮不到
+                    at = time.time()
+                    yield job
+                    spent += 1 + time.time() - at
                 if not a:
                     break
-                checked[a["name"]] = round_no
+                checked[a["name"]], at = round_no, time.time()
                 yield f"微博·{a['name']}", lambda a=a: self._poll_account(wb, a)
+                spent -= (1 + time.time() - at) * (i >= first)
             # 秀动有、但还没见到主催原帖的场次：拿演出名去微博反查，顺便认出是谁办的
             soon, ago = (now() + dt.timedelta(days=5)).date().isoformat(), (now() - dt.timedelta(hours=8)).isoformat()  # 快演了还没见到的，隔几个小时再查一次
             for ev in sorted((e for e in self.store.events() if {s["kind"] for s in e["sources"]} == {"秀动"} and (not e.get("traced") or e["date"] <= soon and (e.get("traced_at") or "") < ago)), key=lambda e: bool(e.get("traced")))[:1]:
                 yield "微博反查主办", lambda ev=ev: self._trace(wb, ev)
             self.round_no += 1
             yield None, None
+
+    def chores(self, wb: sources.Weibo, lost: set):
+        """看主页以外的活。前几样最要紧，先做完；后面几样每样做一件、轮着来，时间不够也样样都有进展。"""
+        def each(rows, fn):
+            for x in rows():  # 轮到了再排，前面做的可能又多了几场
+                yield "补全详情", lambda x=x: fn(wb, *x)
+
+        def details() -> list:
+            todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
+            return [(e,) for e in sorted(todo, key=lambda e: (e.get("city") not in self.cfg["push"]["cities"], e["date"]))[:2]]
+
+        def leads() -> list:
+            look = self.to_visit()
+            first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
+            return [x[1:3] for x in [*first3, *(x for x in look if x[0][0])][:7 if any(x[0][1] == -1e9 for x in look) else 5]]
+
+        def homes() -> list:
+            self.homes.lack = None  # 这一轮又多了几场
+            return [(k,) for k in self.homes.due()[:3]]
+
+        def pics() -> list:
+            urls = dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost)  # 主页第一页翻不到的，单独问
+            return [(u,) for u in [*list(urls)[:4 if lost else 10], *self.no_cam()[:6]]]
+
+        yield from each(details, self.fill_detail)
+        yield from each(leads, self.visit)
+        yield from each(homes, self.find_home)
+        turns = [each(self.cast_due, self.find_cast), each(lambda: [(u,) for u in self.rota()[:12]], self.glance), each(lambda: [(e,) for e in self.to_reread()[:5]], self.reread), each(pics, self.ask_pics),
+                 each(lambda: [(u,) for u in self.baseless()[:2]], self.find_base), each(lambda: list(self.gateless().items())[:2], self.find_gate)]
+        yield from (job for row in itertools.zip_longest(*turns) for job in row if job)
 
     def find_home(self, wb: sources.Weibo, k: str) -> int:
         """团体的微博主页。找不到不要紧，被拦了就歇一个小时。"""

@@ -624,6 +624,20 @@ class Flow(unittest.TestCase):
             e.converge()
             self.assertEqual(sum(x.get("act") == engine.MET for x in e.store.events()), 1)
 
+    def test_a_schedule_that_names_the_show(self):
+        """行程里写了活动的名字：「杭州（参与年会汇报成员…）」去的就是那天的年会，不另外占位；只写了城市的照旧，别人的专场不算。"""
+        e, day = eng(), D(9)
+        e.homes.known |= {f"{x}团{y}": f"90000000{i}" for i, (x, y) in enumerate((("甲", "alpha"), ("乙", "beta"), ("丙", "gamma")), 1)}
+        blank = {**BLANK, "date": day.isoformat(), "city": "杭州", "start": "14:00"}
+        e.store.upsert({**blank, "title": "2026杭州某某线文化年会", "venue": "某某会议室", "lineup": ["戊团"]}, src("主催"))
+        e.store.upsert({**blank, "title": "某某线 Oneman Live 专场", "venue": "某某剧场", "lineup": ["己团"]}, src("主催"))
+        when = f"{day.month}月{day.day}日"
+        for i, n, say in ((1, "甲团Alpha", f"【{when}·周四】\n📍杭州(具体时间地点请dm)\n参与年会汇报成员|红白\n年会服装|青花瓷"), (2, "乙团Beta", f"{when} 【杭州】某某线文化年会"), (3, "丙团Gamma", f"{when} 杭州")):
+            e.cast.route(post(text=f"本周行程\n{say}\n1月30日 上海", author=n, uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+        e.converge()
+        self.assertEqual({x["title"]: sorted(x["lineup"]) for x in e.store.events()}, {"2026杭州某某线文化年会": ["乙团Beta", "戊团", "甲团Alpha"], "某某线 Oneman Live 专场": ["己团"]})
+        self.assertEqual(e.converge(), 0)
+
     def test_an_organizer_is_not_a_group(self):
         """主催的行程写的是它办的场，不是有个叫「夏至」的团去演；以前补进去的也拿掉。自己也是团的主催照旧。"""
         e, day = eng(), D(9)

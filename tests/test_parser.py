@@ -484,6 +484,7 @@ class Merge(unittest.TestCase):
         self.assertFalse(same_event(a, dict(b, date="2099-01-01")))
 
     def test_one_group_written_two_ways(self):
+        self.assertEqual(norm_name("SØNICIDE"), norm_name("SONICIDE"))
         self.assertEqual(split_names("STEP ONE\nSTEP-ONE第一歩\nMIX UP! 缤纷派\nMIXUP缤纷派\nREVEAL\nREVEAL#"), ["STEP ONE", "MIX UP! 缤纷派", "REVEAL"])
         self.assertEqual(split_names("PumpkinPuff\n🆕 華(初披露)\n终到站Terminus\n等"), ["PumpkinPuff", "華", "终到站Terminus"])
         shop = "https://k.youshop10.com/a"

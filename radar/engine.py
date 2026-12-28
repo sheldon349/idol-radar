@@ -164,7 +164,7 @@ def cam_of(p: dict, day: str, kind: str) -> dict:
     return {"cam": find_cam(p["text"], day, (p.get("made") or p["at"]).date(), kind != "团体"), **({"dj": dj} if (dj := find_djs(p["text"])) else {}), **({"one": 1} if kind == "团体" and find_solo(p["text"]) else {}), **({"new": new} if kind != "团体" and (new := marked(p["text"])) else {})}
 
 
-_OF_DAY = ("rows", "spots", "slot", "cam", "dj", "one", "new")  # 来源上只说某一天的：同一条帖子里的另一天不能照搬
+_OF_DAY = ("rows", "spots", "ends", "slot", "cam", "dj", "one", "new")  # 来源上只说某一天的：同一条帖子里的另一天不能照搬
 
 
 def voices(p: dict) -> list[tuple[str, str]]:

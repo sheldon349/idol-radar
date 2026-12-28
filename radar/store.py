@@ -75,7 +75,7 @@ def own_words(e: dict, src: dict) -> dict:
 
 
 def mend(e: dict) -> dict:
-    """核对过的值直接写上：cut 是这天不来的团，drop 是认错过的那个值（以后换了别的值照收），fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪。演出名里写着生日的标「生诞」。"""
+    """核对过的值直接写上：cut 是这天不来的团，drop 是认错过的那个值（以后换了别的值照收），fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪，ends 是各组终特在哪。演出名里写着生日的标「生诞」。"""
     for s in e.get("sources") or ():
         book = MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {})
         if s.get("rows") and any(s["rows"] == fix.get("rows") for when, fix in book.items() if when[:10] != e.get("date")):
@@ -84,11 +84,10 @@ def mend(e: dict) -> dict:
             day, _, word = when.partition(" ")
             if day != e.get("date") or word not in e["title"]:
                 continue
-            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "tags")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if "rows" in fix:
                 s["rows"] = fix["rows"]
-            if "spots" in fix:
-                s["spots"] = fix["spots"]
+            s.update({k: fix[k] for k in ("spots", "ends") if k in fix})
             e.update({k: None for k, v in fix.get("drop", {}).items() if e.get(k) == v})
             if cut := set(map(norm_name, fix.get("cut", ()))):
                 e["lineup"] = [n for n in e["lineup"] if norm_name(n) not in cut]

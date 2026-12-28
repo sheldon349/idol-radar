@@ -194,7 +194,7 @@ class Weibo:
         if not d.get("text"):
             return None
         p = self._posts([d])[0]
-        return self.full_text(p) if p["long"] and p.get("via") else p
+        return {**self.full_text(p), "echo": p["said"]} if p["long"] and p.get("via") else p  # echo：转发的人自己写的话
 
     def comments(self, post: dict) -> list[dict]:
         """发帖人自己在评论区补的话：购票链接、改过的时间表常贴在那里。"""
@@ -213,7 +213,7 @@ class Weibo:
             p = self._post(b)
             if b.get("retweeted_status", {}).get("user"):
                 orig = self._post(b["retweeted_status"])
-                orig["via"], orig["said"] = p["author"], {k: p[k] for k in ("author", "at", "text", "url")}  # 转发时自己说的话，像「周六 TT 有调整」
+                orig["via"], orig["said"] = p["author"], {k: p[k] for k in ("author", "uid", "at", "text", "url")}  # 转发时自己说的话，像「周六 TT 有调整」
                 out.append(orig)
             else:
                 out.append(p)

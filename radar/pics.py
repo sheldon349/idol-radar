@@ -897,6 +897,10 @@ class Pics:
             for r in (r for t in tt for r in t["rows"] if not r.get("rest")):
                 if hit := match(whose(r["n"]), list(spots)):
                     r["p"] = spots[hit]
+        if ends := {k: v for s in e["sources"] for k, v in (s.get("ends") or {}).items()}:  # 各组终特在哪
+            for r in (r for t in tt for r in t["rows"] if not r.get("rest")):
+                if hit := match(whose(r["n"]), list(ends)):
+                    r["q"] = ends[hit]
         if gone := absent(e, tt, self.store, events, groups):
             e = {**e, "lineup": [n for n in e["lineup"] if n not in gone]}
         c = c if c and (self.small(c).exists() or self.large(c).exists()) else None

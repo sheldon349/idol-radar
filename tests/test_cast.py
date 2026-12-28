@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, called, enrolled, joined, leavers, missing, parts, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
+from radar.cast import EAR, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -302,6 +302,34 @@ class Keeping(unittest.TestCase):
         for s, want in (("谷雨无法出演，成员莫莫、琉璃正常出演", []), ("莫莫因身体不适无法出演，琉璃正常出演", ["1"]), ("云羽仅参与舞台，不参加演出后的特典会", []), ("琉璃不参加特典", []), ("*琉璃不出演", ["2"])):
             self.assertEqual(missing(s, CREW), want, s)
 
+    def test_more_ways_to_write_the_list(self):
+        """转发语、一行写完的、没有冒号的、换个叫法的，都是出席名单。"""
+        day = "12.27 上海\n"
+        for t, want in (("出席成员：❤️💙|着装：红色|特典：18:00-19:00 场外A", ["莫莫", "琉璃"]), ("出席成员 ❤️💛 然后欢迎嘉宾@某某_乙团", ["莫莫", "可可"]), ("在这里~❤️💙🩷出席~", ["莫莫", "琉璃", "云羽"]),
+                        ("出席成员 莫莫 云羽 可可", ["莫莫", "云羽", "可可"]), ("出席恶魔:❤️🩷", ["莫莫", "云羽"]), ("参与活动成员:❤️💛", ["莫莫", "可可"]), ("出行成员:❤️💙", ["莫莫", "琉璃"]), ("全员出席~", ["莫莫", "琉璃", "云羽", "可可"])):
+            self.assertEqual({d: x.get("h") for d, x in who(day + t).items()}, {"2026-12-27": want}, t)
+        for t in ("出席成员 感谢大家", "出席情况:❤️💙", "❤️出席", "不是全员出席哦"):
+            self.assertFalse({d: x["h"] for d, x in who(day + t).items() if x.get("h")}, t)
+        self.assertEqual(who(day + "出席成员：❤️💙|着装：红色|特典：18:00-19:00")["2026-12-27"]["w"], "红色")
+
+    def test_a_flying_member_is_a_guest_that_day(self):
+        got = who("12.27\n飞行成员:可可")["2026-12-27"]  # 只说了飞行的谁来：不是「只有她出席」
+        self.assertEqual((got.get("h"), len(got["g"])), (None, 1))
+        self.assertEqual(who("12.27\n出席成员:❤️💙\n飞行成员:可可")["2026-12-27"]["h"], ["可可", "莫莫", "琉璃"])
+
+    def test_two_pinks(self):
+        crew = [her(1, "甜甜", c="粉"), {**her(2, "桃桃", c="粉"), "s": "🍑"}, her(3, "蓝蓝", c="蓝")]
+        self.assertEqual([finish({"dots": d}, crew)["h"] for d in (["🩷", "💙"], ["🍑", "💙"])], [["1", "3"], ["2", "3"]])
+
+    def test_a_group_reposts_the_poster_with_its_own_list(self):
+        p = {"uid": "99", "author": "某主办", "text": "12.27 大拼盘", "url": "https://weibo.com/99/p", "at": AT, "said": {"uid": "7", "author": "甲团Alpha_Official", "at": AT, "url": "https://weibo.com/7/r", "text": "明天见 出席成员：❤️💙//@某主办:来玩"}}
+        got = echoed(p, "7", {"2026-12-27"})
+        self.assertEqual((got["uid"], got["url"], got["text"].split("\n")[0]), ("7", "https://weibo.com/7/r", "12月27日"))
+        self.assertEqual(who(got["text"])["2026-12-27"]["h"], ["莫莫", "琉璃"])
+        self.assertIsNone(echoed(p, "8", {"2026-12-27"}))
+        self.assertIsNone(echoed({**p, "said": {**p["said"], "text": "好期待"}}, "7", {"2026-12-27"}))
+        self.assertIsNone(echoed({**p, "said": {**p["said"], "text": "出席成员：❤️💙"}}, "7", {"2026-12-27", "2026-12-28"}))  # 说的是哪一天，看不出来
+
     def test_a_schedule_above_the_member_list(self):
         self.assertEqual(who("12.31 上海\n1.2 广州\n1.3 北京\n————\n成员\n❤️莫莫 @莫莫Momo_甲团Alpha\n飞行成员\n@琉璃Ruri_甲团Alpha"), {})
         self.assertEqual({d: x["h"] for d, x in who("12.31 上海\n出席成员：@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha\n@云羽Kumoha_甲团Alpha\n服装：打歌服").items()}, {"2026-12-31": ["莫莫", "琉璃", "云羽"]})
@@ -439,7 +467,7 @@ class Keeping(unittest.TestCase):
     def test_shapes_of_a_member_table(self):
         """官号置顶的成员表：爱心、「某色担当」、写在上一行的颜色、小图标，都认得。"""
         want = [("甲甲_星团", "红", ""), ("乙乙_星团", "蓝", ""), ("丙丙_星团", "粉", "")]
-        for text in ("【✪ 星团 ✪】\n某某事务所所属偶像团体,为您带来闪光!\n\n红色担当@甲甲_星团\n青色担当💙@乙乙_星团\n粉色担当@丙丙_星团\n\n特典规则:网页链接\n摄影@某某",
+        for text in ("【✪ 星团 ✪】\n某某事务所所属偶像团体,为您带来闪光!\n\n红色担当@甲甲_星团\n蓝色担当💙@乙乙_星团\n粉色担当@丙丙_星团\n\n特典规则:网页链接\n摄影@某某",
                      "♡成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团 (见习)\n✈️@客人_外团 (飞行成员)\n♡行程", "❤️@甲甲_星团 💙@乙乙_星团 🩷@丙丙_星团",
                      "甲甲|红色担当\n@甲甲_星团\n\n乙乙|蓝色担当\n@乙乙_星团\n\n丙丙|桃色担当\n@丙丙_星团\n━━━\n暂休成员\n丁丁|紫色担当",
                      "❤️@甲甲_星团\n诞生日：02.29\n💙@乙乙_星团\n诞生日：05.12\nMBTI：INFP\n🩷@丙丙_星团\n诞生日：07.22", "甲（红色）：@甲甲_星团\n乙（深蓝色）：@乙乙_星团\n丙（粉色）：@丙丙_星团"):
@@ -447,8 +475,26 @@ class Keeping(unittest.TestCase):
         self.assertEqual([a for a, *_ in enrolled("🥕@甲甲_星团\n☁️@乙乙_星团\n🧀@丙丙_星团\n👾@丁丁_星团\n❓@星团会社大好专", {"星团"})], ["甲甲_星团", "乙乙_星团", "丙丙_星团", "丁丁_星团"])
         self.assertEqual(enrolled("甲（红色）：@某星的甲\n乙（烟草色）：@某星的乙\n丙（粉色）：@某星的丙\n丁（银色）：@某星的丁"), [("某星的甲", "红", ""), ("某星的乙", "", ""), ("某星的丙", "粉", ""), ("某星的丁", "银", "")])
         self.assertEqual(enrolled("🐱@甲甲_星团\n🦦@乙乙_星团\n🖤@丙丙_星团", {"星团"}), [("甲甲_星团", "", "🐱"), ("乙乙_星团", "", "🦦"), ("丙丙_星团", "黑", "")])
+        self.assertEqual(enrolled("红色担当@甲甲_星团\n青色担当💙@乙乙_星团\n粉色担当@丙丙_星团", {"星团"})[1], ("乙乙_星团", "青", "💙"))  # 显示青色，名单上用的是 💙
         for text in ("🐱@甲甲\n🦦@乙乙\n🐰@丙丙", "毕业成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团", "出席成员:\n🐱@甲甲_星团\n🦦@乙乙_星团\n🐰@丙丙_星团"):
             self.assertEqual(enrolled(text, {"星团"}), [], text)
+
+    def test_marks_on_the_member_table(self):
+        for t, want in (("💜@甲_某团\n常驻飞行:\n🩷@乙_某团\n💛@丙", {"乙_某团": "飞行", "丙": "飞行"}), ("🧡 @甲 [暂休]", {"甲": "暂休"}), ("暂休成员\n🌙甲甲 | 紫色担当\n@甲甲_某团", {"甲甲_某团": "暂休"}),
+                        ("【暂休】\n@甲_某团", {"甲_某团": "暂休"}), ("💚@甲_乙团 *兼任@乙团BETA", {"甲_乙团": "兼任"}), ("💚@甲_某团 *兼任@乙团BETA", {})):
+            self.assertEqual(parts(t), want, t)
+        self.assertEqual(enrolled("🩷@甲_某团\n🧡@乙_某团 *兼任@丁团\n💚@丙_丁团 *兼任@丁团"), [("甲_某团", "粉", ""), ("乙_某团", "橙", ""), ("丙_丁团", "绿", "")])
+
+    def test_one_post_introduces_one_member(self):
+        for t, want in (("新体制成员公开 2/7\n@莫莫_甲团\n担当色:紫色", ("莫莫_甲团", "紫", "")), ("飞行成员披露\n昵称:乙\n代表色 青色\n成员微博:@乙乙", ("乙乙", "青", "飞行")), ("NAME:壹\nColor:红\n昵称 @壹_某团", ("壹_某团", "红", "")),
+                        ("成员介绍 @甲 @乙 红色担当", None), ("成员@甲 毕业公告 担当色:红", None), ("今天@甲 穿了红色的衣服", None)):
+            self.assertEqual(introduced(t), want, t)
+
+    def test_when_she_takes_a_break(self):
+        crew, p = [her(1, "莫莫", "Momo", "红"), her(2, "琉璃", "Ruri", "蓝")], lambda t: {"text": t, "at": dt.datetime(2026, 12, 18, 11)}
+        for t, want in (("成员莫莫Momo因学业原因,即日起暂停一切活动", {"1": ["2026-12-18", ""]}), ("成员 琉璃 将于2026年12月27日上海演出结束后暂时停止偶像活动,暂休", {"2": ["2026-12-28", ""]}),
+                        ("❗️本场为❤️暂休前最后一场❗️\n📅2026年12月19日", {"1": ["2026-12-20", ""]}), ("成员莫莫将于12月30日正式回归", {"1": ["", "2026-12-29"]}), ("莫莫今天请假,感谢理解", {}), ("本团即日起暂停活动", {})):
+            self.assertEqual(resting(p(t), crew), want, t)
 
     def test_the_official_table_has_the_last_word(self):
         """颜色照官号写的改，没收进来的补上，表上没有、最近也没提过的不再算；下次搜到她的账号也不加回来。"""
@@ -785,6 +831,11 @@ class Keeping(unittest.TestCase):
         wb.timeline.side_effect = lambda u: [{"text": "今天是甲团Alpha的公演" if u == "9" else "甲团计划的公演", "at": now(), "mentions": [], "uid": u, "author": "", "id": "wb:" + u, "url": "", "pics": []}] if u != "7" else []
         cast._crew(wb, "7", lambda: None)
         self.assertEqual(sorted(m["u"] for m in cast.crew("7")), ["1", "6", "9"]); self.assertEqual(json.loads(store.meta("odd:7")), ["8"])
+        old = [{"text": "好久不见", "at": now() - dt.timedelta(days=d), "mentions": [], "uid": "5", "author": "", "id": f"wb:{d}", "url": "", "pics": []} for d in (20, 380, 400)]
+        wb.users.return_value = [user(i, f"{n}_甲团Alpha", "甲团Alpha偶像团体成员") for i, n in ((1, "莫莫"), (5, "松塔"), (4, "可可"))] + [user(9, "无曲", "甲团Alpha偶像团体成员")]
+        wb.timeline.side_effect = lambda u: old if u == "5" else [{**old[0], "id": f"wb:{i}", "at": now()} for i in range(4)] if u == "4" else []
+        cast._crew(wb, "7", lambda: None)
+        self.assertEqual(sorted(m["u"] for m in cast.crew("7")), ["1", "4", "6", "9"])  # 人齐了又冒出来的：一年发一条的不算；认证还写着这个团的老成员留着
         cast.homes.known = {"乙团alpha": "8"}
         self.assertEqual([cast._shared("7", w) for w in ("Alpha", "甲团")], [True, False])
 

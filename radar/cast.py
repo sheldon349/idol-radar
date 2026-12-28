@@ -26,7 +26,7 @@ HEXES = {"红": "#ee5566", "橙": "#ff9a4d", "黄": "#ffd147", "绿": "#6fcf86",
 _NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青?|藏青|靛青?"), ("青", "浅葱|水浅葱|蒂芙尼蓝?|青"),
           ("黄", "奶黄|柠檬|鹅黄|黄"), ("橙", "橘|橙|蜜柑"), ("白", "棉花白|奶白|白|雪"), ("黑", "黑|玄"), ("蓝", "[深宝海]*蓝"), ("灰", "灰"), ("银", "银"), ("金", "金"), ("棕", "棕|咖啡|巧克力")]
 _C = r"[\u4e00-\u9fff]{0,3}?[赤红粉橙橘黄绿青绀蓝水紫白黑灰银金棕]"
-_SAID = re.compile(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,4}}?担(?:当|(?=\W|$))|" r"(?:^|[|丨/,，·\s])\W{0,3}(?!担当|应援|代表|印象)([\u4e00-\u9fff]{1,3}色)(?=\W|$)|(?:担当|应援|代表|成员|印象)(?:色|颜色|カラー)?\s*[::丨|]?\s*([\u4e00-\u9fff]{1,5}|[^\w\s])|([\u4e00-\u9fff]{1,3})色担")
+_SAID = re.compile(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,4}}?担(?:当|(?=\W|$))|" r"(?:^|[|丨/,，·\s])\W{0,3}(?!担当|应援|代表|印象)([\u4e00-\u9fff]{1,3}色)(?=\W|$)|(?:(?:担当|应援|代表|成员|印象)(?:色|颜色|カラー)?|(?<![A-Za-z])[Cc]olou?r(?=\s*[::]))\s*[::丨|]?\s*([\u4e00-\u9fff]{1,5}|[^\w\s])|([\u4e00-\u9fff]{1,3})色担")
 
 _FAN = re.compile(r"应援|后援|粉丝|[单激]推|bot|图站|招募|制作人|经纪|运营|staff|切录|纪念号|字幕|超话|动漫社|单推人|的狗$|的猫$|备用|小号|日常号", re.I)
 _CREW = re.compile(r"博物|古董|工作室|手游|图频|偶像厨|只是.{0,8}(?:ota|粉丝)|(?:单|激|主)推[::]|普通ota|现役ota|不婚|摄影|coser(?!.*成员)", re.I)
@@ -162,14 +162,30 @@ def roster(names: list[str], users: list[dict], met: set[str] = frozenset(), own
 
 _HEART = "[" + "".join(HEARTS) + "]"
 _DAY = re.compile(r"(?<![\d.])(?<!\d:)(?:(?:20)?2\d(0[1-9]|1[0-2])([0-2]\d|3[01])|(?:(?:20)?2\d\s*[年/.\-·]\s*)?(1[0-2]|0?[1-9])\s*[月/.·]\s*(3[01]|[12]\d|0?[1-9]))(?!\d|\s*[-~–—]\s*\d|\s*[:点])")
-_WHO = re.compile(r"^\W*(?:👩\S*|(?:本[场日次周])?\s*(?:出席|出勤|出演|参演|登场|出场|演出|到场|参加|参与)\s*(?:的?(?:成员|名单|人员|阵容|メンバー))?|成员|メンバー)\s*[::﹕丨|]\s*(.*)$"
+_WHO = re.compile(r"^\W*(?:👩\S*|(?:本[场日次周])?\s*(?:出席|出勤|出行(?=成员)|出演|参演|登场|出场|演出|到场|参加|参与)\s*(?:的?(?:活动)?(?:成员|名单|人员|阵容|メンバー))?|出席(?!情况|时间|地点|嘉宾|服装|人数|日期|安排|活动|场次|须知|名额|方式)[\u4e00-\u9fff]{2,3}|成员|メンバー)\s*[^\w\s@::()\[\]【】]{0,3}\s*[::﹕丨|]\s*(.*)$"
                   rf"|^\W*(?:出席|出勤|出演|参演|登场|参加|参与)(?:成员|人员|メンバー)\s*((?:{_HEART}[\s\ufe0f]*){{2,}}|@[\w·\-]+.*)$")
+_DOTS_ONLY = re.compile(rf"^\W*(?:出席|出勤|出演|参演|登场|参加|参与)(?:成员|人员|メンバー)\W{{0,2}}?((?:{_HEART}[\s\ufe0f]*){{2,}})(?!{_HEART})(.+)$|((?:{_HEART}[\s\ufe0f]*){{2,}})(?:成员)?(?:出席|出勤|参演)(?!.*[::])(.*)$")  # 「出席成员 🩷💚❤️🤍 然后欢迎@某某」「在这里~🩷💚💙❤️出席~」
+_EVERY = re.compile(r"(?:^|[^\w\s]|\s|本[场日次周])(?:全员|全体成员)都?(?:出席|出勤|出演|参演|到场)")  # 「全员出席~」
+_NO_COLON = re.compile(r"^\W*(?:出席|出勤|出演|参演|登场)(?:成员|人员|メンバー)\s+(\S.*)$")  # 「出席成员 甲 乙 丙」：每个都对得上人才算
+_KEYS = r"(?:(?:出席|出勤|出演|参演)(?:成员|人员)?|(?:演出|特典)?(?:&特典)?(?:服装|衣装|着装)|(?:演出|特典|上台|舞台)(?:时间|地点))[^\w\s@::]{0,3}\s*[::]"
 _AWAY = re.compile(r"^\W*(?:本[场日次周])?\s*(?:缺席|请假|休演|缺勤|不出席)\s*(?:的?(?:成员|名单|人员))?\s*[::﹕丨|]\s*(.*)$")
 _OUT = re.compile(r"缺席|请假|休演|无法(?:出席|出演|参加|到场)|不(?:出席|出演|参加|到场)|(?:暂时|活动)休止")
 _FLY = re.compile(r"飞行(?:嘉宾|成员|参演)?|(?:特邀|神秘)?嘉宾|助演|客演|支援(?:成员|嘉宾)|✈️?|🛩️?")
 _GUEST = re.compile(rf"^\W*(?:本[场日次周])?\s*(?:特邀|限定)?(?:{_FLY.pattern})\s*[::﹕丨|]?\s*(.*)$")
-_WEAR = re.compile(r"^\W*(?:👗|(?:演出|舞台|活动|闪耀|见面|当日|打歌|本场)?(?:&(?:见面|特典))?\s*(?:服装|衣装|服裝|打歌服))\s*[::﹕丨|]\s*(.+)$")
+_WEAR = re.compile(r"^\W*(?:👗|(?:演出|舞台|活动|闪耀|见面|当日|打歌|本场)?(?:&(?:见面|特典))?\s*(?:服装|衣装|服裝|着装|打歌服))\s*[::﹕丨|]\s*(.+)$")
 _ALL = re.compile(r"全员|全体|\ball\b|全部成员", re.I)
+
+
+def _apart(text: str) -> str:
+    """「演出时间:14:30-14:45|特典时间:15:00-17:00」「全员出席~演出时间:…,特典时间:…」写在一行里的几样，拆成几行。「衣装|打歌服」是一样，不拆。"""
+    text = re.sub(rf"(?<=\S)[\s,，;；]+(?={_KEYS})|(?<=[】\]])[^\w\n]{{0,4}}(?={_KEYS})", "\n", text)
+    out = []
+    for line in text.split("\n"):
+        a, *more = line.split("|")
+        for b in more:
+            a += ("\n" if a.strip() and re.match(rf"\s*(?:{_KEYS}|[^\s\d::]{{2,8}}[::])", b) else "|") + b
+        out.append(a)
+    return "\n".join(out)
 
 
 def _absent(line: str) -> bool:
@@ -193,18 +209,22 @@ def missing(line: str, crew: list[dict]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-_PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?\([^)\n]{0,10}?(兼任|飞行|支援|暂休|休养|休止|休团)")
-_PARTS = re.compile(r"^\W*(?:现役|常驻|限定)*(兼任|飞行|支援)(?:成员|研究员|メンバー)([^\w@]{0,8})(?=@|$)")
+_PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?(?:[(\[【][^)\]】\n]{0,10}?|\*\s*)(兼任|飞行|支援|暂休|休养|休止|休团)")
+_PARTS = re.compile(r"^\W*(?:现役|常驻|限定|固定)*(兼任|飞行|支援|暂休|休养)(?:(?:成员|研究员|メンバー)([^\w@]{0,8})(?=@|$)|([\s::】\])]{1,4}))(?=@|$)")
 
 
 def parts(text: str) -> dict[str, str]:
     """官号的成员表上，谁是兼任、飞行、支援，谁在暂休：{账号: 哪一种}。「@某某 (兼任)」「飞行成员：@某某」，或者单独一行「飞行成员」，下面一行一位。"""
-    out, now_in, some = {}, "", 0
+    out, now_in, some, near = {}, "", 0, 0
     for line in unicodedata.normalize("NFKC", text).replace("\ufe0f", "").split("\n"):
         for m in _PART.finditer(line):
+            if (x := re.match(r"\s*@([\w·\-]+)", line[m.end():])) and not any(len(k := _key(w)) > 1 and k in _key(x[1]) for w in re.split(r"[_\-]", m[1])[1:]):  # 「@甲_本团 *兼任@别的团」：在别的团才是兼任
+                continue
             out[m[1]] = "暂休" if m[2] in ("休养", "休止", "休团") else m[2]
         if m := _PARTS.match(line):
-            now_in, some = m[1], 0
+            now_in, some, near = "暂休" if m[1] == "休养" else m[1], 0, 2
+        elif now_in and near and not some and "@" not in line and len(line) < 30 and re.search(r"担当", line):  # 「暂休成员」下一行「🌙某某 | 紫色担当」，再下一行才是账号
+            near -= 1
         elif re.search(r"\w", line) and "@" not in line or some and not line.strip():
             now_in = ""
         for a in re.findall(r"@([\w·\-]+)", line) if now_in else ():
@@ -215,13 +235,59 @@ def parts(text: str) -> dict[str, str]:
     return out
 
 
+_INTRO = re.compile(r"成员\s*(?:公开|披露|介绍|档案|登场)|新体制|新アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*:", re.I)
+
+
+def introduced(text: str) -> tuple[str, str, str] | None:
+    """官号一条只介绍一位成员：「新体制成员公开 2/7 @某某_甲团 担当色:紫」「飞行成员披露 昵称… 代表色 青色 成员微博:@某某」→ (账号, 颜色, 兼任、飞行还是空的)。"""
+    text = unicodedata.normalize("NFKC", text).replace("\ufe0f", "")
+    if not _INTRO.search(text) or re.search(r"毕业|畢業|卒业|卒業|退团|离队|生日快乐|生日SP|更改|变更|暂休", text, re.I):
+        return None
+    ats = [a for a in dict.fromkeys(re.findall(r"@([\w·\-]+)", text)) if not _OFFICIAL.search(a) and not _STAFF.search(a)]
+    said = {next((c for n in range(len(w), 0, -1) if (c := hue(w[:n]))), "") if w else HEARTS[h] for h, w in [*_LABEL.findall(text), *(("", w) for w in re.findall(r"(?<![A-Za-z])[Cc](?:olou?r|OLOU?R)\s*:\s*([\u4e00-\u9fff]{1,4})", text))]} | {hue(m[1]) for m in _ROLE.finditer(text)}
+    kind = re.search(r"(兼任|飞行|支援)(?:成员|研究员)", text)
+    return (ats[0], said.pop(), kind[1] if kind else "") if len(ats) == len(said) == 1 and "" not in said else None
+
+
+_REST = re.compile(r"暂休|活动休止|休止活动|(?:暂停|停止)(?:一切|所有|全部)?(?:偶像|演艺|演出|团体)?活动|暂时离开舞台")
+_BACK = re.compile(r"结束暂休|暂休(?:期|活动)?(?:已|正式)?结束|复归|恢复活动|回归舞台|(?:正式|将)回归")
+
+
+def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
+    """官号的暂休、回归通知：{uid: [哪天起, 哪天止]}，没写的留空。只说今天来不了的、成员表上的「(暂休)」不在这里。"""
+    text, out = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", ""), {}
+    whole = [d for m in _DAY.finditer(text) if (d := _date(m, p["at"])) and d >= p["at"].date()]
+    for line in text.split("\n"):
+        rest, back = _REST.search(line), _BACK.search(line)
+        if not rest and not back or _PART.search(line) or re.search(r"缺席|请假|无法出席|不出席|特典券|往期|感谢|暂休期间|本次", line[:(rest or back).end()]):
+            continue
+        days = [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]
+        if (h := re.search(rf"({_HEART})\s*(?:暂休|休止)前(?:的)?最后一[场次]", line)) and len(who := [m["u"] for m in crew if m["c"] and m["c"] == _heart(h[1])]) == 1:  # 「本场为❤️暂休前最后一场」
+            if days or whole:
+                out[who[0]] = [((days or whole)[0] + dt.timedelta(days=1)).isoformat(), ""]
+            continue
+        head = _key(line[:(rest or back).start()][-70:])
+        who = [m["u"] for m in crew if any(len(_key(k)) > 1 and _key(k) in head for k in {m["a"], m["n"] + m["r"], m["n"]})]
+        if not who or len(who) > 2 or not re.search(r"成员|@|即日|因|将|起|于", line):
+            continue
+        first = days[0] if days else p["at"].date()
+        if back and not (rest and back.start() > rest.end()):  # 回来了：前一天为止
+            out.update({u: ["", (first - dt.timedelta(days=1)).isoformat()] for u in who})
+            continue
+        after = re.search(r"(?:演出|公演|活动|场次|出演|live)(?:结束)?(?:之?后|完)|最后一[场次]", line[:rest.start()], re.I)
+        till = days[-1].isoformat() if len(days) > 1 and re.search(r"[至到]|[-~–—]", line) else ""
+        out.update({u: [(first + dt.timedelta(days=bool(after and days))).isoformat(), till] for u in who})
+    return out
+
+
 def _short(word: str, crew: list[dict]) -> list[str]:
     """「猫七噗肘bu」一个字一位成员：每一段都得对上不同的人，三位起才算。"""
     k, out = _key(word), []
     if len(k) > 4 and not k.isascii():  # 「猪杏芯铥苏好莓桐」：连着写的，一个字就是一位，有一两位对不上也认得出来
         one = {c: hit[0]["u"] for c in k if len(hit := [m for m in crew if c == m.get("k")] or [m for m in crew if _key(m["n"]).startswith(c)] or [m for m in crew if c in _key(m["n"])]) == 1}
         if len(set(one.values())) == len(one) >= max(4, len(k) - 1):
-            return list(one.values())
+            rest = [m["u"] for m in crew if m["u"] not in one.values()]
+            return [*one.values(), *(rest if len(rest) == 1 and len(k) == len(crew) == len(one) + 1 else ())]  # 五个字、五位成员，只差一位：「夸」就是她
     while k:
         for n in range(min(len(k), 4), 0, -1):
             p = k[:n]
@@ -257,7 +323,7 @@ def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = Fal
         for at in re.findall(r"@([\w·\-]+)", part):
             m = next((m for m in crew if norm_name(m.get("a") or "") == norm_name(at)), None) or not fly and any(x in _key(at) for x in mine) and _find(split(unicodedata.normalize("NFKC", at), mine)[0], crew)
             if m:
-                got["here"].append(m["u"])
+                (got.setdefault("flew", []) if fly else got["here"]).append(m["u"])
             elif not _OFFICIAL.search(at):
                 (got["plus"] if not fly and (not crew or any(x in _key(at) for x in mine)) else got["guest"]).append(at)
                 got.setdefault("at", []).append(at)
@@ -271,8 +337,20 @@ def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = Fal
             if not re.search(r"\w", w) or len(w) > 16 or _key(w) in mine or re.fullmatch(r"[\d.]+|成员|嘉宾|的|和|以及|SP|暂?无|没有|随机\S{0,3}|[待未][定公通]\S{0,3}|保密|神秘\S{0,3}|惊喜\S{0,3}|秘密|敬请期待|\S{0,4}(?:特典|切|演出|舞台|活动|时间|结束后?|开始|环节|到场|入场|合影|物贩)\S{0,4}|之?后|现场|均可", w):
                 continue
             w = _bare_name(w)
-            m = None if fly else _find(w, crew)
-            got["here"].append(m["u"]) if m else got["guest" if fly else "plus"].append(w)
+            if fly and any(len(_key(w)) > 1 and _key(w) in _key(at) for at in got.get("at", ())):  # 「花枝@高级的花枝仙人」：同一个人
+                continue
+            m = _find(w, crew)
+            m = m if not fly or m and len(_key(w)) > 1 and _key(w) in map(_key, (m["n"], m["r"], m["n"] + m["r"])) else None  # 飞行的那位正好是成员表上的，也是她
+            (got.setdefault("flew", []) if fly else got["here"]).append(m["u"]) if m else got["guest" if fly else "plus"].append(w)
+
+
+def _aside(line: str, crew: list[dict]) -> list[str]:
+    """名单下面另起一行的研修生：去掉图标和括号，剩下的全是这个团的人。"""
+    if not re.search(r"\((?:研修|练习|预备|见习|候补|训练)", line):
+        return []
+    words = [w for w in re.split(r"[\W_]+", re.sub(r"\([^)]*\)", " ", line)) if w]
+    got = [_find(w, crew) for w in words]
+    return [m["u"] for m in got] if got and all(got) else []
 
 
 def _bare_name(w: str) -> str:
@@ -306,11 +384,12 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     """官号的演出情报：哪一天谁出席、谁缺席、请了哪位飞行嘉宾、穿什么。"""
     mine, out, day, more, gap = sides(*names), {}, None, None, False
     near = lambda x: at.date() - dt.timedelta(days=2) <= x <= at.date() + dt.timedelta(days=40)
-    text = re.sub("|".join(_TRAD), lambda m: _TRAD[m[0]], unicodedata.normalize("NFKC", text).replace("﹕", ":"))
+    text = re.sub("|".join(_TRAD), lambda m: _TRAD[m[0]], unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("∶", ":"))
     text = re.sub(r"[\[【](0[1-9]|1[0-2])([0-2]\d|3[01])[\]】]", r"\1月\2日", text)  # 「[1226]」
+    text = _apart(text)
     if not _DAY.search(text) and (m := re.search(r"本日|今[天日晚]|明[天日晚]", text)):
         day = (at.date() + dt.timedelta(days=m[0][0] == "明")).isoformat()
-    run, sold, head = set(), False, False  # 挨着的几行都只有日期、城市：是行程表，不是哪一天的情报
+    last, run, sold, head = False, set(), False, False  # 挨着的几行都只有日期、城市：是行程表，不是哪一天的情报
     for line in text.split("\n"):
         line = line.strip()
         dates = [(m.start(), x) for m in _DAY.finditer(line) if (x := _date(m, at))]
@@ -339,6 +418,10 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
             head = False
             continue
         head = bool(_BARE_DAY.match(line)) or head and not line
+        if last and line and not re.search(r"[::]", line) and (kin := _aside(line, crew)):  # 「💃成员:🩷💙💛」下一行「🍪一仔(研修生)🍪小羽(研修生)」
+            got["here"] += kin
+            continue
+        last = False
         if m := _AWAY.match(line):
             tmp = {"here": [], "plus": [], "guest": [], "dots": []}
             _list(m[1], crew, mine, tmp)
@@ -353,9 +436,23 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
             if _ALL.search(who):
                 got["all"] = 1
             _list(_ALL.sub(" ", re.sub(r"全[员体]\S{0,4}", " ", who)), crew, mine, got)
-            more = "tags" if who.strip() else "here"
+            more, last = "tags" if who.strip() else "here", bool(who.strip())
+        elif _EVERY.search(line) and not re.search(r"[非除]全员|[?？]", line):
+            got["all"], more = 1, None
+            if m := _FLY.search(line):  # 「全员出席,飞行嘉宾@某某」
+                _list(line[m.start():], crew, mine, got, guest=True)
+        elif (m := _DOTS_ONLY.search(line)) and not re.search(r"缺席|请假|不出席", line):
+            tail = m[2] or m[4] or ""
+            back = {c for x in re.findall(r"([\u4e00-\u9fff])色", tail) if "@" in tail and (c := hue(x))}  # 「欢迎我们的白色回家串门@某某」：🤍 说的是她
+            _list("".join(h for h in re.findall(_HEART, m[1] or m[3]) if HEARTS[h] not in back), crew, mine, got)
+            if ats := re.findall(r"@[\w·\-]+", tail):
+                _list(" ".join(ats), crew, mine, got, guest=True)
+            more = None
+        elif (m := _NO_COLON.match(line)) and all(_find(w, crew) for w in re.split(r"[、,，/&+\s]+", m[1].strip())):
+            _list(m[1], crew, mine, got)
+            more = None
         elif m := _WEAR.match(line):
-            if w := re.sub(r"(?:服装|衣装)$", "", re.sub(r"[^\w\s.&/+·、,~()-]", "", m[1]).strip()).strip():
+            if w := re.sub(r"(?:服装|衣装)$", "", re.sub(r"[^\w\s.&/+·、,~()-]", "", re.split(r"[|]|(?:演出|特典)(?:服装|衣装)", m[1])[0]).strip()).strip():
                 got.setdefault("wear", w[:16])
             more = None
         elif _absent(line):
@@ -373,6 +470,9 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
         elif not line or re.search(r"[::]", line):
             more = None if line else more
         gap = not line
+    for x in out.values():
+        if flew := x.pop("flew", None):  # 飞行成员哪几天来：有名单的那天算进名单，没有名单的只多她一位
+            x["here" if x["here"] or x["plus"] or x["dots"] or x.get("all") else "guest"] += flew if x["here"] or x["plus"] or x["dots"] or x.get("all") else [m["a"] for m in crew if m["u"] in flew]
     return {d: g for d, x in out.items() if (g := {k: list(dict.fromkeys(v)) if isinstance(v, list) and k != "dots" else v for k, v in x.items() if v}).keys() - {"wear"}}
 
 
@@ -387,6 +487,25 @@ def own_words(p: dict) -> dict | None:
         days = {m[0] for m in _DAY.finditer(unicodedata.normalize("NFKC", p["text"]))}
         text = f"{days.pop()}\n{text}" if len(days) == 1 else text
     return {**p, "text": text, "at": s["at"], "url": s["url"]}
+
+
+_SAYS = re.compile(r"(?:出席|出勤|出演|参演|出行)(?:成员|人员|\s*[::])|全员|缺席|特典(?:时间|地点)|(?:演出|上台)时间|(?:服装|衣装|着装)\s*[::]|出席", re.I)
+
+
+def echoed(p: dict, home: str, days: set[str]) -> dict | None:
+    """官号转发主办的海报，自己写了「出席成员…|特典时间…」：当成她们自己的一条。没写日期的，就是被转的那场；days 是那条说的、她们又要去演的日子。"""
+    s = p.get("said") or p.get("echo")
+    if not s or p["uid"] == home or s["uid"] != home:
+        return None
+    text = _apart(unicodedata.normalize("NFKC", re.split(r"//\s*@", s["text"])[0]))
+    if not _SAYS.search(text):
+        return None
+    if not any(_date(m, s["at"]) for m in _DAY.finditer(text)):
+        if len(days) == 1:  # 「本周日…明日通知」：被转的只有一场，就是那天
+            text = f"{int(min(days)[5:7])}月{int(min(days)[8:])}日\n{text}"
+        elif not re.search(r"本日|今[天日晚]|明[天日晚]", text):
+            return None
+    return {"id": f"echo:{s['url']}", "uid": home, "author": s["author"], "text": text, "at": s["at"], "made": s["at"], "url": s["url"], "pics": [], "links": [], "long": False, "mentions": re.findall(r"@([\w·\-]+)", text)}
 
 
 def first_words(p: dict) -> dict | None:
@@ -421,11 +540,16 @@ _MORE_ROW = re.compile(r"^\W*(?:固定|常驻|限定)?(?:飞行|兼任|见习|�
 _FLIES = re.compile(r"@[\w·\-]+[^\n@]{0,12}?\([^)\n]{0,8}?飞行(?!嘉宾)[^)\n]{0,8}\)")  # 「💜@某某 (常驻飞行)」：是这个团的飞行成员，也算在表上
 
 
+_LIKE = {"青": "绿蓝水", "银": "白灰", "金": "黄橙"}  # 没有自己那颗心的颜色，名单上用哪几种心
+_BEAT = {"绿": "💚", "蓝": "💙", "水": "🩵", "白": "🤍", "灰": "🩶", "黄": "💛", "橙": "🧡"}
+
+
 def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, str]]:
     """官号置顶的成员表，一行一位：「💛@甲_某团」「红色担当🔮@乙」「丙(粉色):@丙_某团」，或者上一行写「丁|桃色担当」下一行是账号 → [(账号, 颜色, 小图标)]。
     颜色有三种以上，或者三位以上的账号里都写着团名（mine），才算一张表，不是随手点名。飞行成员写在表里、有自己颜色的也算；嘉宾、毕业了的不在里面。"""
     lines, best, run, pend, off, blank = unicodedata.normalize("NFKC", text).replace("\ufe0f", "").split("\n"), [], [], "", False, 0
     for line in [*lines, "#", "#"]:
+        line = re.sub(r"(@\S+\s*)[*(\[【]?\s*(?:兼任|所属)\s*:?\s*@[\w·\-]+\s*[)\]】]?", r"\1", line)  # 「@甲 *兼任@别的团」
         ats = re.findall(r"@([\w·\-]+)", line)
         if not ats and re.match(r"\W*(?:诞生日|生日|MBTI|身高)\s*:", line, re.I):
             continue
@@ -435,13 +559,16 @@ def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, st
         tint = re.search(r"\(([\u4e00-\u9fff]{1,6}色)\)\s*:?\s*@", line) or (m if (m := re.match(r"\W*(?:[【\[(『「](?=[^\s】\])』」]+[】\])』」])|(?=[^\s@]+色\s*@))([\u4e00-\u9fff]{1,6})(?=[】\])』」\s@])", line)) and hue(m[1]) else None)
         role, hearts = _ROLE.search(line.translate(_FAN_TI)), {_heart(h) for h in re.findall(_HEART, line)}
         c = hue((role or tint)[1]) if role or tint else ""
-        c = hearts.pop() if len(hearts) == 1 and (not c or c in "青银金") else c  # 「青色担当💙」：排名单的时候用的是那颗心
+        beat = hearts.pop() if len(hearts) == 1 else ""
+        c = c or beat
+        heart = _BEAT.get(beat, "") if c in _LIKE and beat in _LIKE[c] else ""  # 「青色担当💙」：排名单的时候用的是那颗心
         if len(ats) > 1 and len(two := _TAG.findall(line)) == len(ats):  # 一行好几位，各带一颗心
             run, pend, blank = [*run, *((a, HEARTS[h], "") for h, a in two if not off)], "", 0
             continue
         if len(ats) == 1 and not (blank and run and not c and not tint and not any(s in _key(ats[0]) for s in mine)):  # 空了一行才写的「📷@某某」是工作人员
             blank = 0
             sign = next((x for x in line.partition("@")[0] if unicodedata.category(x) == "So" and x not in _HEART and x not in "✨⭐🌟👩📖☁🎤💃✈🛫🛩"), "")
+            sign = heart or sign
             if not off and (not _NOT_HERS.search(said := re.sub(r"@\S+", "", line)) or _FLIES.search(line) or re.match(r"\W*飞行成员\W*$", said) and c) and not _OFFICIAL.search(ats[0]) and not _STAFF.search(ats[0]) and (c or pend or sign or tint or not line.partition("@")[0].strip() or len(line.partition("@")[0].strip()) < 3 and any(s in _key(ats[0]) for s in mine)):
                 run.append((ats[0], c or pend, sign))
             pend = ""
@@ -450,6 +577,8 @@ def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, st
             pend, blank = c, 0
             continue
         blank += 1
+        if blank and not re.search(r"\w", line) and any(unicodedata.category(x) == "So" for x in line):
+            blank -= 1  # 单独一行的小图标「🍋」，不算空行
         if re.search(r"\w", line) or blank > 1:  # 说别的了，这张表到这里为止
             ours = sum(any(s in _key(a) for s in mine) for a, *_ in run)
             if (len({x[1] for x in run} - {""}) > 2 or ours > 2 and ours >= .6 * len(run) and 4 * sum(not (x[1] or x[2]) for x in run) <= len(run)) and len(run) > max(2, len(best)):
@@ -497,7 +626,7 @@ def _sorts(s: str) -> str:
 
 def _spot_of(s: str) -> str:
     """「 (又又6号馆D)」「前特场外走廊I」里的地方；不像地方的是空的。"""
-    s = re.split(r"[)\]】,;，；。、|]|\s{2,}", re.sub(r"^[\s/,，(\[【:]+", "", s))[0]
+    s = re.sub(r"\([^()]*$", "", re.split(r"[)\]】,;，；。、|]|\s{2,}", re.sub(r"^[\s/,，(\[【:]+", "", s))[0])
     s = re.sub(r"平行特典?|[平终終前后後]特(?:典会?)?|终演后|特典会?", "", s).replace("区域", "区").strip(" /+-:")
     s = re.sub(r"(?<![A-Za-z])[a-z](?=\d{0,2}(?:区|桌|台)?$)", lambda m: m[0].upper(), s)
     return s if len(s) <= 20 and _SPOT.fullmatch(s) and not re.search(r"成员|全员|结束|开始|待定|小时", s) and not _TRADE.search(s) else ""
@@ -508,7 +637,7 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
     out: dict[str, list] = {}
     day = on = said = None  # said：上一行只写了「特典时间：」，时间在这一行
     ahead, place = False, ""  # ahead：先写特典、后写上台的写法；place：先写了特典地点
-    text = unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("\ufe0f", "")
+    text = unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("∶", ":").replace("\ufe0f", "")
     text = re.sub(r"[\[【](0[1-9]|1[0-2])([0-2]\d|3[01])[\]】]", r"\1月\2日", text)
     text = re.sub(r"(?<!\d)(?<!\d[:.])([12]) (\d:[0-5]\d\s*[-~–—]\s*[12]\d:)", r"\1\2", text)  # 「1 5:20-15:40」
     text = _DOTS.sub(lambda m: f"{m[1]}:{m[2]}-{m[3]}:{m[4]}" if (int(m[3]) - int(m[1])) * 60 + int(m[4]) - int(m[2]) >= 10 else m[0], text)
@@ -624,10 +753,12 @@ def finish(g: dict, crew: list[dict], now_in: set[str] = frozenset()) -> dict:
         own = [m["u"] for m in crew if m["u"] not in here and any(x in m["n"] + m["r"] for v in _SIGNS.values() for x in v.split())]
         away += own if len(crew) - len(own) == len(here) + len(dots) else []  # 蓝莓有自己的 🫐，没写、人数又正好对上：她没来
     for h in dots:
-        same = [m["u"] for m in crew if m["c"] and m["c"] == _heart(h)]
+        same = [m["u"] for m in crew if m["c"] and m["c"] == _heart(h)] or [m["u"] for m in crew if m.get("s") == h]
         if 1 < len(same) <= sum(_heart(x) == _heart(h) for x in dots):  # 「🩷💝」两种粉心、两位粉色成员：都来了
             here += [u for u in same if u not in here]
             continue
+        if len(same) > 1 and h in HEARTS and len(few := [u for u in same if not by[u].get("s")]) == 1:  # 两位粉色，一位平常写 🍑：🩷 是另一位
+            same = few
         same = same if len(same) < 2 else [u for u in same if u in full] if h in HEARTS else []  # 两位都是水色：看现在在团的是哪一位
         here.append(same[0]) if len(same) == 1 else left.append(h)
     blank = [m["u"] for m in crew if not m["c"] and m["u"] not in here and m["u"] not in away]
@@ -805,7 +936,7 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     return out
 
 
-_LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队)|(?:即日起|正式)[^\n]{0,12}(?:毕业|卒业|退团|离队|退出)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队)|结束[^\n,，。]{0,20}兼任", re.I)
+_LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队)|(?:即日起|正式)[^\n]{0,12}(?:毕业|卒业|退团|离队|退出)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队)|结束[^\n,，。]{0,20}(?:兼任|飞行)", re.I)
 
 
 def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
@@ -871,7 +1002,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
-EAR = 7  # 名单的读法改进了就加一，读过的行程重新读一遍
+EAR = 8  # 名单的读法改进了就加一，读过的行程重新读一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -949,6 +1080,8 @@ class Cast:
         self.also = lambda p: None  # 读到官号的行程，别处也要用
         self.herald = lambda wb, posts: None  # 自己主页上说的周年、专场、生诞
         self.loose = lambda p, linked=False: None  # 没写成场次、图上可能有特典时间的
+        self.from_: dict[str, list[tuple[str, set[str]]]] = {}  # 哪条微博说的是哪几天、哪几个团的演出
+        self.echo: list[dict] = []  # 刚翻过的官号，转发主办的海报时自己写的
         self.solo: dict[str, dict] = {}  # 最近有生日 SP 的人：uid → 哪几天
         self.names: dict[str, list[tuple[str, str]]] = {}  # 名字 → 哪个团的谁
         self.bye: dict[str, str] = {**json.loads(store.meta("bye") or "{}"), **self.book.pop("bye", {})}  # 「团|成员」→ 哪天毕业
@@ -1010,6 +1143,31 @@ class Cast:
             self._save("bye", self.bye)
             self.at = None
 
+    def nap(self, p: dict) -> None:
+        """官号发的暂休、回归通知。"""
+        home, had = str(p["uid"]), self._load("naps")
+        if p.get("via") or p.get("said") or not (got := resting(p, self.rows(home))):
+            return
+        at, new = p["at"].isoformat(), dict(had)
+        for u, (a, b) in got.items():
+            old = new.get(f"{home}|{u}")
+            if old and old[3] > at:
+                continue
+            if a:
+                new[f"{home}|{u}"] = [a, b, [], at]
+            elif old and not old[1]:
+                new[f"{home}|{u}"] = [old[0], b, [], at]
+        if new != had:
+            self._save("naps", new)
+
+    def napping(self, home: str, uid: str) -> list | None:
+        """[哪天起, 哪天止, [这几天照常来]]：核对过的、官号发过通知的，再是成员表上标着「暂休」的。"""
+        k = f"{home}|{uid}"
+        if k in self.rest or (x := self._load("naps").get(k)):
+            return self.rest.get(k) or x[:3]
+        x = self.part(home).get(uid, [""])
+        return [x[2], "", []] if x[0] == "暂休" else None
+
     def keep(self, home: str, crew: list[dict]) -> None:
         if crew != self.crew(home):
             self._save(f"crew:{home}", crew)
@@ -1056,12 +1214,14 @@ class Cast:
     # ---- 该看谁
     def plan(self, events: list[dict], near: set[str] = frozenset(), days: int = 35) -> dict[str, dict]:
         """最近一个月要演的团：主页 → 怎么写的、最近是哪天、是不是要推送的城市。"""
-        today, self.soon, self.solo = now().date(), {}, {}
+        today, self.soon, self.solo, self.from_ = now().date(), {}, {}, {}
         for e in sorted(events, key=lambda e: (e["date"], e.get("start") or "")):
             if e["date"] > (today + dt.timedelta(days=days)).isoformat() or e.get("status") == "cancelled":
                 continue
             rows = [r[0] for r in tt_rows(self.store, e["id"])]
             acts = list(dict.fromkeys([*rows, *tonight(e)])) or json.loads(self.store.meta(f"bill:{e['id']}") or "[]") or self.whose(e["title"], e.get("plan"))  # 阵容只写在海报上的
+            for s in e.get("sources") or ():
+                self.from_.setdefault(s["url"].rpartition("/")[2], []).append((e["date"], {h for n in acts if (h := self.homes.of(n))}))
             for n in acts:
                 if _SOLO.search(n) and (u := self.homes.of(n) or self.homes.hers(n, e["id"])) and not self.crew(u):
                     x = self.solo.setdefault(u, {"name": star(n), "days": [], "with": set(), "near": False})
@@ -1146,6 +1306,7 @@ class Cast:
     def learn(self, p: dict) -> None:
         """谁都会 @ 成员：前面的爱心就是她的应援色。"""
         self.farewell(p)
+        self.nap(p)
         self.songs(p)
         homes = {x[0] for a in p.get("mentions") or () if (x := self.who(a))}
         for h in homes if len(homes) <= 6 else ():
@@ -1212,6 +1373,8 @@ class Cast:
                 continue
             if new != had:
                 book[d], n = new, n + 1
+                if not g.get("all") and (back := [u for u in finish(g, crew, self.on(home)).get("h", ()) if (z := self._load("naps").get(f"{home}|{u}")) and z[0] <= d and not z[1] and z[3] < at]):  # 点了名来的，暂休结束了
+                    self._save("naps", {k: [z[0], (dt.date.fromisoformat(d) - dt.timedelta(days=1)).isoformat(), *z[2:]] if k in {f"{home}|{u}" for u in back} else z for k, z in self._load("naps").items()})
                 for u, c in finish(g, crew, self.on(home)).get("hue", {}).items():
                     self._vote(home, crew, [(m["a"], c, 3) for m in crew if m["u"] == u])
         whole = not re.search(r"全文\W*$", p["text"])
@@ -1222,14 +1385,20 @@ class Cast:
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:
         return {"seat": self._seat, "ear": self._ear, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo, "bye": self._bye}[what](wb, x, rest)
 
+    def _echo(self, p: dict, home: str) -> dict | None:
+        days = {d for d, hs in self.from_.get(p["url"].rpartition("/")[2], ()) if home in hs}
+        return echoed(p, home, days or {d.isoformat() for m in _DAY.finditer(unicodedata.normalize("NFKC", p["text"])) if (d := _date(m, p["at"]))} & {*self.soon.get(home, {}).get("days", ())})
+
     def _own(self, wb, home: str, words: list[str], rest) -> list[dict]:
         """官号自己发的微博。主页锁着的，用搜索找。"""
+        self.echo = []
         if (self.store.meta(f"shut:{home}") or "") < now().isoformat():
             try:
                 posts = wb.timeline(home)
                 for p in posts:
                     if p["uid"] != home:  # 转发了别人的图，可能是大家的特典时间
                         self.loose(p)
+                        self.echo += filter(None, [self._echo(p, home)])
                         if s := p.get("said"):  # 转发拼盘时写的「某团初披露演出1.2在聚8场」
                             self.first({"uid": home, "author": s["author"], "text": re.split(r"//\s*@", s["text"])[0], "at": s["at"], "url": s["url"]})
                 mine = [p for p in posts if p["uid"] == home and own_words(p)]
@@ -1238,7 +1407,11 @@ class Cast:
             except Locked:
                 self.store.meta(f"shut:{home}", (now() + dt.timedelta(days=3)).isoformat())
                 rest()
-        mine = lambda word: [p for p in wb.search(f"{words[0]} {word}") if p["uid"] == home and own_words(p)]
+
+        def mine(word: str) -> list[dict]:
+            posts = wb.search(f"{words[0]} {word}")
+            self.echo += [x for p in posts if (x := self._echo(p, home))]
+            return [p for p in posts if p["uid"] == home and own_words(p)]
         out = mine(words[1])
         if words[1] == "出席成员" and not any(now() - p["at"] < dt.timedelta(days=8) for p in out):  # 行程里不写「出席成员」的团
             rest()
@@ -1266,7 +1439,7 @@ class Cast:
             self.first(p)
         self.herald(wb, every)
         says = lambda p: bool(_OUT.search(t := own_words(p)["text"]) or not p.get("said") and _PLAN.search(t))
-        posts = [p for p in every if (says(p) or p["long"] and not p.get("said") and re.search(r"派对|活动|演出|公演|live|sp(?![a-z])", p["text"], re.I)) and now() - own_words(p)["at"] < dt.timedelta(days=9)]  # 长文前半截没提名单的，也展开看看
+        posts = [p for p in every if (says(p) or not p.get("said") and _INTRO.search(p["text"]) or p["long"] and not p.get("said") and re.search(r"派对|活动|演出|公演|live|sp(?![a-z])", p["text"], re.I)) and now() - own_words(p)["at"] < dt.timedelta(days=9)]  # 长文前半截没提名单的，也展开看看
         n, left, hers = 0, 0, []
         read = json.loads(self.store.meta(f"heard:{home}") or "[]")
         for p in sorted(posts, key=lambda p: (says(p), p["at"]), reverse=True):
@@ -1277,6 +1450,8 @@ class Cast:
                 rest()
                 p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions", "raw")}}
                 read.append(mark)
+            if one := not p.get("said") and introduced(p["text"]):
+                self._admit(wb, home, [one[:2]], rest)
             if says(p) or any(g["here"] for g in seats(p["text"], p["at"], self.crew(home), self.soon[home]["names"]).values()):
                 hers.append(p)
             else:
@@ -1290,6 +1465,10 @@ class Cast:
             there, own = {d.isoformat() for m in _DAY.finditer(unicodedata.normalize("NFKC", p["text"])) if (d := _date(m, p["at"])) and d >= now().date()}, self._load(f"stand:{home}")
             if p.get("pics") and any(d in there and not any(v[0] is not None for v in own.get(d, {}).get("v", ())) for d in self.soon[home]["days"]):
                 self.loose(p, True)  # 写了那天演、没写特典几点：看看图上有没有
+        for p in sorted(self.echo, key=lambda p: p["at"]):
+            if now() - p["at"] < dt.timedelta(days=30):
+                n += self.hear(p)
+                self.learn(p)
         self.store.meta(f"heard:{home}", json.dumps(read[-40:]))
         self.store.meta(f"ear:{home}", str(EAR))
         return n
@@ -1301,8 +1480,11 @@ class Cast:
         for i, url in enumerate([*dict.fromkeys(g["k"] for d, g in sorted(self._load(f"seat:{home}").items()) if d >= today and "weibo.com/" in (g.get("k") or ""))][:2]):
             if i:
                 rest()
-            if p := wb.original(url):
+            if (p := wb.original(url)) and p["uid"] != home:
+                n += self.hear(x) if (x := self._echo(p, home)) else 0
+            elif p:
                 n += self.hear(p := {**p, "url": url, "long": False})
+                self.learn(p)
                 self.also(p)
         return n
 
@@ -1331,6 +1513,9 @@ class Cast:
             self.store.meta(f"top:{home}", " ".join(seen))
             self.sort(p)
             us = (mark == marks[0] or _ROLL.search(p["text"])) and self._enrol(wb, home, p, met, rest)
+            here = {norm_name(m["a"]) for m in self.crew(home)}
+            if p["at"] > now() - dt.timedelta(days=60) and (some := parts(p["text"])) and any(norm_name(a) in here for a in re.findall(r"@([\w·\-]+)", unicodedata.normalize("NFKC", p["text"]))):
+                self._admit(wb, home, [(a, next((HEARTS[h] for h, b in _TAG.findall(unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", "")) if b == a), "")) for a in some][:6], rest) and self.sort(p)
             us and self.sort(p)  # 刚收进来的也标上兼任、飞行
             us = us or mark == marks[0] and roll(p, self.crew(home))
             if us:
@@ -1365,6 +1550,8 @@ class Cast:
                         continue
                     crew.append(m)
             if m:
+                if m["c"] in _LIKE and c in _LIKE[m["c"]]:  # 自我介绍里写的「青色💚」，表上只放了 💚
+                    c, sign = "", _BEAT[c]
                 m.update({k: v for k, v in (("c", c), ("s", sign)) if v})
                 us.append(m["u"])
         said = _key(still_named(p["text"], now().date().isoformat(), p["at"]))  # 只写了名字的（暂休、见习），也还是这个团的
@@ -1385,6 +1572,35 @@ class Cast:
         self.keep(home, crew)
         return us
 
+    def _admit(self, wb, home: str, rows: list[tuple[str, str]], rest) -> int:
+        """官号一条一位介绍的、成员表下面单列的兼任、飞行、支援、暂休：还没收进来的，查到账号就补上。rows：[(账号, 颜色)]"""
+        crew, mine, new = [dict(m) for m in self.crew(home)], sides(*self.soon.get(home, {}).get("names", ())), 0
+        for a, c in rows:
+            k = f"seek:{home}|{norm_name(a)}"
+            m = next((m for m in crew if norm_name(m["a"]) == norm_name(a)), None)
+            if m and c in _LIKE and m["c"] in _LIKE[c]:  # 介绍里写的是「青色💚」
+                m["s"], m["c"], new = _BEAT[m["c"]], c, new + 1
+            elif m and c and not m["c"] and all(x["c"] != c for x in crew):
+                m["c"], new = c, new + 1
+            if m or (self.store.meta(k) or "") > (now() - dt.timedelta(days=9)).isoformat():
+                continue
+            self.store.meta(k, now().isoformat())
+            rest()
+            u = next(iter(self._look(wb, a, rest)), None)
+            if not u or u["uid"] == home or is_other(u["name"], f"{u.get('why')} {u.get('bio')}") or _STAFF.search(u["name"]) or self.left(home, u["uid"]):
+                continue
+            if m := next((m for m in crew if m["u"] == u["uid"]), None):
+                m["c"] = m["c"] or c
+                continue
+            first = re.split(r"[_\-]", split(unicodedata.normalize("NFKC", u["name"]), mine)[0].strip("_- "))
+            n, r = called(first[0] or first[-1])
+            if n and len(n) < 15:
+                crew.append({"u": u["uid"], "a": u["name"], "n": n, "r": r, "c": c or colour(f"{u.get('bio')} {u.get('why')}"), "p": u.get("face") or ""})
+                new += 1
+        if new:
+            self.keep(home, crew)
+        return new
+
     def _back(self, home: str, uid: str, at: dt.datetime) -> bool:
         """毕业半个月以后改过的成员表上又有她：是回来了。"""
         k = f"{home}|{uid}"
@@ -1399,12 +1615,16 @@ class Cast:
         """官号发过的毕业公告：几个月前发的、主页锁着的，搜得到。毕业以后又回来的不算。"""
         self.store.meta(f"bye-at:{home}", now().isoformat())
         names, crew, got, today = self.soon[home]["names"], self.crew(home), {}, now().date()
-        for p in wb.search(f"{names[0]} 毕业 公告"):
-            if str(p["uid"]) != home or p.get("said") or not _LEAVE.search(p["text"]):
+        found = wb.search(f"{names[0]} 毕业 公告")
+        rest()
+        for p in {(p["id"], p["text"]): p for p in [*found, *wb.search(f"{names[0]} 暂休")]}.values():
+            if str(p["uid"]) != home or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"])):
                 continue
             if p["long"]:
                 rest()
                 p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions")}}
+            if p["at"] > now() - dt.timedelta(days=150):
+                self.nap(p)
             for u, d in leavers(p, crew, home).items():
                 got[u] = max(d, got.get(u, ""))
         seats = {u: d for d, g in sorted(self._load(f"seat:{home}").items()) for u in g.get("here", ())}
@@ -1541,7 +1761,12 @@ class Cast:
             if u in no or not (her := self._still(wb, u, full, rest)):  # 「采梦计划」「myuto_order」只沾了半个团名：微博里提过全名的才算
                 got.pop(u)
                 no += [u] * (u not in no and her == "")
-        for u in [u for u, m in got.items() if u not in vouched and (u in namesake or not split(unicodedata.normalize("NFKC", m["a"]), mine)[1])]:  # 名字里没写团名的，看看最近还提不提这个团
+        badge = {u["uid"] for u in users if "成员" in u["why"] and any(_has(s, u["why"]) for s in mine)}
+        for u in [u for u in got if u not in known | vouched and got[u]["a"] not in self.near.get(home, ())] if len(known) > 2 else ():  # 人已经差不多齐了，又冒出来一个：账号两个月没动静的，是以前的
+            if u in no or not self._awake(wb, u, rest):
+                got.pop(u)
+                no += [u] * (u not in no)
+        for u in [u for u, m in got.items() if u not in vouched and not (u in known and u in badge) and (u in namesake or not split(unicodedata.normalize("NFKC", m["a"]), mine)[1])]:  # 名字里没写团名的，看看最近还提不提这个团
             if got[u]["a"] in self.near.get(home, ()) and (got[u]["a"] in self.often or u in sure) or u not in namesake and u in sure and any(s in _key(got[u]["a"]) for s in mine):  # 「阿飯KuMo-1227ReRaom」也写了团名
                 continue
             her = "" if u in no or len(no) > 40 else self._still(wb, u, mine, rest, next((x for x in users if x["uid"] == u), None))
@@ -1573,6 +1798,14 @@ class Cast:
             return wb.timeline(u["uid"])
         except Locked:
             return wb.search(u["name"])
+
+    def _awake(self, wb, uid: str, rest) -> bool:
+        """这个账号还在用：两个月里发过三条以上。主页锁着看不到的，当作还在用。"""
+        rest()
+        try:
+            return sum(now() - p["at"] < dt.timedelta(days=60) for p in wb.timeline(uid)) > 2
+        except Locked:
+            return True
 
     def _still(self, wb, uid: str, mine: set[str], rest, u: dict | None = None) -> str | None:
         """最近一个半月还提到这个团的，才算在团；顺便找出她的艺名。"""
@@ -1786,7 +2019,7 @@ class Cast:
                 more = lambda n, own=False: [*row(m), m.get("t") or ""] if (m := ours(n) if own else self.face(n)) else ["", *plain(split(unicodedata.normalize("NFKC", n), sides(*(k for k, v in homes.items() if v == h)))[0]), "", 0, ""]
                 x |= {k: [more(n, k == "p") for n in f[k]] for k in "pg" if f.get(k)}
                 days[d] = x | {k: f[k] for k in "nw" if f.get(k)} | {"k": g["k"]}
-            z = {i: x for i, m in enumerate(crew) if (x := self.rest.get(f"{h}|{m['u']}") or [k[2], "", []] if (k := self.part(h).get(m["u"], [""]))[0] == "暂休" or f"{h}|{m['u']}" in self.rest else None)}  # z：暂休到哪天
+            z = {i: x for i, m in enumerate(crew) if (x := self.napping(h, m["u"]))}  # z：暂休到哪天
             b = {i: d for i, m in enumerate(crew) if (d := self.bye.get(f"{h}|{m['u']}"))}  # b：哪天毕业，之后的场次不再列她
             out[h] = {"m": [[*row(m), *(["", *also[h][m["u"]]] if m["u"] in also.get(h, ()) else [])] for m in crew], **({"z": z} if z else {}), **({"b": b} if b else {}), **({"g": 1, "l": self._mark(h, have)} if len(crew) < 2 else {}), **({"s": days} if days else {})}  # g：是一个团，只是还没认全
         for h in dict.fromkeys(homes.values()):  # t：自己写的特典时间

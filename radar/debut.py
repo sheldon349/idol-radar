@@ -10,7 +10,7 @@ import unicodedata
 
 from .parser import CITIES, clean_group, norm_name, split_names
 
-_MARK = re.compile(r"初\s*披(?:露目?)?|お?披露目|首次?\s*披露|(?:正式)?出道(?:首演|公演|演出|舞台|live|专场|(?=\s*(?:$|[)\]】」』!|,。~])))|首次登[台场場]|首次公演|首次亮相|初登[台场場]|初舞台|デビュー(?:ライブ|公演|live|ステージ)?|\bdebut\b(?:\s*(?:live|stage|show))?", re.I)
+_MARK = re.compile(r"初\s*披(?:露目?)?|お?披露目|首次?\s*披露|(?:正式)?出道(?:首演|公演|演出|舞台|live|专场|[场場](?![次地所合])|(?=\s*(?:$|[)\]】」』!|,。~])))|首次登[台场場]|首次公演|首次亮相|初登[台场場]|初舞台|デビュー(?:ライブ|公演|live|ステージ)?|\bdebut\b(?:\s*(?:live|stage|show))?", re.I)
 # 去掉以后不影响意思的字：「甲团 初披露公演 决定！」
 _PLAIN = re.compile(r"预计|将于|定于|公演|演出|舞台|live|日期|日程|时间|地点|决定|確定|确定|正式|即将|开催|開催|解禁|团体|組合|组合|女团|地下偶像|偶像|新团|新人|本场|当日|首次|の|day|vol\.?\s*\d+", re.I)
 _OTHER = re.compile(r"衣装|衣裝|新衣|服装|服裝|打歌|原创|原創|单曲|單曲|新曲|歌|曲|cover|翻跳|翻唱|体制|體制|成员|成員|メンバー|训练生|训生|见习|研修|练习生|个人|担当|生日|生诞|生誕|周年|纪念|倒计时|百天|\bmv\b|\bpv\b|视频|照|写真|福利|周边|物贩|特典|后|以来|至今|回顾|从", re.I)
@@ -63,7 +63,7 @@ def _days(line: str, at: dt.date) -> list[dt.date]:
 
 def said(text: str, at: dt.date, mine: set[str]) -> dt.date | None:
     """官号自己说的初披露是哪天。mine：团名的几种写法。写了好几天的，听最早的那天。"""
-    text, own, whole = _flat(text), [], False
+    text, own, whole = re.sub(r"[\U0001f000-\U0001faff\u2600-\u27bf\ufe0f]+(?=(?:正式)?(?:初披|出道))", " ", _flat(text)), [], False
     for line in text.split("\n"):
         for m in _MARK.finditer(line):
             before, after = line[:m.start()], line[m.end():]

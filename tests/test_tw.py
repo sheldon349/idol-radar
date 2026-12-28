@@ -70,6 +70,14 @@ class Taiwan(unittest.TestCase):
         crew = self.hub.cast([e])["https://www.instagram.com/kf/"]["m"]
         self.assertEqual([(m[0], m[1]) for m in crew], [("https://www.instagram.com/a/", "甲子"), ("https://www.instagram.com/kf/", "乙女")])  # 毕业的不列，没有主页的用团的
 
+    def test_an_hour_written_with_one_digit(self):
+        """「2026-11-07T9:30:00」也读得懂；有一场读不懂的，别的照常。"""
+        self.shows["x-1"] = show(doors=f"{DAY}T9:00:00", start=f"{DAY}T9:30:00")
+        self.shows["x-2"] = show(slug="x-2", title="公演 Vol.2", start=5)
+        with self.assertLogs("radar", "WARNING"):
+            self.read()
+        self.assertEqual([(e["title"], e["open"], e["start"]) for e in self.hub.events([])], [("公演 Vol.1", "09:00", "09:30")])
+
     def test_until_when(self):
         """票名里写着卖到几时：过了就写截止；「共10位」留着，几天通用的日期不动。副标题写着生日，也是生诞。"""
         day = "2027-01-21"

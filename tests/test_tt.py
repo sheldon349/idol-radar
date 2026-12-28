@@ -86,6 +86,14 @@ class Reader(unittest.TestCase):
         got, = self.fit(rows, event(lineup=names))
         self.assertEqual([(r["p"], r["pa"], r["pb"]) for r in got], [("A区", 1050, 1110), ("C区", 1055, 1115), ("F区", 1140, 1260), ("A区", 1065, 1125), ("D区", 1140, 1260), ("C区", 1140, 1260)])
 
+    def test_a_separate_list_of_perks_on_the_right(self):
+        """右边那一栏是全场共用的「特典会安排」，跟左边的演出顺序不是一行对一组：不配给团体。"""
+        rows = [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, f"{17 + i // 3}:{20 * (i % 3):02d}-{17 + (i + 1) // 3}:{20 * ((i + 1) % 3):02d}") for i in range(5)]
+        rows += [cell(300, 200 + 60 * i, n) for i, n in enumerate((A, B, C, D, "戊团Epsilon"))] + [cell(650, 150, "特典会")]
+        rows += [cell(650, 200, "16:30-17:30"), cell(650, 260, "17:00-18:30"), cell(650, 320, "17:30-19:00")]
+        got, = self.fit(rows, event(lineup=[A, B, C, D, "戊团Epsilon"]))
+        self.assertEqual(([r["n"] for r in got], [r for r in got if "pa" in r]), ([A, B, C, D, "戊团Epsilon"], []))
+
     def test_plain_column(self):
         rows = [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-{17 + (i == 2)}:{20 * (i + 1) % 60:02d}") for i in range(3)]
         rows += [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, B, C))]

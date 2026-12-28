@@ -91,6 +91,13 @@ class Taiwan(unittest.TestCase):
         self.assertEqual(sorted(got), sorted(["某祭 EP.5", "小丙2099生誕祭", "在售", "官网"]))
         self.assertEqual((got["小丙2099生誕祭"]["start"], got["小丙2099生誕祭"]["prices"][0]["price"], got["在售"]["sell"], got["在售"]["on_sale"], got["官网"]["ticket_url"], got["官网"]["ticket_hint"]), ("14:30", 800, 1, True, None, "以官网为准"))
 
+    def test_one_page_that_does_not_open(self):
+        """有一场的页面打不开：留着上次的，新开的照样读进来。"""
+        self.read()
+        self.ac = {"12": accu(name="小丁生誕祭")}  # 11 从搜索里没了，页面也打不开
+        self.read(); self.read()
+        self.assertEqual(sorted(e["title"] for e in self.events()), ["小丁生誕祭", "小丙生誕祭", "某祭 EP.5"])
+
     def test_shown_once(self):
         """资料站或微博已经有的同一场，不重复放。"""
         self.read()

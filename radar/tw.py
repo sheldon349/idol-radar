@@ -47,10 +47,9 @@ def city_of(address: str) -> str | None:
 
 def _mins(t: str | None, day: str) -> int | None:
     """「2026-12-27T11:20:00」是当天的第几分钟；过了零点的接着往上数。"""
-    if not t:
+    if not (m := re.match(r"(\d{4}-\d\d-\d\d)T(\d{1,2}):(\d\d)", t or "")):  # 也有写成「2026-11-07T9:30:00」的
         return None
-    x = dt.datetime.fromisoformat(t[:19])
-    return x.hour * 60 + x.minute + 1440 * (x.date() - dt.date.fromisoformat(day)).days
+    return int(m[2]) * 60 + int(m[3]) + 1440 * (dt.date.fromisoformat(m[1]) - dt.date.fromisoformat(day)).days
 
 
 def _clock(m: int | None) -> str | None:
@@ -171,13 +170,14 @@ class Hub:
                     if time.time() > stop:
                         raise TimeoutError
                     d = _json(f"events/{x['slug']}.json")
+                    e = self.event(d, places, hosts) if self.ours(d) else None
                 except Exception as ex:
                     log.warning("台湾场次没读到：%s", type(ex).__name__)
-                    whole, out = False, out + [old[x["slug"]]] * (x["slug"] in old)
+                    whole, out = False, out + ([old[x["slug"]]] if x["slug"] in old else [])
                     continue
-                if self.ours(d):
+                if e:
                     nums.setdefault(x["slug"], FIRST + len(nums))
-                    out.append({**self.event(d, places, hosts), "slug": x["slug"], "id": nums[x["slug"]], "first_seen": old[x["slug"]]["first_seen"] if x["slug"] in old else born})
+                    out.append({**e, "slug": x["slug"], "id": nums[x["slug"]], "first_seen": old[x["slug"]]["first_seen"] if x["slug"] in old else born})
             self._save("hub-id", nums)
             self._save("hub", {"made": made if whole else "", "events": out})
             n = sum(old.get(e["slug"]) != e for e in out)

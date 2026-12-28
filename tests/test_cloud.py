@@ -421,6 +421,11 @@ class Cloud(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[-400:])
 
     @unittest.skipUnless(shutil.which("node"), "没有 node")
+    def test_what_the_page_works_out(self):
+        r = subprocess.run(["node", str(Path(__file__).with_name("page.mjs"))], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual((r.returncode, r.stdout.split()[-1:]), (0, ["ok"]), r.stderr[-600:])
+
+    @unittest.skipUnless(shutil.which("node"), "没有 node")
     def test_sending_bells(self):
         r = subprocess.run(["node", str(Path(__file__).with_name("ring.mjs"))], capture_output=True, text=True, timeout=60)
         self.assertEqual((r.returncode, r.stdout.split()[-1:]), (0, ["ok"]), r.stderr[-600:])

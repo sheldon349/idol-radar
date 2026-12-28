@@ -155,7 +155,12 @@ class Stall:
         out, fresh = [], {i: t for i, t in seen.items() if time.time() - t < 3 * 86400}
         for i in [i for i in ids if i not in fresh][:12]:
             e = None
-            for d in _events(_get(f"{ACCU}/event/{i}"))[:1]:
+            try:
+                page = _events(_get(f"{ACCU}/event/{i}"))
+            except Exception:  # 这一场的页面打不开：留着上次的，别的照读
+                out += [old[f"ac:{i}"]] if f"ac:{i}" in old else []
+                continue
+            for d in page[:1]:
                 start, end, place = local(d["startDate"]), local(d.get("endDate")), d.get("location") or {}
                 a, b = clocks(d.get("description") or "")
                 e = self.make(f"ac:{i}", html.unescape(d["name"]), start[:10], a or start[11:], b, place.get("name") or "", [], [p["name"] for p in d.get("performer") or [] if p.get("name")], f"{ACCU}/event/{i}", "ACCUPASS", (d.get("organizer") or {}).get("name") or "",

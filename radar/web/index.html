@@ -235,7 +235,7 @@ const inStage=(e,k)=>k==='tba'?tba(e):k==='star'?e.starred:!(tuck&&tba(e)&&!told
 let wanted=+(/^#e=(\d+)/.exec(location.hash)||[])[1]||0;const hot={},heat=h=>{const m=/^#?e=(\d+)&t=(\d+)$/.exec(h);if(m)hot[m[1]]=m[2]};heat(location.hash);  // 推送说上架了、网页数据还没更新到的，先把购票页带上
 const listed=d=>{for(const e of d?.events||[])if(hot[e.id]&&!buyOf(e).sid){e.ticket_url='https://www.showstart.com/event/'+hot[e.id];e.on_sale=true}return d};
 const seek=()=>{const e=wanted&&S.events.find(e=>e.id===wanted||(e.was||[]).some(k=>parseInt(k)===wanted));if(!e)return;wanted=0;if(aiming())leave();if(zooming())leave();if(casting())leave();if(!pick)enter();ask='';pick=e.id;drawSheet();shade(true);$('ticket').scrollTop=0};
-const due=()=>{if(wanted&&performance.now()<6e5)return true;const top=Math.max(0,...S.events.map(e=>e.id));return performance.now()<6e5&&[...asked].some(i=>i>top&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
+const due=()=>{if(wanted&&performance.now()<6e5)return true;const kin=i=>i<8e5?0:i/5e4|0,top=i=>Math.max(0,...S.events.map(e=>e.id).filter(x=>kin(x)===kin(i)));return performance.now()<6e5&&[...asked].some(i=>i>top(i)&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
 const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'[]');localStorage.setItem(k,JSON.stringify(v))}catch{return []}};
 let tuck=mem('tuck')===1;  // 「待公布」的只收在自己的分类里；推送点进来的那几场照常显示
@@ -298,7 +298,7 @@ const castOf=(e,n)=>{const x=(W.m||{})[homeOf(e,n)];if(!x||!x.m[0]&&!x.g||isDj(e
   return {list:[...sure?own((s.h||[]).filter(i=>!fly(i))):own(all.filter(i=>!nap(i)&&!fly(i)&&!(s.x||[]).includes(i))),...(s.p||[]).map(m=>one(m)),...(s.g||[]).map(m=>one(m,{fly:1}))],away:[...own((s.x||[]).filter(i=>!off(i))),...naps.map(i=>one(x.m[i],{z:long(i)}))],maybe:sure?own(s.q):[],sp:s.sp,alone:solo,rest:sure?own(all.filter(i=>!said.has(i)&&!nap(i)&&x.m[i][7]!=='飞行')):[],sure:sure||solo,wear:s.w,num:s.n,link:s.k}};
 const tagOf=m=>m.fly||m.role?`<u>${m.fly?'飞行':m.role}</u>`:'',bothOf=m=>m.b?`${m.role?'所属':'兼任'} ${m.b}`:'';
 // 还没认出成员的，用官号的头像
-const facesOf=(e,n)=>castOf(e,n)?.list||[{u:homeOf(e,n)||n,n,c:'',p:!isDj(e,n)&&(W.m||{})[homeOf(e,n)]?.l||0}];
+const facesOf=(e,n)=>(l=>l?.[0]&&l)(castOf(e,n)?.list)||[{u:homeOf(e,n)||n,n,c:'',p:!isDj(e,n)&&(W.m||{})[homeOf(e,n)]?.l||0}];
 // 这一场别的环节里有她：团体名单上没有，可她是「某某生日SP」的嘉宾，照样在场
 const seenAt=(e,n)=>{const o=new Map();for(const a of new Set([...e.lineup,...(e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.off).map(r=>r.n))])){const x=a!==n&&(W.m||{})[homeOf(e,a)],s=x&&(x.s||{})[e.date];if(s)for(const u of [...(s.h||[]).map(i=>x.m[i][0]),...[...s.p||[],...s.g||[]].map(m=>m[0])])if(u&&!o.has(u))o.set(u,a)}return o};
 // 七种跳法，挨着的两个人不一样；每次打开都重新分配，跳着跳着还会换
@@ -403,7 +403,7 @@ const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${
 // 演到几点：帖子写了就用写的，再看票务页预计几点散场；都没有就一组算 20 分钟，人少或阵容还不全的，白天算 3 小时、晚上算 2 小时。同一个场地后面还有一场，那场开门前就散场了
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3);
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
-function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.end?mins(e.end):0;if(e.last>a)return [a,said>e.last&&said<=e.last+150?said:e.last,1];if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
+function span(e){if(!at(e))return;const a=mins(at(e)),n=e.lineup.length,said=e.end?mins(e.end):0;if(e.last>a)return [a,said>e.last&&said<=e.last+150&&!((e.aft||[])[0]<said)?said:e.last,1];if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
   let z=e.est>a+30?e.est:e.fin>a+30?e.fin:Math.min(Math.round((a+(n>4?Math.max(120,n*20):a<1080?180:120))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}

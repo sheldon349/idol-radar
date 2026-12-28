@@ -837,5 +837,10 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
             {"a": a, "b": b, "n": name if (rest := is_rest(name, ev["lineup"])) else ev["lineup"][0] if len(ev["lineup"]) == 1 and _PART.fullmatch(name) else who(name, ev["lineup"], groups, dim) or name,
              **({"rest": 1} if rest else {"dim": 1} if any(x in name for x in dim) else {}), **({"pa": _late(perk[0], a), "pb": _late(perk[1], a)} if perk and perk[1] is not None else {}),
              **({"p": where[:12]} if where and not rest else {})} for a, b, name, perk, where in items]
+        perks = [r for r in rows if r.get("pa") is not None]
+        if 3 * sum(r["pa"] <= r["a"] and r["b"] is not None and r["b"] <= r["pb"] for r in perks) > len(perks):  # 特典把自己上台的时间整个盖住了：右边那一栏是另一张表，跟左边不是一行对一组
+            for r in perks:
+                for k in ("pa", "pb", "p"):
+                    r.pop(k, None)
         (cells if grid else lists).append(rows)
     return cells if most[1] > most[0] else lists

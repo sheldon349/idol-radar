@@ -111,6 +111,21 @@ class Tickets:
             note = [{**m, "q": [{**q, "key": keys[q["id"]]} for q in m["q"] if q.get("id") in keys]} for m in new]
             self.ledger.add(list(keys.values()), sent=note, rang=e.rang)
 
+    def check(self) -> None:
+        """开工先试一遍：存档拿得到，那一页打得开，网页推送的通道通着。结果写进记录，出了问题看得见。"""
+        said = {}
+        for k, fn in (("档", self.reload), ("页", lambda: len(sources.showstart_newest(20)) or 1 / 0), ("网页推送", lambda: self.engine.ring([], "now") if self.env.get("EDGEONE") else None)):
+            try:
+                fn()
+                said[k] = "好"
+            except Exception as ex:
+                said[k] = type(ex).__name__
+        log.info("自检 %s", said)
+        try:
+            self.ledger.change(lambda b: b.update({"on": {"at": round(time.time(), 1), "check": said}}))
+        except Exception as ex:
+            log.warning("已推送记录写不进：%s", type(ex).__name__)
+
     def run(self, seconds: float) -> None:
         until, bad = time.time() + seconds, 0
         while time.time() < until and not self.over.is_set():
@@ -135,6 +150,7 @@ def main() -> None:
     t = Tickets(dict(os.environ))
     for s in (signal.SIGINT, signal.SIGTERM):  # 换新版本时把手上这张推完再停
         signal.signal(s, lambda *_: t.over.set())
+    t.check()
     t.run(min(left, LONGEST))
     if not t.over.is_set() and shift(now()) > 60:
         t.ledger.start("tickets.yml")  # 接着盯

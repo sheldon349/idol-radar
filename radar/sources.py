@@ -360,7 +360,10 @@ def ticket_link(ev: dict) -> str | None:
     """手机上点开买票的链接：秀动官方的「打开秀动APP」页。直达链接还没取到时用它。"""
     sid = showstart_id(ev)
     if not sid:
-        return buy_page(ev.get("ticket_url"))
+        url = buy_page(ev.get("ticket_url"))
+        if (url or "").startswith("https://shop.sc.weibo.com/"):  # 微博官方的跳转页，点开直接进微博 App
+            return "https://m.weibo.cn/feature/applinks/index?scheme=" + quote("sinaweibo://browser?url=" + quote(url, safe=""), safe="")
+        return url
     return "https://wap.showstart.com/pages/special/openApp?target=" + quote(f"https://wap.showstart.com/pages/activity/detail/detail?activityId={sid}", safe="")
 
 

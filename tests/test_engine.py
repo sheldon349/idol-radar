@@ -188,7 +188,7 @@ class Pipeline(unittest.TestCase):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         x, = e.store.events()
         self.assertEqual((x["ticket_url"], x["shop"], [m[0] for m in x["sources"][0]["more"]]), (card, "微博购", ["q1"]))
-        self.assertEqual([(t.split("｜")[0], u) for t, _, u, _ in e.sent], [("购票链接", "https://shop.sc.weibo.com/h5/goods/index?iid=110040168282250003911224")])
+        self.assertEqual([(t.split("｜")[0], u) for t, _, u, _ in e.sent], [("购票链接", "https://m.weibo.cn/feature/applinks/index?scheme=sinaweibo%3A%2F%2Fbrowser%3Furl%3Dhttps%253A%252F%252Fshop.sc.weibo.com%252Fh5%252Fgoods%252Findex%253Fiid%253D110040168282250003911224")])
         self.assertEqual(e.to_visit(), [])  # 刚看过
         e.more = [("https://weibo.com/1/HOST", "主催"), ("https://weibo.com/2/MORE", "主催")]
         self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/2/MORE"])  # 点名要看的，看一次

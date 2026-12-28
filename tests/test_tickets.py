@@ -165,6 +165,17 @@ class Tickets(unittest.TestCase):
         a.call = mock.Mock(side_effect=OSError())
         self.assertTrue(a.claim("3/x"))  # 记录打不开时照推
 
+    def test_the_check_is_written_down(self):
+        folder, _ = self.state()
+        t = self.watcher(folder, {"EDGEONE": "x"}.items())
+        t.engine.ring = mock.Mock(side_effect=OSError())
+        with mock.patch.object(t, "reload"), mock.patch.object(sources, "showstart_newest", return_value=[listing()]):
+            t.check()
+        self.assertEqual(self.shelf.book["on"]["check"], {"档": "好", "页": "好", "网页推送": "OSError"})
+        e = self.scan(Store(":memory:"))
+        e.adopt()
+        self.assertEqual(e.sent, [])
+
     def test_hours(self):
         at = lambda h, m=0: dt.datetime(2026, 12, 28, h, m)
         self.assertEqual([tickets.shift(at(*x)) for x in ((7, 59), (8,), (23,), (0, 30), (1,), (4,))], [0, 17 * 3600, 7200, 1800, 0, 0])

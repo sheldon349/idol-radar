@@ -2,6 +2,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -358,6 +359,18 @@ class Cloud(unittest.TestCase):
         self.assertEqual([q["id"] for q in e.wave], [99])
         e._moved(99, 7, True)
         self.assertEqual(e.wave, [])  # 并进去的那场已经说过
+
+    @unittest.skipUnless(shutil.which("node"), "没有 node")
+    def test_the_page_and_its_worker_parse(self):
+        """网页里的程序写坏一个字，整页就是空白。"""
+        page = (cloud.WEB / "index.html").read_text("utf-8")
+        code = re.findall(r"<script[^>]*>(.*?)</script>", page, re.S)
+        self.assertTrue(code)
+        for i, x in enumerate([*code, (cloud.WEB / "sw.js").read_text("utf-8")]):
+            f = self.dir / f"{i}.mjs"
+            f.write_text(x, "utf-8")
+            r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr[-400:])
 
     @unittest.skipUnless(shutil.which("node"), "没有 node")
     def test_sending_bells(self):

@@ -113,9 +113,8 @@ label{display:block;font-weight:700;margin:16px 0 5px}
 input,textarea,select{width:100%;border:2px solid var(--line);background:var(--card);border-radius:18px;padding:10px 14px;min-height:46px}
 ::placeholder{color:var(--soft);opacity:1}
 textarea{min-height:130px;resize:vertical}.trap{display:none}#tell input{margin-top:8px}
-.how{max-height:calc(100dvh - 40px);overflow-y:auto}.how h3{margin:0;font:400 25px/1.2 var(--cute)}.how ol{list-style:none;margin:12px 0 16px;padding:0;text-align:left;counter-reset:how}.how li{display:flex;align-items:center;gap:12px;min-height:54px;font-size:16px;line-height:1.35;counter-increment:how}.how li::before{content:counter(how);flex:none;width:30px;font:400 18px/30px var(--cute);text-align:center;border-radius:15px;background:var(--fill);color:var(--pinkt)}.how li span{flex:1}.how small{display:block;font-size:13px;color:var(--soft)}.how svg{flex:none;width:28px;height:28px;fill:none;stroke:var(--pinkt);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#bellCity{max-width:480px;padding:12px 0 4px;grid-template-columns:repeat(4,1fr)}#bellCity select{min-width:0;width:100%;min-height:44px;padding:0;border:2px dashed var(--line);border-radius:22px;appearance:none;-webkit-appearance:none;background:none;font-size:15px;color:var(--soft);text-align:center;text-align-last:center}#bellCity [aria-pressed=true]{background:var(--pink);border-color:var(--pink);color:#3a0f2a;font-weight:700}#bellCity select{background:var(--card)}
-.cal2{display:flex;gap:8px;max-width:480px;margin:12px 0 20px}#icsFor{flex:1;width:auto;padding:0 42px 0 18px;border-radius:23px;appearance:none;-webkit-appearance:none;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.500 1.500 6 6l4.500-4.500' fill='none' stroke='%23ff5c98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 17px center/12px no-repeat}#ics{padding:0 26px;background:var(--pink);color:#3a0f2a;font-weight:700;box-shadow:0 4px 0 #d93b78}
+.how{max-height:calc(100dvh - 40px);overflow-y:auto}.how h3{margin:0;font:400 25px/1.2 var(--cute)}.how p{margin:8px 0 0;font-size:15px;line-height:1.45;color:var(--soft)}.how ol{list-style:none;margin:12px 0 16px;padding:0;text-align:left;counter-reset:how}.how li{display:flex;align-items:center;gap:12px;min-height:54px;font-size:16px;line-height:1.35;counter-increment:how}.how li::before{content:counter(how);flex:none;width:30px;font:400 18px/30px var(--cute);text-align:center;border-radius:15px;background:var(--fill);color:var(--pinkt)}.how li span{flex:1}.how small{display:block;font-size:13px;color:var(--soft)}.how svg{flex:none;width:28px;height:28px;fill:none;stroke:var(--pinkt);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cal2{display:flex;gap:8px;max-width:480px;margin:12px 0 20px}.cal2 select{flex:1;min-width:0;width:auto;padding:0 42px 0 18px;border-radius:23px;appearance:none;-webkit-appearance:none;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.500 1.500 6 6l4.500-4.500' fill='none' stroke='%23ff5c98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 17px center/12px no-repeat}.cal2 button,.cal2 a{flex:none;min-width:92px;padding:0 20px;border-radius:23px;justify-content:center}.cal2 .go{background:var(--pink);color:#3a0f2a;font-weight:700;box-shadow:0 4px 0 #d93b78}
 .pair{display:flex;gap:8px}.pair input{flex:1}.pair select{width:104px;flex:none}
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(340px,calc(100% - 28px));background:var(--card);border-radius:34px;display:flex;padding:6px;box-shadow:0 4px 0 var(--line),0 10px 30px rgb(84 40 76/.22);z-index:5}
 nav button{flex:1;height:56px;background:none;border-radius:28px;color:var(--soft);font-size:13px;padding:0;display:grid;place-content:center;justify-items:center;line-height:1.3}
@@ -169,13 +168,13 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <p><button class="go" id="pGo">识别并添加</button></p>
   </section>
   <section id="v-set" hidden>
-    <div class="cl me"><h2 class="h">推送</h2><p class="hint">新场次、购票上架、开票提醒，以及时间、阵容和状态的变更。</p>
+    <div class="cl me"><h2 class="h">推送</h2><p class="hint">购票上架、新场次、开票提醒，以及时间、阵容和状态的变更。</p>
     <div class="list set"><div class="row"><div><b><a data-gh="/edit/main/cities.txt">推送城市</a></b><small id="pushTo"></small></div></div>
     <div class="row"><div><b><a data-gh="/edit/main/groups.txt">关注的团体</a></b><small id="pushWho"></small></div></div>
     <div class="row"><div><b><a data-gh="/actions/workflows/test.yml">发送测试</a></b><small>检查手机能否收到</small></div></div>
     <div class="row" id="rang" hidden><div><b>最近推送</b><small></small><small></small></div></div></div></div>
-    <div id="bell" hidden><h2 class="h">推送</h2><p class="hint">新场次、开票提醒，以及时间、阵容和状态的变更。</p>
-    <div class="cities" id="bellCity" role="group" aria-label="推送城市"></div><p><button class="go" id="bellGo">开启推送</button></p></div>
+    <div id="bell" hidden><h2 class="h">推送</h2><p class="hint">购票上架、新场次、开票提醒，以及时间、阵容和状态的变更。</p>
+    <p class="hint" id="bellHow" hidden></p><p class="cal2"><select id="bellFor" aria-label="推送城市"></select><button class="go" id="bellGo">开启</button></p></div>
     <div id="toHome" hidden><h2 class="h">添加到主屏幕</h2><p class="hint"></p><p><button class="go" id="addHome">添加</button></p></div>
     <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
     <h2 class="lo h">手机推送</h2>
@@ -189,7 +188,7 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <label for="cookie">Cookie</label><input id="cookie" type="password" autocomplete="off">
     <p style="display:flex;gap:8px"><button class="go" id="cookieSave">保存</button><button id="cookieClear">清除</button></p></div>
     <h2 class="h">系统日历</h2><p class="hint">订阅后，场次会自动显示在 iPhone 日历中。</p>
-    <p class="cal2"><select id="icsFor" aria-label="订阅的城市"></select><a class="home" id="ics">订阅</a></p><p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
+    <p class="cal2"><select id="icsFor" aria-label="订阅的城市"></select><a class="home go" id="ics">订阅</a></p><p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
     <div class="cl"><h2 class="h">反馈</h2>
     <form id="tell" hidden><textarea id="tellText" maxlength="1000" aria-label="问题描述" placeholder="请描述遇到的问题，并写明相关场次或团体"></textarea>
     <input id="tellWho" maxlength="80" aria-label="联系方式（选填）" placeholder="联系方式（选填）"><input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -257,7 +256,10 @@ const HUES=['#ffa9c8','#9be3cd','#c6b2ff','#ffdf7d','#a3d5ff','#ffbf9c','#f3aef0
 function buyOf(e){const sid=[e.ticket_url,...e.sources.map(s=>s.url)].map(u=>(String(u||'').match(/showstart\.com\/(?:event\/|\S*?activityId=)(\d+)/)||[])[1]).find(Boolean);
   const ss=sid&&'https://wap.showstart.com/pages/activity/detail/detail?activityId='+sid,app=/iPhone|iPad|iPod/.test(navigator.userAgent)&&safe(e.app)||/iPhone|iPad|iPod|Android/.test(navigator.userAgent)&&'https://wap.showstart.com/pages/special/openApp?target='+encodeURIComponent(ss)||ss;return {sid,ss,app}}
 // 手机上的微博 App 只接 m.weibo.cn/status/… 这种链接，电脑上用原来的
-const wbo=u=>/iPhone|iPad|iPod|Android/.test(navigator.userAgent)?String(u||'').replace(/^https?:\/\/(?:www\.)?weibo\.com\/\d+\/(\w+).*$/,'https://m.weibo.cn/status/$1'):u;
+// 微博的链接在手机上直接进微博 App：帖子有自己的地址；微博购的商品页走微博官方的跳转页，安卓没装微博的打开网页
+const wbo=u=>{u=String(u||'');if(!phone&&!pad)return u;
+  if(/^https:\/\/shop\.sc\.weibo\.com\//.test(u)&&!/Weibo/i.test(UA)){const w=encodeURIComponent(u);return droid&&/Chrome\/\d+[\d.]* Mobile Safari\/[\d.]+$/.test(UA)?`intent://browser?url=${w}#Intent;scheme=sinaweibo;package=com.sina.weibo;S.browser_fallback_url=${w};end`:'https://m.weibo.cn/feature/applinks/index?scheme='+encodeURIComponent('sinaweibo://browser?url='+w)}
+  return u.replace(/^https?:\/\/(?:www\.)?weibo\.com\/\d+\/(\w+).*$/,'https://m.weibo.cn/status/$1')};
 // 这场演出的那条微博：先看主催发的，再看团体的；同一方发了几条，用最新的
 function postOf(e){for(const k of ['主催','团体','微博','场地','揭示板']){const s=e.sources.filter(s=>s.kind===k&&/weibo\.com\/\d{5,}\/\w/.test(s.url)).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')))[0];if(s)return s}}
 const BAD={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'},heart='<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#heart"/></svg>';
@@ -354,7 +356,7 @@ function detail(e){
     return l[0]?`<h4 class="mt">特典时间</h4><ol class="tb">${l.map(([n,x])=>`<li><time>${hm(x[0])}${x[1]?'–'+hm(x[1]):''}</time><b>${name(n)}${bit(x[0],x[1],x[2]?x[2]+'特':kind(x[0],x[4]),0,spot1(x[3]))}</b></li>`).join('')}</ol>`:''};
   const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':r.off?'class="gone"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time>${hm(r.a)}${r.b?'–'+hm(r.b):''}${(e.tt_was||{})[r.n]>=0?`<s aria-label="原定">${hm(e.tt_was[r.n])}</s>`:''}</time><b>${name(r.n,r.off)}<em>${r.off?'取消出演':'正在演出'}</em>${r.dj?'<small>DJ</small>':''}${perks(r)}</b></li>`).join('')}</ol>`;
   // 购票：外面写做什么，按钮里写平台；填表和免费领票的写预约；没有链接的只写平台名
-  const shop=e.shop||'',early=e.sale_at&&!onSale(e),form=free||/表单|问卷/.test(shop),link=sid?app:buy&&(e.sell||!shop||free)?buy:'',at=sid?'秀动':shop||(link?'购票页面':'');
+  const shop=e.shop||'',early=e.sale_at&&!onSale(e),form=free||/表单|问卷/.test(shop),link=sid?app:buy&&(e.sell||!shop||free)?wbo(buy):'',at=sid?'秀动':shop||(link?'购票页面':'');
   const say=early?'待开票':(link?'前往':'')+(form?'预约':'购票')+(link?'':'平台'),sell=!link&&(!shop||free)?'':`<div class="sell"><span>${say}：</span>${link?`<a class="buy${early?' wait':''}" href="${link}" target="_blank" rel="noreferrer">${esc(at)}</a>`:`<b class="buy ${early?'wait':'off'}">${esc(at)}</b>`}</div>`;
   const acts=`${post?`<a class="home" href="${wbo(safe(post.url))}" target="_blank" rel="noreferrer" aria-label="微博原文，来自${esc(post.author)}">微博原文</a>`:note&&note.url!==e.ticket_url?`<a class="home" href="${safe(note.url)}" target="_blank" rel="noreferrer" aria-label="主办公告，来自${esc(note.author)}">主办公告</a>`:''}${e.tt&&e.status!=='cancelled'?`<button data-chart="${e.id}">生成时间表</button>`:''}`;
   const left=[...new Set(Object.values(e.out||{}))].map(u=>`<a class="said" href="${wbo(safe(u))}" target="_blank" rel="noreferrer">${esc(Object.keys(e.out).filter(n=>e.out[n]===u).join('、'))} 取消出演，点按查看微博原文</a>`).join('');
@@ -654,7 +656,8 @@ document.addEventListener('animationiteration',ev=>{const f=ev.target,k=/^d(\d)$
 const put=(id,h)=>{const x=$(id);if(x.now!==h){x.innerHTML=x.now=h;if(id==='list'){stuck();stage3.disconnect();for(const b of x.querySelectorAll('.lit'))stage3.observe(b)}}};  // 没变就不动它
 // 第一排：全国、北上广、自己选的城市和 ＋。点开 ＋，下面的城市点一下就加到上面，上面的点一下就去掉
 const BASE=['北京','上海','广州'],BIG='深圳 成都 重庆 杭州 南京 武汉 西安 天津 苏州 长沙 郑州 青岛 厦门 沈阳 昆明 合肥 宁波 香港 澳门 台湾'.split(' ');
-let wide=false;const kept=()=>mem('mine').filter(c=>c&&!BASE.includes(c)),mine=()=>[...new Set([...kept(),city])].filter(c=>c&&!BASE.includes(c));
+// 北上广一开始就在，不想看的也能去掉，记在 less 里
+let wide=false;const base=()=>BASE.filter(c=>!mem('less').includes(c)),kept=()=>mem('mine').filter(c=>c&&!BASE.includes(c)),mine=()=>[...new Set([...kept(),city])].filter(c=>c&&!base().includes(c));
 function drawEvents(){
   const cn={};S.events.forEach(e=>townOf(e)&&(cn[townOf(e)]=(cn[townOf(e)]||0)+1));const cs=Object.keys(cn).sort((a,b)=>cn[b]-cn[a]);
   const pool=view==='week'?S.events.filter(at):S.events;  // 日历里放排定了时间的
@@ -665,9 +668,9 @@ function drawEvents(){
   const own=mine(),l=n=>n>2?` class="l${Math.min(n,4)}"`:'',chip=c=>`<button data-city="${esc(c)}"${l(c.length)} aria-pressed="${city===c}">${esc(c||'全国')}</button>`;
   $('cityChips').hidden=!cs.length;
   $('cityChips').classList.toggle('few',!own.length);
-  put('cityChips',['',...BASE].map(chip).join('')+own.map(c=>wide?`<button data-cut="${esc(c)}"${l(c.length)}${city===c?' aria-current="true"':''} aria-label="移除${esc(c)}">${esc(c)}<i>−</i></button>`:city===c?`<span class="own">${chip(c)}<button class="cut" data-cut="${esc(c)}" aria-label="移除${esc(c)}"><i>−</i></button></span>`:chip(c)).join('')
+  const cut=c=>`<button data-cut="${esc(c)}"${l(c.length)}${city===c?' aria-current="true"':''} aria-label="移除${esc(c)}">${esc(c)}<i>−</i></button>`;put('cityChips',(wide?chip('')+base().map(cut).join(''):['',...base()].map(chip).join(''))+own.map(c=>wide?cut(c):city===c?`<span class="own">${chip(c)}<button class="cut" data-cut="${esc(c)}" aria-label="移除${esc(c)}"><i>−</i></button></span>`:chip(c)).join('')
     +`<button class="more" data-more aria-expanded="${wide}" aria-label="${wide?'完成':'选择城市'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button>`
-    +(wide?`<p>选择城市</p>`+[...new Set([...cs,...BIG])].filter(c=>!BASE.includes(c)&&!own.includes(c)).map(c=>`<button data-pin="${esc(c)}"${l(c.length)} aria-label="添加${esc(c)}">${esc(c)}<i>+</i></button>`).join(''):''));
+    +(wide?`<p>选择城市</p>`+[...new Set([...BASE,...cs,...BIG])].filter(c=>!base().includes(c)&&!own.includes(c)).map(c=>`<button data-pin="${esc(c)}"${l(c.length)} aria-label="添加${esc(c)}">${esc(c)}<i>+</i></button>`).join(''):''));
   const by={},here=e=>inStage(e,stage)&&inCity(e,stage);pool.filter(here).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99')).forEach(e=>(by[e.date]??=[]).push(e));
   if(pick)drawSheet();
   put('list',(view==='week'?weeks(by):Object.keys(by).sort().map(d=>{return `<div class="day"><h2 class="date">${day2(d)}</h2><div class="g">${by[d].map(card).join('')}</div></div>`}).join(''))
@@ -716,13 +719,13 @@ const iosTo=()=>{const svg=d=>`<path d="${d}"/>`,send=svg('M12 15V3M8 6.500 12 2
   return [[phone&&v?'点按底部的「共享」':'点按浏览器的「共享」','',send],['选择「添加到主屏幕」',v<26?'未显示时，向上滑动菜单':'未显示时，先点按「查看更多」',home],end]};
 const howTo=()=>/MicroMessenger|Weibo|\bQQ\/|DingTalk/i.test(UA)?[['点按右上角的「···」'],['选择「在浏览器中打开」'],['在新页面中再次点按同一按钮']]:phone&&!droid||pad?iosTo():droid?[['打开浏览器菜单'],['选择「添加到主屏幕」'],['点按「添加」']]:/Firefox/.test(UA)?[['缩小浏览器窗口，露出桌面'],['将地址栏左侧的图标拖到桌面']]:/Macintosh/.test(UA)&&!/Chrom|Edg/.test(UA)?[['打开屏幕顶部的「文件」菜单'],['选择「添加到程序坞」'],['点按「添加」']]:[['点按地址栏右侧的安装图标',`未显示时，打开右上角菜单，选择「${/Edg\//.test(UA)?'更多工具」中的「应用':'投放、保存和分享'}」`],['点按「安装」']];
 $('addHome').onclick=run(async()=>{const o=offer;offer=null;if(o)return void await o.prompt();guide($('toHome').querySelector('h2').textContent,howTo())});
-const guide=(h,l)=>{enter();aimAt({how:`<div class="quiz how"><h3 id="goAsk">${h}</h3><ol>${l.map(([t,s,i])=>`<li><span>${t}${s?`<small>${s}</small>`:''}</span>${i?`<svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>`:''}</li>`).join('')}</ol><div><button data-ungo>关闭</button></div></div>`})};
+const guide=(h,l,lead)=>{enter();aimAt({how:`<div class="quiz how"><h3 id="goAsk">${h}</h3>${lead?`<p>${lead}</p>`:''}<ol>${l.map(([t,s,i])=>`<li><span>${t}${s?`<small>${s}</small>`:''}</span>${i?`<svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>`:''}</li>`).join('')}</ol><div><button data-ungo>关闭</button></div></div>`})};
 // 网页自带的推送：点一下就开。苹果规定 iPhone 要先添加到主屏幕，所以在 Safari 里给出图示
 const PUSH=document.documentElement.dataset.push,able=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window,placed=()=>!!navigator.standalone||matchMedia('(display-mode:standalone)').matches;
-const bell=()=>{const b=mem('bell');return Array.isArray(b)?{}:b},tune=d=>mem('bell',{...bell(),...d}),picked=()=>bell().c||(city?[city]:[]);
-const bellChips=()=>{const c=picked(),l=[...new Set(['',...BASE,...mine(),...c])],more=(S.towns||[]).filter(x=>!l.includes(x));return l.map(x=>`<button data-ring="${esc(x)}" aria-pressed="${c.includes(x)}">${esc(x||'全国')}</button>`).join('')+(more[0]?`<select data-ringmore aria-label="选择其他城市"><option value="">其他</option>${more.map(x=>`<option>${esc(x)}</option>`).join('')}</select>`:'')};
-function drawBell(){if(!PUSH||!S)return;const b=bell();$('bell').hidden=false;put('bellCity',bellChips());$('bellGo').textContent=b.on?'关闭推送':'开启推送';$('bellGo').classList.toggle('go',!b.on)}
-let ringing;function pickRing(x){const b=bell(),had=picked();let c=had.includes(x)?had.filter(y=>y!==x):x?[...had.filter(Boolean),x]:[''];if(!c[0]&&c[0]!==''&&b.on)return toast('请至少保留一个城市');tune({c});drawBell();if(b.on){clearTimeout(ringing);ringing=setTimeout(run(async()=>{await tellRing(await hook());toast('推送城市已更新')}),700)}}
+const bell=()=>{const b=mem('bell');return Array.isArray(b)?{}:b},tune=d=>mem('bell',{...bell(),...d}),picked=()=>{const c=bell().c;return c?.length?c:[city]},apple=()=>phone&&!droid||pad,far=()=>apple()&&!placed();  // far：苹果手机还没从主屏幕打开
+function drawBell(){if(!PUSH||!S)return;const b=bell(),c=picked(),v=c.join('、'),l=[...new Set(['',...c[1]?[v]:[],...BASE,...mine(),...S.towns||[],v])];$('bell').hidden=false;if(document.activeElement!==$('bellFor')){put('bellFor',l.map(x=>`<option value="${esc(x)}">${esc(x||'全国')}</option>`).join(''));$('bellFor').value=v}
+  $('bellGo').textContent=b.on?'关闭':'开启';$('bellGo').classList.toggle('go',!b.on);$('bellHow').hidden=!far()||!!b.on;$('bellHow').textContent=`请先将「地偶雷达」添加到主屏幕，再从主屏幕打开并开启推送。`}
+let ringing;$('bellFor').onchange=()=>{tune({c:$('bellFor').value.split('、')});if(bell().on){clearTimeout(ringing);ringing=setTimeout(run(async()=>{await tellRing(await hook());toast('推送城市已更新')}),700)}};
 const tellRing=async(s,off)=>{const {endpoint,keys}=s.toJSON(),c=picked(),r=await fetch('push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(off?{endpoint,off}:{endpoint,keys,cities:c.filter(Boolean)}),signal:AbortSignal.timeout?.(20000)}).catch(()=>{throw Error('网络连接失败，请稍后重试')});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'操作失败，请稍后重试');tune(off?{on:false,sent:''}:{on:true,want:0,sent:endpoint+c})};
 const unblock=()=>{const back=['返回「地偶雷达」','推送将自动开启'],mac=/Macintosh/.test(UA)&&!/Chrom|Edg|Firefox/.test(UA);return phone&&!droid||pad?[['打开系统「设置」'],['选择「通知」'],['在列表中选择「地偶雷达」'],['打开「允许通知」'],back]:droid&&placed()?[['长按主屏幕上的「地偶雷达」'],['选择「应用信息」'],['打开「通知」'],back]:droid?[['点按地址栏左侧的图标'],['选择「权限」'],['将「通知」设为「允许」'],back]:mac?[['打开屏幕顶部的「Safari 浏览器」菜单','选择「设置」'],['选择「网站」中的「通知」'],['将此网站设为「允许」'],back]:[['点按地址栏左侧的图标'],['将「通知」设为「允许」'],['刷新页面','推送将自动开启']]};
 // 取这台设备的接收地址；连不上浏览器厂商的推送服务时会一直没有回音，等 20 秒为止
@@ -730,11 +733,11 @@ async function hook(){const g=await navigator.serviceWorker.ready,key=Uint8Array
   if(k&&new Uint8Array(k).join()!==key.join()){await s.unsubscribe();s=null}
   return s||Promise.race([g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key}),new Promise((_,no)=>setTimeout(no,20000))]).catch(()=>{throw Error('此浏览器无法连接推送服务，可在设置中订阅系统日历')})}
 async function ringOn(btn){
-  if(!able()||phone&&!droid&&!placed()||pad&&!placed()){
+  if(!able()||far()){
     if(placed())throw Error('推送需要 iOS 16.4 或更高版本');
-    if(phone||pad)return guide('开启推送',/浏览器中打开/.test(howTo()[1][0])?howTo():[...howTo(),['从主屏幕打开「地偶雷达」','在「设置」中点按「开启推送」']]);
+    if(phone||pad)return /浏览器中打开/.test(howTo()[1][0])?guide('开启推送',howTo()):guide('开启推送',[...howTo(),['从主屏幕打开「地偶雷达」','在「设置」的「推送」中点按「开启」']],`${droid?'':pad?'iPad ':'iPhone '}需要先将「地偶雷达」添加到主屏幕，才能开启推送。`);
     throw Error('此浏览器暂不支持推送，可在设置中订阅系统日历')}
-  if(!picked().length)throw Error('请先选择推送城市');
+  tune({c:picked()});  // 记下这时选的，之后切换首页的城市不影响推送
   // 选过「不允许」以后，网页不能再询问，只能在系统里打开：给出图示，打开后回来就自动开启
   if(Notification.permission==='denied'){tune({want:1});return guide('开启推送',unblock())}
   if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted'){drawBell();throw Error('尚未允许发送通知')}
@@ -742,7 +745,6 @@ async function ringOn(btn){
   try{await tellRing(await hook());(await navigator.serviceWorker.ready).showNotification('推送已开启',{body:`${picked().map(c=>c||'全国').join('、')}的新场次与开票提醒将发送到此设备`,icon:'icon-192.png',tag:'hello'}).catch(()=>{});toast('推送已开启')}
   finally{btn.disabled=false;btn.textContent=t;drawBell()}}
 $('bellGo').onclick=run(async()=>{if(!bell().on)return ringOn($('bellGo'));const s=await (await navigator.serviceWorker.ready).pushManager.getSubscription();if(s){await tellRing(s,1);await s.unsubscribe()}tune({on:false});drawBell();toast('推送已关闭')});
-document.addEventListener('change',ev=>{if('ringmore' in ev.target.dataset&&ev.target.value)pickRing(ev.target.value)});
 // 每次打开对一遍：地址换了、城市没存上的重新存；在系统里关掉了通知的，这里也显示为关闭
 async function checkRing(){if(!PUSH||!able())return;const b=bell();if(!b.on){if(b.want&&Notification.permission==='granted'&&!$('bellGo').disabled){if(aiming())leave();run(()=>ringOn($('bellGo')))()}return}
   if(Notification.permission!=='granted'){tune({on:false});return drawBell()}try{const s=await hook();if(s.endpoint+picked()!==b.sent)await tellRing(s)}catch{}}
@@ -791,7 +793,6 @@ const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，�
 
 document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[data-keep]');if(g){if(g.dataset.keep)mem('map',g.dataset.keep);ask='';drawSheet();drawMap();document.querySelector('.maps a,.maps select')?.focus({preventScroll:true});return}
   const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
-  if('ring' in d)pickRing(d.ring);
   if('usemap' in d){mem('map',d.usemap);glide(drawMap);document.querySelector(`[data-usemap="${d.usemap}"]`).focus({preventScroll:true})}
   if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
   if(d.pick){if(!pick)enter();ask='';pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
@@ -810,7 +811,7 @@ document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[dat
   if('share' in d)await navigator.share({files:[made.file]}).catch(e=>{if(e.name!=='AbortError')throw Error('分享失败，请重试')});
   if(d.stage)glide(()=>{stage=d.stage;drawEvents()});
   if('city' in d){glide(()=>{city=d.city;wide=false;mem('city',city);drawNext();drawEvents()});document.querySelector('#cityChips [aria-pressed=true]').focus({preventScroll:true})}
-  if(d.cut||d.pin){glide(()=>{mem('mine',d.cut?kept().filter(c=>c!==d.cut):[...kept(),d.pin]);if(d.cut&&d.cut===city){city='';mem('city','');drawNext()}drawEvents()});document.querySelector(wide?'.more':'#cityChips [aria-pressed=true]').focus({preventScroll:true})}
+  if(d.cut||d.pin){glide(()=>{const c=d.cut||d.pin;if(BASE.includes(c))mem('less',d.cut?[...mem('less'),c]:mem('less').filter(x=>x!==c));else mem('mine',d.cut?kept().filter(x=>x!==c):[...kept(),c]);if(d.cut&&d.cut===city){city='';mem('city','');drawNext()}drawEvents()});document.querySelector(wide?'.more':'#cityChips [aria-pressed=true]').focus({preventScroll:true})}
   if('more' in d){glide(()=>{wide=!wide;drawEvents()});document.querySelector('.more').focus({preventScroll:true})}
   if(d.star){const e=S.events.find(x=>x.id==d.star);await api('/api/star',{id:e.id,on:!e.starred});e.starred=!e.starred;glide(drawEvents);for(const x of document.querySelectorAll(`[data-star="${d.star}"] svg`))play(x,[{transform:'scale(.7)'},{transform:`scale(${e.starred?1.28:1.06})`,offset:.45},{transform:'none'}],420,{easing:'ease-out'})}
   if(d.rm){const x=S.config.accounts[d.rm],l=await fresh();await save({accounts:l.filter(a=>!(a.name===x.name&&a.uid===x.uid))},'已移除')}

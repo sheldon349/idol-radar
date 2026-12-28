@@ -23,9 +23,9 @@ from .who import _OFFICIAL, _ONE, _RUN, _bare, _fans, _key, star
 HEARTS = {"❤": "红", "♥": "红", "🧡": "橙", "💛": "黄", "💚": "绿", "💙": "蓝", "🩵": "水", "💜": "紫", "🩷": "粉", "💗": "粉", "💖": "粉", "💕": "粉", "🤍": "白", "🖤": "黑", "🩶": "灰", "🤎": "棕"}
 HEXES = {"红": "#ee5566", "橙": "#ff9a4d", "黄": "#ffd147", "绿": "#6fcf86", "蓝": "#4c78e8", "水": "#62cfe6", "紫": "#a67be0", "粉": "#f78fbf", "白": "#f4f2f7", "黑": "#4a4450", "灰": "#a9a7b3", "棕": "#a9785a",
          "银": "#c9ced8", "金": "#e6bd4f", "青": "#3fbfb0"}
-_NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青|藏青|靛青?"), ("青", "浅葱|水浅葱|蒂芙尼蓝?|青"),
+_NAMED = [("水", "水蓝|浅蓝|天蓝|淡蓝|海盐蓝|冰蓝|冰川蓝|婴儿蓝|水|湖蓝|天空"), ("粉", "[草莓桃樱花玫蜜嫩浅果奶]*粉|桃|樱花?"), ("紫", "香芋|薰衣草|葡萄|[深浅淡]*紫"), ("红", "酒红|草莓红|玫红|[赤朱绯]|红"), ("绿", "薄荷|抹茶|牛油果|[青深浅草嫩]*绿"), ("蓝", "绀青?|藏青|靛青?"), ("青", "浅葱|水浅葱|蒂芙尼蓝?|青"),
           ("黄", "奶黄|柠檬|鹅黄|黄"), ("橙", "橘|橙|蜜柑"), ("白", "棉花白|奶白|白|雪"), ("黑", "黑|玄"), ("蓝", "[深宝海]*蓝"), ("灰", "灰"), ("银", "银"), ("金", "金"), ("棕", "棕|咖啡|巧克力")]
-_C = r"[\u4e00-\u9fff]{0,3}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕]"
+_C = r"[\u4e00-\u9fff]{0,3}?[赤红粉橙橘黄绿青绀蓝水紫白黑灰银金棕]"
 _SAID = re.compile(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,4}}?担(?:当|(?=\W|$))|" r"(?:^|[|丨/,，·\s])\W{0,3}(?!担当|应援|代表|印象)([\u4e00-\u9fff]{1,3}色)(?=\W|$)|(?:担当|应援|代表|成员|印象)(?:色|颜色|カラー)?\s*[::丨|]?\s*([\u4e00-\u9fff]{1,5}|[^\w\s])|([\u4e00-\u9fff]{1,3})色担")
 
 _FAN = re.compile(r"应援|后援|粉丝|[单激]推|bot|图站|招募|制作人|经纪|运营|staff|切录|纪念号|字幕|超话|动漫社|单推人|的狗$|的猫$|备用|小号|日常号", re.I)
@@ -35,7 +35,7 @@ _NO_DM = re.compile(r"(?:dm|私信).{0,8}?(?:不[会能回]|🚫|只看|会看|�
 _IN = re.compile(r"成员|担当|所属|研修生|偶像|\bdm\b|私信|特典", re.I)
 
 
-_FAN_TI = str.maketrans("銀紅綠黃藍緋純淺", "银红绿黄蓝绯纯浅")
+_FAN_TI = str.maketrans("銀紅綠黃藍緋純淺紺擔當應顏飛見習", "银红绿黄蓝绯纯浅绀担当应颜飞见习")
 
 
 def hue(s: str) -> str:
@@ -49,7 +49,7 @@ def hue(s: str) -> str:
 
 def colour(text: str) -> str:
     """简介、自我介绍里写的应援色。"""
-    text = unicodedata.normalize("NFKC", text or "").replace("\ufe0f", "")
+    text = unicodedata.normalize("NFKC", text or "").replace("\ufe0f", "").translate(_FAN_TI)  # 「紺色擔當」
     for m in _SAID.finditer(text):
         if c := hue(next(filter(None, m.groups()), "")):
             return c
@@ -411,18 +411,24 @@ def roll(p: dict, crew: list[dict]) -> list[str]:
 
 _NOT_NOW = re.compile(r"毕业|畢業|卒业|卒業|退[团圈]|离队|往期|过去|曾经|前成员|感谢|鸣谢|制作|合作|事务所|运营|主催|招募|招新|嘉宾|出席|出勤|出演|参演|海报|摄影|视觉|编舞|作[词曲]|演出情报|转发|抽奖")
 _NOT_HERS = re.compile(r"[✈🛫🛩]|飞行|嘉宾|助演|客演|毕业|卒业|退团")
+_LEFT_ROW = re.compile(r"^.{1,24}\((?:已|于)?[^)\n]{0,8}(?:毕业|畢業|卒业|退团)\)\s*$")
+_MORE_ROW = re.compile(r"^\W*(?:固定|常驻|限定)?(?:飞行|兼任|见习|研修|暂休)(?:成员|研究员|メンバー)\W*$")
+_FLIES = re.compile(r"@[\w·\-]+[^\n@]{0,12}?\([^)\n]{0,8}?飞行(?!嘉宾)[^)\n]{0,8}\)")  # 「💜@某某 (常驻飞行)」：是这个团的飞行成员，也算在表上
 
 
 def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, str]]:
     """官号置顶的成员表，一行一位：「💛@甲_某团」「红色担当🔮@乙」「丙(粉色):@丙_某团」，或者上一行写「丁|桃色担当」下一行是账号 → [(账号, 颜色, 小图标)]。
-    颜色有三种以上，或者三位以上的账号里都写着团名（mine），才算一张表，不是随手点名。飞行的、毕业了的不在里面。"""
+    颜色有三种以上，或者三位以上的账号里都写着团名（mine），才算一张表，不是随手点名。飞行成员写在表里、有自己颜色的也算；嘉宾、毕业了的不在里面。"""
     lines, best, run, pend, off, blank = unicodedata.normalize("NFKC", text).replace("\ufe0f", "").split("\n"), [], [], "", False, 0
     for line in [*lines, "#", "#"]:
         ats = re.findall(r"@([\w·\-]+)", line)
         if not ats and re.match(r"\W*(?:诞生日|生日|MBTI|身高)\s*:", line, re.I):
             continue
-        tint = re.search(r"\(([\u4e00-\u9fff]{1,6}色)\)\s*:?\s*@", line)
-        role, hearts = _ROLE.search(line), {_heart(h) for h in re.findall(_HEART, line)}
+        if run and not ats and (_LEFT_ROW.search(line) or _MORE_ROW.match(line)):  # 夹在表中间的「002 某某(已毕业)」「飞行成员」，表还没完
+            pend, blank = "", 0
+            continue
+        tint = re.search(r"\(([\u4e00-\u9fff]{1,6}色)\)\s*:?\s*@", line) or (m if (m := re.match(r"\W*(?:[【\[(『「](?=[^\s】\])』」]+[】\])』」])|(?=[^\s@]+色\s*@))([\u4e00-\u9fff]{1,6})(?=[】\])』」\s@])", line)) and hue(m[1]) else None)
+        role, hearts = _ROLE.search(line.translate(_FAN_TI)), {_heart(h) for h in re.findall(_HEART, line)}
         c = hue((role or tint)[1]) if role or tint else ""
         c = hearts.pop() if len(hearts) == 1 and (not c or c in "青银金") else c  # 「青色担当💙」：排名单的时候用的是那颗心
         if len(ats) > 1 and len(two := _TAG.findall(line)) == len(ats):  # 一行好几位，各带一颗心
@@ -430,8 +436,8 @@ def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, st
             continue
         if len(ats) == 1 and not (blank and run and not c and not tint and not any(s in _key(ats[0]) for s in mine)):  # 空了一行才写的「📷@某某」是工作人员
             blank = 0
-            sign = next((x for x in line.partition("@")[0] if unicodedata.category(x) == "So" and x not in _HEART and x not in "✨⭐🌟👩📖☁🎤💃"), "")
-            if not off and not _NOT_HERS.search(re.sub(r"@\S+", "", line)) and not _OFFICIAL.search(ats[0]) and not _STAFF.search(ats[0]) and (c or pend or sign or tint or not line.partition("@")[0].strip() or len(line.partition("@")[0].strip()) < 3 and any(s in _key(ats[0]) for s in mine)):
+            sign = next((x for x in line.partition("@")[0] if unicodedata.category(x) == "So" and x not in _HEART and x not in "✨⭐🌟👩📖☁🎤💃✈🛫🛩"), "")
+            if not off and (not _NOT_HERS.search(said := re.sub(r"@\S+", "", line)) or _FLIES.search(line) or re.match(r"\W*飞行成员\W*$", said) and c) and not _OFFICIAL.search(ats[0]) and not _STAFF.search(ats[0]) and (c or pend or sign or tint or not line.partition("@")[0].strip() or len(line.partition("@")[0].strip()) < 3 and any(s in _key(ats[0]) for s in mine)):
                 run.append((ats[0], c or pend, sign))
             pend = ""
             continue
@@ -952,7 +958,7 @@ class Cast:
                 continue
             had, new = {m["u"]: m for m in json.loads(raw)}, [dict(zip(_ROW, x)) for x in rows]
             off = json.loads(self.store.meta(f"off:{home}") or "[]")  # 官号的成员表上已经没有的
-            told = self.on(home) if "#3" in (self.store.meta(f"top:{home}") or "") else ()
+            told = self.on(home) if "#4" in (self.store.meta(f"top:{home}") or "") else ()
             self.keep(home, [*({**m, **{k: v for k, v in had.pop(m["u"], {}).items() if v and k not in ("nrc" if m["c"] and m["u"] not in told else "nr")}} for m in new if m["u"] not in off or m["u"] in had), *had.values()])
 
     # ---- 存取
@@ -1087,7 +1093,7 @@ class Cast:
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
         sing = [f"{u}|@{a}" for u, ss in self._load("songs").items() if u in self.solo for a in ss[-1]["a"] if not self.face(a) and old(f"her-on:{norm_name(a)}", 24 * 4)]
         song.sort(key=lambda u: not self.solo[u]["near"])
-        late = [u for u in line if u.isdigit() and self.crew(u) and "#3" not in (self.store.meta(f"top:{u}") or "")]  # 每个团先看一次官号的成员表
+        late = [u for u in line if u.isdigit() and self.crew(u) and "#4" not in (self.store.meta(f"top:{u}") or "")]  # 每个团先看一次官号的成员表
         part = [u for u in line if u.isdigit() and self.crew(u) and old(f"bye-at:{u}", 24 * 9)]
         again = [u for u in line if self.store.meta(f"ear:{u}") != str(EAR) and self.store.meta(f"seat:{u}")]
         return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3], *late[:3]])), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("bye", u) for u in part[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
@@ -1232,7 +1238,7 @@ class Cast:
         name = re.sub(r"[!！](?!\w)", "", self.soon[home]["names"][0])
         every = self._own(wb, home, [name, "出席成员"], rest)
         first, mine, when = every[:1], sides(*self.soon[home]["names"]), lambda p: p["said"]["at"] if p.get("said") else p.get("made") or p["at"]
-        if (shut := (self.store.meta(f"shut:{home}") or "") >= now().isoformat()) and "#3" not in (self.store.meta(f"top:{home}") or ""):  # 主页锁着，看不到置顶：搜一次
+        if (shut := (self.store.meta(f"shut:{home}") or "") >= now().isoformat()) and "#4" not in (self.store.meta(f"top:{home}") or ""):  # 主页锁着，看不到置顶：搜一次
             rest()
             more = [p for p in wb.search(f"{name} 成员 置顶") if p["uid"] == home and not p.get("said")]
             first = [p for p in [*more, *every] if enrolled(p["text"], mine)][:1] or [p for p in more if p.get("long")][:1] or first
@@ -1296,8 +1302,8 @@ class Cast:
     def _pinned(self, wb, home: str, first: list[dict], rest, met: set[str] = frozenset()) -> None:
         """置顶的那条常写着现在的成员。改过才重看一次；它不是成员表，才看第二条，那条要有「成员微博」这样的标题。"""
         if not first:
-            self.store.meta(f"top:{home}", "-#3")
-        marks = [f"{p['id']}@{p['at'].isoformat()}#3" for p in first]
+            self.store.meta(f"top:{home}", "-#4")
+        marks = [f"{p['id']}@{p['at'].isoformat()}#4" for p in first]
         seen = [m for m in (self.store.meta(f"top:{home}") or "").split() if m in marks]
         for p, mark in zip(first, marks):
             if mark in seen or mark != marks[0] and self._load("roll").get(home, {}).get("t") == first[0]["at"].isoformat():
@@ -1308,7 +1314,9 @@ class Cast:
             seen.append(mark)
             self.store.meta(f"top:{home}", " ".join(seen))
             self.sort(p)
-            us = (mark == marks[0] or _ROLL.search(p["text"])) and self._enrol(wb, home, p, met, rest) or mark == marks[0] and roll(p, self.crew(home))
+            us = (mark == marks[0] or _ROLL.search(p["text"])) and self._enrol(wb, home, p, met, rest)
+            us and self.sort(p)  # 刚收进来的也标上兼任、飞行
+            us = us or mark == marks[0] and roll(p, self.crew(home))
             if us:
                 self._save("roll", {**self._load("roll"), home: {"t": p["at"].isoformat(), "u": us}})
 

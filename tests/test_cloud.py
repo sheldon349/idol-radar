@@ -12,7 +12,7 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from radar import cloud, engine, sources
+from radar import cloud, mall, engine, sources
 from radar.engine import now
 from radar.pics import READER
 from radar.store import Store
@@ -30,6 +30,37 @@ BLANK = {"title": "x", "day": None, "date": "2099-01-01", "city": None, "start":
 
 
 class Cloud(unittest.TestCase):
+    GOODS = [("1", "上海·某某之夜 聚八场 预售门票", 118, "14:30,预售票"), ("2", "上海·某某之夜 聚五场 预售门票", 68, "17:45,预售票"), ("3", "上海·某某之夜 聚五场 门票", 88, "17:45,现场票"),
+             ("4", "北京·某某之夜", 88, "18:30,预售票"), ("5", "上海·某某之夜 当日票", 99, "17:45,票"), ("6", "上海·某某之夜 聚五场 预售门票", 68, None)]
+
+    def goods(self, path):
+        if path.startswith("search?"):
+            return {"items": [{"goods_id": i, "iid": f"9{i}", "name": n, "price": p, "cate_id": mall.TICKET if i != "6" else 1} for i, n, p, _ in self.GOODS]}
+        return {"skus": [{"name": f"2026-12-31 {next(s for i, *_, s in self.GOODS if path.endswith('=' + i))}"}]}
+
+    def test_the_right_ticket_among_many(self):
+        ev = {"title": "2026某某之夜 in 上海", "date": "2026-12-31", "city": "上海", "start": "17:45", "venue": "上海 · 聚一场5号馆(又又中心)", "prices": [{"name": "预售票", "price": 68}]}
+        with mock.patch.object(mall, "_get", side_effect=self.goods):
+            for new, want in (({}, "92"), ({"venue": "聚一场8号馆", "start": "14:30", "prices": []}, "91"), ({"city": "北京", "venue": "幸会剧场", "start": "18:30"}, "94"), ({"date": "2027-01-01"}, None), ({"title": "KISS"}, "92"), ({"title": "7"}, None), ({"venue": None, "start": None, "prices": []}, None)):
+                self.assertEqual(mall.find({**ev, **new}), want and f"https://shop.sc.weibo.com/h5/goods/index?iid={want}", new)
+        self.assertEqual([mall.halls(x) for x in ("聚一场5号馆(又又中心)", "聚八场", "聚8场", "新世界城12楼6号馆", "某某Live")], [{"5"}, {"8"}, {"8"}, {"6"}, set()])
+        self.assertEqual([mall.is_front(x) for x in ("https://shop.sc.weibo.com/h5/shop/index?uid=1", "https://shop.sc.weibo.com/h5/goods/index?iid=1", None)], [True, False, False])
+
+    def test_a_shop_front_becomes_the_ticket_page(self):
+        """原来只有店铺首页的，悄悄换成商品页；原来没有链接的，换上并推送；十分钟里不重复找。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+        for i, url in enumerate(("https://shop.sc.weibo.com/h5/shop/index?uid=1", None, "https://www.showstart.com/event/7")):
+            e.store.upsert({**BLANK, "title": f"某某之夜{'甲乙丙'[i]}", "date": f"2099-01-0{i + 1}", "city": "上海", "ticket_url": url, "shop": "微博购" if i < 2 else None, "approval": None, "on_sale": False, "ticket_hint": None, "sale_at": None, "status": None}, {**SRC, "url": f"https://weibo.com/1/R{i}"})
+        page = "https://shop.sc.weibo.com/h5/goods/index?iid=9"
+        with mock.patch.object(mall, "find", side_effect=[None, page, page]) as find, mock.patch.object(e, "notify_event") as tell:
+            e.shop_pages()
+            e.shop_pages()
+            self.assertEqual((find.call_count, tell.call_count), (2, 1))
+            e.store.meta("mall:1", "2000-01-01T00:00:00")
+            e.shop_pages()
+        self.assertEqual([x["ticket_url"] for x in sorted(e.store.events(""), key=lambda x: x["date"])], [page, page, "https://www.showstart.com/event/7"])
+        self.assertEqual((find.call_count, tell.call_count), (3, 1))
+
     feed: list = []
     listed: list = []
 

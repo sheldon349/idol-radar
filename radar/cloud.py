@@ -23,7 +23,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from . import sources
+from . import mall, sources
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
@@ -418,6 +418,23 @@ class CloudEngine(Engine):
             except Exception as e:
                 self.no_app = True  # 这次运行先用官方的打开页，下次再取
                 log.warning("App 直达链接获取失败：%s", type(e).__name__)
+
+    def shop_pages(self) -> None:
+        """在微博购卖的，主催只贴了店铺首页或者还没贴链接：去微博购里找这一场自己的商品页。找不到的过十分钟再找。"""
+        t, events = now(), self.store.events()
+        self.store.drop_meta([k for k in self.store.meta_keys("mall:") if k[5:] not in {str(e["id"]) for e in events}])
+        for e in events:
+            front = mall.is_front(e.get("ticket_url"))
+            if not (front or e.get("shop") == "微博购" and not e.get("ticket_url")) or e["date"] < t.date().isoformat() or (self.store.meta(f"mall:{e['id']}") or "") > (t - dt.timedelta(minutes=9)).isoformat():
+                continue
+            self.store.meta(f"mall:{e['id']}", t.isoformat())
+            try:
+                url = mall.find(e)
+            except Exception as x:
+                log.warning("微博购读取失败：%s", type(x).__name__)
+                return
+            if url and self.store.patch(e["id"], ticket_url=url, shop="微博购") and not front:
+                self.notify_event("updated", ["购票链接：微博购"], {**e, "ticket_url": url}, max(e["sources"], key=lambda s: s.get("at") or "", default={}))
 
     def locate(self, seconds: float = 40) -> None:
         """秀动每一场的页面都写着场地坐标、散场时间和各种票的价格。没读过的先读，常去的城市、日子近的在前；读过的每天再看几页。"""
@@ -1054,6 +1071,7 @@ def main() -> None:
         side.join(300)
         engine.check_blank()
         engine.settle_plans()
+        engine.shop_pages()
         engine.catch_up(first=not store.meta("told"))
         engine.remind_sales(1800)
         engine.flush()

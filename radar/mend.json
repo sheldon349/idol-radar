@@ -38,7 +38,7 @@
 "RwOOPr0Ui": {"2027-01-15": {"title": "EgoR 6677生日SP・新体制初披露", "fill": {"city": "郑州"}},
               "2027-02-27": {"fill": {"city": "郑州"}}},
 "RxfQSgnS1": {"2027-01-16": {"add": {"title": "LAMENTiS Richa生日SP", "lineup": ["LAMENTiS"], "tags": ["生诞"], "act": 1}}},
-"RsCHZ6RuI": {"2027-01-29": {"add": {"title": "mochi_magi 立花赤文 最终场", "city": "香港", "lineup": ["mochi_magi"], "act": 1}}},
+"RsCHZ6RuI": {"2027-01-29": {"gone": 1}},
 "RxLx25mnB": {"2027-01-17": {"title": "ANNYX 2nd Anniversary Oneman Live ~STILL WE RISE~ with BAND SET PART"}},
 "RwNlAAiaq": {"2027-01-01": {"title": "新年第一跳", "city": "南宁"}},
 "OfAzncyon": {"2027-01-02": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}},
@@ -49,5 +49,12 @@
               "2027-01-30": {"drop": {"ticket_url": "https://k.youshop10.com/TflDVltE", "shop": "微店"}}},
 "Rv6H68Pqf": {"2027-01-17": {"drop": {"sale_at": "2026-12-09T20:00", "ticket_url": "https://k.youshop10.com/-Nne9oRi?a=b&p=iphone&wfr=BuyercopyURL&share_relation=d0374cae3696b056_1347731889_1", "shop": "微店"}}},
 "Rv0vEAtYh": {"2027-01-01": {"old": {"date": "2026-12-31"}}},
-"groups": ["Y-SNOVA"]
+"RxThBbTzw": {"2027-01-02": {"add": {"title": "YOUNG光初上 咩向2027 IDOL·LIVE 新年公演"}, "title": "YOUNG光初上 咩向2027 IDOL·LIVE 新年公演", "city": "无锡", "venue": "锡上MONO 负一楼舞台", "start": "13:00", "lineup": ["DokiPotion", "PuniPuni", "天使猫Anglakatt", "YouthAria青春咏叹调", "可可露kokolo", "yutsuki", "Seina"], "tags": ["生诞", "免费"]}},
+"Rw6AgFqi0": {"2027-01-23": {"title": "狂想天外剧团 时苏苏生诞"},
+              "2027-01-24": {"title": "狂想天外剧团 时苏苏毕业公演"}},
+"QcoqxqWw9": {"2027-01-16": {"title": "HiLAND Hyper Link 小绝生诞"}},
+"RbPaap5BP": {"2027-01-23": {"title": "银河Lovely 饭饭Hina 生诞"}},
+"Ry2yCDHVg": {"2027-01-02": {"lineup": ["SØNICIDE", "DOKIDOKI48", "NiiCORE", "夏二乘", "环屿MelodiArch", "PumpkinPuff", "華", "终到站Terminus", "CupiLove", "PULMETHUS", "StarEcho", "心率研究所", "Star♡Pumpkin"], "new": ["華"], "prices": [{"name": "早鸟票", "price": 68}, {"name": "预售票", "price": 88}, {"name": "当日票", "price": 128}]}},
+"RuSlVqW6A": {"2027-02-27": {"add": {"title": "娜娜捏口俱乐部 五周年纪念演出", "lineup": ["娜娜捏口俱乐部"], "act": 1}}},
+"groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

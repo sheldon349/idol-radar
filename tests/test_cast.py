@@ -395,6 +395,10 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.do(wb, "face", "8|+Nero"), 1)
         got = self.cast.tell({"乙团Beta": "8"})["8"]
         self.assertEqual(([m[1] for m in got["m"]], got["g"], got["s"][self.day]["h"], [x[1] for x in got["s"][self.day]["p"]]), (["Nero"], 1, [0], ["Zephyr"]))
+        self.cast.keep("9", [{"u": "91", "a": "小朝_丙团", "n": "小朝", "r": "", "c": "蓝", "p": ""}])
+        self.assertNotIn("9", self.cast.tell({"丙团Gamma": "9"}))
+        self.cast.book["9"] = [["91", "小朝_丙团", "小朝", "", "蓝", ""]]  # 核对过是一个团，只查到一位：也列出来
+        self.assertEqual([(x["m"][0][1], x["g"]) for x in self.cast.tell({"丙团Gamma": "9"}).values()], [("小朝", 1)])
 
     def test_words_in_front_of_a_name(self):
         """「飞行成员小啊橙」「练习生小兔」：前面的说明不是名字，以前存下的也理干净。"""

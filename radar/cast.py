@@ -2048,7 +2048,8 @@ class Cast:
         also = self._both(homes, shown)
         for h in dict.fromkeys(homes.values()):
             crew, named = self.crew(h), any(d >= today and g.get("plus") for d, g in self._load(f"seat:{h}").items())
-            if len(crew) < 2 and not (named and not self.her(h)):
+            sure = len(crew) == 1 and len(self.book.get(h, ())) and any(r[0] == crew[0]["u"] for r in self.book[h]) and not self.her(h)  # 核对过是一个团，暂时只查到一位
+            if len(crew) < 2 and not sure and not (named and not self.her(h)):
                 if m := self.her(h):  # 「某某生日SP」是她一个人的
                     came, link = self.guests(h)
                     more = [[*row(g), g.get("t") or ""] if g["u"] else ["", g["n"], "", "", 0, ""] for g in came]

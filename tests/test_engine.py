@@ -78,6 +78,10 @@ class Pipeline(unittest.TestCase):
             e.store.upsert({**x, "lineup": [*names, "新来的"]}, {"kind": "团体", "author": "某团", "url": "https://weibo.com/5/D"})
             self.assertEqual(e.store.events()[0]["lineup"], [*names[1:], "新来的"])  # 别家写的名单更长，也不带回来
         self.assertEqual(e.sent, [])
+        with mock.patch("radar.store.MEND", {"HOST": {d: {"gone": 1}}}):  # 官方更正：那天没有这一场。还有别家写着的，留着
+            e.store.mend_all(); [x] = e.store.events()
+            e.store.patch(x["id"], sources=x["sources"][:1]); e.store.meta("mend-book", ""); e.store.mend_all()
+            self.assertEqual(e.store.events(), [])
 
     def test_checked_values_fill_what_is_missing(self):
         store, e = Store(":memory:"), {"title": "某团二周年", "date": DAY.isoformat(), "lineup": [], "prices": [], "tags": []}

@@ -922,6 +922,12 @@ class YearSlip(unittest.TestCase):
         self.assertEqual(read("2026.6.2") + read("2026.1.2", more="\n往期活动回顾") + read("2026.1.2", own=False), [])
 
 
+class SlashTimes(unittest.TestCase):
+    def test_a_slash_before_the_time(self):
+        for t, want in (("🕐时间 | 入场/13:20 开场/13:30", ("13:20", "13:30")), ("OPEN/18:00 START/18:30", ("18:00", "18:30")), ("OPEN/START 18:00/18:30", ("18:00", "18:30")), ("开场/13:30", (None, "13:30"))):
+            self.assertEqual(parser.find_times(t), want, t)
+
+
 class Goods(unittest.TestCase):
     AT = dt.datetime(2026, 12, 9, 9)
 

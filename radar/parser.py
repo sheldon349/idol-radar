@@ -914,7 +914,8 @@ def bad_title(t: str) -> bool:
 
 
 def find_title(text: str) -> str:
-    return clean_title(_raw_title(text))
+    t = clean_title(_raw_title(text))
+    return f"{t}~" if t.count("~") % 2 and f"{t}~" in text else t  # 「Vol.81 ~某某生诞祭~🥎」：后面那个波浪号跟着表情一起去掉了
 
 
 _TALK = re.compile(r"\s*(?:(?:活动|演出)?(?:情报|信息|详情)(?:披露|公开|解禁|公布|预告)?|披露|开催|来袭|来啦)\W*$")
@@ -1080,7 +1081,7 @@ def ticket_hint(text: str) -> str | None:
 SHOPS = (("秀动", r"秀动|showstart", r"showstart\.com"), ("微博购", r"微博(?:购|小店)", r"shop\.sc\.weibo\.com|apps\.weibo\.com/linkcard/\w+:shop_sc_weibo_"),
          ("微店", r"[微薇v]\W{0,2}店|微\s?🏪|(?<![a-z])v\.d(?![a-z])|weidian", r"weidian\.com|youshop\d*\.com"), ("粗门", r"粗门", r"cumen"),
          ("大麦", r"大麦", r"damai\.cn"), ("猫眼", r"猫眼", r"maoyan\.com"), ("票星球", r"票星球", r"piaoxingqiu\.com"), ("纷玩岛", r"纷玩岛", r"fenwandao\.com"),
-         ("会员购", r"会员购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com"), ("千岛", r"千岛(?!湖)", r"qiandao"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
+         ("会员购", r"[会绘][员圆]购|哔哩哔哩|(?<![a-z])b站", r"(?:show|mall)\.bilibili\.com"), ("千岛", r"千岛(?!湖)", r"qiandao"), ("CPP", r"(?<![a-z])cpp(?![a-z])|无差别同人站", r"allcpp\.c(?:n|om)"),
          ("票牛", r"票牛", r"piaoniu\.com"), ("摩天轮", r"摩天轮票务", r"moretickets\.com"), ("淘宝", r"淘宝", r"taobao\.com|tb\.cn"), ("闲鱼", r"闲鱼", r"goofish\.com"))
 _SELL = re.compile(r"购票|票务|售票|[买抢]票|开票|出票|购买|预售|门票|直通车|🎫|🎟")
 

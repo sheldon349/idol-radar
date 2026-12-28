@@ -218,6 +218,10 @@ def proof(ev: dict, n: dict) -> tuple | None:
     many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))
     if not days and re.search(rf"(?<!\d)0?{m}[/1l|]?0?{d}[/1l|]?{ev['date'][:4]}(?!\d)", " ".join(lines)):  # 斜线读成了 1：「1/9/2027」→「119/2027」
         days = {(m, d)}
+    if len(lines) <= 6 and re.search(r"birthday|生日快乐", " ".join(lines), re.I) and not re.search(r"open|start|开演|入场", " ".join(lines), re.I):  # 「Happy Birthday 某某 1224」：当天的贺图，顺带说了生日 SP 是哪天
+        said = {(int(a), int(b)) for a, b in re.findall(r"(?<!\d)(0?[1-9]|1[0-2])[./月]?([0-2]\d|3[01])(?!\d)", " ".join(lines))}
+        if said and (m, d) not in said:
+            return None
     wrong, aside = bool(days) and (m, d) not in days, bool(_ASIDE.search("".join(lines)))
     there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
     if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
@@ -307,6 +311,8 @@ def closes(ev: dict, store) -> tuple[str | None, str | None]:
 def cover(ev: dict, store) -> str | None:
     """封面用哪张：图上写着这一场的才用，时间表和横着的排后面，其余按发的顺序。"""
     _, m, d = map(int, ev["date"].split("-"))
+    if ev.get("pic") in of(ev):  # 更正表里指定了
+        return ev["pic"]
     seen = [(p, n) for p in of(ev) if (n := notes(store, p))]
     film = {p for s in ev["sources"] if s.get("still") for p in s.get("pics") or ()}
     fits = [(p, r, _acts(ev, norm_name(" ".join(_wrote(n)))), len(words(n))) for p, n in seen if words(n) is not None and (r := proof(ev, n))]

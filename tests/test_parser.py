@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, feasts, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_links, stage_at, trips)
+from radar.parser import (big_news, feasts, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names, ticket_links, stage_at, trips, find_title, find_shop)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -1060,6 +1060,11 @@ class Camera(unittest.TestCase):
         self.assertEqual(one("地点:上海·新世界树剧场\n出演团体:\n@午前4时\n@Meltic\n ...全文")["lineup"], ["午前4时", "Meltic"])
         self.assertEqual(one("地点:新世界树剧场(黄浦区南京西路2-6 ...全文")["venue"], "新世界树剧场")
         self.assertEqual([one(f"地点:{v} ...全文")["venue"] for v in ("天津市河西区广东路万", "上海")], ["天津市河西区广东路万", None])
+
+    def test_both_waves_of_a_title(self):
+        for t, want in (("💚DOKIFES!Vol.81 ~黑塔生诞祭~🥎\n📅2027.1.2", "DOKIFES!Vol.81 ~黑塔生诞祭~"), ("星之夜 Vol.2~🥎\n📅2027.1.2", "星之夜 Vol.2"), ("A~B 公演🥎\n2027.1.2", "A~B 公演")):
+            self.assertEqual(find_title(normalize(t)), want)
+        self.assertEqual(find_shop("🎫票务：叔叔家绘圆购"), "会员购")
 
     def test_where_a_group_goes(self):
         """团体的行程：哪天、哪座城市、哪个场地。演过的、不是演出的那几行不算。"""

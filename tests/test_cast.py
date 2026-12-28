@@ -500,6 +500,15 @@ class Keeping(unittest.TestCase):
                         ("❗️本场为❤️暂休前最后一场❗️\n📅2026年12月19日", {"1": ["2026-12-20", ""]}), ("成员莫莫将于12月30日正式回归", {"1": ["", "2026-12-29"]}), ("莫莫今天请假,感谢理解", {}), ("本团即日起暂停活动", {})):
             self.assertEqual(resting(p(t), crew), want, t)
 
+    def test_the_schedule_in_a_long_pinned_post(self):
+        """置顶的长帖早先看过、行程没记下的，补看一次全文；看过就不再看。"""
+        d = (now() + dt.timedelta(days=9)).date(); wb = mock.Mock(); wb.users.return_value = []
+        p = {**self.post("甲团Alpha 指路 ...全文", at=now(), id="wb:5:0"), "long": True, "uid": "7", "url": "https://weibo.com/7/L"}
+        wb.full_text.return_value = {"text": f"近期行程\n{d.month}.{d.day} 上海 世界树"}
+        self.store.meta("top:7", f"wb:5:0@{p['at'].isoformat()}#5")
+        for _ in range(2): self.cast._pinned(wb, "7", [p], lambda: None)
+        self.assertEqual((wb.full_text.call_count, json.loads(self.store.meta("trip:7"))["days"][d.isoformat()][:2]), (1, ["上海", "新世界树剧场"]))
+
     def test_the_official_table_has_the_last_word(self):
         """颜色照官号写的改，没收进来的补上，表上没有、最近也没提过的不再算；下次搜到她的账号也不加回来。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}

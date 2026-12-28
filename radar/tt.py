@@ -18,6 +18,7 @@ _PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|
 _ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d?(?: ?/ ?[A-Za-z]\d?)* ?(?:区域?|桌|台)")  # 「谷多星A区」「门廊A/B桌」
 _REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票(?!口)|休息|换气|拍摄|换场|转场|抽奖|抽獎|互动|互换|混团|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|宅舞|大合唱|返场|安可|(?<![a-z])encore(?![a-z])|好运|最后的歌声|^[?？][\s?？]*[?？]$", re.I)  # 「？？？」是主办留的神秘环节
 _FAIR = re.compile(r"\W*(?:[终終]?特典[会會]?|[终終]特)(?:时间|時間|环节|環節)?\W*")
+_SIDE = re.compile(r"[场場][内外]\s*[终終后後]特(?:典会?)?")
 _LAST = re.compile(r"返场|安可|(?<![a-z])encore(?![a-z])|倒(?:计时|数|數)", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|meta|artist|group|stage)$", re.I)
 _PART = re.compile(r"(?:演出|舞台|公演|表演|live)\s*(?:part|第)?\s*[\d一二三]?\s*部?分?", re.I)  # 自己的专场，写「演出part1」就是自己上台
@@ -215,7 +216,9 @@ def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
                     if len(q["text"]) <= 12 and (re.search(r"[平终終]特|特典", q["text"]) or _ZONE.fullmatch(q["text"].strip())):
                         where.append(q["text"])
                     break
-                if (_PERK.search(q["text"]) or _ZONE.fullmatch(q["text"].strip())) and not _name(q):
+                if _SIDE.fullmatch(q["text"].strip()) and name:
+                    where.append(re.sub("[后後終]特", "终特", q["text"].strip()))
+                elif (_PERK.search(q["text"]) or _ZONE.fullmatch(q["text"].strip())) and not _name(q):
                     where.append(re.sub(r"(?<=[特典]) [12]$", "", q["text"]))  # 「终特 19:20」断开了，多出来一个 1
                 elif _name(q) and q["text"] not in name:
                     break
@@ -255,10 +258,11 @@ def _encore(items: list, end: dict, lines: list, side: str, width: int) -> list:
 def _share(items: list, spans: list[dict], ps: list[dict]) -> None:
     """最后几组共用一格「终演后场内物贩 20:00-22:30」，占着好几行：每一组都是这个时间。"""
     late = lambda p: (p["a"] + 1440 if p["a"] < 360 else p["a"])
-    if len(items) < 4 or items[-1][1] is None or sum(bool(i[3]) for i in items) < 3:
+    end = next((i[1] for i in reversed(items) if i[2] or i[1] is None or (i[1] - i[0]) % 1440 <= 60), None)  # 「演后终特 18:50-20:50」写在演出时间那一栏底下的，不是最后一组
+    if len(items) < 4 or end is None or sum(bool(i[3]) for i in items) < 3:
         return
     for p in spans:
-        if p.get("b") is None or not 60 <= (p["b"] - p["a"]) % 1440 <= 240 or late(p) < items[-1][1] - 10:
+        if p.get("b") is None or not 60 <= (p["b"] - p["a"]) % 1440 <= 240 or late(p) < end - 10:
             continue
         over = [q["text"] for q in ps if "text" in q and -1 < p["y"] - q["y"] < 5 * p["h"] and q["x"] < p["r"] + p["h"] and q["r"] > p["x"] - p["h"]]
         if not re.search(r"[终終]演|[终終]特|演[后後]", "".join(over)):

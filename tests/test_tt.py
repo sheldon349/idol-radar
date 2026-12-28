@@ -420,6 +420,16 @@ class Shelf(unittest.TestCase):
             self.says(self.a, *lines)
             self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, lines)
 
+    def test_a_birthday_greeting_is_not_the_poster(self):
+        """当天的贺图写着「1224」，正文顺带说生日 SP 定在哪天：不是那一场的海报。"""
+        ev = {**self.events[0], "title": "初恋教室 黑猫neko生日SP", "lineup": ["初恋教室"]}
+        for lines, ok in ((("Happy Birthday", "初恋教室", "黑猫neko生日SP", "1224"), False), (("Happy Birthday", "初恋教室 黑猫neko生日SP", "12.26"), True), (("Happy Birthday", "初恋教室 黑猫neko生日SP"), True),
+                          (("Happy Birthday", "初恋教室 黑猫neko生日SP", "OPEN 12:24"), True)):
+            self.says(self.a, *lines)
+            self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, lines)
+        self.says(self.a, "偶像之夜", "2026.12.26", A, B, C); self.says(self.b, "偶像之夜", "2026.12.26", A, B, C)
+        self.assertEqual([pics.cover({**self.events[0], "title": "偶像之夜", **k}, self.store) for k in ({}, {"pic": self.b}, {"pic": "x"})], [self.a, self.b, self.a])  # 更正表里可以指定用哪一张
+
     def test_one_price_or_free_on_the_poster(self):
         ev = {**self.events[0], "prices": [], "tags": []}
         for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),
@@ -718,6 +728,16 @@ class Shelf(unittest.TestCase):
         self.assertTrue(tt.many([r[1] for r in rows]))
         alone = [r for i in range(6) for r in ([[100, 100 + 40 * i, 180, 130 + 40 * i], hm(720 + 20 * i), 1.0], [[300, 100 + 40 * i, 480, 130 + 40 * i], acts[i][0], 1.0])]
         self.assertEqual([i[:3] for i in tt.read_tables(alone, [1600, 2134])[0]["items"]], [[720 + 20 * i, 740 + 20 * i if i < 5 else None, acts[i][0]] for i in range(6)])  # 只写几点开始、一行一个的，照旧
+
+    def test_the_last_groups_share_the_hours_below(self):
+        """前面的组写着平特几点，后面的只写「场内后特」；表底那一栏写着「演后终特 18:50-20:50」。"""
+        hm, rows = lambda x: f"{x // 60}:{x % 60:02d}", [[[629, 1018, 975, 1090], "2027·01.02", 1.0]]
+        for i in range(8):
+            at, y = 960 + 20 * i, 100 + 70 * i
+            rows += [[[320, y, 530, y + 58], f"甲乙丙丁戊己庚辛"[i] + "团Alpha", 1.0], [[663, y, 937, y + 58], f"{hm(at)}-{hm(at + 20)}", 1.0]]
+            rows += [[[1040, y, 1300, y + 58], f"{hm(at + 55)}-{hm(at + 145)}", 1.0], [[1330, y, 1500, y + 58], f"平特{'ABCD'[i]}区", 1.0]] if i < 4 else [[[1168, y, 1297, y + 58], "场内后特", 1.0]]
+        rows += [[[726, 700, 873, 758], "演后终特", 1.0], [[647, 780, 955, 838], "18:50-20:50", 1.0]]
+        self.assertEqual([i[3:] for i in tt.read_tables(rows, [1600, 1200])[0]["items"]][3:8], [[[1075, 1165], "平特D区"], *[[[1130, 1250], "场内终特"]] * 4])
 
     def test_perks_with_start_and_end_in_two_columns(self):
         rows = []

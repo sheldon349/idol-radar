@@ -1520,6 +1520,7 @@ class Cast:
                 rest()
                 p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions", "raw")}}
                 read.append(mark)
+                self.route(p)
             if one := not p.get("said") and introduced(p["text"]):
                 self._admit(wb, home, [one[:2]], rest)
             if says(p) or any(g["here"] for g in seats(p["text"], p["at"], self.crew(home), self.soon[home]["names"]).values()):
@@ -1574,6 +1575,9 @@ class Cast:
         marks = [f"{p['id']}@{p['at'].isoformat()}#5" for p in first]
         seen = [m for m in (self.store.meta(f"top:{home}") or "").split() if m in marks]
         for p, mark in zip(first, marks):
+            if p["long"] and not p.get("said") and p["at"] > now() - dt.timedelta(days=60) and mark in seen and self.store.is_new(f"trip:{p['id']}"):  # 早先看过、没记下行程的
+                rest()
+                self.route({**p, **{k: v for k, v in wb.full_text(p).items() if k == "text"}})
             if mark in seen or mark != marks[0] and self._load("roll").get(home, {}).get("t") == first[0]["at"].isoformat():
                 continue
             if p["long"]:
@@ -1583,6 +1587,7 @@ class Cast:
             self.store.meta(f"top:{home}", " ".join(seen))
             self.sort(p)
             self.route(p)
+            self.store.is_new(f"trip:{p['id']}")
             us = (mark == marks[0] or _ROLL.search(p["text"])) and self._enrol(wb, home, p, met, rest)
             here = {norm_name(m["a"]) for m in self.crew(home)}
             if p["at"] > now() - dt.timedelta(days=60) and (some := parts(p["text"])) and any(norm_name(a) in here for a in re.findall(r"@([\w·\-]+)", unicodedata.normalize("NFKC", p["text"]))):

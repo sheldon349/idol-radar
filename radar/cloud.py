@@ -909,6 +909,9 @@ class Places:
         return None
 
 
+SITE, SEEK = "https://www.diouleida.com/", "7c1e9d04b86f4a5fa3d25b90e6f81c47"  # 给大家用的网址；告诉搜索引擎网页有更新时出示的公开口令
+
+
 def shell(out: Path, repo: str, own: bool = False, say: bool = False, push: str = "") -> str:
     """网页本身，不含数据。own：放在自己的域名上给大家用的那一份；say：能在网页里直接提交反馈。"""
     out.mkdir(parents=True, exist_ok=True)
@@ -919,8 +922,45 @@ def shell(out: Path, repo: str, own: bool = False, say: bool = False, push: str 
     page = (WEB / "index.html").read_text("utf-8")
     ver = hashlib.sha256(page.encode()).hexdigest()[:10]  # 桌面图标打开的旧网页靠它知道有新版
     page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}"{extra} data-ver="{ver}">', 1)
-    (out / "index.html").write_text(page.replace("<title>", '<meta name="robots" content="noindex"><title>', 1), "utf-8")
+    if own:  # 搜得到的只有自己域名上的这一份
+        head = f'<title>地偶雷达｜地下偶像演出场次、开票时间与时间表</title>\n<meta name="apple-mobile-web-app-title" content="地偶雷达"><meta name="description" content="地偶雷达：全国地下偶像（地偶）演出日历，查看各城市的场次、开票时间、时间表和出席成员。"><link rel="canonical" href="{SITE}">'
+        for f, text in {"robots.txt": f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n", f"{SEEK}.txt": SEEK, "sitemap.xml": f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}</loc><changefreq>hourly</changefreq></url></urlset>\n'}.items():
+            (out / f).write_text(text, "utf-8")
+    else:
+        head = '<meta name="robots" content="noindex"><title>地偶雷达</title>'
+    (out / "index.html").write_text(page.replace("<title>地偶雷达</title>", head, 1), "utf-8")
     return ver
+
+
+_HERS = re.compile(r"生日|生[诞誕]|birthday|b-?day|毕业|畢業|卒業|出道|引退", re.I)
+_OWN = re.compile(r"周年|週年|anniv|最终|最終|专场|one ?man|\bom\b|om$|off会|解散|毕业", re.I)
+
+
+def portraits(e: dict, homes: dict[str, str], cast: dict) -> list[str]:
+    """还没有海报的：演出名写着谁的生诞、毕业，先用她的照片；一个团自己的周年、最终场，用在籍成员的。正式海报出来就换掉。"""
+    flat = lambda s: unicodedata.normalize("NFKC", s or "")
+    title, teams = flat(e["title"]), list(dict.fromkeys(h for n in e["lineup"] if (h := homes.get(n)) in cast))
+    bare = title
+    for n in sorted((flat(n) for n, h in homes.items() if h in teams), key=len, reverse=True):
+        bare = re.sub(re.escape(n), "\n", bare, flags=re.I)
+    if _HERS.search(bare):
+        hits = {}
+        for m in (m for h in teams for m in cast[h]["m"] if m[4]):
+            n, r = flat(m[1]), flat(m[2])
+            at = bare.find(n) if len(n) > 1 else x.start(1) if n and (x := re.search(rf"(?:^|[\W_])({re.escape(n)})\s*(?={_HERS.pattern})", bare, re.I)) else -1
+            said = re.match(r"\s*([A-Za-z]{3,})", bare[at + len(n):]) if at >= 0 else None
+            if said and r and norm_name(said[1]) != norm_name(r) and not re.match("(?i)birth|live|one|happy", said[1]):
+                continue  # 重名的另一位
+            if at < 0 and len(r) > 2 and (x := re.search(rf"(?i)(?<![a-z]){re.escape(r)}(?![a-z])", bare)):
+                at = x.start()
+            if at >= 0:
+                hits.setdefault(m[4], at)
+        if hits:
+            return sorted(hits, key=hits.get)[:4] if len(hits) < 5 else []
+    if len(teams) == 1 == len(e["lineup"]) and _OWN.search(title) and not re.search("拼盘|主催", title):
+        x = cast[teams[0]]
+        return [m[4] for i, m in enumerate(x["m"]) if m[4] and (len(m) < 7 or not m[6]) and "飞行" not in m[7:]][:4]
+    return []
 
 
 def premieres(engine: CloudEngine, events: list[dict], rows: list[dict], homes: dict[str, str]) -> None:
@@ -1015,6 +1055,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
                 (out / "p").mkdir(exist_ok=True)
                 shutil.copy(shelf.face(m[4]), out / "p")
     for e in events:
+        if not e.get("pic") and "who" not in e and (some := portraits(e, homes, cast)):
+            e["lend"] = some
         e["title"], (e["sale_at"], some, on) = shown(e["title"]), opens(e)
         e.pop("tix", None)
         e.update({**({"tix": some} if some else {}), **({"part": 1} if on else {})})

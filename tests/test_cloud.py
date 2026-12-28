@@ -320,6 +320,16 @@ class Cloud(unittest.TestCase):
         e = cloud.CloudEngine(cloud.build_config({}, {}, ""), Store(":memory:"), {"health": {"微博·MOMENTIA": ok, "微博·某某男团": ok, "秀动·广州": ok}})
         self.assertEqual(list(e.health), ["微博·MOMENTIA", "秀动·广州"])
 
+    def test_portraits_until_the_poster_is_out(self):
+        """还没有海报的：寿星用她自己的照片，团体自己的周年、最终场用在籍成员的；拼盘不用。"""
+        m = lambda n, r, p, *more: [p, n, r, "", p, *more]
+        cast = {"1": {"m": [m("昼", "Hiru", "a"), m("多莉", "Dolly", "b"), m("小白", "Shiro", "c", "", "2026-01-01"), m("阿飞", "Fei", "d", "", "", "飞行")]}, "2": {"m": [m("小慎", "Shin", "e"), m("时苏苏", "", "f"), m("四一", "Kokona", "")]}, "3": {"m": [m("小慎", "Mia", "g")]}}
+        homes = {"黑匣星SKStern": "1", "黑匣星": "1", "江屿": "2", "丙团": "3"}
+        pick = lambda title, *lineup: cloud.portraits({"title": title, "lineup": list(lineup), "date": "2027-01-09"}, homes, cast)
+        for title, lineup, want in (("黑匣星 昼生日SP × 江屿 小慎Shin 生诞", ["黑匣星SKStern", "江屿", "丙团"], ["a", "e"]), ("黑匣星 dolly 毕业公演", ["黑匣星SKStern"], ["b"]), ("时苏苏生诞祭", ["江屿", "丙团"], ["f"]),
+                                    ("黑匣星 二周年om", ["黑匣星SKStern"], ["a", "b"]), ("黑匣星 最终场", ["黑匣星SKStern", "江屿"], []), ("四一Kokona生诞祭", ["江屿"], []), ("黑匣星 主催演出", ["黑匣星SKStern"], []), ("武汉 拼盘演出（名字待公布）", ["黑匣星SKStern"], []), ("昼夜颠倒Vol.3", ["黑匣星SKStern"], [])):
+            self.assertEqual(pick(title, *lineup), want, title)
+
     def test_page_for_its_own_domain(self):
         """给大家用的那一份：同一个版本号，只多两个标记；备用线路取回来的网页也补上标记。"""
         key = "K" * 87
@@ -328,7 +338,13 @@ class Cloud(unittest.TestCase):
                 ver = cloud.shell(self.dir / f"w{own}", "someone/idol-radar", own, own, key)
         mine, theirs = ((self.dir / f"w{own}/index.html").read_text("utf-8") for own in (False, True))
         self.assertIn(f'data-cloud="https://github.com/someone/idol-radar" data-ver="{ver}"', mine)
+        mine, theirs = mine.replace('<meta name="robots" content="noindex"><title>地偶雷达</title>', ""), re.sub(r'<title>地偶雷达｜[^<]+</title>\n<meta name="apple-mobile-web-app-title" content="地偶雷达"><meta name="description" content="地偶雷达[^"]+"><link rel="canonical" href="https://www.diouleida.com/">', "", theirs)
         self.assertEqual(theirs.replace(f' data-own data-say data-push="{key}" data-ver=', " data-ver="), mine)
+        self.assertNotIn("<title>", mine)
+        self.assertNotIn("noindex", theirs)
+        self.assertEqual((self.dir / f"wTrue/{cloud.SEEK}.txt").read_text("utf-8"), cloud.SEEK)
+        self.assertIn("Sitemap: https://www.diouleida.com/sitemap.xml", (self.dir / "wTrue/robots.txt").read_text("utf-8"))
+        self.assertFalse((self.dir / "wFalse/robots.txt").exists())
         a, b = ((self.dir / f"w{own}/sw.js").read_text("utf-8") for own in (False, True))
         self.assertTrue("repo='someone/idol-radar'" in a and "%" + "REPO%" not in a + b and "%" + "OWN%" not in a + b)
         self.assertIn(f"' data-own data-say data-push=\"{key}\" data-ver='", b)

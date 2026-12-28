@@ -55,6 +55,13 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           if [ "$code" = 0 ]; then echo "::notice::已上线 $url"; else echo "::error::$(grep -v '^ *$' "$RUNNER_TEMP/said" | tail -6 | tr '\n' ' ' | cut -c1-600)"; fi
           exit $code
+      - name: 告诉搜索引擎
+        if: steps.up.outputs.url
+        continue-on-error: true
+        run: |
+          sleep 15
+          key=$(python3 -c "from radar.cloud import SEEK; print(SEEK)")
+          echo "::notice::必应收到：$(curl -s -m 20 -o /dev/null -w '%{http_code}' "https://www.bing.com/indexnow?url=https%3A%2F%2Fwww.diouleida.com%2F&key=$key")"
       - name: 推送自检
         if: steps.up.outputs.url && env.PUSH
         continue-on-error: true

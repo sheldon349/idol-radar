@@ -93,6 +93,8 @@ def _solo(x: dict) -> bool:
 
 
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
+_SINGS = re.compile(r"歌手|唱作人")
+_IDOL = re.compile(r"偶像|地偶|idol|女团|主催|团体", re.I)
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
 
@@ -285,7 +287,8 @@ class Engine:
             text = " ".join([e["title"], *(e.get("hosts") or [])])
             loose = kinds <= {"秀动"} and (idol_score(text, e["lineup"], groups, orgs, e["title"])[0] < 2 or not is_hers(text, e["lineup"], groups, self._vetted()))
             own = {s["author"] for s in e["sources"] if s["kind"] not in ("揭示板", "秀动", "获批")}
-            other = is_other(names=e["lineup"], title=f"{e['title']} {e.get('venue') or ''}") or any(map(is_other, own | set(e.get("hosts") or [])))
+            other = is_other(names=e["lineup"], title=f"{e['title']} {e.get('venue') or ''}") or any(map(is_other, own | set(e.get("hosts") or []))) \
+                or bool(e["sources"]) and all((m := re.search(r"weibo\.com/(\d+)/", s["url"] or "")) and m[1] in _SINGERS for s in e["sources"])
             if not e.get("starred") and "手动" not in kinds and (loose or other or is_overground(e["title"]) or is_goods(e["title"]) or is_band(e["title"])
                                                                          or "揭示板" not in kinds and bool(own) and all(map(self._band, own))):
                 self.store.delete(e["id"])
@@ -1154,7 +1157,8 @@ class Engine:
 
     @staticmethod
     def _other(post: dict) -> bool:
-        return is_other(post.get("author", ""), post.get("bio", ""), post["text"], post.get("mentions", ()))
+        bio = post.get("bio") or ""
+        return post.get("uid") in _SINGERS or bool(_SINGS.search(bio)) and not _IDOL.search(f"{post.get('author')} {bio}") or is_other(post.get("author", ""), bio, post["text"], post.get("mentions", ()))
 
     def _vetted(self) -> set[str]:
         return {a["name"] for a in self.cfg["weibo"]["accounts"] if a["role"] in ("主催", "团体")}
@@ -1175,7 +1179,7 @@ class Engine:
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(minutes=90)).isoformat()
-        return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        return sorted((u for u in set(self.homes.known.values()) - mine - _SINGERS if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
         """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来。"""

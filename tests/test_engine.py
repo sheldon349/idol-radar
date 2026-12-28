@@ -439,6 +439,19 @@ class Pipeline(unittest.TestCase):
         e.store.upsert({**{k: x[k] for k in ("title", "date", "day", "city", "venue", "start", "open", "end", "prices", "lineup", "tags")}, "ticket_url": page, "on_sale": True, "shop": "秀动"}, {"kind": "秀动", "author": "秀动", "url": page, "at": now().isoformat(), "delay": 0})
         self.assertEqual([(x["ticket_url"], x["shop"]) for x in e.store.events()], [(page, "秀动")])  # 有秀动的票页就用票页
 
+    def test_a_singers_own_concert_stays_out(self):
+        """去地偶拼盘当过嘉宾的歌手，自己的演唱会不收；简介写着偶像的照收。"""
+        other = Engine._other
+        self.assertTrue(other(post("个人音乐会 1.3 广州", "甲歌手", bio="歌手｜唱作人｜全平台同名")))
+        self.assertTrue(other(post("个人音乐会 1.3 广州", "乙", uid="6033592700")))
+        self.assertFalse(other(post("专场 1.3 广州", "丙", bio="地下偶像｜歌手")))
+        self.assertFalse(other(post("专场 1.3 广州", "丁团_Official", bio="用歌声传递星光")))
+        text = "【星星个人音乐会】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元"
+        e = engine()
+        self.assertEqual(len(e.ingest_post(post(text=text, author="甲", url="https://weibo.com/6033592700/A", mentions=[]), "主催")), 1)
+        e.prune()  # 以前收进来的也撤下
+        self.assertEqual(e.store.events(), [])
+
     def test_bands_stay_out(self):
         e = engine()
         text = "【霜降之夜】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"

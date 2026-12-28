@@ -453,6 +453,32 @@ class CloudEngine(Engine):
             self._sleep(1)
         self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
 
+    def halls(self, seconds: float = 12) -> None:
+        """没有秀动票页的场地：找同一家场地别的演出，借它的坐标。没找到的过半个月再找。"""
+        stop, day, where, done = time.time() + seconds, now().date(), Places(self.store), set()
+        for e in self.store.events():
+            if not e.get("venue") or not e.get("city") or (tag := Places.tag(e)) in done or where.of(e):
+                continue
+            done.add(tag)
+            old, name = json.loads(self.store.meta(f"hall:{tag}") or "{}"), {w for w in Places.key(e["venue"]) if not re.search(r"[市区县].*[区县路街]|省$|^\d?\d[a-z]?$", w)}
+            words = sorted((w for w in name if len(w) > 1), key=len, reverse=True)[:3]
+            if not words or (day - dt.date.fromisoformat(old.get("at", "2000-01-01"))).days < 15:
+                continue
+            if time.time() > stop:
+                break
+            halls: dict[str, tuple] = {}
+            for w in words:
+                for r in sources.showstart_search(w):
+                    if r["city"] == e["city"] and name <= set(Places.key(r["venue"])):
+                        halls.setdefault(norm_name(r["venue"]), (r["venue"], r["id"].partition(":")[2]))
+                self._sleep(1)
+                if halls:
+                    break
+            exact = [i for h, i in halls.values() if set(Places.key(h)) == name]
+            spots = [s for i in (exact or [i for _, i in halls.values()])[:4] if (s := sources.showstart_page(i)[0])]
+            same = spots and all(abs(s[0] - spots[0][0]) + abs(s[1] - spots[0][1]) < .004 for s in spots)  # 离得远的是分店，不猜
+            self.store.meta(f"hall:{tag}", json.dumps({"at": day.isoformat(), **({"spot": spots[0][:4]} if same else {})}, ensure_ascii=False))
+
     def price(self, sid: str, sale: dict) -> None:
         """票务页上的票种和散场时间，补到对应的场次。一个链接常常卖午场、晚场或连着两天，所以日期和开演时间对得上才用。"""
         for e in self.store.events():
@@ -733,6 +759,7 @@ class CloudEngine(Engine):
                 self._sleep(5)
         self._side("秀动·全国", self._poll_showstart_all)
         self._guard("秀动·场地", self.locate)
+        self._guard("秀动·场馆", self.halls)
         if self.late():
             return
         if self.due("hk", 1500):
@@ -803,6 +830,11 @@ class Places:
     def __init__(self, store):
         self.own = {k.partition(":")[2]: v for k in store.meta_keys("spot:") if (v := json.loads(store.meta(k)))}
         self.known = [(v, set(self.key(v[2])), set(self.road(v[3]))) for v in self.own.values()]
+        self.found = {k[5:]: v for k in store.meta_keys("hall:") if (v := json.loads(store.meta(k)).get("spot"))}
+
+    @classmethod
+    def tag(cls, e: dict) -> str:
+        return f"{e['city']}:{' '.join(sorted({*cls.key(e['venue'])}))}"
 
     @staticmethod
     def key(v: str | None) -> list[str]:
@@ -826,12 +858,18 @@ class Places:
             return v[:4]
         if not e.get("venue") or not e.get("city"):
             return None
-        name, road = set(self.key(e["venue"])), set(self.road(e["venue"]))
-        for same in (lambda k, r: bool(road & r), lambda k, r: len("".join(name)) > 1 and name == k):
-            hits = [v for v, k, r in self.known if v[4] == e["city"] and same(k, r)]
+        some = [e["venue"], *(p for p in re.split(r"[&＆]", e["venue"])[:3] if p != e["venue"])]  # 「某某空间(某店)& 某某 LIVE」：两处挨着
+        return next((s for v in some if (s := self.near(v, e["city"]))), None) or self.found.get(self.tag(e))
+
+    def near(self, venue: str, city: str) -> list | None:
+        name, road = set(self.key(venue)), set(self.road(venue))
+        whole = norm_name(re.sub(rf"^\W*{city}市?", "", bare_venue(venue)))  # 「聚一场8号馆」写在别场的地址里
+        whole = [w for w in (whole, norm_name(re.sub(rf"^\W*{city}市?|[(（].*", "", venue))) if len(w) > 2 and re.search("[\u4e00-\u9fff]{2}", w)]
+        for same in (lambda v, k, r: bool(road & r), lambda v, k, r: len("".join(name)) > 1 and name == k, lambda v, k, r: any(w in norm_name(x) for x in v[2:4] for w in whole)):
+            hits = [v for v, k, r in self.known if v[4] == city and same(v, k, r)]
             if hits and all(abs(v[0] - hits[0][0]) + abs(v[1] - hits[0][1]) < .004 for v in hits):  # 几个点离得远，说明是同名的分店，分不清就不猜
-                hits = [v for v in hits if self.no(v[2]) == self.no(e["venue"]) != ""] or hits
-                return [*hits[0][:2], *(("", hits[0][3]) if road else hits[0][2:4])]
+                hits = [v for v in hits if self.no(v[2]) == self.no(venue) != ""] or hits
+                return [*hits[0][:2], *(("", hits[0][3]) if road or name != set(self.key(hits[0][2])) and not any(w in norm_name(hits[0][2]) for w in whole) else hits[0][2:4])]
         return None
 
 

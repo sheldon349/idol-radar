@@ -568,6 +568,26 @@ class Cloud(unittest.TestCase):
         self.assertIsNone(of("中大Mao LiveHouse", "上海"))
         self.assertIsNone(of(None))
 
+    def test_a_hall_lends_its_place(self):
+        """没有票页的场地：别场的地址里写着它，或者秀动上有同一家的别的演出。"""
+        store = Store(":memory:")
+        store.meta("spot:1", json.dumps([31.2352, 121.4736, "聚一场IDOL 南京西路新世界店", "上海市黄浦区南京西路2-68号 新世界12楼聚一场8号馆", "上海"]))
+        store.meta("spot:2", json.dumps([31.2184, 121.421, "聚一场IDOL 中山公园又又中心店", "上海市长宁区长宁路823号又又中心B1聚一场 5号馆", "上海"]))
+        store.meta("spot:3", json.dumps([28.2254, 112.9599, "RIFF LIVE", "湖南省长沙市岳麓区保利时光汇5F(达丰空间保利店旁)", "长沙"]))
+        of = lambda venue, city: (cloud.Places(store).of({"venue": venue, "city": city, "sources": []}) or [0])[0]
+        self.assertEqual([of("上海・聚一場8號館", "上海"), of("上海 · 聚一场5号馆 (又又中心)", "上海"), of("聚一场", "上海"), of("达丰空间(保利店)& RIFF LIVE(长沙市某某区)", "长沙")], [31.2352, 31.2184, 0, 28.2254])
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), store, {})
+        rows = [{"city": c, "venue": v, "sources": []} for c, v in (("北京", "某驿"), ("北京", "某驿"), ("南京", "南京市雨花台区楚翘城1701 Live House"), ("广州", "某喵 LIVE"), ("上海", "聚一场8号馆"))]
+        listing = [{"id": f"ss:{i}", "city": c, "venue": v} for i, c, v in ((7, "北京", "某驿Space（甲乙店）"), (8, "上海", "某驿"), (9, "南京", "1701 Live House"), (10, "南京", "1701 Egg Bar 蛋吧"), (11, "广州", "某喵LIVE（甲店）"), (12, "广州", "某喵LIVE（乙店）"))]
+        at = {"7": 39.92, "9": 31.97, "10": 35.0, "11": 23.0, "12": 23.2}
+        with mock.patch.object(store, "events", return_value=rows), mock.patch.object(sources, "showstart_search", return_value=listing) as ask, mock.patch.object(e, "_sleep"), \
+                mock.patch.object(sources, "showstart_page", side_effect=lambda i: ([at[i], 113.0, "场", "址", "城"], {})):
+            e.halls()
+            self.assertEqual([of("某驿", "北京"), of("南京市雨花台区楚翘城1701 Live House", "南京"), of("某喵 LIVE", "广州")], [39.92, 31.97, 0])  # 两家分店，分不清
+            n = ask.call_count
+            e.halls()
+        self.assertEqual((n, ask.call_count), (3, 3))  # 一个场地查一次
+
     def test_spots_are_read_once(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
         rows = [{"city": c, "date": "2026-12-26", "ticket_url": f"https://www.showstart.com/event/{i}", "sources": []} for i, c in ((7, "上海"), (8, "广州"), (8, "广州"))]

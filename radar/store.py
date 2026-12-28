@@ -71,7 +71,32 @@ def alone(events: list[dict]) -> set[int]:
 def own_words(e: dict, src: dict) -> dict:
     """跟着原帖存的：正文里逐行写的时间表；团体写的自己几点到几点（一小时以上，是专场）。"""
     long = src["kind"] == "团体" and e.get("start") and e.get("end") and _mins(e["end"]) - _mins(e["start"]) >= 60
-    return {**({"rows": e["table"]} if e.get("table") else {}), **({"slot": [e["start"], e["end"]]} if long else {})}
+    return {**({"rows": e["table"]} if e.get("table") else {}), **({"slot": [e["start"], e["end"]]} if long else {}), **({"for": [e["sale_at"], e["sale_for"]]} if e.get("sale_for") and e.get("sale_at") else {})}
+
+
+def shown(title: str) -> str:
+    """给人看的名字：占着位、还没起名的，只写是谁办的、在哪。"""
+    return re.sub(r"\s*[(（]名字待公布[)）]", "", title)
+
+
+def opens(e: dict) -> tuple[str | None, list[list], bool]:
+    """几点开票、还没开的有哪几批（[[几点, [票种]], …]，全都一起开的不用列）、是不是已经有票在卖。秀动页上每种票都写着几点开卖，没有的听帖子的。当天才卖的现场票不算。"""
+    at, t = e.get("sale_at"), now().isoformat()[:16]
+    early = [(x, n) for n, x in e.get("tix") or () if x[:10] < e["date"]]
+    if not early:
+        said = [s["for"][1] for s in e.get("sources") or () if s.get("for") and s["for"][0] == at and at > t]
+        return at, [[at, said[:1]]] if said else [], False
+    ahead = sorted({x for x, _ in early if x > t})
+    if not ahead:
+        return min(x for x, _ in early), [], True
+    on = any(x <= t for x, _ in early)
+    return ahead[0], [[x, [n for y, n in early if y == x]] for x in ahead] if on or ahead[1:] else [], on
+
+
+def next_sale(e: dict) -> tuple[str | None, list[str]]:
+    """接下来几点开票，开的是哪几种。"""
+    at, some, _ = opens(e)
+    return at, some[0][1] if some else []
 
 
 def mend(e: dict) -> dict:
@@ -172,7 +197,7 @@ class Store:
         """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
         stamp = now().isoformat()
         src = {**src, **own_words(e, src)}
-        e = {k: v for k, v in mend({**e, "sources": [src]}).items() if k not in ("table", "sources")}
+        e = {k: v for k, v in mend({**e, "sources": [src]}).items() if k not in ("table", "sources", "sale_for")}
         with self.lock, self.db:
             rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall()
             if all(r["id"] != into for r in rows):
@@ -212,6 +237,8 @@ class Store:
         if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
             old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None)
             changes.append("主催已官宣")
+        elif bare and not listed and kinds == {"团体"} and src["kind"] == "主催" and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
+            old["title"] = new["title"]  # 团先发的生日预告，现在正式的公布了
         for k, label in WATCHED.items():
             a, b = old.get(k), new.get(k)
             if k == "venue" and a and re.search(r"^(?:演出|活动)?(?:地址|地点|场地)$|票务|购票|秀动", a):
@@ -286,7 +313,7 @@ class Store:
                 s.pop("still", None)
                 s.update({k: src[k] for k in ("pics", "pics_at", "still") if k in src})  # 后来补发了时间表
             if s["url"] == src["url"]:
-                s.update({k: src[k] for k in ("rows", "slot", "cam", "dj", "one", "new") if k in src})
+                s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new") if k in src})
         return changes
 
     def evenings(self) -> None:

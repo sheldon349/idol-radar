@@ -404,13 +404,37 @@ def parse_showstart_sale(html: str) -> dict:
     t = re.search(r"演出时间：\s*(\d\d)月(\d\d)日 (\d\d):(\d\d)-(\d\d)月(\d\d)日 (\d\d):(\d\d)", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)))
     tiers: dict[str, int | float] = {}
     for price, name in re.findall(r"<span>￥(\d+(?:\.\d+)?)\s*([^<]*)</span>", html):
-        name = re.sub(r"【[^】]*】|[（(][^）)]*[）)]", "", html_lib.unescape(name)).strip() or "票价"
+        name = html_lib.unescape(name)
         if "摄影" not in name:
-            tiers.setdefault(name + "票" * bool(re.search(r"VIP$", name, re.I)), num(price))
+            tiers.setdefault(_tier(name), num(price))
     out = {"tiers": [list(x) for x in tiers.items()]}
+    if at := parse_showstart_open(html):
+        out["from"] = at
     if t:
         a, b = int(t[3]) * 60 + int(t[4]), int(t[7]) * 60 + int(t[8]) + 1440 * (t[1] + t[2] != t[5] + t[6])
         out.update(day=f"{t[1]}-{t[2]}", a=a, b=b if 30 < b - a < 840 else 0)
+    return out
+
+
+def _tier(name: str) -> str:
+    name = re.sub(r"【[^】]*】|[（(][^）)]*[）)]", "", name).strip() or "票价"
+    return name + "票" * bool(re.search(r"VIP$", name, re.I))
+
+
+def parse_showstart_open(html: str) -> list[list]:
+    """每种票从几点开始卖：[["VIP票", "2026-12-29T21:00", 277], …]。页面把重复的值提出来当参数，要代回去。"""
+    word = r'"(?:[^"\\]|\\.)*"'
+    head, tail = re.search(r"__NUXT__=\(function\(([\w$,]*)\)", html), re.search(r"\}\}\((.*?)\)\);?</script>", html, re.S)
+    keys, vals = (head[1].split(",") if head else []), re.findall(rf"{word}|[^,]+", tail[1]) if tail else []
+    given = dict(zip(keys, vals)) if len(keys) == len(vals) else {}
+    out: list[list] = []
+    for m in re.finditer(rf"ticketName:({word}|[\w$]+),startTime:({word}|[\w$]+),.*?sellPriceStr:({word}|[\w$]+)", html, re.S):
+        try:
+            name, at, price = (json.loads(given.get(x, x)) for x in m.groups())
+        except ValueError:
+            continue
+        if isinstance(name, str) and "摄影" not in name and re.match(r"20\d\d-\d\d-\d\d \d\d:\d\d", str(at)) and re.fullmatch(r"\d+(?:\.\d+)?", str(price)) and _tier(name) not in {x[0] for x in out}:
+            out.append([_tier(name), at[:16].replace(" ", "T"), num(price)])
     return out
 
 

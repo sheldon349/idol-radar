@@ -520,6 +520,14 @@ class Html(unittest.TestCase):
 
 
 class Merge(unittest.TestCase):
+    def test_which_ticket_the_sale_time_is_for(self):
+        at = dt.datetime(2026, 12, 28, 19, 50)
+        show = "某某公演\n2026.12.31 OPEN 21:50 START 22:00\n地点:某某剧场\n"
+        for tail, want in (("普通票:💰无料入场!!!\nVIP🎫:💰277\nVIP开售时间:12.29 21:00(VIP番号入场)", "VIP票"), ("优先票 128\n普通票 68\n优先票 12.29 20:00开售", "优先票"),
+                           ("预售票 68\n现场票 88\n预售票开票时间:12.29 20:00", None), ("普通票 68\nVIP票 128\n开票时间:12.29 20:00", None), ("普通票 44|VIP票 298(开票时间:12.29 20:00)", None)):
+            e, = parser.parse_post(parser.normalize(show + tail), at)
+            self.assertEqual((e["sale_at"][:10], e.get("sale_for")), ("2026-12-29", want), tail)
+
     def test_whose_birthday_it_is(self):
         self.assertTrue(feted("黑塔生诞祭", "黑塔Kuroto Birthday Live 2027")); self.assertTrue(feted("波子汽水二周年om", "【波子汽水 2nd Anniversary Live】"))
         self.assertFalse(feted("黑塔生诞祭", "鱼鱼生诞祭")); self.assertFalse(feted("梦梦一周年", "梦梦生诞祭")); self.assertFalse(feted("Rio生诞祭", "Riona生诞祭"))

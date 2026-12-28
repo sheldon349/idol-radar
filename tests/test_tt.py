@@ -349,7 +349,7 @@ class Shelf(unittest.TestCase):
         table = [
             (show("夏至 主催演出(名字待公布)"), ["音乐唐人馆", "第29", "@夏至Official"], False),  # 上一场的合影
             (show("惑星VORTEX~定制歌单专场 Special~Oneman Live", "2027-01-07", author="惑星VORTEX"), ["12.23", "2026", "Winter", "2MANLIVE", "@惑星VORTEX"], False),  # 别场的海报
-            (show("梦梦2027生诞祭", "2027-02-20"), ["梦梦", "生日应援拍立得", "贩/卖/开/始"], False),
+            (show("梦梦2027生诞祭", "2027-02-20"), ["梦梦", "生日应援拍立得", "贩/卖/开/始"], True),  # 正式海报没出以前先用着
             (show("綺麗之花v9", "2026-12-27", ["Dream-Reset", "ECHO", "ReCream", "NoraNeko"]), ["4F平特分布图", "Dream-Reset/ReCream", "ECHO", "NoraNeko"], False),
             (show("KRACK 演出", lineup=["KRACK"]), ["余弦", "爆爆", "发箍+罩衣", "菠萝"], False),
             (show("再登楼·第十层"), ["闪光meki", "第十层", "Lace Dream"], True),
@@ -361,6 +361,27 @@ class Shelf(unittest.TestCase):
             with self.subTest(ev["title"]):
                 self.says(self.a, *lines)
                 self.assertEqual(pics.cover(ev, self.store), self.a if good else None)
+
+    def test_a_birthday_picture_stands_in_until_the_poster_is_out(self):
+        """只有生日应援图、贺图的：先当封面；正式的海报一出来就换掉。一条里排了好几场的、价目表不用。"""
+        shop = {"kind": "团体", "author": "甲团", "url": "u1", "pics": [self.a]}
+        show = lambda *more, title="Aoyi 生诞祭", **kw: event(title=title, date="2027-01-10", sources=[shop, *more], **kw)
+        self.says(self.a, "01.10 00:00", "AOYI.zip", "贩售开始", "生日应援", "拍立得", size=(1600, 1067))
+        self.assertEqual([pics.cover(show(title=t), self.store) for t in ("Aoyi 生诞祭", "冬日公演")], [self.a, None])
+        self.says(self.b, "某某拼盘 Vol.3", "2027.01.10", "OPEN 13:00", "Aoyi生诞祭")
+        self.assertEqual(pics.cover(show({"kind": "主催", "author": "乙社", "url": "u2", "pics": [self.b]}), self.store), self.b)
+        self.says(self.a, "生日宿题", *(f"{n} 80元" for n in range(20)))
+        self.assertIsNone(pics.cover(show(), self.store))
+        self.says(self.a, "Happy Birthday")  # 图上没写是谁的：这条帖子只说了这一场才算
+        with mock.patch.object(self.store, "told_by", side_effect=[1, 3]):
+            self.assertEqual([pics.cover(show(plan=["甲团"]), self.store) for _ in range(2)], [self.a, None])
+
+    def test_a_poster_printed_before_the_day_was_changed(self):
+        """改期以后海报还印着原来的日子：封面照用，上面的钟点不用。"""
+        self.says(self.a, "KISS THE YEAR", "一骑当千Onekiss", "2026年12月31日", "OPEN 20:00 START 20:30")
+        ev = event(title="KISS THE YEAR", date="2027-01-01", lineup=["一骑当千OneKiss"], sources=[{"kind": "团体", "author": "一骑当千OneKiss", "url": "u", "pics": [self.a]}])
+        self.assertEqual([pics.cover({**ev, "old": old}, self.store) for old in ({}, {"date": "2026-12-30"}, {"date": "2026-12-31"})], [None, None, self.a])
+        self.assertEqual(pics.doors({**ev, "old": {"date": "2026-12-31"}}, self.store), (None, None))
 
     def test_a_title_drawn_by_hand(self):
         """演出名是艺术字，图上只读得出水印：单独一条帖子里唯一的竖图就是海报；横的、写着别的字的、几场共用的不算，正式海报出来照样换。"""

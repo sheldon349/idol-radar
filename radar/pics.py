@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names, stages
+from .parser import CITIES, born, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, split_names, stages
 from .store import MEND, now
 from .pool import gap, key as plain_key
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -218,23 +218,25 @@ def proof(ev: dict, n: dict) -> tuple | None:
     many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))
     if not days and re.search(rf"(?<!\d)0?{m}[/1l|]?0?{d}[/1l|]?{ev['date'][:4]}(?!\d)", " ".join(lines)):  # 斜线读成了 1：「1/9/2027」→「119/2027」
         days = {(m, d)}
+    was = tuple(map(int, d0.split("-")[1:])) if (d0 := (ev.get("old") or {}).get("date")) and re.fullmatch(r"[\d-]{10}", d0) else None
+    moved = (m, d) not in days and was in days  # 改期前印的海报：封面照用，上面的时间不能当真
     if len(lines) <= 6 and re.search(r"birthday|生日快乐", " ".join(lines), re.I) and not re.search(r"open|start|开演|入场", " ".join(lines), re.I):  # 「Happy Birthday 某某 1224」：当天的贺图，顺带说了生日 SP 是哪天
         said = {(int(a), int(b)) for a, b in re.findall(r"(?<!\d)(0?[1-9]|1[0-2])[./月]?([0-2]\d|3[01])(?!\d)", " ".join(lines))}
         if said and (m, d) not in said:
             return None
     if ev.get("venue") and not named and not many and (halls := stages(" ".join(lines))) and not halls.keys() & stages(ev["venue"]).keys():  # 同一条里别的场次的海报：写着别处的场馆
         return None
-    if ev.get("plan") and (m, d) not in days:  # 行程表里拆出来的场次，配的多半是成员介绍、行程的图
+    if ev.get("plan") and (m, d) not in days and not moved:  # 行程表里拆出来的场次，配的多半是成员介绍、行程的图
         return None
     if len(text) > 100 and re.search(r"(?:毕业|畢業|退团|解散|卒[业業])(?:的)?(?:公告|声明|通知)|公告.*感谢大家一直以来", "".join(lines)) and not re.search(r"open|start|开演|票价|预售", "".join(lines), re.I):  # 整张都是字的公告
         return None
     wrong, aside = bool(days) and (m, d) not in days, bool(_ASIDE.search("".join(lines)))
     there = any(x and x.lstrip("0") in " ".join(lines) for x in (ev.get("start"), ev.get("open"))) and _named(ev.get("venue") or "", [], text)  # 日子写得太花没认出来，几点、在哪对得上也行
-    if 4 * ((m, d) in days) + 3 * named + 3 * many + 3 * there - 3 * wrong - 4 * aside < 3:
+    if 4 * ((m, d) in days or moved) + 3 * named + 3 * many + 3 * there - 3 * (wrong and not moved) - 4 * aside < 3:
         return None
     sheet = any(not t.get("grid") for t in ts) if (ts := tables(n)) else len(re.findall(r"特典(?!券)|[平终]特(?!典)", "".join(lines))) >= 4  # 各团特典几点、在哪的那张，也不是海报
     sheet = sheet or bool(_PACK.search("".join(lines)))
-    return wrong, aside, sheet, n["size"][0] > n["size"][1], not (named or many)
+    return wrong or moved, aside, sheet, n["size"][0] > n["size"][1], not (named or many)
 
 
 _OPEN, _START = r"(?:\bopen|开场|入场|进场|检票)(?:时间|\s*time)?", r"(?:\bstart|开演|演出时间)(?:时间|\s*time)?"
@@ -327,7 +329,7 @@ def cover(ev: dict, store) -> str | None:
     if good:
         return min(good)[-1]
     old = [(any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], i, p) for i, (p, n) in enumerate(seen) if words(n) is None and [m, d] in n["dates"]]
-    return min(old)[3] if old else art(ev, store) or frame(ev, store)  # 字还没留下来的，先看日子对不对
+    return min(old)[3] if old else art(ev, store) or frame(ev, store) or cake(ev, store)  # 字还没留下来的，先看日子对不对
 
 
 def art(ev: dict, store) -> str | None:
@@ -347,6 +349,22 @@ def frame(ev: dict, store) -> str | None:
         lines = words(notes(store, s["pics"][0])) if s.get("pics") else None
         if lines is not None and not _ASIDE.search("".join(lines)) and (not (days := find_days(lines)) or (m, d) in days):
             return s["pics"][0]
+    return None
+
+
+_CAKE = re.compile(r"生日|生[诞誕]|bi?r?thd|happy", re.I)
+
+
+def cake(ev: dict, store) -> str | None:
+    """生诞的演出详情还没出，只有生日应援、生日贺图的：先用它顶着，正式的海报一出来就换掉。"""
+    if not born(ev["title"]):
+        return None
+    for s in (s for s in ev["sources"] if s["kind"] in ("主催", "团体", "微博")):
+        for p in s.get("pics") or ():
+            n = notes(store, p)
+            lines = _wrote(n) if n and words(n) is not None else []
+            if _CAKE.search(text := " ".join(lines)) and len(lines) <= 16 and (_named(ev["title"], [], norm_name(text)) or len(s["pics"]) == 1 and store.told_by(s["url"]) == 1):
+                return p
     return None
 
 

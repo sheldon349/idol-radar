@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from radar import cloud, mall, engine, sources
+from radar import cloud, mall, engine, sources, store
 from radar.engine import now
 from radar.pics import READER
 from radar.store import Store
@@ -641,6 +641,32 @@ class Cloud(unittest.TestCase):
         a, b = sorted(json.loads((self.dir / "home" / "state.json").read_text("utf-8"))["events"], key=lambda x: x["title"])
         self.assertEqual((a["big"], (self.dir / "home" / "p" / f"{a['pic']}.jpg").exists(), "pic" in b), (1, True, False))
 
+    def test_each_ticket_has_its_own_sale_time(self):
+        """无料票已经能领、VIP 票明晚才开：页面和提醒都写明是哪一种。重复的值在页面里提成了参数。"""
+        day, soon = (now() + dt.timedelta(days=3)).date(), now() + dt.timedelta(minutes=9)
+        page = (f'<p>演出时间：{day:%m月%d日} 22:00-{day:%m月%d日} 23:59</p><span>￥0.01 无料票</span><span>￥277 VIP</span><span>￥88 当日票</span>'
+                '<script>window.__NUXT__=(function(a,b,c){return {data:[{detail:{tickets:[{id:"x1",ticketName:b,startTime:"2026-01-01 00:00:00",endTime:c,instruction:b,status:a,sellPriceStr:"0.01",originalPriceStr:"77"},'
+                f'{{id:"x2",ticketName:"VIP",startTime:"{soon:%Y-%m-%d %H:%M}:00",endTime:c,instruction:"（含,团T）",status:a,sellPriceStr:"277",originalPriceStr:"277"}},'
+                f'{{id:"x3",ticketName:"当日票",startTime:"{day} 00:00:00",endTime:c,instruction:"",status:a,sellPriceStr:"88",originalPriceStr:"88"}},'
+                '{id:"x4",ticketName:"摄影票",startTime:c,endTime:c,instruction:"",status:a,sellPriceStr:"8",originalPriceStr:"8"}]}}]}}(0,"无料票","2027-01-01 00:00:00"));</script>')
+        sale = sources.parse_showstart_sale(page)
+        self.assertEqual(sale["from"], [["无料票", "2026-01-01T00:00", 0.01], ["VIP票", f"{soon:%Y-%m-%dT%H:%M}", 277], ["当日票", f"{day}T00:00", 88]])
+        e = self.bell_engine(); e.push = mock.Mock(return_value=[])
+        i = self.add(e, "夏至 主催演出（名字待公布）", city="上海", date=day.isoformat(), start="22:00", ticket_url="https://www.showstart.com/event/7", prices=[{"name": "VIP特典票", "price": 277}])
+        with mock.patch.object(sources, "showstart_page", return_value=([], sale)), mock.patch.object(e, "_sleep"):
+            e.locate()
+        self.assertEqual([n for n, _ in next(x for x in e.store.events() if x["id"] == i)["tix"]], ["无料票", "VIP特典票", "当日票"])  # 主催写的名字留着
+        e.wave = []; e.bells(); e.remind_sales()
+        self.assertIn("VIP特典票开票", e.rung[0]["b"])
+        self.assertIn(f"VIP特典票 {soon:%H:%M} 开票", e.push.call_args.args[1])
+        cloud.publish(e, self.dir / "home", "", [])
+        ev = next(x for x in json.loads((self.dir / "home" / "state.json").read_text("utf-8"))["events"] if x["id"] == i)
+        self.assertEqual((ev["title"], ev["sale_at"], ev["tix"], ev["part"]), ("夏至 主催演出", f"{soon:%Y-%m-%dT%H:%M}", [[f"{soon:%Y-%m-%dT%H:%M}", ["VIP特典票"]]], 1))
+        gone = f"{now() - dt.timedelta(days=1):%Y-%m-%dT%H:%M}"
+        for tix, want in (([["甲票", ev["sale_at"]], ["乙票", ev["sale_at"]]], (ev["sale_at"], [], False)), ([["甲票", gone]], (gone, [], True)), ([["现场票", f"{day}T10:00"]], (gone, [], False))):
+            self.assertEqual(store.opens({"date": day.isoformat(), "sale_at": gone, "tix": tix, "sources": []}), want)
+        self.assertEqual(store.next_sale({"date": day.isoformat(), "sale_at": ev["sale_at"], "sources": [{"for": [ev["sale_at"], "VIP票"]}]}), (ev["sale_at"], ["VIP票"]))
+
     def test_ticket_page_fills_in_tiers_and_closing_time(self):
         page = lambda when, *tiers: f'<p>演出时间：<!-- -->{when}</p><div class="buy">' + "".join(f"<button><span>￥{t}</span></button>" for t in tiers) + "</div>"
         sale = sources.parse_showstart_sale(page("12月26日 18:30-12月27日 00:10", "0 普通票（免费预约）", "128 VIP", "0.01 摄影票", "298 SVIP票【严禁未成年人购票】"))
@@ -992,7 +1018,7 @@ class Cloud(unittest.TestCase):
         wb = mock.Mock(logged_in=False); wb.search.side_effect = sources.Blocked("需要登录或登录已失效"); seen = []
         bad = lambda uid: seen.append(uid) or ((_ for _ in ()).throw(sources.Blocked("返回的不是数据，可能是验证页")) if len(seen) == 3 else [])
         wb.timeline.side_effect = bad; e = cloud.CloudEngine(cloud.build_config({}, {}, "", ""), Store(":memory:"), {})
-        with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), \
+        with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_rest"), \
                 mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)):
             e.scan_weibo(time.time() + 60); e.scan_weibo(time.time() + 60)
         self.assertGreater(len(seen), 30); self.assertEqual(wb.search.call_count, 1); self.assertNotIn("weibo_pause", e.last)

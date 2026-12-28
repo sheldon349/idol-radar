@@ -31,7 +31,7 @@ from .ledger import Ledger
 from .parser import _near, CITIES, bare_venue, born, buy_page, is_band_account, is_other, norm_name, shop_url
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
-from .store import Store, alone, now
+from .store import Store, alone, next_sale, now, opens, shown
 from .hk import Desk
 from .stall import Stall
 from .tw import Hub, gather, region
@@ -265,6 +265,7 @@ class CloudEngine(Engine):
         if far and not had:
             self.store.meta("bell-far", "1")
         for e in events.values():
+            e["title"], (e["sale_at"], e["kinds"]) = shown(e["title"]), next_sale(e)
             left = (dt.datetime.fromisoformat(e["sale_at"]) - now()).total_seconds() if e.get("sale_at") and e.get("status") != "cancelled" else 0
             if sale and 0 < left <= 1800 and self.store.is_new(f"bell:{e['id']}:{e['sale_at']}"):
                 wave.append({"id": e["id"], "state": "sale", "changes": [], "kind": "", "url": "", "at": t})
@@ -295,7 +296,7 @@ class CloudEngine(Engine):
             e = days[0]
             if q["state"] == "sale":
                 left = (dt.datetime.fromisoformat(e["sale_at"]) - now()).total_seconds()
-                title, body = f"{max(1, round(left / 60))} 分钟后开票｜{e['title']}", "\n".join(x for x in (" ".join((q["c"][0], e["sale_at"][11:16], "开票")), e.get("ticket_hint") or "点按查看购票方式") if x)
+                title, body = f"{max(1, round(left / 60))} 分钟后开票｜{e['title']}", "\n".join(x for x in (" ".join((q["c"][0], e["sale_at"][11:16], "、".join(e["kinds"]) + "开票")), e.get("ticket_hint") or "点按查看购票方式") if x)
             else:
                 gone = q["state"] == "new" and e.get("status") == "cancelled"
                 title, body, *_ = self.message("updated" if gone else q["state"], ["状态：取消"] if gone else q["changes"], e, q, list({d["date"]: d for d in days}.values()))
@@ -443,11 +444,12 @@ class CloudEngine(Engine):
 
     def locate(self, seconds: float = 40) -> None:
         """秀动每一场的页面都写着场地坐标、散场时间和各种票的价格。没读过的先读，常去的城市、日子近的在前；读过的每天再看几页。"""
-        stop, mine, today = time.time() + seconds, set(self.cfg["push"]["cities"]), now().date().isoformat()
+        stop, mine = time.time() + seconds, set(self.cfg["push"]["cities"])
         ids = list(dict.fromkeys(s for e in sorted(self.store.events(), key=lambda e: (e.get("city") not in mine, e["date"])) if (s := sources.showstart_id(e))))
         seen = {s: json.loads(self.store.meta(f"sale:{s}") or "{}") for s in ids}
-        read = {s: x.get("at") if "art" in x else None for s, x in seen.items()}
-        for sid in [s for s in ids if not read[s]] + [s for s in ids if read[s] and read[s] != today][:6]:
+        read = {s: x.get("at") if "from" in x else None for s, x in seen.items()}
+        stamp, old = now().isoformat()[:16], (now() - dt.timedelta(hours=5)).isoformat()[:16]  # 会加票种、改开票时间，一天看几回
+        for sid in [s for s in ids if not read[s]] + sorted((s for s in ids if read[s] and read[s] < old), key=read.get)[:6]:
             if time.time() > stop:
                 break
             try:
@@ -455,11 +457,11 @@ class CloudEngine(Engine):
             except urllib.error.HTTPError as ex:
                 if ex.code not in (404, 410):
                     raise
-                self.store.meta(f"sale:{sid}", json.dumps({"art": "", **seen[sid], "at": today}, ensure_ascii=False))  # 票页没有了：明天再看，不挡后面的
+                self.store.meta(f"sale:{sid}", json.dumps({"art": "", "from": [], **seen[sid], "at": stamp}, ensure_ascii=False))  # 票页没有了：过些时候再看，不挡后面的
                 continue
             if spot or self.store.meta(f"spot:{sid}") is None:
                 self.store.meta(f"spot:{sid}", json.dumps(spot, ensure_ascii=False))
-            self.store.meta(f"sale:{sid}", json.dumps({"art": "", **sale, "at": today}, ensure_ascii=False))
+            self.store.meta(f"sale:{sid}", json.dumps({"art": "", "from": [], **sale, "at": stamp}, ensure_ascii=False))
             self.price(sid, sale)
             self._sleep(1)
         self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
@@ -520,6 +522,10 @@ class CloudEngine(Engine):
                 new["prices"] = old + more if {x["price"] for x in old} <= {x["price"] for x in paid} and not {p["name"] for p in more} & {x["name"] for x in old} else paid
             if "免费" not in tags and any(not p and "VIP" not in n for n, p in sale["tiers"]) and all("VIP" in p["name"] for p in new.get("prices", old)):
                 new["tags"] = [*tags, "免费"]
+            costs = [p["price"] for p in new.get("prices", old)]
+            mine = {p["price"]: p["name"] for p in new.get("prices", old) if costs.count(p["price"]) == 1}  # 主催写的名字留着：同一个价钱的就是那一种
+            if (tix := [[mine.get(p, n), at] for n, at, p in sale.get("from") or ()]) or e.get("tix"):
+                new["tix"] = tix
             if sale["b"] != e.get("fin", 0):
                 new["fin"] = sale["b"]
             if new and any(e.get(k) != v for k, v in new.items()):
@@ -949,7 +955,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"], e.get("plan"))} for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v not in (e[k], e[k].replace("T", " "))}}) for e in events if e["date"] >= at[:10] or running(e, now())]
@@ -994,6 +1000,10 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
             if m[4]:
                 (out / "p").mkdir(exist_ok=True)
                 shutil.copy(shelf.face(m[4]), out / "p")
+    for e in events:
+        e["title"], (e["sale_at"], some, on) = shown(e["title"]), opens(e)
+        e.pop("tix", None)
+        e.update({**({"tix": some} if some else {}), **({"part": 1} if on else {})})
     who = json.dumps(cast, ensure_ascii=False, separators=(",", ":"))
     # 办过场次的城市都算，暂时没有场次的也能先订阅
     towns = sorted(c for c in {region(e.get("city") or e.get("home")) for e in [*engine.store.events(""), *events]} | set(cities) if c and re.fullmatch(r"\w+", c))

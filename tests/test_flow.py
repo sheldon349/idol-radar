@@ -700,6 +700,19 @@ class Flow(unittest.TestCase):
         e.store.patch(y["id"], lineup=[m.replace("甲团", "甲组合") for m in y["lineup"]])
         self.assertEqual((e.converge(), "甲组合" in next(z for z in e.store.events() if z["id"] == y["id"])["lineup"]), (0, True))  # 同一个团换个写法，不反复改
 
+    def test_the_official_show_takes_the_place_of_a_birthday_notice(self):
+        """团先发的生日应援只说了哪天：正式的拼盘公布了（名字里没写生日也一样）就并进去，收藏留着；没有她们的拼盘、别的城市的不动。"""
+        for title, lineup, city, left in (("某某拼盘 Vol.3", ["凌晨12点", "乙团"], "上海", 1), ("Aoyi生诞祭 拼盘", [], "上海", 1), ("某某拼盘 Vol.3", ["丙团", "乙团"], "上海", 2), ("某某拼盘 Vol.3", ["凌晨12点"], "北京", 2)):
+            e, d = eng(), D(9).isoformat()
+            a = e.store.upsert({**BLANK, "title": "Aoyi 生诞祭", "date": d, "city": "上海", "lineup": ["凌晨12点"]}, src("团体", author="凌晨12点_Official"))[2]
+            e.store.patch(a["id"], starred=True); e.settle_plans(); self.assertEqual(len(e.store.events()), 1)
+            e.store.upsert({**BLANK, "title": title, "date": d, "city": city, "start": "13:00", "venue": "某某剧场", "lineup": lineup}, src("主催", 2)); e.settle_plans()
+            got = e.store.events()
+            self.assertEqual(len(got), left, title)
+            if left == 1:
+                self.assertEqual((got[0]["start"], got[0]["venue"], got[0]["starred"], len(got[0]["sources"])), ("13:00", "某某剧场", True, 2))
+                self.assertIn("拼盘", got[0]["title"])
+
     def test_the_organizers_schedule_names_the_same_birthday(self):
         """主办的日程里先写了谁的生诞，团自己又说了一遍：还是那一场。"""
         for first in (0, 1):

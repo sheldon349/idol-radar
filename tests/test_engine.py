@@ -687,7 +687,8 @@ class Coverage(unittest.TestCase):
         e._account_posts(wb, self.ACC)
         wb.search.reset_mock()
         e._account_posts(wb, self.ACC)
-        self.assertEqual((e.access["7"], [c.args[0] for c in wb.search.call_args_list]), ("search", ["MOMENTIA 偶像"]))
+        said = [c.args[0] for c in wb.search.call_args_list]  # 上回找得到的词，再加一个轮着换的：只用一个词会漏掉新帖
+        self.assertEqual((e.access["7"], said[0], len(set(said))), ("search", "MOMENTIA 偶像", 2))
 
     def test_login_unlocks_immediately(self):
         e = engine(weibo={"gap": 0})

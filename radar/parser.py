@@ -548,6 +548,19 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
     return None
 
 
+def sale_for(text: str, at: str | None, ref: dt.datetime, prices: list[dict], free: bool) -> str | None:
+    """开票时间只说了某一种票的：「VIP开售时间:12.29 21:00」。别的票都是现场才卖的，不用特意写。"""
+    names = [p["name"] for p in prices]
+    for line in text.split("\n") if at else ():
+        kinds = {m[0] for m in re.finditer(_TIER, re.sub(_SALE_WORD, " ", re.sub(r"\([^()]*\)", "", line)), re.I)} - {"入场"}
+        if len(kinds) == 1 and find_sale_time(line, ref) == at:
+            k = kinds.pop()
+            same = [n for n in names if k.lower() in n.lower()]
+            if free or [n for n in names if n not in same and not re.search("现场|当日|全价", n)]:
+                return same[0] if len(same) == 1 else k + "票"
+    return None
+
+
 # ---------------------------------------------------------------- 票价 / 场地 / 阵容 / 标题
 
 _TIER = r"(?:SS?R?|S|V)?VIP|全日|早[鸟鳥]|预售|全价|[A-E](?=票)|现场|当日|普通|普(?=票)|一般|单日|双日|两日|通|学生|女生|前排|指名|优先|无料|入[场場]|团体|双人|单人" \
@@ -2106,6 +2119,9 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     if len(done) == len(pages) > 1:  # 一场一个购票页，按顺序配
         for e, u in zip(done, pages):
             e["ticket_url"] = u
+    for e in done:
+        if kind := sale_for(text, e["sale_at"], posted_at, e["prices"], "免费" in e["tags"]):
+            e["sale_for"] = kind
     return done
 
 

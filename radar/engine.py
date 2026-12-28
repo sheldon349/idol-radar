@@ -21,9 +21,9 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stages, ticket_links, tt_talk, venue_city
+from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, born, hosted, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stages, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
-from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
+from .store import CST, MEND, WATCHED, Store, finer, fits, hall, next_sale, now, own_words, shown
 from .tt import match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
@@ -296,6 +296,12 @@ class Engine:
             for e in all_:
                 if e.get("plan") and e.get("act") != MET and (x := self.hers(all_, e) if e.get("act") else told_by(e, [x for x in all_ if x["date"] == e["date"] and (x.get("city") or not (at := self.towns(x)) or e["city"] in at)])):
                     self._yield(e, x)
+                    n += 1
+            solid = [x for x in all_ if not x.get("plan") and (x.get("start") or x.get("open") or x.get("venue"))]
+            for e in all_:  # 团体先发的生日预告，只说了哪天：正式的拼盘出来了，就并进去
+                if not e.get("plan") and e not in solid and born(e["title"]) and {s["kind"] for s in e["sources"]} == {"团体"} and e["lineup"] and not e.get("ticket_url") and not e["prices"] \
+                        and (x := self.hers(solid, {**e, "act": self.homes.of(e["lineup"][0]) or "?"})):
+                    self.store.absorb(x, e)
                     n += 1
         return n + self.converge()
 
@@ -694,7 +700,7 @@ class Engine:
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
         p, had = self._dated({**p, "url": src["url"]}), ev["sources"]
-        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot")}, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
+        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot", "for")}, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
@@ -1416,7 +1422,7 @@ class Engine:
 
     def message(self, state: str, changes: list[str], ev: dict, src: dict, days: list[dict] = ()) -> tuple[str, str, str, str]:
         """一场演出的推送：标题、正文、点开去哪、长按复制什么（秀动编号）。days：连演几天、说的是同一件事，合成一条。"""
-        days = sorted(days, key=lambda e: e["date"]) or [ev]
+        ev, days = {**ev, "title": shown(ev["title"])}, sorted(days, key=lambda e: e["date"]) or [ev]
         changes = sorted(changes, key=lambda c: not c.startswith("状态"))  # 取消、延期写在最前面
         on = lambda e: "{0.month}.{0.day}".format(dt.date.fromisoformat(e["date"]))
         head = "已获批" if state == "new" and src["kind"] == "获批" else "新场次" if state == "new" else changes[0].split("：")[0]
@@ -1434,8 +1440,9 @@ class Engine:
             bits.append("时间、地点待公布")
         if names:
             bits.append("、".join(names[:4]) + (f" 等 {len(names)} 组" if len(names) > 4 else ""))
-        if ev.get("sale_at") and state == "new":
-            bits.append("开票 " + ev["sale_at"][5:].replace("T", " "))
+        sale_at, kinds = next_sale(ev)
+        if sale_at and state == "new":
+            bits.append(" ".join(("、".join(kinds) + "开票", sale_at[5:].replace("T", " "))))
         if src["kind"] == "获批":
             bits.append("批文已公示，等待主催官宣")
         sid = sources.showstart_id(ev)
@@ -1480,7 +1487,8 @@ class Engine:
         """开票前 lead 秒内提醒，每场一次。"""
         t, said = now(), set()
         for ev in self.store.events():
-            if not ev.get("sale_at") or ev.get("status") == "cancelled":
+            ev["sale_at"], kinds = next_sale(ev)
+            if not ev["sale_at"] or ev.get("status") == "cancelled":
                 continue
             left = (dt.datetime.fromisoformat(ev["sale_at"]) - t).total_seconds()
             if 0 < left <= lead and self.store.is_new(f"remind:{ev['id']}:{ev['sale_at']}") and self.wants(ev)[0]:  # 存档是公开的，不推的也记一笔
@@ -1488,8 +1496,8 @@ class Engine:
                 if (key := (norm_name(ev["title"]), ev["sale_at"], sid)) in said:  # 两天的演出一起开票，提醒一次
                     continue
                 said.add(key)
-                if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{ev['title']}",
-                             "\n".join(x for x in (ev.get("ticket_hint") or ("点按直达购票页" if self.ticket_link(ev) else f"购票平台：{ev['shop']}" if ev.get("shop") else "点按查看微博原文"), sid and f"秀动编号 {sid}，长按可复制") if x),
+                if self.push(f"{max(1, round(left / 60))} 分钟后开票｜{shown(ev['title'])}",
+                             "\n".join(x for x in (kinds and "、".join(kinds) + " " + ev["sale_at"][11:16] + " 开票", ev.get("ticket_hint") or ("点按直达购票页" if self.ticket_link(ev) else f"购票平台：{ev['shop']}" if ev.get("shop") else "点按查看微博原文"), sid and f"秀动编号 {sid}，长按可复制") if x),
                              self.ticket_link(ev) or ev["sources"][0]["url"], sid or "", urgent=True, extra={"id": hashlib.sha256(f"开票{key}".encode()).hexdigest()[:16]}):
                     self.store.forget(f"remind:{ev['id']}:{ev['sale_at']}")  # 没发出去，下次再提醒
 
@@ -1734,21 +1742,25 @@ class Engine:
                 self._rest()
         if self.login and (uid in self.by_login or self.login_left > len(self.by_login)) and (posts := self._locked_posts(uid)) is not None:
             return posts
-        name, posts = a["name"], []
-        words = list(dict.fromkeys([name, clean_group(name), name + " 偶像"]))  # 常见词当名字的，加「偶像」才搜得到本人
-        first = self.word_no.get(uid, 0)
-        for k in range(len(words)):
+        name, posts = a["name"], {}
+        words = list(dict.fromkeys([name, clean_group(name), name + " 偶像", clean_group(name) + " 演出"]))  # 常见词当名字的，加「偶像」才搜得到本人
+        best = self.word_no.get(uid, 0) % len(words)
+        others = [(best + k) % len(words) for k in range(1, len(words))]
+        turn = int(time.time() // 900) % len(others)
+        for k, i in enumerate([best, *others[turn:], *others[:turn]]):  # 管用的搜法先用；一种搜法常漏掉新帖，每次再轮着换一种
             if k:
                 self._rest()
-            i = (first + k) % len(words)
             found = self._find(wb, words[i])
             if self.idle:
                 return []
-            if posts := [p for p in found if p["uid"] == uid]:
-                self.word_no[uid] = i  # 记住管用的搜法，下次先用它
+            last = max((p["at"] for p in posts.values()), default=dt.datetime.min)
+            posts.update((p["id"], p) for p in found if p["uid"] == uid)
+            if any(p["at"] > last for p in posts.values()):
+                self.word_no[uid] = i
+            if posts and k:
                 break
         self.access[uid] = "search" if posts else "blind"
-        return posts
+        return list(posts.values())
 
     def _find(self, wb: sources.Weibo, word: str) -> list[dict]:
         return wb.search(word)

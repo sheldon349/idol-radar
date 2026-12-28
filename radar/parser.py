@@ -26,7 +26,7 @@ _TOWN = re.compile(r"(?<![\u4e00-\u9fff])(%s)(?=市|站|场|$|[^\u4e00-\u9fff])"
 
 # 只写明场地、没写城市时用来反推城市。只收名字里不会跨城市重名的场地。
 VENUE_CITY = {"Chamame": "香港", "育音堂": "上海", "瓦肆": "上海", "十二夜剧场": "上海", "新世界树": "上海", "又又中心": "上海", "聚一场8号馆": "上海", "聚一场5号馆": "上海", "萌趣厂": "上海", "鼎植偶像公园": "上海",
-              "梓驿": "北京", "魅现场": "北京", "门空间": "北京", "幸会剧场": "北京", "黄昏黎明": "北京", "梦歌音乐现场": "天津", "首章新所": "杭州", "锡上MONO": "无锡",
+              "梓驿": "北京", "魅现场": "北京", "门空间": "北京", "幸会剧场": "北京", "黄昏黎明": "北京", "梦歌音乐现场": "天津", "首章新所": "杭州", "胜记冰室": "成都", "勝記冰室": "成都", "锡上MONO": "无锡",
               "SD Livehouse": "广州", "粤发live": "广州", "粤發live": "广州", "中大mao": "广州", "中大一号馆": "广州", "中大二号馆": "广州", "中大二店": "广州", "中大店": "广州", "太古仓": "广州", "WHOHOT": "呼和浩特", "音乐唐人馆": "广州", "喜邻里": "广州", "百联南方": "上海", "永庆坊": "广州"}
 # 只写到区、又不和别的城市重名的
 DISTRICT_CITY = {d: c for c, ds in {"广州": "越秀 荔湾 海珠 天河 番禺 花都 增城 从化", "上海": "黄浦 徐汇 长宁 静安 虹口 杨浦 闵行 嘉定 松江 青浦 奉贤 浦东新",
@@ -607,7 +607,7 @@ def clean_venue(v: str | None) -> str | None:
 
 _FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费|(?<!\w)(?:购票|票价|门票|入场|票务)(?:方式)?\s*:\s*(?:无料|無料|免费)(?![ \t]*(?:[+➕]|\([^)\n]*[限需]))|^\W*(?:无料|無料|免费)\W{0,4}【", re.I)
 _CLUB = re.compile(r"仅限?会员制?[可能]?观演|(?:本场|本次|此次)[^\n,。]{0,4}仅限?会员|会员制[^\n,。]{0,4}观演|入场(?:方式|条件)?\s*:[^\n,。;]{0,12}(?<!非)会员入场(?!\s*(?:免|优先|[\d¥]))")
-_BORN = re.compile(r"生[诞誕]|(?<!先)生日(?![记常])|(?<![聖圣])[诞誕](?=[ \t·]*20\d\d)|birthday|\bb-?day\b", re.I)
+_BORN = re.compile(r"生[诞誕]|(?<!先)(?<!周年庆)生日(?![记常])|(?<![聖圣])[诞誕](?=[ \t·]*20\d\d)|birthday|\bb-?day\b", re.I)
 
 
 def born(name: str | None) -> bool:
@@ -956,7 +956,7 @@ def _raw_title(text: str) -> str:
     head = "\n".join(lines)
     for pat in (r"【([^】\n]{3,60})】", r"《([^》\n]{3,60})》", r"[「『]([^」』\n]{3,60})[」』]", r"(?:解禁|公开)\W*\n\W*\[([^\]\n]{6,60})\]\W*(?=\n|$)"):  # 「情报解禁」下面一行的 [演出名]
         for m in re.finditer(pat, head):
-            if not _is_heading(m[1]) and not _NOISE.search(m[1]) and not _STOP.fullmatch(m[1]):
+            if not _is_heading(m[1]) and not _NOISE.search(m[1]) and not _STOP.fullmatch(m[1]) and not re.search(r"[市区县].{1,10}[路街道].{0,4}\d+号", m[1]):  # 括号里是地址
                 vol = re.match(r"\s*(?:vol\.?|第)\s*\d+[\d.]*(?:回|期|弹)?|[^\n@【「『《|]{0,30}?\bvol\.?\s*\d+[\d.]*", head[m.end():], re.I)  # 「某某FES」VOL.14
                 front = head[: m.start()].rsplit("\n", 1)[-1]
                 if re.fullmatch(r"[\sA-Za-z.]*vol\.?\s*\d+[\d.]*\s*", m[1], re.I) and re.search(r"[\u4e00-\u9fff]{2}", front):  # 绮丽偶像日【ZhengZhou Vol.13】
@@ -1272,13 +1272,13 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
             return
         if day and ref <= day <= ref + dt.timedelta(days=120) and (y or not loose):
             title = name if norm_name(short) in norm_name(name) or re.search(r"[·~!&×+]|vol|fes|live", name, re.I) else f"{short} {name}"  # 去别人场子上演的，名字里不写自己
-            out.setdefault(day.isoformat(), _blank(title=title, date=day.isoformat(), city=city, venue=hall, lineup=[me], tags=["生诞"] if born(name) or "🎂" in tail else []))
+            out.setdefault(day.isoformat(), _blank(title=title, date=day.isoformat(), city=city, venue=hall, lineup=[me], tags=["生诞"] if born(name) or re.search("[🎂🥚]", tail) else []))
 
     for m, line in rows:
         rest = line[m.end():]
         if len(rest) > 60 or rest[:1] in "の~-–至到" or re.search(r"取消|延期|特典券|截止|开票|贩售|拍立得", rest):
             continue
-        city, icon = find_city(rest) or venue_city(rest), re.search("[🎂🎓]", rest)
+        city, icon = find_city(rest) or venue_city(rest), re.search("[🎂🎓🥚]", rest)  # 「Moka🥚」：蛋是「诞」
         if not (_FEAST.search(rest) or icon and city):
             continue
         name = re.sub(r"网页链接|\[(?!(?:%s)\])[\u4e00-\u9fffA-Za-z]{1,5}\](?!.*\])" % "|".join(CITIES), lambda x: x[0] if x[0][0] == "[" and _FEAST.search(x[0]) else " ", rest)  # 句尾的表情「[许愿星]」
@@ -1289,16 +1289,14 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
         name = re.sub(r"\s+", " ", re.sub(r"(?i)生日\s*sp", "生日SP", re.sub(r"(?i)(生诞|出道|周年)\s*sp", r"\1SP", name)))
         spot = next((w for w in name.split() if (_AT_HALL.fullmatch(w) or venue_city(w)) and not _FEAST.search(w)), None)  # 「新世界树💙💜🎂」「1.16 柚木生日SP 迷笛」：写的是在哪
         name, city = " ".join(w for w in name.split() if w != spot), city or spot and venue_city(f"新{spot}")
-        if icon and re.fullmatch(r"\w{2,8}", name) and not _FEAST.search(name):
+        if icon and icon[0] == "🥚" and not re.fullmatch(r"\w{2,12}", name):
+            continue
+        if icon and re.fullmatch(r"\w{2,12}", name) and not _FEAST.search(name):
             name += " 毕业公演" if icon[0] == "🎓" else " 生诞"  # 「1.9 武汉,小慎🎂」
         if not re.search(r"\w", name):
             who = "、".join(hers[h] for h in re.findall(f"[{_HEARTS}]", rest) if h in hers)
             name = f"{who} {'毕业公演' if icon and icon[0] == '🎓' else '生诞'}".strip()
         put(m, name, city, rest, spot)
-    for a, mo, d in re.findall(r"@([\w·\-]+)[^\n@]{0,4}\((1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])日?\s*(?:毕业|畢業|卒业)\)", normalize(text)):  # 成员栏里写着「@某某 (1.17毕业)」，行程里那天去哪
-        if day := next(((m, line) for m, line in rows if (int(part(m, "m")), int(part(m, "d"))) == (int(mo), int(d))), None):
-            who = next((x for x in re.split(r"[_\-]", a) if x and norm_name(x) not in norm_name(me)), a)
-            put(day[0], f"{who} 毕业公演", find_city(day[1]) or venue_city(day[1]))
     for m in _FIXED.finditer("\n".join(l for l in lines if not re.search(r"特典券|截止|贩售|拍立得", l))):
         who = re.sub(r"^.*(?:祝贺?|恭喜|庆祝)|[^\w]+|的$", "", re.sub(r"[^\w]+$", "", m["who"]))
         who = re.sub(r"的$", "", who)

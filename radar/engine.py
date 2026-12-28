@@ -416,7 +416,9 @@ class Engine:
         if same := [x for x in near if feted(x["title"], held["title"])]:
             return same[0]
         ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2)])
-        return next((x for x in near if ours(x) or len(norm_name(me)) >= 4 and norm_name(me) in norm_name(x["title"])), None)
+        them = {norm_name(clean_group(n)) for n in held["lineup"]}
+        like = lambda x: norm_name(x["title"]) == norm_name(held["title"]) or len(them & {norm_name(clean_group(n)) for n in x["lineup"]}) > 1  # 照着几家的行程占的位：名字一样，或者有两家在
+        return next((x for x in near if ours(x) or like(x) or len(norm_name(me)) >= 4 and norm_name(me) in norm_name(x["title"])), None)
 
     def dedupe(self) -> int:
         """资料补齐、规则改进以后，再对一遍有没有同一场分成两条的。"""
@@ -708,7 +710,8 @@ class Engine:
 
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
-        t, out = now(), {u: ((far, -1e9), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
+        first = lambda u: min((k[:10] for k in MEND.get(u.rpartition("/")[2], {}) if k[:10] >= now().date().isoformat()), default="9")  # 越快要演的越先看
+        t, out = now(), {u: ((far, -1e9, first(u)), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
         have, hour = {(s["url"], e["date"]) for e in self.store.events() for s in e["sources"]}, (t - dt.timedelta(hours=1)).isoformat()
         for u, k in LEADS:  # 整场写在更正表里的，库里却没有：再看一遍
             if (self.store.meta(f"visit:{u.rpartition('/')[2]}") or "") < hour and any(d >= t.date().isoformat() and (u, d) not in have for d in by_hand(u)):

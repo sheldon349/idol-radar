@@ -1,4 +1,4 @@
-{"version": 10, "checked": "2026-12-27", "accounts": [
+{"version": 11, "checked": "2026-12-28", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -132,5 +132,10 @@
 {"name": "聚一场", "uid": "7741831787", "role": "场地", "city": "上海"},
 {"name": "PIKA发电姬", "uid": "7905831360", "role": "主催", "city": "南京"},
 {"name": "浮世夢偶像事务所", "uid": "7937823551", "role": "主催", "city": "成都"},
-{"name": "Aidol偶像事务所", "uid": "7992498466", "role": "主催", "city": "北京"}
+{"name": "Aidol偶像事务所", "uid": "7992498466", "role": "主催", "city": "北京"},
+{"name": "背影骑士Livehouse", "uid": "7486395503", "role": "场地", "city": "合肥"},
+{"name": "JSJ三角偶像事务所", "uid": "8269012059", "role": "主催", "city": "成都"},
+{"name": "Kamiyami偶像企划", "uid": "8210728324", "role": "主催", "city": "武汉"},
+{"name": "Mystical-秘境少女", "uid": "7964328842", "role": "团体", "city": "苏州"},
+{"name": "Yours_official_", "uid": "6073121292", "role": "团体", "city": "广州"}
 ]}

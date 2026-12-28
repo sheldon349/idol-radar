@@ -564,6 +564,15 @@ class Flow(unittest.TestCase):
                 e.store.meta("visit:A", (now() - dt.timedelta(hours=2)).isoformat()); self.assertEqual([u for x, u, _ in e.to_visit() if x[1] == -1e8], [])
                 e.store.delete(x["id"]); self.assertEqual([u for _, u, _ in e.to_visit()], ["https://weibo.com/8/A"])  # 库里没了，再看一遍
 
+    def test_a_show_known_from_several_groups(self):
+        """几个团的行程拼出来的一场先占位；主办发了，名字一样或者有两家在，就换成正式的。"""
+        book = {"A": {D(5).isoformat(): {"add": {"title": "星映津湾 Vol.02", "city": GZ, "lineup": ["永昼Eternal", "甲团Alpha", "乙团Beta"], "act": 1}}}}
+        for title, names, left in (("星映津湾Vol.02", ["丙团", "丁团"], 1), ("新年特别公演", ["乙团Beta", "甲团Alpha", "丙团"], 1), ("新年特别公演", ["甲团Alpha", "丙团"], 2)):
+            with mock.patch("radar.engine.MEND", book), mock.patch("radar.store.MEND", book):
+                e = eng(); e.ingest_post(post(text="敬请期待", author="永昼Eternal", id="wb:1:0", url="https://weibo.com/8/A", uid="8"), "团体")
+                e.ingest_post(post(text=show(title, D(5)) + "\n参演:" + "/".join(names), author="夏至Official", id="wb:2:0", url="https://weibo.com/9/B"), "主催"); e.prune()
+                self.assertEqual((len(e.store.events()), [x["title"] for x in e.store.events() if not x.get("plan")]), (left, [title]), names)
+
     def test_named_schedule_of_an_organizer(self):
         """「主催日程预告」只有日子和名字：城市按主催常驻的算，先占位；正式公布了换成正式的。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"; rows = {3: "黑塔生诞祭", 5: "四一生诞祭", 9: "过小年包饺子(马年封箱)"}

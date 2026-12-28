@@ -947,6 +947,11 @@ class PlainWords(unittest.TestCase):
     def test_places_tell_the_city(self):
         self.assertEqual([parser.venue_city(v) for v in ("梓驿Space(朝阳门店)", "聚一场8号馆", "又又中心", "梦歌音乐现场", "首章新所1号楼", "某某空间")], ["北京", "上海", "上海", "天津", "杭州", None])
 
+    def test_an_address_is_not_a_name(self):
+        text = "星映津湾Special Vol.02\n\n📅演出日期:2027年1月3日(周日)\n🕐开演时间:Open | 14:00 Start | 14:20\n📍演出地点:梦歌音乐现场\n【天津市河东区津塘路154号金地广场3层339】\n\n参演:\n@甲团 @乙团 @丙团"
+        self.assertEqual([(e["title"], e["city"]) for e in parser.parse_post(text, self.AT)], [("星映津湾Special Vol.02", "天津")])
+        self.assertEqual([parser.born(x) for x in ("出道两周年庆生日", "多莉生日SP")], [False, True])
+
     def test_two_groups_one_short_name(self):
         self.assertEqual([parser.clean_group(n) for n in ("Astra女子偶像团体", "Alpha女子偶像团体", "Astra")], ["Astra女子偶像团体", "Alpha", "Astra"])
 
@@ -987,7 +992,8 @@ class Feasts(unittest.TestCase):
         self.says("1月16日 鼎植偶像公园\n1月17日 新世界树💙💜🎂\n【成员微博】\n💜@夜色特调_弱弱yowa \n❤️@夜色特调_星铃rinrin \n💙@夜色特调_黛黛sia ", ("01-17", "上海", f"{me} 黛黛sia、弱弱yowa 生诞"), me=me)
         self.says("1.16 【杭州】柚木生日SP 迷笛\n1.9 武汉,小慎🎂\n1.3 又又中心 金沐妍一周年出道sp[许愿星]\n1.5日 心電♡SiGNAL毕业限定OFF会",
                   ("01-16", "杭州", "心電SiGNAL 柚木生日SP"), ("01-09", "武汉", "心電SiGNAL 小慎 生诞"), ("01-03", "上海", "心電SiGNAL 金沐妍一周年出道SP"), ("01-05", None, "心電SiGNAL 毕业限定OFF会"), me="心電SiGNAL_Official")
-        self.says("1.1 北京\n1.17天津\n「音乐制作人」\n💿@伊甸idya (1.17毕业)", ("01-17", "天津", "甲团Alpha 伊甸idya 毕业公演"))
+        self.says("1.23福州 Moka🥚\n01.09 晚(土)上海 彻夜部💙🌻🥚", ("01-23", "福州", "甲团Alpha Moka 生诞"))
+        self.says("1.1 北京\n1.17天津\n💿@伊甸idya (1.17毕业)")  # 那天毕业，不一定有自己的专场
         self.assertEqual([e["venue"] for e in feasts("1.16 【杭州】柚木生日SP 迷笛\n1.17 新世界树🎂", self.AT, "甲团")], ["迷笛", "新世界树"])
 
     def test_words(self):

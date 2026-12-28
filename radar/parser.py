@@ -1673,11 +1673,11 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
                 rest = rest[:26] + next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) for l in below) if x and stages(x[1])), rest[26:])
             if re.match(r"\W*[✔✓✅☑]", line):
-                ticks += 1
+                ticks, blank = ticks + 1, []
             elif not y and not more:
                 blank.append(len(rows))
             rows += [(y, mo, d + j, rest, part) for j in range(more + 1)]
-    for i in blank if ticks > 4 else ():  # 演过的都打了勾：没打勾的是接下来的，哪怕上面列了一整年
+    for i in blank if ticks > 4 else ():  # 演过的都打了勾：排在最后一个勾后面的是接下来的，哪怕上面列了一整年
         try:
             if (day := _near(rows[i][1], rows[i][2], ref)) and 0 <= (day - ref).days <= 60:
                 rows[i] = (str(day.year), *rows[i][1:])

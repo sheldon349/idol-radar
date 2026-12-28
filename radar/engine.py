@@ -348,7 +348,7 @@ class Engine:
                 self.store.patch(x["id"], lineup=x["lineup"], met=[*(x.get("met") or []), *new])
                 bill[x["id"]] = [*x["lineup"], *bill[x["id"]]]
                 n += 1
-            mine = {(x["date"], x["city"], x.get("venue")): x for x in live if x.get("act") == MET}
+            mine = {(x["date"], x["city"], next(iter(stages(x.get("venue"))), x.get("venue"))): x for x in live if x.get("act") == MET}
             bill = {x["id"]: [*x["lineup"], *self._drawn(x["id"])] for x in live}
             for x in live:  # 官宣没写在哪座城市，来的团自己的行程里写了
                 if not x.get("city") and len(at := {city for (day, city), who in said.items() if day == x["date"] and any(self.homes.of(m) in who for m in bill[x["id"]])}) == 1:

@@ -476,7 +476,7 @@ class Attendance(unittest.TestCase):
 
     def test_what_they_wear(self):
         for text, want in (("【演出衣装】盛夏服", "盛夏服"), ("⌖ 演出服装\n打歌服", "打歌服"), ("👗 公式打歌服", "公式打歌服"), ("演出&特典服装:圣诞主题", "圣诞主题"), ("本日衣装:私服", "私服"),
-                           ("衣装:演出|特典:打歌服", "打歌服"), ("👗群号:123456789", None), ("👻成员衣装:中华风", "中华风"), ("派对/特典衣装:棕色可可", "棕色可可"), ("演出时间2040-2100 新打歌服", "新打歌服")):
+                           ("衣装:演出|特典:打歌服", "打歌服"), ("👗群号:123456789", None), ("👻成员衣装:中华风", "中华风"), ("派对/特典衣装:棕色可可", "棕色可可"), ("演出时间2040-2100 新打歌服", "新打歌服"), ("💃成员:❤️💙(格蕾女仆)", "格蕾女仆"), ("💃成员:❤️💙(初披露)", None)):
             self.assertEqual(self.names(f"12.27\n演出时间:13:00-13:20\n{text}").get("w"), want, text)
 
     def test_guests_with_a_nickname(self):
@@ -486,17 +486,25 @@ class Attendance(unittest.TestCase):
 
     def test_on_stage_but_not_afterwards(self):
         """「@可可 不参与本场特典环节」：她会上台。"""
-        self.assertIn("可可", self.names("12.27\n出席成员:❤️💙\n@可可Koko_甲团Alpha 不参与本场特典环节")["h"])
+        for more in ("@可可Koko_甲团Alpha 不参与本场特典环节", "@云羽Kumoha_甲团Alpha 缺席本场演出、@可可Koko_甲团Alpha 不参与本场特典环节"):
+            got = self.names(f"12.27\n出席成员:❤️💙\n{more}")
+            self.assertEqual(("可可" in got["h"], "云羽" in got.get("x", ())), (True, "缺席" in more), more)
 
     def test_a_deadline_is_not_a_day(self):
         """「预约至」下一行的「12.29 23:59」是截止时间；「当日(17:30-18:30)」是全文唯一说到的那天。"""
         got = stands("❕演出当日无电切贩售,开放留切预约至\n12.26 23:59\n演出前物贩:当日 (17:30-18:30)\n2026.12.27(Sun.)\nOPEN 19:00|START 19:30", AT, ["甲团Alpha"])
         self.assertEqual({d: [x[:3] for x in v] for d, v in got.items()}, {"2026-12-27": [[1050, 1110, "前"]]})
+        self.assertEqual([*stands("开放留切预约至12.26 23:59\n演出前物贩:当日 (17:30-18:30)\n2026.12.27(Sun.)", AT, ["甲团Alpha"])], ["2026-12-27"])
+
+    def test_two_halls_on_one_day(self):
+        """「tk360:20:00-20:30 大上海:22:10-22:30」「终特(tk360)」：特典跟着那一处的上台时间。"""
+        self.assertEqual(stands("12.27\n🕙演出时间&出席成员:\ntk360:20:00-20:30\n大上海:22:10-22:30\n👾特典安排:终特(tk360)", AT)["2026-12-27"], [[None, None, "终", "", 1200]])
 
     def test_the_hall_opens_and_the_group_goes_on(self):
         """「OPEN 19:15 START 19:30」是整场的；「24:30~」没写结束；「(平特)场外C」写了在哪。"""
         self.assertEqual(stands("12.27\n⏰OPEN 19:15 START 19:30\n平特时间:19:45-20:35(场外D区)\n音乐分享时间:21:00-21:15", AT)["2026-12-27"], [[1185, 1235, "平", "场外D区", 1260]])
         self.assertEqual([x[:3] for x in stands("12.27\n📷特典时间:19:30~20:30(前特)\n24:30~", AT)["2026-12-27"]], [[1170, 1230, "前"], [1470, None, ""]])
+        self.assertEqual(stands("12.27\n演出时间:21:30-21:50\n📷特典时间:19:30~20:30(前特)\n24:30~", AT)["2026-12-27"][1][:3], [1470, None, "终"])
         self.assertEqual(stands("12.27\n📷特典:13:00~14:30(平特)场外C", AT)["2026-12-27"][0][:4], [780, 870, "平", "场外C"])
 
     def test_the_date_of_last_year(self):
@@ -1194,7 +1202,7 @@ class Keeping(unittest.TestCase):
     def test_two_days_in_one_post(self):
         text = "2027.1.1-1.2\n🗡甲的生日🗡\n&\n🧜乙的生日🧜\n参与成员:❤️💙\n演出时间:1.1,14:30-15:00\n1.2,14:05-14:35\n特典时间:\n全员终特 1.1:20:00-22:00\n1.2:19:40-22:00\n演出&特典衣装:1.1打歌服;1.2私服"
         self.assertEqual({d: (x["h"], x.get("w")) for d, x in who(text).items()}, {"2027-01-01": (["莫莫", "琉璃"], "打歌服"), "2027-01-02": (["莫莫", "琉璃"], "私服")})
-        self.assertEqual(stands(text, AT), {"2027-01-01": [[1200, 1320, "终", "", None]], "2027-01-02": [[1180, 1320, "终", "", None]]})
+        self.assertEqual(stands(text, AT), {"2027-01-01": [[1200, 1320, "终", "", 870]], "2027-01-02": [[1180, 1320, "终", "", 845]]})
         self.assertEqual(stands("派对时间:2026.12.31 20:00-23:59\n特典会时间:2027.01.01 24:00-2:00(凌晨)", AT), {"2026-12-31": [[1440, 1560, "", "", None]]})  # 演完以后过了零点的，还是前一天那场
         self.assertEqual({d: x["h"] for d, x in who("1.1&1.2\n出席成员:❤️💙\n1月2日 琉璃因身体不适无法出席").items()}, {"2027-01-01": ["莫莫", "琉璃"], "2027-01-02": ["莫莫"]})
 
@@ -1419,6 +1427,23 @@ class Keeping(unittest.TestCase):
             self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙💛", id="2", url="https://weibo.com/7/b"))
             got = json.loads(self.store.meta("seat:7"))[self.day]
             self.assertEqual((got.get("wear"), len(got["dots"])), ("圣诞主题", 3))
+        self.store.meta("seat:7", "{}")  # 主页上新的在前：先听到后发的
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙💛", id="2", url="https://weibo.com/7/b"))
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙\n演出服装:圣诞主题", at=now() - dt.timedelta(hours=2)))
+        got = json.loads(self.store.meta("seat:7"))[self.day]
+        self.assertEqual((got.get("wear"), len(got["dots"])), ("圣诞主题", 3))
+
+    def test_guests_known_only_by_their_stage_name(self):
+        """嘉宾只写了艺名：姐妹团、当天同场的团里正好有一位的，连到她本人；账号搜不到的自家人，用官号成员表上的颜色；都没有，用名单上的称呼。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}, "9": {"names": ["乙团Beta"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("9", [her(71, "夏小米", "Natsumi", "橙", a="夏小米_乙团Beta"), her(72, "小星", a="小星_乙团Beta")])
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙\n外派员工:夏小米@夏小米小号\nyoyo@某某又"))
+        self.cast.sort(self.post("成员:\n" + "\n".join(f"{h}@{m['a']}" for h, m in zip("❤💙🩷💛", CREW)) + "\n🤍@小丙Hei_甲团Alpha"))
+        self.assertEqual(json.loads(self.store.meta("lost:7"))["m"], [["小丙", "Hei", "白"]])
+        g = lambda: self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["g"]
+        self.assertEqual([x[1:4] for x in g()], [["夏小米", "", ""], ["yoyo", "", ""]])
+        self.cast.mates = {("7", self.day): {"7", "9"}}
+        self.assertEqual([x[1:4] + x[5:] for x in g()], [["夏小米", "Natsumi", "橙", "乙团Beta"], ["yoyo", "", "", ""]])
 
     def test_a_group_that_shows_its_table_first(self):
         """还没有成员的团，路过的微博里正好是官号写的成员表：直接收进来。"""

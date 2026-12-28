@@ -57,7 +57,7 @@ class Cloud(unittest.TestCase):
                                         "--cities", f"{self.dir}/cities.txt", "--groups", f"{self.dir}/groups.txt", "--pics", f"{self.dir}/pics"]), \
                 mock.patch.object(cloud, "ready", return_value=None), mock.patch("radar.pics.ready", return_value=None), mock.patch("radar.pics.Pics._get", return_value=None), mock.patch("radar.tw._json", side_effect=fail.get("hub") or OSError), \
                 mock.patch("radar.hk._get", side_effect=fail.get("hk") or OSError), mock.patch("radar.hk.Desk.listed", return_value=[]), \
-                mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.object(sources, "showstart_search", return_value=[]), mock.patch.object(sources, "showstart_all", return_value=[]), \
+                mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.multiple(sources, showstart_search=lambda w: [], showstart_all=lambda n: [], showstart_newest=lambda n=30: [self.plain("北京")]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
                 mock.patch.object(sources, "app_links", side_effect=self.app_links), mock.patch.object(cloud, "online", return_value=fail.get("online", "")), \

@@ -41,12 +41,13 @@ export async function post(to, note, keys, site, go = fetch) {
 // 这台设备该收到什么：只要它选的城市、开启之后的；一次超过三条就并成一条
 export function notes(to, news) {
   const mine = news.filter(x => x.n > to.at && (!to.c.length || x.c.some(c => to.c.includes(c))));
-  if (mine.length < 4) return mine.map(x => ({t: x.t, b: x.b, h: `e=${x.id}`, g: `${x.id}${x.s ? 's' : ''}`, ...(x.s ? {s: 1} : {})}));
+  if (mine.length < 4) return mine.map(x => ({t: x.t, b: x.b, h: `e=${x.id}${x.k ? `&t=${x.k}` : ''}`, g: `${x.id}${x.s ? 's' : ''}`, ...(x.s ? {s: 1} : {})}));
   return [{t: `${mine.length} 条新消息`, b: mine.slice(0, 8).map(x => x.t).join('\n') + (mine[8] ? `\n还有 ${mine.length - 8} 条，点按查看` : ''), h: `new=${[...new Set(mine.map(x => x.id))].join(',')}`, g: `n${mine[0].n}`}];
 }
 
-export async function send(store, rung, site, go = fetch) {
-  const last = (await store.get('cursor', {type: 'json', consistency: 'strong'}))?.n, top = Math.max(0, ...rung.map(x => x.n));
+// now：盯票程序查到的，这几条马上发，不动 cursor
+export async function send(store, rung, site, go = fetch, now = false) {
+  const last = now ? 0 : (await store.get('cursor', {type: 'json', consistency: 'strong'}))?.n, top = Math.max(0, ...rung.map(x => x.n));
   if (last == null) return void await store.setJSON('cursor', {n: top});
   const news = rung.filter(x => x.n > last);
   if (!news.length) return {news: 0};
@@ -61,7 +62,7 @@ export async function send(store, rung, site, go = fetch) {
       sum[r ? 'ok' : 'bad']++;
     }
   });
-  await store.setJSON('cursor', {n: top});
+  if (!now) await store.setJSON('cursor', {n: top});
   if (JSON.stringify(book) !== JSON.stringify(old || {})) await store.setJSON('book', book);
   return sum;
 }
@@ -116,7 +117,7 @@ if (process.argv[1] === import.meta.filename) {
     const store = await open(process.env.TOKEN);
     if (what === 'key') { console.log((await makeKeys(store)).pub); if (!await store.get('cursor', {consistency: 'strong'})) await store.setJSON('cursor', {n: Date.now()}); }  // 从这一刻起的都会发
     if (what === 'check') { await check(store, arg || site); console.log('推送自检通过'); }
-    if (what === 'send') console.log(JSON.stringify(await send(store, JSON.parse(fs.readFileSync(arg, 'utf8')).rung || [], site) || '从下一条开始发送'));
+    if (what === 'send' || what === 'now') console.log(JSON.stringify(await send(store, JSON.parse(fs.readFileSync(arg, 'utf8')).rung || [], site, fetch, what === 'now') || '从下一条开始发送'));
     process.exit(0);
   } catch (e) { console.error(`${e.name}: ${e.message}`.replaceAll(process.env.TOKEN || '\0', '***').slice(0, 400)); process.exit(1); }
 }

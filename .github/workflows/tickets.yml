@@ -1,0 +1,44 @@
+name: 盯票
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["radar/**.py", "radar/**.json", "radar/**.txt", "*.txt", "edge/ring.js", "edge/package*.json", ".github/workflows/tickets.yml"]
+permissions: {}
+concurrency:
+  group: tickets
+  cancel-in-progress: true
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 已推送记录
+        run: |
+          code=0
+          git ls-remote --exit-code --heads origin tickets >/dev/null || code=$?
+          if [ "$code" = 2 ]; then
+            mkdir said && cd said
+            echo "{}" > said.json
+            git init -q -b tickets
+            git add -A
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "更新"
+            git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" tickets
+          fi
+      - run: npm ci --prefix edge --ignore-scripts --no-audit --no-fund --loglevel=error
+      - name: 盯票
+        env:
+          BARK: ${{ secrets.BARK }}
+          CITIES: ${{ secrets.CITIES }}
+          GROUPS: ${{ secrets.GROUPS }}
+          EDGEONE: ${{ secrets.EDGEONE_TOKEN }}
+        run: exec python3 -m radar.tickets

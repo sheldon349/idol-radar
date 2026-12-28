@@ -1,0 +1,144 @@
+"""盯票程序：只看秀动全国最新上架的那一页，几秒一次，查到当场推送，再叫扫描程序去更新网页。海报、时间表、微博都归扫描程序。"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from . import sources
+from .cloud import CloudEngine, assemble
+from .ledger import Ledger
+from .store import now
+
+log = logging.getLogger("radar")
+PAUSE = 4  # 看完一次歇几秒再看
+HOURS = (8, 25)  # 北京时间几点到几点（25 是第二天凌晨一点）
+LONGEST = 330 * 60  # 一次最多跑多久，GitHub 六小时会强制结束
+
+
+def shift(at: dt.datetime) -> float:
+    """现在该不该盯，还能盯多少秒。"""
+    h = at.hour + at.minute / 60 + at.second / 3600
+    h += 24 if h < HOURS[1] - 24 else 0
+    return max(0.0, (HOURS[1] - h) * 3600) if h >= HOURS[0] else 0.0
+
+
+class Tickets:
+    def __init__(self, env: dict):
+        self.env, self.over = env, threading.Event()
+        self.ledger = Ledger(env["GITHUB_REPOSITORY"], env["GH_TOKEN"])
+        self.engine: CloudEngine | None = None
+        self.sha, self.checked, self.turn, self.box, self.folder = "", 0.0, None, Path(tempfile.mkdtemp()), None
+
+    def git(self, *a: str) -> bytes:
+        return subprocess.run(["git", *a], check=True, capture_output=True, timeout=60).stdout
+
+    def reload(self) -> None:
+        """扫描程序存了新档就换上：新认识的演出，这边也要认得。"""
+        self.checked = time.time()
+        sha = self.git("ls-remote", "origin", "refs/heads/state").split()[0].decode()
+        if sha == self.sha:
+            return
+        self.git("fetch", "-q", "--depth", "1", "origin", sha)
+        folder = Path(tempfile.mkdtemp(dir=self.box))
+        for f in ("radar.db", "state.json"):
+            (folder / f).write_bytes(self.git("show", f"{sha}:{f}"))
+        self.use(folder)
+        self.sha = sha
+
+    def use(self, folder: Path) -> None:
+        old, (engine, _) = self.engine, assemble(self.env, folder)
+        engine.queue, engine.wave, engine.rung, engine.ledger = [], [], [], self.ledger  # 排着队的归扫描程序发
+        engine.settle = lambda: None  # 回执也归它对
+        engine.turn = self.turn = self.turn if self.turn is not None else engine.turn + 12  # 图标错开用
+        self.engine, gone, self.folder = engine, self.folder, folder
+        if old:
+            old.store.db.close()
+            shutil.rmtree(gone, ignore_errors=True)
+
+    def look(self) -> list[str]:
+        """看一次。返回这次推了哪几张。"""
+        items = sources.showstart_newest(20)
+        if not items:
+            raise ValueError("页面可访问，但内容为空")
+        e = self.engine
+        e.take_listings(items, True)
+        if not e.queue:
+            return []
+        began, had = time.time(), {m["id"] for m in e.sent}
+        events = {x["id"]: x for x in e.store.events()}
+        keys = {q["id"]: e.key(events[q["id"]]) for q in e.queue if q.get("id") in events}
+        for i in range(3):
+            for q in e.queue:
+                q.pop("held", None)
+            e.bad = 0
+            e.flush()
+            if not any(q.get("held") for q in e.queue):
+                break
+            self.over.wait(3)
+        else:
+            log.warning("推送没有发成，交给扫描程序")
+            self.ledger.release(list(keys.values()))
+            keys = {}
+        e.queue, self.turn = [], e.turn
+        log.info("新上架 %d 张，用时 %.1f 秒", len(keys), time.time() - began)
+        self._after(e, keys, had)
+        return list(keys.values())
+
+    def _after(self, e: CloudEngine, keys: dict[int, str], had: set[str]) -> None:
+        for what, fn in (("网页推送", lambda: self._web(e)), ("记录回执", lambda: self._note(e, keys, had)), ("通知扫描程序", lambda: self.ledger.start("scan.yml", auto="1"))):
+            try:
+                fn()
+            except Exception as ex:
+                log.warning("%s没有完成：%s", what, type(ex).__name__)
+
+    def _web(self, e: CloudEngine) -> None:
+        if e.bells(sale=False) and self.env.get("EDGEONE"):
+            e.ring(e.rung, "now")
+        e.wave, e.rung = [], []
+
+    def _note(self, e: CloudEngine, keys: dict[int, str], had: set[str]) -> None:
+        """这条推送的回执交给扫描程序去对：手机断网没收到的，它会补推。"""
+        new = [m for m in e.sent if m["id"] not in had]
+        if keys and (new or e.rang):
+            note = [{**m, "q": [{**q, "key": keys[q["id"]]} for q in m["q"] if q.get("id") in keys]} for m in new]
+            self.ledger.add(list(keys.values()), sent=note, rang=e.rang)
+
+    def run(self, seconds: float) -> None:
+        until, bad = time.time() + seconds, 0
+        while time.time() < until and not self.over.is_set():
+            try:
+                if time.time() - self.checked > 60:
+                    self.reload()
+                self.look()
+                bad = 0
+            except Exception as ex:
+                bad += 1
+                log.warning("这次没看成：%s", self.engine.scrub(str(ex)) if self.engine else type(ex).__name__)
+                if not self.engine and bad > 3:
+                    raise
+            self.over.wait(min(900, 15 * 2 ** (bad - 1)) if bad else PAUSE)  # 打不开就越等越久
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    left = shift(now())
+    if not left:
+        return log.info("现在不是盯票的时间")
+    t = Tickets(dict(os.environ))
+    for s in (signal.SIGINT, signal.SIGTERM):  # 换新版本时把手上这张推完再停
+        signal.signal(s, lambda *_: t.over.set())
+    t.run(min(left, LONGEST))
+    if not t.over.is_set() and shift(now()) > 60:
+        t.ledger.start("tickets.yml")  # 接着盯
+
+
+if __name__ == "__main__":
+    main()

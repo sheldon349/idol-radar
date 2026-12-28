@@ -34,6 +34,10 @@ assert.equal(box.m.has('to/gone'), false);
 got.length = box.reads = 0;
 await send(box, [bell(10, '上海'), bell(60, '上海', {s: 1})], 'https://s', go);
 assert.deepEqual([got.sort(), box.reads], [['all', 'late', 'sh'], 3]);  // 没变过的设备不重新读
+const was = box.m.get('cursor');
+assert.equal((await send(box, [bell(20, '上海', {k: '319456'})], 'https://s', go, true)).news, 1);  // 盯票查到的马上发，不影响别的
+assert.equal(box.m.get('cursor'), was);
+assert.equal(notes({c: [], at: 0}, [bell(20, '上海', {k: '319456'})])[0].h, 'e=20&t=319456');
 const many = notes({c: ['上海'], at: 0}, [1, 2, 3, 4].map(n => bell(n, '上海')));
 assert.deepEqual([many.length, many[0].t, many[0].h], [1, '4 条新消息', 'new=1,2,3,4']);
 assert.deepEqual(notes({c: ['上海'], at: 0}, [bell(7, '上海', {s: 1})]), [{t: '新场次 7', b: '正文', h: 'e=7', g: '7s', s: 1}]);

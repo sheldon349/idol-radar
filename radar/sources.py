@@ -326,6 +326,12 @@ def showstart_city(city: str) -> list[dict]:
     return list(out.values())
 
 
+def showstart_newest(n: int = 30) -> list[dict]:
+    """全国最新上架的，刚上架的在最前面。"""
+    r, body = http(f"https://www.showstart.com/event/list?pageNo=1&pageSize={n}&cityCode=0&keyword=&sortType=2", {"User-Agent": UA_DESKTOP}, timeout=10)
+    return parse_showstart(decode(r, body))
+
+
 def showstart_all(page: int) -> list[dict]:
     """全国的演出，一页 100 场。"""
     r, body = http(f"https://www.showstart.com/event/list?pageNo={page}&pageSize=100&cityCode=0&keyword=", {"User-Agent": UA_DESKTOP})

@@ -226,7 +226,8 @@ const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split('
 const fresh1=e=>nowMs()-T(e.first_seen)<864e5&&T(e.first_seen)-S.born>36e5;
 const inStage=(e,k)=>k==='all'||(k==='fresh'&&(told(e)||fresh1(e)))||(k==='early'&&only(e))||(k==='sale'&&e.sale_at&&!onSale(e))||(k==='star'&&e.starred);
 // 编号比网页里最大的还大，才是还没发布的；小的是演完或撤掉了
-let wanted=+(/^#e=(\d+)$/.exec(location.hash)||[])[1]||0;
+let wanted=+(/^#e=(\d+)/.exec(location.hash)||[])[1]||0;const hot={},heat=h=>{const m=/^#?e=(\d+)&t=(\d+)$/.exec(h);if(m)hot[m[1]]=m[2]};heat(location.hash);  // 推送说上架了、网页数据还没更新到的，先把购票页带上
+const warm=d=>{for(const e of d?.events||[])if(hot[e.id]&&!buyOf(e).sid){e.ticket_url='https://www.showstart.com/event/'+hot[e.id];e.on_sale=true}return d};
 const seek=()=>{const e=wanted&&S.events.find(e=>e.id===wanted||(e.was||[]).some(k=>parseInt(k)===wanted));if(!e)return;wanted=0;if(aiming())leave();if(zooming())leave();if(casting())leave();if(!pick)enter();ask='';pick=e.id;drawSheet();shade(true);$('ticket').scrollTop=0};
 const due=()=>{if(wanted&&performance.now()<6e5)return true;const top=Math.max(0,...S.events.map(e=>e.id));return performance.now()<6e5&&[...asked].some(i=>i>top&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)))};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
@@ -235,8 +236,8 @@ const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!(e.city||e.ho
 const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
 function renew(v){if(!v||deep||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
-  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,room,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]+(navigator.standalone?'&n':''):wanted?'#e='+wanted:location.hash))}}
-const mark=d=>{const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||at(e)&&clock(e)<Math.max((e.last||(e.end?mins(e.end)+(mins(e.end)<mins(at(e))?1440:0):e.est||e.fin||mins(at(e))+120))+120,(e.aft||[])[1]||0));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
+  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,room,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]+(navigator.standalone?'&n':''):wanted?'#e='+wanted+(hot[wanted]?'&t='+hot[wanted]:''):location.hash))}}
+const mark=d=>{warm(d);const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||at(e)&&clock(e)<Math.max((e.last||(e.end?mins(e.end)+(mins(e.end)<mins(at(e))?1440:0):e.est||e.fin||mins(at(e))+120))+120,(e.aft||[])[1]||0));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
   if(p==='/api/state'){const r=await fetch(OWN?'state.json':'state.json?t='+Date.now(),{cache:OWN?'no-cache':'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('暂无数据');const d=await r.json();if(S&&d.now<S.now)return S;renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
@@ -837,7 +838,7 @@ addEventListener('pointerdown',()=>document.documentElement.classList.remove('ta
 addEventListener('keydown',ev=>{if(ev.key==='Tab')document.documentElement.classList.add('tab');if(ev.key==='Escape'&&(pick||zooming()||casting()))leave()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(bell().want)checkRing();if(S&&!petting)hold(draw);load()});
 addEventListener('online',()=>load());
-addEventListener('hashchange',()=>/^#new/.test(location.hash)&&location.reload());navigator.serviceWorker?.addEventListener('message',ev=>{const h=String(ev.data?.go||''),m=/^e=(\d+)$/.exec(h);if(m){wanted=+m[1];S&&seek();load()}else if(/^new=/.test(h))location.hash=h});  // 网页开着时又点了一条推送
+addEventListener('hashchange',()=>/^#new/.test(location.hash)&&location.reload());navigator.serviceWorker?.addEventListener('message',ev=>{const h=String(ev.data?.go||''),m=/^e=(\d+)/.exec(h);if(m){wanted=+m[1];heat(h);warm(S);S&&seek();load()}else if(/^new=/.test(h))location.hash=h});  // 网页开着时又点了一条推送
 $('again').onclick=$('pet').onclick=pet;
 document.addEventListener('touchstart',()=>{},{passive:true});  // iPhone 上有了这句，按下去才会变淡
 go(view);

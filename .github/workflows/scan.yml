@@ -20,6 +20,7 @@ jobs:
     permissions:
       contents: write
       pages: read
+      actions: write
     outputs:
       publish: ${{ steps.scan.outputs.publish }}
       bells: ${{ steps.scan.outputs.bells }}
@@ -53,6 +54,15 @@ jobs:
         with:
           path: models
           key: rec-eef444829dbb
+      - name: 盯票程序在不在
+        continue-on-error: true
+        run: |
+          git ls-remote --exit-code --heads origin tickets >/dev/null || exit 0
+          echo "LEDGER=1" >> "$GITHUB_ENV"
+          h=$(TZ=Asia/Shanghai date +%-H)
+          if [ "$h" -ge 1 ] && [ "$h" -lt 8 ]; then exit 0; fi
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tickets.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$n" = 0 ]; then gh workflow run tickets.yml --ref main; else echo "WATCHING=1" >> "$GITHUB_ENV"; fi
       - name: 扫描并推送
         id: scan
         env:
@@ -61,6 +71,7 @@ jobs:
           GROUPS: ${{ secrets.GROUPS }}
           WEIBO_COOKIE: ${{ secrets.WEIBO_COOKIE }}
           AUTO: ${{ inputs.auto }}
+          EDGEONE: ${{ secrets.EDGEONE_TOKEN }}
         run: |
           if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then export PAGES_ON=1
           else echo "::notice::网页尚未开启：Settings → Pages → Source 选择 GitHub Actions"; fi
@@ -106,6 +117,10 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "更新"
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" page
           for f in state.json cast.json index.html; do curl -s -m 10 -o /dev/null "https://purge.jsdelivr.net/gh/$GITHUB_REPOSITORY@page/$f" || true; done
+      - name: 接着看完
+        if: steps.scan.outputs.again == 'true'
+        continue-on-error: true
+        run: gh workflow run scan.yml --ref main -f auto=1
   publish:
     needs: scan
     if: needs.scan.outputs.publish == 'true'

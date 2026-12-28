@@ -462,7 +462,8 @@ class CloudEngine(Engine):
             new, old, tags = {}, [] if [p["name"] for p in e["prices"]] == ["起售价"] else e["prices"], e.get("tags") or []
             paid = [{"name": n, "price": p} for n, p in sale["tiers"] if p]
             if len(paid) > len(old):
-                more = [p for p in paid if p["price"] not in {x["price"] for x in old}]
+                same = {x["price"] for x in old if x in paid}  # 同价的另一种票：「单日全价票」「单日摄影票」都是 138
+                more = [p for p in paid if p["price"] not in {x["price"] for x in old} or p["price"] in same and p not in old]
                 new["prices"] = old + more if {x["price"] for x in old} <= {x["price"] for x in paid} and not {p["name"] for p in more} & {x["name"] for x in old} else paid
             if "免费" not in tags and any(not p and "VIP" not in n for n, p in sale["tiers"]) and all("VIP" in p["name"] for p in new.get("prices", old)):
                 new["tags"] = [*tags, "免费"]
@@ -875,7 +876,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
                "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "slot", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
-    events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"])} for e in events]
+    events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"], e.get("plan"))} for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v not in (e[k], e[k].replace("T", " "))}}) for e in events if e["date"] >= at[:10] or running(e, now())]
     events = hub.fill(events)
@@ -941,7 +942,7 @@ def spell(events: list[dict], pool) -> None:
     same = {n: pool.usual(n, shown) for n in [*shown, *(n for e in mine for n in e.get("out") or ())]}
     for e in mine:
         for t in e.get("tt") or ():
-            t["rows"] = [{**r, "n": same.get(r["n"], r["n"])} for r in t["rows"]]
+            t["rows"] = [{**r, "n": re.sub(r"(?<=[\u3040-\u9fff\d ])sp(?![a-z])", "SP", same.get(r["n"], r["n"]))} for r in t["rows"]]
         e["lineup"] = list(dict.fromkeys(same[n] for n in e["lineup"]))
         if out := e.get("out"):
             e["out"] = {same[k]: v for k, v in out.items()} if isinstance(out, dict) else [same[n] for n in out]

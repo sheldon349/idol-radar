@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 34  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 35  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -162,6 +162,9 @@ def cam_of(p: dict, day: str, kind: str) -> dict:
     if "text" not in p or re.search(r"(?:\.{3}|…)\s*全文\s*$", p["text"]):
         return {}
     return {"cam": find_cam(p["text"], day, (p.get("made") or p["at"]).date(), kind != "团体"), **({"dj": dj} if (dj := find_djs(p["text"])) else {}), **({"one": 1} if kind == "团体" and find_solo(p["text"]) else {}), **({"new": new} if kind != "团体" and (new := marked(p["text"])) else {})}
+
+
+_OF_DAY = ("rows", "spots", "slot", "cam", "dj", "one", "new")  # 来源上只说某一天的：同一条帖子里的另一天不能照搬
 
 
 def voices(p: dict) -> list[tuple[str, str]]:
@@ -511,7 +514,8 @@ class Engine:
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
-        ev["sources"] = [{**s, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in ev["sources"]]
+        had = ev["sources"]
+        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot")}, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
@@ -524,8 +528,10 @@ class Engine:
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
-            if said := own_words(e, src):
-                self.store.patch(ev["id"], sources=[{**s, **said} if s["url"] == src["url"] else s for s in ev["sources"]])
+            said = own_words(e, src)
+            ev["sources"] = [{**s, **said} if s["url"] == src["url"] else s for s in ev["sources"]]
+            if ev["sources"] != had:
+                self.store.patch(ev["id"], sources=ev["sources"])
             took = {k: e[k] for k in ("start", "open", "end", "venue", "prices", "lineup", "sale_at", "status")}
             if len(posts) == 1 < len(own):  # 一条原帖加秀动：开票时间和状态只有帖子会写；时间以主催写的为准
                 keep = {"sale_at", "status"} | ({"start", "open"} if src["kind"] == "主催" and e["start"] and e["open"] else set())
@@ -562,7 +568,7 @@ class Engine:
                 self.store.delete(ev["id"])
         for e in found:
             if (not same or e is not same[0]) and e["date"] >= now().date().isoformat() and not is_overground(e["title"], src["author"]):
-                self.store.upsert({**e, "pv": PARSER}, src)
+                self.store.upsert({**e, "pv": PARSER}, {**{k: v for k, v in src.items() if k not in _OF_DAY}, **cam_of(p, e["date"], src["kind"])})
         self.dedupe()
         return len(found)
 

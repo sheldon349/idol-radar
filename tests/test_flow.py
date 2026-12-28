@@ -422,6 +422,19 @@ class Flow(unittest.TestCase):
             e.reread(wb, x); x = next(x for x in e.store.events() if x["id"] == ev["id"])
             self.assertEqual((len(x["sources"]), x["lineup"]), (left, ["甲团"] * (left > 1)))
 
+    def test_one_days_table_stays_on_that_day(self):
+        """一条帖子写了两天，核对过的时间表只是第一天的：重读时不带到第二天去，早先带错的也清掉。"""
+        e = eng(); wb = mock.Mock(); a, b = D(9), D(10); url = src("主催", 1)["url"]
+        text = f"【冬日祭】\n{a:%Y.%m.%d}\n地点：某某Live House\n开演：13:00\n\n【冬日祭 第二天】\n{b:%Y.%m.%d}\n地点：某某Live House\n开演：13:00"
+        wb.original.return_value = {"text": text, "at": now(), "links": [], "author": "某主催"}
+        with mock.patch.dict("radar.store.MEND", {url.rpartition("/")[2]: {a.isoformat(): {"rows": [[780, 800, "甲团"]]}}}):
+            for d, t in ((a, "冬日祭"), (b, "冬日祭 第二天")):
+                x = e.store.upsert({**BLANK, "title": t, "date": d.isoformat()}, {**src("主催", 1), "rows": [[780, 800, "甲团"]]})[2]
+                e.store.patch(x["id"], pv=None)
+            for x in e.to_reread():
+                e.reread(wb, x)
+        self.assertEqual({x["date"]: bool(x["sources"][0].get("rows")) for x in e.store.events()}, {a.isoformat(): True, b.isoformat(): False})
+
     def test_reread_of_a_groups_own_show(self):
         """团体自己的生诞祭没写阵容，第一次按她们自己算，重读也一样；整理过的名字不改回去。"""
         for had, want in (([], ["甲乙团"]), (["甲乙团Alpha"], ["甲乙团Alpha"])):

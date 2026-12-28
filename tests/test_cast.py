@@ -759,6 +759,11 @@ class Keeping(unittest.TestCase):
         self.assertEqual([(m["c"], m["p"]) for m in cast.crew("7") if m["u"] in "15"], [("橙", "p1"), ("紫", "p5")])
         self.assertEqual([(m["n"], m["r"], m["a"][-4:]) for m in cast.crew("7") if m["u"] in "68"], [("六六", "Sati", "0103"), ("無名", "Nana", "lpha")])
 
+    def test_the_end_of_a_guest_stint(self):
+        """「将于2027年1月2日结束在某团的飞行活动，余下场次为……」：到最后一场为止。"""
+        p = self.post("限定兼任研究员@莫莫_甲团Alpha 依原计划于2026年12月结束在甲团的兼任活动,余下场次为2026.12.26。\n\n飞行研究员@琉璃_甲团Alpha 将于2027年1月2日结束在甲团的飞行活动,余下演出场次为2026.12.24、2026.12.31、2027.01.02。")
+        self.assertEqual(leavers({**p, "at": dt.datetime(2026, 12, 22, 12)}, CREW, str(p["uid"])), {"1": "2026-12-26", "2": "2027-01-02"})
+
     def test_half_a_name_is_not_enough(self):
         """「甲团计划-幽灵」只沾了半个团名，最近也没提过全名：不算；官号成员表上的人，名字里不写团名也留着；短名和别的团撞了就不单独搜。"""
         store = Store(":memory:"); cast = Cast(store, mock.Mock(of=lambda n: None, known={}), Path("没有这个文件")); cast.soon = {"7": {"names": ["甲团Alpha"]}}
@@ -783,6 +788,7 @@ class Keeping(unittest.TestCase):
         for title, want in (("四一Kokona生诞祭", ["甲团Alpha"]), ("乙团二周年om", ["乙团"]), ("四一生诞祭", []), ("小溪Miru生诞祭", []), ("路人Kokona生诞祭", []),
                             ("四一Kokona生日拼盘", []), ("丙团二周年", []), ("四一Kokona 主题Live", [])):
             self.assertEqual(cast.whose(title), want, title)
+        self.assertEqual([cast.whose("小溪生诞祭", x) for x in (["甲团Alpha", "丙团"], ["甲团Alpha", "乙团"], ["丙团"])], [["甲团Alpha"], [], []])  # 主办自己旗下的团里只有她叫这个
 
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("cast.json").read_text("utf-8"))

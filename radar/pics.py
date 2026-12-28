@@ -584,9 +584,9 @@ def after(ev: dict, tt: list[dict], store=None, own: list = ()) -> list | None:
     def fits(a: int, b: int | None) -> list | None:
         a = _late(a, start)
         b = b if b is None else _late(b, start) if _late(b, start) > a else b + 1440
-        return [a, b] if (a > start + 30 if end is None else end - 10 <= a <= end + 150) and (b is None or 30 <= b - a <= 360) else None
+        return [a, b] if (a > start + 30 if end is None else end - 5 <= a <= end + 150) and (b is None or 30 <= b - a <= 360) else None
     rows = [r for t in tt for r in t["rows"]]
-    for some in ([(r["a"], r.get("b")) for r in rows if r.get("rest") and re.search(r"特典|[终終后後]特|物[贩販]", r["n"])], [(r["pa"], r["pb"]) for r in rows if r.get("pa")]):
+    for some in ([(r["a"], r.get("b")) for r in rows if r.get("rest") and re.search(r"特典|[终終后後]特|物[贩販]", r["n"])], [(r["pa"], r["pb"]) for r in rows if r.get("pa") and not re.search(r"[平前]特", r.get("p") or "")]):  # 图上写明是平特的，开始得再晚也不是终特
         if ok := [x for x in (fits(*s) for s in some) if x]:
             return [min(a for a, _ in ok), max((b for _, b in ok if b), default=None)]
     at, said = {r["n"]: r["a"] for r in rows if not r.get("rest")}, []

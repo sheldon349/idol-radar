@@ -634,7 +634,8 @@ class Shelf(unittest.TestCase):
         acts = [row("甲", 780, 800, pa=820, pb=910), row("乙", 800, 960), row("丙", 960, 1000)]
         self.assertIsNone(pics.after(ev, [{"rows": acts}]))
         self.assertEqual(pics.after(ev, [{"rows": [*acts, row("特典会", 1010, 1130, rest=1)]}]), [1010, 1130])
-        self.assertEqual(pics.after(ev, [{"rows": [*acts, row("丁", 1000, 1020, pa=1030, pb=1100), row("戊", 1020, 1040, pa=1040, pb=1130)]}]), [1030, 1130])
+        self.assertEqual(pics.after(ev, [{"rows": [*acts, row("丁", 1000, 1020, pa=1030, pb=1100), row("戊", 1020, 1040, pa=1040, pb=1130)]}]), [1040, 1130])
+        self.assertEqual(pics.after(ev, [{"rows": [*acts, row("丁", 1000, 1020, pa=1030, pb=1100, p="平特场外A"), row("戊", 1020, 1040, pa=1040, pb=1130, p="场内终特")]}]), [1040, 1130])  # 写明是平特的，开始得晚也不算终特
         self.assertEqual(pics.after({**ev, "start": "22:00"}, [{"rows": [row("甲", 1320, 1380), row("乙", 1380, 1440), row("终演后特典", 0, 120, rest=1)]}]), [1440, 1560])  # 过了零点
 
         def read(*rows):

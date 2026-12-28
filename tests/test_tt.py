@@ -217,6 +217,25 @@ class Shelf(unittest.TestCase):
         self.says(self.b, "2026.12.27")  # 别的日子
         self.assertEqual(pics.cover(self.events[0], self.store), self.c)
 
+    def test_a_video_stands_in_until_the_poster_is_out(self):
+        """先发了视频预告：封面那一帧暂时当海报，正式海报一出来就换掉。"""
+        film = {"kind": "团体", "author": "甲团", "url": "u1", "pics": [self.a], "still": 1}
+        show = lambda *more, **kw: event(title="冬日公演", sources=[film, *more], **kw)
+        self.assertIsNone(pics.cover(show(), self.store))  # 还没看过画面上写了什么
+        self.says(self.a, "COMING SOON")
+        self.assertEqual(pics.cover(show(), self.store), self.a)
+        self.assertIsNone(pics.cover(event(title="冬日公演", sources=[{**film, "still": 2}]), self.store))  # 那条视频说了好几场
+        self.assertIsNone(pics.cover(show(plan=["甲"]), self.store))
+        poster = {"kind": "主催", "author": "乙社", "url": "u2", "pics": [self.b]}
+        self.says(self.b, "观众须知")
+        self.assertEqual(pics.cover(show(poster), self.store), self.a)
+        self.says(self.b, "冬日公演", "2026.12.26")
+        self.assertEqual(pics.cover(show(poster), self.store), self.b)
+        self.says(self.a, "冬日公演", "2026.12.26")  # 视频画面上也写着这一场，仍然让位给海报
+        self.assertEqual(pics.cover(show(poster, lineup=["甲团"]), self.store), self.b)
+        self.says(self.a, "2026.12.30")  # 画面上写的是别的日子
+        self.assertIsNone(pics.cover(show(), self.store))
+
     def test_a_cover_has_to_be_about_this_show(self):
         def show(title, date="2026-12-26", lineup=(), author="夏至Official", **kw):
             return event(title=title, date=date, lineup=list(lineup), sources=[{"kind": "主催", "author": author, "url": "u", "pics": [self.a]}], **kw)

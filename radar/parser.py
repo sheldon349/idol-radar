@@ -1584,6 +1584,29 @@ def apart(a: dict, b: dict) -> bool:
                 and min(len(la), len(lb)) >= 5 and len(la & lb) * 10 <= min(len(la), len(lb)))
 
 
+_CUT = r"\s&+/|~～:：,，、。.!！?？\"'“”‘’()（）\[\]【】「」『』《》<>〈〉·・×—-"
+_FETE = re.compile(rf"([^{_CUT}](?:[^{_CUT}]| (?=[^{_CUT}])){{0,30}}?)[\s·・~～-]*(?:20\d\d年?|'?2\d)?\s*(?:(?P<born>生日|生诞|生誕|诞生|誕生|happy\s*birthday|birthday|b-?day)|(?:第?(?:[\d一二两三四五六七八九十]+|1st|2nd|3rd|\dth)\s*)?(?:周年|週年|anniversary|anniv))", re.I)
+_LOOSE = {"合同", "联合", "双人", "联名", "特别", "个人", "首次", "成立", "结成", "出道", "team", "group", "official", "idol", "the", "live", "oneman", "special", "happy", "member"}
+
+
+def fete(title: str) -> tuple[bool, set[str]] | None:
+    """「黑塔Kuroto生诞祭2027」「波子汽水 2nd Anniversary」：是谁的生诞、哪个团的周年。看不出是谁的是 None。"""
+    title = re.sub(r"(?<=[^\W\d_])\s*(?:1st|2nd|3rd|\dth)\s*(?=anniv)", " 1", unicodedata.normalize("NFKC", title), flags=re.I)
+    for m in _FETE.finditer(title):
+        who = {w for w in re.findall(r"[a-z0-9]{3,}|[^\W\da-z_]{2,}", norm_name(re.sub(r"[\d一二两三四五六七八九十]+$", "", m[1].strip()))) if w not in _LOOSE}
+        if who:
+            return bool(m["born"]), who
+    return None
+
+
+def feted(a: str, b: str) -> bool | None:
+    """两个名字说的是不是同一位的生诞、同一个团的周年；有一边不是这类演出的是 None。"""
+    x, y = fete(a), fete(b)
+    if not x or not y:
+        return None
+    return x[0] == y[0] and any(p == q or min(len(p), len(q)) >= (4 if p.isascii() and q.isascii() else 2) and (p in q or q in p) for p in x[1] for q in y[1])
+
+
 def same_event(a: dict, b: dict) -> bool:
     """不同账号转发、揭示板总表、秀动上架都会提到同一场，合并成一条。"""
     if a["date"] != b["date"] or (a.get("city") and b.get("city") and a["city"] != b["city"]):
@@ -1613,6 +1636,8 @@ def same_event(a: dict, b: dict) -> bool:
             return True
         if ha != hb and va and vb and va not in vb and vb not in va and SequenceMatcher(None, va, vb).ratio() < 0.6:
             return False  # 同名企划在同城两个场地各办一场
+    if feted(a["title"], b["title"]):
+        return True  # 同一天、同一位的生诞，不管后来给公演起了什么名字
     if any(len(t) >= 4 and v != t and v.startswith(t) for t, v in ((ta, vb), (tb, va))):
         return True  # 团体说自己在「某某漫展(会展中心)」有演出，就是漫展的那一场
     if ta and tb and (ta == tb or (min(len(ta), len(tb)) >= 5 and (ta in tb or tb in ta))):

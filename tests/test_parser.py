@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from radar import parser
-from radar.parser import (clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
+from radar.parser import (feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, split_names)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -423,6 +423,11 @@ class Html(unittest.TestCase):
 
 
 class Merge(unittest.TestCase):
+    def test_whose_birthday_it_is(self):
+        self.assertTrue(feted("黑塔生诞祭", "黑塔Kuroto Birthday Live 2027")); self.assertTrue(feted("波子汽水二周年om", "【波子汽水 2nd Anniversary Live】"))
+        self.assertFalse(feted("黑塔生诞祭", "鱼鱼生诞祭")); self.assertFalse(feted("梦梦一周年", "梦梦生诞祭")); self.assertFalse(feted("Rio生诞祭", "Riona生诞祭"))
+        self.assertIsNone(feted("黑塔生诞祭", "冬日公演 Vol.3")); self.assertIsNone(feted("一周年纪念公演", "一周年纪念公演"))
+
     def test_same_event_across_sources(self):
         a = parse_post(NEMULESS, POSTED)[0]
         b = dict(a, title="Nemuless IDOL World Day1", city="广州", lineup=[])  # 秀动上的写法

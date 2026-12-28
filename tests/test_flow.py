@@ -503,6 +503,16 @@ class Flow(unittest.TestCase):
         e.ingest_post(post(text=show("新春大作战 Vol.81 ~黑塔Rita生诞祭~", D(3)), author="夏至Official", id="wb:4:0", url="https://weibo.com/9/B"), "主催"); e.ingest_post(sheet(rows, n=3), "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events()], ["新春大作战 Vol.81 ~黑塔Rita生诞祭~", *list(rows.values())[1:]])
 
+    def test_a_placeholder_gives_way_to_its_own_post(self):
+        """合并预告里先占位的，等到自己的帖子就换成那一场：谁的生诞、哪个团的周年对得上就行，不多出一条。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        sheet = post(text=f"资讯合集:\n主催日程预告:\n{l(3)} 黑塔生诞祭\n{l(5)} 四一Kokona生诞祭\n{l(5)} 鱼鱼生诞祭\n{l(9)} 过小年包饺子(马年封箱)\n……\n旗下团体:\n@永昼Eternal", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A")
+        e = eng(); e.ingest_post(sheet, "主催"); e.prune()
+        for i, (title, n) in enumerate((("黑塔 Birthday Live 2027", 3), ("鱼鱼Yuyu生诞祭「海底派对」", 5))):
+            e.ingest_post(post(text=show(title, D(n)), author="没听过的团", id=f"wb:{i + 5}:0", url=f"https://weibo.com/8/F{i}"), "团体"); e.prune()
+        e.ingest_post(sheet, "主催"); e.prune()
+        self.assertEqual([(x["title"], bool(x.get("plan"))) for x in e.store.events()], [("黑塔 Birthday Live 2027", False), ("四一Kokona生诞祭", True), ("鱼鱼Yuyu生诞祭「海底派对」", False), ("过小年包饺子(马年封箱)", True)])
+
     def test_schedule_is_read_again_when_rules_improve(self):
         """规则改进后，日程帖没改过也重读一次：补上场地，不推送。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"

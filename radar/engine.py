@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -90,10 +90,19 @@ def same_spot(a: dict, b: dict) -> bool:
     return bool(v and w) and (v in w or w in v)
 
 
+def called(x: dict, plan: dict) -> bool | None:
+    """日程里已经写了名字的：跟 x 是不是同一场。两边都写明是谁的生诞、却不是同一位的，是 False；看不出来是 None。"""
+    if "名字待公布" in plan["title"]:
+        return None
+    return same_event({**x, "plan": None}, {**plan, "plan": None}) or (False if feted(x["title"], plan["title"]) is False else None)
+
+
 def covers(x: dict, plan: dict) -> bool:
     """日程里还没有名字的这一场，是不是就是 x：同一天同城，是同一家办的（合办的看旗下团体来了多少），或者场地相同又不像别家的。"""
     if x.get("plan") or (x["date"], x.get("city")) != (plan["date"], plan["city"]):
         return False
+    if (named := called(x, plan)) is not None:
+        return named
     who, team = plan["plan"][0], [n for n in plan["plan"][1:] if len(n) >= 3]
     if any(norm_name(clean_group(s["author"])) == who for s in x["sources"]) or any(same_org(h, who) for h in x.get("hosts") or []) or any(n in norm_name(x["title"]) for n in team):
         return True
@@ -107,7 +116,7 @@ def covers(x: dict, plan: dict) -> bool:
 def told_by(plan: dict, events: list[dict]) -> dict | None:
     """日程里的这一场后来公布成了哪一场。一天排了几场的，按场地认；全公布了，场地对不上的也算换过了。"""
     hits = [x for x in events if covers(x, plan)]
-    here = [x for x in hits if same_spot(x, plan)]
+    here = [x for x in hits if called(x, plan)] or [x for x in hits if same_spot(x, plan)]
     return here[0] if here else hits[0] if len(hits) >= (plan.get("of") or 1) else None
 
 
@@ -139,7 +148,8 @@ PARSER = 30  # 解析规则的版本，改进后加一，旧场次会重读原�
 def pics_of(p: dict) -> dict:
     """帖子里的图，编辑过的记下最后一次编辑的时间。没图也记下空的，表示看过了。"""
     edited = p.get("made") and p["at"] > p["made"]
-    return {"pics": p["pics"][:9], **({"pics_at": p["at"].isoformat()} if edited else {})} if "pics" in p else {}
+    still = {"still": 1 if len({e["title"] for e in read_post(p, "主催")}) == 1 else 2} if p.get("still") else {}  # 视频的封面：1 是这条只说了一场，没有海报时先拿它顶上
+    return {"pics": p["pics"][:9], **({"pics_at": p["at"].isoformat()} if edited else {}), **still} if "pics" in p else {}
 
 
 def cam_of(p: dict, day: str, kind: str) -> dict:
@@ -274,9 +284,10 @@ class Engine:
         mine = [x for x in mine if x["city"] == e["city"]] if e["city"] else mine if len(mine) == 1 else []
         if not mine or any(same_event(x, e) for x in day):
             return None
-        if here := [x for x in mine if same_spot(x, e)]:
+        mine = [x for x in mine if called(e, x) is not False]
+        if here := [x for x in mine if called(e, x)] or [x for x in mine if same_spot(x, e)]:
             return here[0]["id"]
-        open_ = [x for x in mine if not x.get("venue")] if max(x.get("of") or 1 for x in mine) > 1 else mine
+        open_ = [x for x in mine if not x.get("venue")] if max((x.get("of") or 1 for x in mine), default=1) > 1 else mine
         return open_[0]["id"] if open_ else None
 
     def _shift(self, found: list[dict], post: dict, kind: str, src: dict, silent: bool) -> tuple[list[dict], list[dict]]:

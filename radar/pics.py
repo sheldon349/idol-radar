@@ -259,11 +259,22 @@ def cover(ev: dict, store) -> str | None:
     """封面用哪张：图上写着这一场的才用，时间表和横着的排后面，其余按发的顺序。"""
     _, m, d = map(int, ev["date"].split("-"))
     seen = [(p, n) for p in of(ev) if (n := notes(store, p))]
-    good = [(r, i, p) for i, (p, n) in enumerate(seen) if words(n) is not None and (r := proof(ev, n))]
+    film = {p for s in ev["sources"] if s.get("still") for p in s.get("pics") or ()}
+    good = [(r[:3], p in film, r[3:], i, p) for i, (p, n) in enumerate(seen) if words(n) is not None and (r := proof(ev, n))]  # 视频的封面只是暂时顶着，正式海报一出来就换
     if good:
-        return min(good)[2]
+        return min(good)[-1]
     old = [(any(not t.get("grid") for t in tables(n)), n["size"][0] > n["size"][1], i, p) for i, (p, n) in enumerate(seen) if words(n) is None and [m, d] in n["dates"]]
-    return min(old)[3] if old else None  # 字还没留下来的，先看日子对不对
+    return min(old)[3] if old else frame(ev, store)  # 字还没留下来的，先看日子对不对
+
+
+def frame(ev: dict, store) -> str | None:
+    """还没出海报、先发了视频的：暂时用视频的封面。写着别的日子、或者说的是周边的不用。"""
+    _, m, d = map(int, ev["date"].split("-"))
+    for s in sorted((s for s in ev["sources"] if s.get("still") == 1 and not ev.get("plan")), key=lambda s: RANK.get(s["kind"], 4)):
+        lines = words(notes(store, s["pics"][0])) if s.get("pics") else None
+        if lines is not None and not _ASIDE.search("".join(lines)) and (not (days := find_days(lines)) or (m, d) in days):
+            return s["pics"][0]
+    return None
 
 
 def older(new: set, old: set) -> bool:
@@ -747,6 +758,8 @@ class Pics:
         said, e = e["lineup"], spelled(e, groups)
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
         c = c if c and (self.small(c).exists() or self.large(c).exists()) else None
+        if c and c == frame(e, self.store) and self.small(c).exists() and self.small(c).stat().st_size < 4000:
+            c = None  # 视频开头是一片黑的，封面上什么都没有
         acts, more = [r for t in tt for r in t["rows"] if not r.get("rest")], {"lineup": e["lineup"]} if e["lineup"] != said else {}
         if acts and (a := min(r["a"] for r in acts)) < 1440 and (not (s := e.get("start")) or a < int(s[:2]) * 60 + int(s[3:])):  # 没写几点开演，或者时间表上更早就有人上台
             more["start"] = f"{a // 60:02d}:{a % 60:02d}"

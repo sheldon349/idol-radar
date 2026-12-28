@@ -305,6 +305,31 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     return out
 
 
+_HEADING = re.compile(r"(?:参演|参与|出演|参加|登场|演出).{0,10}(?:团体|偶像|组合|阵容|艺人)|^\W*(?:阵容|line\s*-?\s*up)\W*$", re.I)
+
+
+def bill(ev: dict, store, groups: list[str]) -> list[str]:
+    """正文没写阵容的，用海报上「参演团体」下面列的。至少认得两个才算。"""
+    out: list[str] = []
+    for p in of(ev):
+        n = notes(store, p) or {}
+        lines = words(n) or []
+        if (days := n.get("dates")) and [int(x) for x in ev["date"][5:].split("-")] not in days:
+            continue
+        i = next((i for i, l in enumerate(lines) if len(l) < 24 and _HEADING.search(l)), None)
+        got, miss = [], 0
+        for l in lines[i + 1:] if i is not None else ():
+            if not re.search(r"[^\W\d_]{2}", l) or re.fullmatch(r"\W*\d+\s*[张份名位元个]\W*", l):
+                continue
+            l = l.strip(" ·•-—")
+            n = None if l.startswith("@") else l if told(l, groups) else match(l, groups, True)
+            got, miss = ([*got, n], 0) if n else (got, miss + 1)
+            if miss > 3:
+                break
+        out = max(out, list(dict.fromkeys(got)), key=len)
+    return out if len(out) > 1 else []
+
+
 def _as_said(rows: list[dict], s: dict, out: list[dict], at: dict, host: set) -> list[dict]:
     """正文里的时间表配上图：同一张表的图并过来，别的舞台的图照放。"""
     who = {r["n"] for r in rows if not r.get("rest")}
@@ -732,6 +757,8 @@ class Pics:
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
         if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if told(n, groups) and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
+        if not acts and not e["lineup"] and (seen := bill(e, self.store, groups)):
+            more["lineup"] = seen
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
         if not e.get("prices") and "免费" not in (e.get("tags") or ()) and (cost := fares(e, self.store)):

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import sources
 from .cast import Cast
-from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import apart, bad_title, clean_group, clean_title, clean_venue, days_said, find_city, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -132,7 +132,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 28  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 29  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -145,7 +145,7 @@ def cam_of(p: dict, day: str, kind: str) -> dict:
     """帖子里写的能不能拍。没写也记下空的，表示看过了；只取到前半截的不算看过。"""
     if "text" not in p or re.search(r"(?:\.{3}|…)\s*全文\s*$", p["text"]):
         return {}
-    return {"cam": find_cam(p["text"], day, (p.get("made") or p["at"]).date(), kind != "团体"), **({"dj": dj} if (dj := find_djs(p["text"])) else {})}
+    return {"cam": find_cam(p["text"], day, (p.get("made") or p["at"]).date(), kind != "团体"), **({"dj": dj} if (dj := find_djs(p["text"])) else {}), **({"one": 1} if kind == "团体" and find_solo(p["text"]) else {})}
 
 
 def voices(p: dict) -> list[tuple[str, str]]:

@@ -58,6 +58,8 @@ class Quit(unittest.TestCase):
         self.assertEqual(own("ReNus&云梦 跨年twoman live", "ReNus_Official"), ["ReNus", "云梦"])
         self.assertEqual(own("🍄MOGUMOGU生长计划16🍄", "MOGUMOGU_Official"), ["MOGUMOGU"])
         self.assertEqual([own("KISS THE YEAR", "一骑当千OneKiss"), own("夏至 主催演出", "夏至Official"), own("黑塔生诞祭", "DOKICLUB_official", "主催")], [[], [], []])
+        one = {"date": "2027-01-01", "title": "KISS THE YEAR", "lineup": [], "sources": [{"kind": "团体", "author": "一骑当千OneKiss", "one": 1}]}
+        self.assertEqual(tt.tonight(one), ["一骑当千OneKiss"])  # 正文写了是专场
         self.assertEqual(tt.playing({**e, "out": {"甲": "u"}}), ["空絵shiroi", "尼比鲁驻地球事务所", "MOD(24)"])
 
 
@@ -260,6 +262,19 @@ class Shelf(unittest.TestCase):
                            "11:30-11:50": [], "11.30-11.50": [], "¥9.9": [], "19.9": [], "特典 12.5元": [], "OPEN 18:30": []}.items():
             with self.subTest(text):
                 self.assertEqual(pics.find_days([text]), set(days))
+
+    def test_lineup_from_the_poster(self):
+        """正文没写阵容：用海报上列的，数量那一列跳过；只认得一个的不算。"""
+        ev, known = {**self.events[0], "lineup": []}, ["甲团Alpha", "乙团Beta", "丙团Gamma"]
+        head = ["2026.12.26", "跨年活动", "参与本次活动的团体及赠送数量"]
+        self.says(self.a, *head, "甲团Alpha", "50张", "乙团Beta", "20张", "丙团Gamma", "10张", "@某某IdolProductions")
+        self.assertEqual(pics.bill(ev, self.store, known), known)
+        self.says(self.a, "2027.1.2", *head[1:], "甲团Alpha", "乙团Beta")
+        self.assertEqual(pics.bill(ev, self.store, known), [])  # 同一条帖子里另一天的
+        self.says(self.a, *head, "甲团Alpha", "50张", "谢谢大家", "@某某IdolProductions")
+        self.assertEqual(pics.bill(ev, self.store, known), [])
+        self.says(self.a, "跨年活动", "甲团Alpha", "乙团Beta")
+        self.assertEqual(pics.bill(ev, self.store, known), [])
 
     def test_doors_from_the_poster(self):
         """帖子没写几点，海报上写了的，拿来补上；说法不一致、不是这一天的、已经写了别的时间的，都不动。"""

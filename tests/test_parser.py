@@ -197,6 +197,12 @@ class Variants(unittest.TestCase):
         self.assertEqual((e["title"], e["open"], e["start"], e["city"], e["lineup"]), ("霙誕2027【Indulge】", "19:00", "19:30", "香港", ["甲星", "乙夢", "丙月"]))
         self.assertEqual([(p["name"], p["price"], p["cur"]) for p in e["prices"]], [("VVIP票", 680, "HK$"), ("VIP票", 420, "HK$"), ("早鸟票", 220, "HK$"), ("普通票", 250, "HK$"), ("现场票", 280, "HK$")])
 
+    def test_a_show_by_one_group(self):
+        yes = ("Onekiss跨年专场演唱会·「KISS THE YEAR」\n将于2026.12.31 20:00-21:30在@某某 举行", "🌌2026单独公演情报解禁🌌\n某某冬季定期公演\n「四季巡り」", "某某 1st ONE MAN LIVE\n2027.1.2")
+        no = ("某某FES Vol.2\n参演团体:\n@甲 @乙", "甲×乙 跨年twoman live\n2026.12.31", "某某专场\n嘉宾:@乙", "某某专场拼盘\n2027.1.2")
+        self.assertEqual([parser.find_solo(x) for x in (*yes, *no)], [True] * 3 + [False] * 4)
+        self.assertEqual(find_city("WHOHOT LIVEHOUSE"), "呼和浩特")
+
     def test_guests_announced_one_by_one(self):
         self.assertEqual(find_guests("某某 Festival、4月10-11日於香港举行\n\n接下來第二彈日本演出隊伍是...📣\n◤ 甲星 ◢ ( 网页链接 )\n\n令人期待的第三彈公布將會是什麼团体呢?👀 \n活動詳細亦會陸續解禁"), ["甲星"])
         self.assertEqual(find_guests("📣第一彈日本演出隊伍將於近日公布,敬請留意!!\n\n【某某 Festival】"), [])

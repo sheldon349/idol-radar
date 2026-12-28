@@ -503,7 +503,7 @@ def tonight(e: dict) -> list[str]:
         return list(dict.fromkeys(names))
     for s in e.get("sources") or ():
         me = re.sub(r"[\s_\-]*(?:女子|地下)*偶像(?:团体|组合|女团)$", "", clean_group(s["author"])) if s["kind"] == "团体" else ""
-        if len(_key(me)) > 1 and (_key(me) in _key(title) or _OWN.search(title)):
+        if len(_key(me)) > 1 and (_key(me) in _key(title) or _OWN.search(title) or s.get("one")):
             pair = re.search(rf"{re.escape(me)}\s*[&×xX]\s*([^\s&×]{{2,20}})|([^\s&×]{{2,20}})\s*[&×xX]\s*{re.escape(me)}", title, re.I) if re.search(r"(?i)(?<![a-z\d])(?:two|2)\s*-?\s*man(?![a-z])|双人", title) else None
             return [me, *([clean_group(pair[1] or pair[2])] if pair else [])]
     return []

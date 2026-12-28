@@ -232,7 +232,7 @@ class Store:
             if s["url"] == src["url"] and src.get("pics"):
                 s.update({k: src[k] for k in ("pics", "pics_at") if k in src})  # 后来补发了时间表
             if s["url"] == src["url"]:
-                s.update({k: src[k] for k in ("rows", "slot", "cam", "dj") if k in src})
+                s.update({k: src[k] for k in ("rows", "slot", "cam", "dj", "one") if k in src})
         return changes
 
     def evenings(self) -> None:

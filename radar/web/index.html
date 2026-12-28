@@ -176,7 +176,8 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <div id="bell" hidden><h2 class="h">推送</h2><p class="hint">购票上架、新场次、开票提醒，以及时间、阵容和状态的变更。</p>
     <p class="hint" id="bellHow" hidden></p><p class="cal2"><select id="bellFor" aria-label="推送城市"></select><button class="go" id="bellGo">开启</button></p></div>
     <div id="toHome" hidden><h2 class="h">添加到主屏幕</h2><p class="hint"></p><p><button class="go" id="addHome">添加</button></p></div>
-    <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
+    <h2 class="h">系统日历</h2><p class="hint">订阅后，场次会自动显示在 iPhone 日历中。</p>
+    <p class="cal2"><select id="icsFor" aria-label="订阅的城市"></select><a class="home go" id="ics">订阅</a></p><p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
     <h2 class="lo h">手机推送</h2>
     <div class="lo"><p class="hint" id="barkState"></p>
     <label for="bark">Bark 链接</label><input id="bark" autocomplete="off" placeholder="https://api.day.app/你的密钥/">
@@ -187,8 +188,7 @@ main{overflow-x:clip}.dim{position:fixed;inset:0;z-index:-1;background:rgb(40 16
     <div class="lo"><h2 class="h">微博登录</h2><p class="hint" id="cookieState"></p>
     <label for="cookie">Cookie</label><input id="cookie" type="password" autocomplete="off">
     <p style="display:flex;gap:8px"><button class="go" id="cookieSave">保存</button><button id="cookieClear">清除</button></p></div>
-    <h2 class="h">系统日历</h2><p class="hint">订阅后，场次会自动显示在 iPhone 日历中。</p>
-    <p class="cal2"><select id="icsFor" aria-label="订阅的城市"></select><a class="home go" id="ics">订阅</a></p><p class="ss lo"><a class="home" id="icsStar">订阅收藏场次</a></p>
+    <h2 class="h">默认地图</h2><div class="cities" id="mapPick" role="group" aria-label="默认地图"></div>
     <div class="cl"><h2 class="h">反馈</h2>
     <form id="tell" hidden><textarea id="tellText" maxlength="1000" aria-label="问题描述" placeholder="请描述遇到的问题，并写明相关场次或团体"></textarea>
     <input id="tellWho" maxlength="80" aria-label="联系方式（选填）" placeholder="联系方式（选填）"><input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">

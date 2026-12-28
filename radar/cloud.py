@@ -43,8 +43,7 @@ KEEP = ("health", "access", "locked", "word_no", "checked", "round_no", "queue",
 NODE = threading.Lock()  # 几件事同时要用 ring.js 时，只装一次它要的东西
 CURE = {"微博小号": "请在浏览器重新登录小号，把新的 Cookie 填入 GitHub 的 WEIBO_COOKIE。", "微博关注流": "请在浏览器重新登录小号，把新的 Cookie 填入 GitHub 的 WEIBO_COOKIE。"}
 # 有期限的钥匙：哪天到期、叫什么、怎么换、去哪里换
-DUE = (("2027-12-25", "定时触发的钥匙", "请在 GitHub 重新生成，再填入 cron-job.org 的任务。", "https://github.com/settings/personal-access-tokens"),
-       ("2027-12-27", "网站上线的钥匙", "请在 EdgeOne 重新生成 API Token，再填入 GitHub 的 EDGEONE_TOKEN。", "https://console.tencentcloud.com/edgeone/makers"))
+DUE = (("2027-12-27", "网站上线的钥匙", "请在 EdgeOne 重新生成 API Token，再填入 GitHub 的 EDGEONE_TOKEN。", "https://console.tencentcloud.com/edgeone/makers"),)
 SECRETS = lambda: f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', '')}/settings/secrets/actions"
 PRIVATE = ("批文·", "微博小号", "微博关注流", "扫描·")  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下

@@ -62,6 +62,12 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   assert.match(F(at('2027-01-01')),/^元旦.*2027 年/);assert.match(els.wear.innerHTML,/2027/);
   assert.match(F(at('2027-12-31')),/2028/);assert.match(F(at('2028-01-01')),/2028 年/);assert.match(els.wear.innerHTML,/2028/);  // 年份跟着日期走
   assert.equal(F(at('2027-01-04')),'');assert.equal(els.wear.innerHTML,'');assert.equal(els.feteCss.textContent,'');assert.match(els.tip.innerHTML,/#heart/);assert.deepEqual(metas.map(m=>m.content),['#ffd0e4','#53295f']);
+  // 横条有贴纸、丝带和挂饰，详细页有探头的小猫和挂饰；平日都没有
+  F(at('2026-12-31'));for(const x of ['.rod::before{','.rod::after{','#ticket>div::before{','#peek{display:block'])assert.ok(els.feteCss.textContent.includes(x),x);
+  // 春节按生肖换装，十二年一轮；除夕还是旧的一年，照除夕的来
+  const zoo=new Set();for(const [d,n] of [['2027-02-06','羊'],['2028-01-26','猴'],['2029-02-13','鸡'],['2030-02-03','狗'],['2031-01-23','猪'],['2032-02-11','鼠'],['2033-01-31','牛'],['2034-02-19','虎'],['2035-02-08','兔'],['2036-01-28','龙'],['2037-02-15','蛇'],['2038-02-04','马'],['2039-01-24','羊']]){
+    assert.match(F(at(d)),new RegExp(`^春节.*${n}年大吉`));const x=els.wear.innerHTML+els.tip.innerHTML;assert.ok(!/undefined|NaN|\[object/.test(x+els.feteCss.textContent),n);assert.equal(zoo.has(x),d>'2039');zoo.add(x)}
+  assert.match(F(at('2027-02-05')),/^除夕/);
   // 每个节日都有一句祝福、一套装扮、一个头顶图案和完整的配色
   const seen=new Set();for(let t=at('2027-01-01');t<at('2028-01-01');t+=864e5){const k=F.key(t);if(!k||seen.has(k))continue;seen.add(k);assert.match(F(t),/喵！.+～$/,k);for(const x of [els.wear.innerHTML,els.tip.innerHTML,els.feteCss.textContent])assert.ok(x&&!/undefined|NaN/.test(x),k)}
   assert.deepEqual([...seen].sort(),[...F.all].sort())}

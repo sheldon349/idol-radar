@@ -59,7 +59,7 @@ class RealPost(unittest.TestCase):
     def test_small_details(self):
         self.assertEqual([p["price"] for p in find_prices("一般:9.9\nA票:68(含优先入场)\nVIP票:388(团体5寸拍立得)")], [9.9, 68, 388])
         self.assertEqual(find_prices("预售12.22 20:00 开始"), [])
-        self.assertEqual([clean_venue(v) for v in ("新世界树剧场❗️", "Address: 某路1号", "待通知", "•音乐唐人馆")], ["新世界树剧场", "某路1号", None, "音乐唐人馆"])
+        self.assertEqual([clean_venue(v) for v in ("新世界树剧场❗️", "Address: 某路1号", "待通知", "•音乐唐人馆", "广州 •音乐唐人馆")], ["新世界树剧场", "某路1号", None, "音乐唐人馆", "广州·音乐唐人馆"])
         self.assertEqual(find_city("山西省晋中市榆次区龙湖大街998号"), "晋中")
         self.assertEqual(split_names("TENKI-official (成都)\n初雪:小雪生诞SP\n━━━━\n交通:地铁1号线\nRe:IDOL"), ["TENKI", "初雪", "Re:IDOL"])
         self.assertEqual([clean_title(t) for t in ("🔥 重磅官宣|@ JAM上海 新年开演!", "GLORY Vol.55-@某某 生日SP", "[MUREBOSHI vol.18]")], ["JAM上海 新年开演!", "GLORY Vol.55", "MUREBOSHI vol.18"])

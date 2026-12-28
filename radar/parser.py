@@ -590,6 +590,7 @@ def bare_venue(v: str | None) -> str:
 def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"^(?:[\u4e00-\u9fff]{0,4}(?:地点|场地|会场|场馆|地址)\s*:|(?:venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
     v = re.sub(r"^地点\W+", "", v)
+    v = re.sub(r"(?<=\S)\s*•\s*(?=\S)", "·", v)  # 「广州 •音乐唐人馆」
     v = re.sub(r"^[@•·\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
     return None if re.match(r"(?:待|未)(?:通知|定|公开|公布|解禁|官宣)|TB[AD]\b", v, re.I) or _SENTENCE.search(v) else v or None
 

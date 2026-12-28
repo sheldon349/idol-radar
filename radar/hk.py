@@ -32,7 +32,7 @@ def _get(url: str) -> str:
 
 def tidy(s: str) -> str:
     """标题里的花体字还原成平常的字，去掉花边和表情。"""
-    s = "".join(c for c in unicodedata.normalize("NFKC", s) if unicodedata.category(c) not in ("Mn", "Me", "Cf", "Cs") and not "\ua490" <= c <= "\ua4cf" and not "\u0590" <= c <= "\u08ff" and (c < "\u2700" or unicodedata.category(c) != "So"))
+    s = "".join(c for c in unicodedata.normalize("NFKC", s) if unicodedata.category(c) not in ("Mn", "Me", "Cf", "Cs") and not "\ua490" <= c <= "\ua4cf" and not "\u0590" <= c <= "\u08ff" and (c < "\u2700" or unicodedata.category(c) != "So") and not "\U0001f000" <= c <= "\U0001fbff")
     s = re.sub(r"\s+", " ", re.sub(r"[♡❤♥☽☾₊⊹˚✩✦⋆]+(?=\s|】|$)|(?:^|(?<=[\s【]))[♡❤♥☽☾₊⊹˚✩✦⋆]+", "", s)).strip(" ·|｜")
     s = re.sub(r"【\s*(.*?)\s*】", r"【\1】", s)
     return s[1:-1] if re.fullmatch(r"【[^【】]*】", s) else s
@@ -140,7 +140,7 @@ def today(e: dict) -> dict:
     at = now().isoformat()[:16]
     left = [p for p in e["prices"] if not p.get("to") or p["to"] >= at]
     live = [p for p in left if not p.get("out")]
-    on = [p for p in live if p.get("from", "") <= at]
+    on = [p for p in live if p.get("from", "") <= at] or [{}] * e.get("live", 0)  # live：在售，票价要到购票页看
     pre = [p for p in live if p not in on and p["name"] != "当日票"]
     gone = bool(e["prices"]) and not on and not pre
     door = [p for p in left if p["name"] == "当日票" and not p.get("out")]

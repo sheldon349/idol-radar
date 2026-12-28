@@ -30,6 +30,7 @@ from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 from .hk import Desk
+from .stall import Stall
 from .tw import Hub
 from .tt import _SOLO, guess, hosts, match, playing, tonight, whose
 
@@ -618,6 +619,12 @@ class CloudEngine(Engine):
                 Desk(self.store).refresh()
             except Exception as ex:
                 log.warning("香港场次这次没读到：%s", type(ex).__name__)
+        if self.due("stall", 5400):
+            self.last["stall"] = time.time()
+            try:
+                Stall(self.store).refresh()
+            except Exception as ex:
+                log.warning("台湾售票页这次没读到：%s", type(ex).__name__)
         if self.due("hub", 600):
             self.last["hub"] = time.time()
             try:

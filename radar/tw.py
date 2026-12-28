@@ -25,7 +25,7 @@ from .store import Store, now
 log = logging.getLogger("radar")
 API = "https://idolinfohub.com/api/v1/"
 IMG = "https://images.idolinfohub.com/"
-ART = (IMG, hk.IMG, "https://s2.showstart.com/")  # 海报从这几处取
+ART = (IMG, hk.IMG, "https://s2.showstart.com/", "https://pub-bc531d59e5894c35a8a8caa51b94ab24.r2.dev/", "https://static.accupass.com/", "https://cdn.peraichi.com/")  # 海报从这几处取：都是主办自己放上去的
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; idol-calendar)", "Accept": "application/json"}
 FIRST = 900000  # 编号从这里开始，和别处来的场次错开
 CUR = {"NTD": "NT$", "TWD": "NT$", "HKD": "HK$", "MOP": "MOP$", "JPY": "JP¥"}
@@ -70,9 +70,14 @@ _SMALL = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠ
 _SMALL |= dict.fromkeys(map(ord, "ʚɞ"), None)
 
 
+def capitals(s: str) -> str:
+    """花体的小号大写写成平常的字母。这种字体没有 X，夹在中间的是普通的 x。"""
+    return re.sub(r"(?<=[ᴀ-ᴢꜰꜱɪɴʀ])x+", lambda m: m[0].upper(), s).translate(_SMALL)
+
+
 def tidy_name(s: str, team: bool = False) -> str:
     """「七瀬円香🌧️12/26生誕祭@某处」→「七瀬円香」。团名里的符号是名字的一部分，只去掉两头的装饰。"""
-    s = "".join(c for c in unicodedata.normalize("NFKC", s).translate(_SMALL) if unicodedata.category(c) not in ("Mn", "Me", "Cf")).strip(" @")
+    s = "".join(c for c in capitals(unicodedata.normalize("NFKC", s)) if unicodedata.category(c) not in ("Mn", "Me", "Cf")).strip(" @")
     if not team:
         s = re.split(r"\s*(?:[@【↝→]|\d{1,2}/\d{1,2}|20\d\d[./年])", s)[0] or s
         a, _, b = re.sub(r"[^\w\s.·・\-&!?'’ー〜~+]|[\u0530-\u0e00\u0e80-\u10ff\u1200-\u1c7f\ua000-\uabff\U00013000-\U0001342f]", "\0", s).strip("\0 +").partition("\0")
@@ -146,8 +151,8 @@ class Hub:
         return n
 
     def near(self) -> list[dict]:
-        """香港的场次（hk.py），团体和成员的资料同样从这里取。"""
-        return self._load("hk").get("events", [])
+        """香港的场次（hk.py）和台湾售票页上的场次（stall.py），团体和成员的资料同样从这里取。"""
+        return self._load("hk").get("events", []) + self._load("stall").get("events", [])
 
     def all(self) -> list[dict]:
         return self._load("hub").get("events", []) + self.near()
@@ -281,9 +286,10 @@ class Hub:
                 continue
             out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card")}, "who": {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")},
                         **self.look(e)})
+        seen = [*rows, *out]
         for e in map(hk.today, self.near()):
-            if not any(same_event(e, r) for r in rows):
-                out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}, **self.look(e)})
+            if not any(same_event(e, r) for r in seen):
+                out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig", "live")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}, **self.look(e)})
         return out
 
     def adopt(self, events: list[dict], homes: dict[str, str], known: dict) -> None:

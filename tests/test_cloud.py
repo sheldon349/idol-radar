@@ -687,6 +687,16 @@ class Cloud(unittest.TestCase):
         self.assertEqual((a["venue"], a["open"], a["start"], len(a["sources"])), ("MAO", "12:30", None, 2))  # 13:40 是团体自己上台的时间
         self.assertEqual(b["title"], "春日公演 Vol.4")
 
+    def test_the_same_acts_on_both_timetables(self):
+        """名字写错了、阵容只在时间表的图上：图上是同一批团，就是同一场。「平特」「合影」这些环节不算团。"""
+        e = self._engine(({"title": "终末游戏 小茜生日特别公演", "lineup": ["甲团Alpha", "乙团Beta", "丙团 Gamma", "丁团Delta"], "venue": "MAO Livehouse上海"}, "主催"), ({"title": "偶像之夜", "venue": "上海·MAO Livehouse(重庆南路308号)"}, "团体"), ({"title": "小场"}, "主催"), ({"title": "另一场"}, "主催"))
+        a, b, c, d = (x["id"] for x in e.store.events())
+        e.store.meta(f"tt:{b}", json.dumps({"rows": [["甲团Alpha", 720, 745], ["乙团Beta", 745, 770], ["丙团Gamma", 770, 795], ["平特", 795, 900]]}))
+        for i, n in ((c, "戊团"), (d, "己团")):
+            e.store.meta(f"tt:{i}", json.dumps({"rows": [[n, 720, 745], ["平特", 745, 770], ["终特", 770, 795]]}))
+        e.dedupe()
+        self.assertEqual([(x["id"], x["title"], len(x["sources"])) for x in e.store.events()], [(a, "终末游戏 小茜生日特别公演", 2), (c, "小场", 1), (d, "另一场", 1)])
+
     def test_old_shows_are_read_again_with_new_rules(self):
         e = self._engine(({"title": "19:50", "start": "01:00"}, "主催"), ({"title": "认错的一场"}, "团体"))
         text = "冬日公演 Vol.3\n时间:2099年1月1日\n地点:MAO Livehouse\n预售票:58元\nOPEN 12:30 START 13:00"

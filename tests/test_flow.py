@@ -558,6 +558,24 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_going_to_a_smaller_city(self):
+        """小一些的城市一天多半只有一场：两个团就算；一个写了场地、一个只写了城市，就在那个场地。那天已经有演出的不占。"""
+        def held(*texts, had=""):
+            e = eng()
+            if had:
+                e.store.upsert({**BLANK, "title": "某某 Vol.5", "date": D(9).isoformat(), "city": had, "venue": "某某剧场", "start": "13:00", "lineup": ["戊团", "己团", "庚团"]}, src("主催"))
+            for i, t in enumerate(texts):
+                e.homes.known["甲乙丙"[i] + "团"] = f"90000000{i}"
+                e.cast.route(post(text=t, author="甲乙丙"[i] + "团", uid=f"90000000{i}", id=f"wb:7{i}:0", url=f"https://weibo.com/90000000{i}/R{i}"))
+            e.settle_plans()
+            return [(x["city"], x["venue"], sorted(x["lineup"])) for x in e.store.events() if x.get("act") == engine.MET]
+        day = f"{D(9).month}月{D(9).day}日"
+        week = f"本周演出情报\n\n{day}(五)\n演出时间:待解禁\n活动地点:瑞景商业广场2楼 E-FIVE\n出席成员:💙💚"
+        self.assertEqual(held(week, f"行程\n{day} 厦门 全员"), [("厦门", "E-FIVE BOX", ["乙团", "甲团"])])
+        self.assertEqual(held(week, f"行程\n{day} 厦门 全员", had="厦门"), [])
+        self.assertEqual(held(f"行程\n{day} 福州", f"行程\n{day} 福州"), [("福州", None, ["乙团", "甲团"])])
+        self.assertEqual(held(f"行程\n{day} 深圳", f"行程\n{day} 深圳"), [])
+
     def test_that_place_already_has_a_show(self):
         """两个馆一起办的、阵容只在时间表图上的场次：写着去那里的团说的就是它，不另外占位。"""
         for venue, rows in (("新世界树剧场 & 聚一场8号馆(南京西路2-68号)", []), ("某某剧场", ["甲团Alpha", "乙团Beta", "丙团Gamma"])):

@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, stages, ticket_links, tt_talk, venue_city
+from .parser import _NOT_ACT, _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, stages, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -318,7 +318,7 @@ class Engine:
         with self.store.lock:
             live = self.store.events()
             mine = {(x["date"], x["city"], x.get("venue")): x for x in live if x.get("act") == MET}
-            bill = {x["id"]: [*x["lineup"], *(r[0] for r in json.loads(self.store.meta(f"tt:{x['id']}") or "{}").get("rows") or ()), *json.loads(self.store.meta(f"bill:{x['id']}") or "[]")] for x in live}  # 有的阵容只在时间表、海报上
+            bill = {x["id"]: [*x["lineup"], *self._drawn(x["id"])] for x in live}
             for (day, city), who in sorted(said.items()):
                 near = [x for x in live if x["date"] == day and x.get("act") != MET]
                 here = [x for x in near if x.get("city") in (city, None)]
@@ -336,12 +336,15 @@ class Engine:
                             n += 1
                     elif len(us) > 1:
                         want[day, city, spot] = [free[u] for u in us]
+                    elif len(spots) == 1 and not any(x["city"] == city for x in here) and city not in ("上海", "北京", "广州") and (more := [u for u, w in free.items() if not w[1]]):  # 那天全城还没有别的演出，一个写了场地、一个只写了城市
+                        want[day, city, spot] = [free[u] for u in (*us, *more)]
+                        us = [*us, *more]
                     else:
                         continue
                     for u in us:
                         del free[u]
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
-                if len(free) >= (5 if city in ("上海", "北京") else 3) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] for x in here):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") else 2) and not any(k[:2] == (day, city) for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] for x in here):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场
                     want[day, city, None] = [*free.values()]
             for (day, city, spot), who in want.items():
                 who = sorted(who, key=lambda w: w[3], reverse=True)
@@ -498,15 +501,20 @@ class Engine:
             self.store.evenings()
             return n
 
+    def _drawn(self, i: int) -> list[str]:
+        """只写在时间表、海报上的阵容。"""
+        rows = json.loads(self.store.meta(f"tt:{i}") or "{}").get("rows") or ()
+        return [n for n in (*(r[0] for r in rows), *json.loads(self.store.meta(f"bill:{i}") or "[]")) if not _NOT_ACT.search(n)]
+
     def _dedupe(self) -> int:
         days: dict[str, list[dict]] = {}
         for e in self.store.events():
             days.setdefault(e["date"], []).append(e)
-        n = 0
+        n, told = 0, lambda e: {**e, "lineup": e["lineup"] or self._drawn(e["id"])}
         for day in days.values():
             kept: list[dict] = []
             for e in day:
-                i = next((i for i, x in enumerate(kept) if same_event(x, e)), None)
+                i = next((i for i, x in enumerate(kept) if same_event(x, e) or not (x["lineup"] and e["lineup"]) and same_event(told(x), told(e))), None)
                 if i is None:
                     kept.append(e)
                 else:

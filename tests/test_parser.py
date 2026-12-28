@@ -1068,14 +1068,29 @@ class Camera(unittest.TestCase):
         self.assertEqual(parse_post(t, at, own=True), [])
         self.assertEqual([(e["date"], e["title"]) for e in parse_post(t.replace("本周演出公告", ""), at, own=True)], [("2026-12-29", "某某冬季定期公演 某某Wisp 「四季巡り」"), ("2026-12-31", "2026偶像之夜")])
 
+    def test_each_day_has_its_boxed_name(self):
+        """每一天的日期下面单独一行【演出名】：有一个认得出是演出名，别的也是。各天都写同样的小标题就不是。"""
+        t = "✧ 某团 演出安排 ✧\n12.31\n【2026偶像之夜 in 上海】\n网页链接\n\n🎤演出地址:大树剧场\n⏰演出时间:1:05-1:30\n\n————&————\n1.2\n【%s】\n网页链接\n\n🎤演出地址:上海·MAO Livehouse\n⏰演出时间:12:00-12:25"
+        got = lambda x: [(e["date"], e["title"]) for e in parse_post(t % x, dt.datetime(2026, 12, 28, 18), own=True)]
+        self.assertEqual(got("ULTIMATUM GAME & 小茜 BIRTHDAY SPECIAL"), [("2026-12-31", "2026偶像之夜 in 上海"), ("2027-01-02", "ULTIMATUM GAME & 小茜 BIRTHDAY SPECIAL")])
+        self.assertEqual(got("本场出席成员")[1][1], "2026偶像之夜 in 上海")
+
     def test_both_waves_of_a_title(self):
         for t, want in (("💚DOKIFES!Vol.81 ~黑塔生诞祭~🥎\n📅2027.1.2", "DOKIFES!Vol.81 ~黑塔生诞祭~"), ("星之夜 Vol.2~🥎\n📅2027.1.2", "星之夜 Vol.2"), ("A~B 公演🥎\n2027.1.2", "A~B 公演")):
             self.assertEqual(find_title(normalize(t)), want)
         self.assertEqual(find_shop("🎫票务：叔叔家绘圆购"), "会员购")
 
+    def test_a_weekly_digest_under_the_groups_name(self):
+        """第一行是团名、第二行才写「本周演出情报」，而且只有一场：演出叫什么没有说，不拿团名当演出名。写了名字的照常。"""
+        at, text = dt.datetime(2026, 12, 28, 17, 45), "某团M_c0re\n💥M_c0re 本周演出情报💥\n\n1月1日(五)\n演出时间: {}\n活动地点:某某广场2楼 某某LIVE\n出席成员:💙💚\n门票:网页链接"
+        self.assertEqual(parse_post(text.format("待解禁"), at, own=True), [])
+        self.assertEqual(parse_post(text.format("15:20-15:40"), at, own=True), [])
+        self.assertEqual([e["title"] for e in parse_post("某团M_c0re\n1月1日(五) 上海\n「冬日幻想 Vol.3」\nOPEN 13:00 START 13:30\n地点:新世界树剧场", at, own=True)], ["冬日幻想 Vol.3"])
+
     def test_where_a_group_goes(self):
         """团体的行程：哪天、哪座城市、哪个场地。演过的、不是演出的那几行不算。"""
         ref = dt.date(2026, 12, 28)
+        self.assertEqual(trips("本周演出情报\n1月1日(五)\n演出时间:待解禁\n活动地点:某广场2楼 E-FIVE\n\n1月2日(六)\n📍上海·又又中心\n1月3日(日)\n特典时间:14:00\n", ref), [("2027-01-01", "厦门", "E-FIVE BOX"), ("2027-01-02", "上海", "又又中心")])  # 日期单独一行
         self.assertEqual(trips("NEXT:\n12.31🏷粤发LIVE\n1.1 上海 聚八场†\n1/3 (日)???📍上海\n270109 广州\n1.16 武汉 又又\n1.17 取消 广州\n1.20 广州应援棒投放\n\n过往行程\n12.29 北京", ref), [
             ("2026-12-31", "广州", "粤发LIVE"), ("2027-01-01", "上海", "聚一场8号馆"), ("2027-01-03", "上海", None), ("2027-01-09", "广州", None), ("2027-01-16", "武汉", None)])
         self.assertEqual(trips("演出行程\n1.2 上海\n4.5 南京\n5.6 杭州", ref), [])  # 一整年都列着又没写年份

@@ -1018,6 +1018,9 @@ _SHOW_WORD = re.compile(_SHOW.pattern + r"|生日\s*(?:sp(?![a-z])|会|公演)",
 _LIVE_HOUSE = re.compile(r"(?!.*(?:[诞誕春年祭季夜]|周年|特别|毕业|偶像|主催))(?:(?:%s)\W*)?(?:[\u4e00-\u9fff]{1,6}|we\s*show|mao|sd|vox)\s*live(?:\W*乐游园)?\W*(?:\(.*)?" % "|".join(CITIES), re.I)  # 「粤發Live」「WeShow Live」是场地，不是演出名
 
 
+_BOXED = re.compile(r"[^\n【】]*\n\s*【((?![^】\n]*(?:特典|成员|阵容|名单|规则|须知|说明|福利|购票|票价|票务|时间|地[点址]))[^】\n]{4,60})】[ \t]*(?:\n|$)")
+
+
 def _block_title(block: str, before: list[str] = []) -> str | None:
     """一条帖子写了好几天，每天各有演出名：「12月24日 惑星VORTEX ~Oneman Live」，或日期下面一行的【演出名】。"""
     first, _, rest = block.partition("\n")
@@ -1260,7 +1263,7 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", "(?:^|[^a-z])mask(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", "[胜勝]记冰室"),
     ("九序音乐中心", "深圳", "九序"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("ThreeLive", "武汉", r"three\s*live"),
-    ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
+    ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
     ("MAO Livehouse", None, "(?:^|[^a-z])mao(?![a-z])"))]  # 地偶常去的场地，各家的写法
 
 
@@ -1274,8 +1277,8 @@ def stage_at(text: str | None) -> tuple[str, str | None] | None:
 
 def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。"""
-    gone, rows, part, last = False, [], 0, 0
-    for line in normalize(text).split("\n"):
+    gone, rows, part, last, lines = False, [], 0, 0, normalize(text).split("\n")
+    for i, line in enumerate(lines):
         m = _TRIP.match(line)
         if not m:
             if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line)):
@@ -1288,7 +1291,11 @@ def trips(text: str, ref: dt.date) -> list[tuple[str, str, str | None]]:
             y, mo, d = g["y"] or g["y2"], int(g["m"] or g["m2"]), int(g["d"] or g["d2"])
             at = (mo - ref.month + 1) % 12 * 31 + d  # 从上个月算起，排在一年里的第几天
             part, last = part + (at < last), at
-            rows.append((y, mo, d, line[m.end():], part))
+            rest = line[m.end():]
+            if not re.search(r"\w", re.sub(r"\(?(?:周|星期)?[一二三四五六日天]\)", "", rest)):  # 日期单独一行，地点写在下面几行里
+                below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
+                rest += next((x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,60}?)\s*$", l) for l in below) if x), "")
+            rows.append((y, mo, d, rest, part))
     far = [n for y, mo, _, _, n in rows if not y and 3 <= (mo - ref.month) % 12 <= 9]  # 没写年份、一整年都列着的：多半是演过的。只听最上面那一段
     only = rows[0][4] if len(far) > 1 and far.count(rows[0][4]) < 2 else -1 if len(far) > 1 else None
     out = {}
@@ -1514,6 +1521,9 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         """这一天自己写了就用自己的；没写就看开头和结尾共用的部分，不拿前一天的来充数。"""
         return fn(block) or fn(head) or (fn(last.partition("\n")[2]) if last else None)
 
+    boxed = {text.find(b): clean_title(re.sub(r"^[^\w「『《(]+|[^\w」』》)!~?]+$", "", m[1])) for day, b, _ in blocks if len(blocks) > 1 and not day and (m := _BOXED.match(b)) and not bad_title(m[1]) and not _STOP.fullmatch(m[1])}  # 每一天的日期下面都单独放着一行【演出名】
+    if len({*boxed.values()}) < max(2, len(boxed)) or not any(_block_title(b) == boxed.get(text.find(b), "") for _, b, _ in blocks):
+        boxed = {}
     pages, spots = [u for u in links or [] if "showstart" in u], [m.start() for m in re.finditer("网页链接", text)]
     outs = links or []
     outs = outs if len(outs) == len(spots) else [u for u in outs if "weibo.com" not in u]  # 微博小店的链接显示的是商品名，不是「网页链接」
@@ -1552,7 +1562,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         if table and s and abs(table[0][0] + 720 - int(s[:2]) * 60 - int(s[3:])) <= 60:
             table = [(a + 720, b + 720, *x) for a, b, *x in table]
         before = [l for l in text[: text.find(block)].split("\n") if re.search(r"\w", l)][-3:]
-        name = names.get(text.find(block)) or (_block_title(block, before) if len(blocks) > 1 and not day else None)
+        name = names.get(text.find(block)) or boxed.get(text.find(block)) or (_block_title(block, before) if len(blocks) > 1 and not day else None)
         venue = None if venue_later(block) and not find_venue(block) else own(find_venue, block)  # 「地点:待通知」就是还没定
         city = len(blocks) > 1 and _own_city(block, before) or find_city(venue, title, re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=\S)[ \t]*[(【](?:%s)[)】]" % "|".join(CITIES), "", text))  # 「团名(上海)」说的是团从哪来
         e = _blank(**common)
@@ -1592,6 +1602,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         if table:
             e["table"] = [[a, b, n] for a, b, n, _ in table]
         out.setdefault(key, e)
+    if not (keep_schedule or _SHOW_WORD.search(title)) and any(_SCHEDULE.search(l) for l in [l for l in text.split("\n") if re.search(r"\w", l)][1:3]):
+        out = {k: e for k, e in out.items() if e["title"] != title}  # 「某团 / 本周演出情报」：第一行只是团名，这一天的演出叫什么没有说
     timed = {(e["date"], e["day"], e["title"]) for e in out.values() if e["start"] or e["open"]}
     done = [e for e in out.values() if e["start"] or e["open"] or (e["date"], e["day"], e["title"]) not in timed]
     done = [e for e in done if any(e[k] for k in ("start", "open", "venue", "prices", "sale_at", "ticket_url", "ticket_hint")) or "免费" in e["tags"] or _SHOW_WORD.search(e["title"])

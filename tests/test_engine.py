@@ -82,6 +82,8 @@ class Pipeline(unittest.TestCase):
             e.store.mend_all(); [x] = e.store.events()
             e.store.patch(x["id"], sources=x["sources"][:1]); e.store.meta("mend-book", ""); e.store.mend_all()
             self.assertEqual(e.store.events(), [])
+        with mock.patch("radar.engine.MEND", {"HOST": {d: {"gone": 1}}}):  # 第一次读到的时候也不收
+            e.ingest_post(p, "主催"); self.assertEqual(e.store.events(), [])
 
     def test_checked_values_fill_what_is_missing(self):
         store, e = Store(":memory:"), {"title": "某团二周年", "date": DAY.isoformat(), "lineup": [], "prices": [], "tags": []}

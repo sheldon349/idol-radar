@@ -898,7 +898,8 @@ class Engine:
                 self.store.delete(into)
             return []
         post = self._dated(post)
-        found = read_post(post, kind)
+        fixed = MEND.get((post.get("url") or "").split("?")[0].rpartition("/")[2], {})
+        found = [e for e in read_post(post, kind) if not fixed.get(e["date"], {}).get("gone")]  # 更正过，那天没有这一场
         if kind == "主催" and not found:
             self._undated(post)
         if kind != "手动":

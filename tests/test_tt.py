@@ -457,10 +457,12 @@ class Shelf(unittest.TestCase):
         with mock.patch.object(pics.subprocess, "run", side_effect=run) as ran:
             self.shelf.faces([whole, cut])
             self.assertFalse(self.shelf.face(cut).exists() or ran.called)  # 没有工具裁，下次再说
-            self.store.drop_meta(self.store.meta_keys("face-try:"))
             self.shelf.faces([whole, cut], python="py")
+            many = [PID.format(8) + f"_{n}_50_400" for n in range(30)]
+            left = [sum(self.shelf.face(p).exists() for p in many) for _ in range(2) if self.shelf.faces([whole, cut, *many], python="py") is None]
+        self.assertEqual(left, [24, 30])  # 一轮裁不完的，下一轮接着裁
         self.assertEqual([self.shelf.face(p).read_bytes()[:3] for p in (whole, cut)], [b"xxx", b"cut"])
-        self.assertEqual([u.split("/")[-2] for u in self.got], ["orj360", "mw2000"])
+        self.assertEqual([u.split("/")[-2] for u in self.got[:2]], ["orj360", "mw2000"])
 
     def test_one_price_or_free_on_the_poster(self):
         ev = {**self.events[0], "prices": [], "tags": []}

@@ -702,8 +702,8 @@ class Pics:
             for p in got:
                 if (f := box / f"c_{p}.jpg").exists():
                     shutil.move(f, self.face(p))
-        for p in pids:
-            if not self.face(p).exists() and time.time() < stop:
+        for p in todo:  # 这一轮没轮到的不算试过
+            if ("_" not in p or p in cut) and not self.face(p).exists() and time.time() < stop:
                 self.store.meta(f"face-try:{p}", now().date().isoformat())
 
     def _missed(self, pid: str) -> None:

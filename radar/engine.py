@@ -21,7 +21,7 @@ from pathlib import Path
 from . import sources
 from .cast import Cast
 from .debut import marked
-from .parser import _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
+from .parser import _blank, apart, bad_title, big_news, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, maybe_show, moved_days, norm_name, normalize, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, split_names, ticket_links, tt_talk, venue_city
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, now, own_words
 from .tt import match, playing, quitters, quitting, tt_rows, whose
@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 38  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 39  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -758,7 +758,7 @@ class Engine:
             if shop := find_shop("\n".join([p["text"], *(c["text"] for c in says)])):
                 for e in rows:
                     e.get("shop") or self.store.patch(e["id"], shop=shop)
-            links = {u: c["text"] for c in says[::-1] if now() - c["at"] < dt.timedelta(days=120) for u in ticket_links(c["text"], c["links"]) if shop_url(u)} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
+            links = {u: c["text"] for c in says[::-1] if now() - c["at"] < dt.timedelta(days=120) for u in ticket_links(c["text"], c["links"]) if shop_url(u) and not (only_goods(p["text"]) and only_goods(p["text"] + c["text"]))} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
             new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
             self._sell(rows, links, {"kind": kind, "url": url}, new)
         return len(says)
@@ -1304,6 +1304,7 @@ class Engine:
                     self.ingest_roundup(lines, p, quiet, wb)
                 else:
                     self.ingest_post(p, kind, silent=quiet)
+                    self.homes.tagged(p)
                     if p.get("via") or kind in ("主催", "场地", "团体"):
                         self.loose(p)
             except Exception as ex:  # 一条出错不连累其他的；撤销「看过」，下轮重试

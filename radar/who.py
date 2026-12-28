@@ -165,6 +165,15 @@ class Homes:
             if (a := member(who, teams, [{"uid": a, "name": a} for a in p.get("mentions") or ()])) and a != self._note(k).get("as"):
                 self.store.meta(f"who:{k}", json.dumps({"as": a}, ensure_ascii=False))
 
+    def tagged(self, p: dict) -> None:
+        """这条帖子的阵容是一个个 @ 出来的：账号名里没写「官方」，也就是这个团。"""
+        at = {k: a for a in p.get("mentions") or () if (k := norm_name(clean_group(a)))}
+        for e in self.store.events() if len(at) > 2 else ():
+            if any(s["url"] == p["url"] for s in e["sources"]):
+                for k in {norm_name(_bare(n)) for n in e.get("lineup") or () if not self.of(n)} & at.keys():
+                    if self._note(k).get("as") != at[k] and not is_other(at[k]):
+                        self.store.meta(f"who:{k}", json.dumps({"as": at[k]}, ensure_ascii=False))
+
     def due(self) -> list[str]:
         """这回去找谁：有准确账号的先来，找过没找到的过半个月再试。"""
         notes, old = {k: self._note(k) for k in [*self.want(), *self.stars]}, (now() - dt.timedelta(days=15)).isoformat()

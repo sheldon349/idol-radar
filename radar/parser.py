@@ -451,15 +451,23 @@ def find_end(text: str, start: str | None, whole: bool = False) -> str | None:
 _TICKET = r"(?<!摄影)票|VIP|🎫"
 
 
+def only_goods(text: str) -> bool:
+    """通篇卖的是拍立得、周边，没提门票。"""
+    return any(w.upper() != "CD" for w in _GOODS_WORD.findall(text)) and not re.search(_TICKET + r"|秀动|showstart", text, re.I) and not _TICKET_WORD.search(text)
+
+
 def find_sale_time(text: str, ref: dt.datetime) -> str | None:
     """开票时间 → 「2026-12-25T20:00」。只认同时写了钟点的。"""
+    if only_goods(text):
+        return None
     lines = text.split("\n")
     for i, line in enumerate(lines):
         if not re.search(_SALE_WORD, line) or re.search(r"福利|免单", line):
             continue
+        top = next((k + 1 for k in range(i - 1, -1, -1) if not lines[k].strip()), 0)  # 这一段从哪一行开始
         line = re.sub(r"\s*[~至到\-–—]\s*[^~至到\n]{0,24}(?:截止|下架).*$", "", line)  # 「今日20:00开售~1月3日20:00截止」
         if not re.search(_TICKET, line, re.I) and (re.search(r"摄影票|权益包|周边|物贩|电切|团切|拍立得|生写|宿题|签绘", line) or any(
-                re.search(r"权益包|周边|[贩販]售|拍立得|生写", x) and not re.search(_TICKET, x, re.I) for x in lines[max(0, i - 2):i])):
+                re.search(r"权益包|周边|[贩販]售|拍立得|生写", x) and not re.search(_TICKET, x, re.I) for x in lines[max(0, min(top, i - 2)):i]) and not any(re.search(_TICKET, x, re.I) for x in lines[top:i])):
             continue  # 生日权益包、摄影票、周边的开售时间，不是门票的
         if not re.search(r"\d", line):  # 「开票时间:」单独一行，时间写在下一行
             line += " " + next((x for x in lines[i + 1:] if x.strip()), "")
@@ -1229,15 +1237,15 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
         rest = line[m.end():]
         if len(rest) > 60 or rest[:1] in "の~-–至到" or re.search(r"取消|延期|特典券|截止|开票|贩售|拍立得", rest):
             continue
-        city, cake = find_city(rest), "🎂" in rest
-        if not (_FEAST.search(rest) or cake and city):
+        city, icon = find_city(rest), re.search("[🎂🎓]", rest)
+        if not (_FEAST.search(rest) or icon and city):
             continue
         name = re.sub(r"<[^>]*>|\?{2,}|未公[开開]|敬[请請]期待|待[公定][布定开]?|即将\S*|^\s*(?:\([^)]{1,4}\)|周.|星期.)", " ", rest)
         name = re.sub(r"[(\[【「『](?:%s)[)\]】」』]|^\W*(?:in\s*)?(?:%s)(?:市|站)?(?=\W|[最终終]|$)" % (("|".join(CITIES),) * 2), " ", name)
         name = re.split(r"\s*[|]\s*", name)[0]
         name = re.sub(r"[^\w\s&×+\-·・~:!.'#]+", " ", name).strip(" \t-~·:.&×+!")
         name = re.sub(r"\s+", " ", re.sub(r"(?i)生日\s*sp", "生日SP", re.sub(r"(?i)生诞\s*sp", "生诞SP", name)))
-        put(m, name if re.search(r"\w", name) else "生诞", city, rest)
+        put(m, name if re.search(r"\w", name) else "毕业公演" if icon and icon[0] == "🎓" else "生诞", city, rest)
     for m in _FIXED.finditer("\n".join(l for l in lines if not re.search(r"特典券|截止|贩售|拍立得", l))):
         who = re.sub(r"^.*(?:祝贺?|恭喜|庆祝)|[^\w]+|的$", "", re.sub(r"[^\w]+$", "", m["who"]))
         who = re.sub(r"的$", "", who)

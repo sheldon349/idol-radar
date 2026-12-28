@@ -922,6 +922,16 @@ class YearSlip(unittest.TestCase):
         self.assertEqual(read("2026.6.2") + read("2026.1.2", more="\n往期活动回顾") + read("2026.1.2", own=False), [])
 
 
+class Goods(unittest.TestCase):
+    AT = dt.datetime(2026, 12, 9, 9)
+
+    def test_goods_have_their_own_opening_time(self):
+        """整篇卖的是应援拍立得，「12月9日20:00开售」不是开票。"""
+        text = "🩷某某2027生诞祭🩷\n🗓️2027年1月17日\n🩷详情将在日后解禁…\n\n* 物贩信息 *\n\n应援拍立得抢先售卖中💞\n🔍VD【某社】\n12月9日12:00上架\n12月9日20:00开售"
+        self.assertEqual([find_sale_time(t, self.AT) for t in (text, text + "\n🎫优先票 12月10日20:00开票", "Mini Fes In CD\n※限量礼包:268⏰开售:12.22 20:00")], [None, "2026-12-10T20:00", "2026-12-22T20:00"])
+        self.assertTrue(parser.only_goods(text) and not parser.only_goods(text + "\n票务:秀动"))
+
+
 class Feasts(unittest.TestCase):
     """团体行程里写明了是什么场的那几行。"""
     AT = dt.date(2026, 12, 28)
@@ -934,6 +944,7 @@ class Feasts(unittest.TestCase):
         self.says("270116<未公开>武汉 小绝生日sp\n270117<未公开>武汉 封箱", ("01-16", "武汉", "甲团Alpha 小绝生日SP"))
         self.says("1.23 郑州【🍚生诞】\n1.22 成都 🐰🐉🎂\n1.24 成都最终场🔚|???", ("01-23", "郑州", "甲团Alpha 生诞"), ("01-22", "成都", "甲团Alpha 生诞"), ("01-24", "成都", "甲团Alpha 最终场"))
         self.says("‼️2027/1/24 凉時Uri生诞祭&甲团Alpha BANDSET敬請期待", ("01-24", None, "凉時Uri生诞祭&甲团Alpha BANDSET"))
+        self.says("1.17上海?\n1.23合肥🩷🎂\n1.24合肥🩷🎓", ("01-23", "合肥", "甲团Alpha 生诞"), ("01-24", "合肥", "甲团Alpha 毕业公演"))
         self.says("1.3 单曲Kioku·2027生誕祭", ("01-03", None, "单曲Kioku·2027生誕祭"))  # 去别人的生诞上演
 
     def test_words(self):

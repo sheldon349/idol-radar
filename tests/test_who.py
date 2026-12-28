@@ -71,6 +71,14 @@ class Find(unittest.TestCase):
         self.homes.want()
         self.assertEqual([self.homes.of(n) for n in ("丙团", "mochi_x", "丁团")], ["90", "91", None])
 
+    def test_a_lineup_made_of_mentions(self):
+        """阵容写成「@麻啾_甲 @乙团」：账号名没带「官方」也认；别的帖子里随口 @ 的不算。"""
+        p = {"author": "某主催", "uid": "9", "url": "u1", "mentions": ["甲团", "-Nova-", "某成员-Nova", "远期团"]}
+        self.homes.tagged({**p, "url": "别的"})
+        self.assertEqual([self.homes._note(k) for k in ("甲团", "nova")], [{}, {}])
+        self.homes.tagged(p)
+        self.assertEqual([self.homes._note(k) for k in ("甲团", "nova", "远期团")], [{"as": "甲团"}, {"as": "-Nova-"}, {}])
+
     def test_a_passing_post_is_enough(self):
         self.homes.learn({"author": "甲团_Official", "uid": "5", "bio": "地下偶像团体", "mentions": ["Nova_Official", "某成员-Nova"]})
         self.assertEqual(self.homes.of("甲团"), "5")

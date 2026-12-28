@@ -28,4 +28,20 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
 // 写明的结束时间已经包括终演后特典：不再往后加两小时
 {const P=page(state(),{m:{}},{now:'2027-01-23T20:00:00'}),f=o=>P.span(show({start:'19:00',last:1160,...o}));
   assert.deepEqual(f({end:'21:00',aft:[1170,1260]}),[1140,1160,1]);assert.deepEqual(f({end:'20:00'}),[1140,1200,1])}
+// 过节：祝福、装扮和整页配色同一张日期表，按北京时间，过了换回平常的
+{const src=fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),js=src.split('<script id="fest">')[1].split('</script>')[0],els={wear:{innerHTML:''},tip:{innerHTML:''}},metas=[{content:'#ffd0e4'},{content:'#53295f'}];
+  const document={querySelectorAll:()=>metas,getElementById:i=>els[i]??null,createElement:()=>({}),head:{append:e=>els[e.id]=e}},w={};new Function('window','document','fete',js)(w,document,()=>{});const F=w.fete,at=(d,h='12:00')=>Date.parse(`${d}T${h}:00+08:00`),days=(...l)=>l.map(d=>F.key(at(d))).join();
+  assert.equal(days('2026-12-30','2026-12-31','2027-01-01','2027-01-03','2027-01-04'),',eve,ny,ny,');
+  // 农历：浏览器自带的历法在 2027 和 2030 年会差一天，用查好的表
+  assert.equal(days('2027-02-04','2027-02-05','2027-02-06','2027-02-08','2027-02-09','2027-02-20','2030-02-02','2030-02-03','2030-02-17'),',chuxi,spring,spring,,lantern,chuxi,spring,lantern');
+  assert.equal(days('2027-06-09','2027-08-08','2027-09-15','2028-08-08','2029-02-14','2029-06-16','2031-10-01'),'duan,qixi,mid,cat,spring,duan,mid');
+  assert.equal(days('2027-02-14','2027-02-22','2027-03-08','2027-03-14','2027-04-01','2027-05-01','2027-05-03','2027-05-04','2027-06-01','2027-10-01','2027-10-04','2027-10-31','2027-12-24','2027-12-25','2027-12-26'),'love,cat,lady,white,fool,work,work,,kids,nation,,hallo,night,xmas,');
+  assert.equal(F.key(at('2026-12-30','23:59')),'');assert.equal(F.key(at('2026-12-31','00:00')),'eve');assert.equal(F.key(at('2026-12-31','23:59')),'eve');assert.equal(F.key(at('2027-01-01','00:00')),'ny');
+  const heart=els.tip.innerHTML;assert.equal(F(at('2026-12-29')),'');assert.equal(els.wear.innerHTML,'');
+  assert.match(F(at('2026-12-31')),/^跨年夜.*2027/);assert.match(els.wear.innerHTML,/path/);assert.match(els.feteCss.textContent,/--pink:hsl/);assert.notEqual(metas[0].content,'#ffd0e4');
+  assert.match(F(at('2027-01-01')),/^元旦.*2027 年/);assert.match(els.wear.innerHTML,/2027/);
+  assert.equal(F(at('2027-01-04')),'');assert.equal(els.wear.innerHTML,'');assert.equal(els.feteCss.textContent,'');assert.match(els.tip.innerHTML,/#heart/);assert.deepEqual(metas.map(m=>m.content),['#ffd0e4','#53295f']);
+  // 每个节日都有一句祝福、一套装扮、一个头顶图案和完整的配色
+  const seen=new Set();for(let t=at('2027-01-01');t<at('2028-01-01');t+=864e5){const k=F.key(t);if(!k||seen.has(k))continue;seen.add(k);assert.match(F(t),/喵！.+～$/,k);for(const x of [els.wear.innerHTML,els.tip.innerHTML,els.feteCss.textContent])assert.ok(x&&!/undefined|NaN/.test(x),k)}
+  assert.deepEqual([...seen].sort(),[...F.all].sort())}
 console.log('ok');

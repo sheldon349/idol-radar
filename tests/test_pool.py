@@ -1,7 +1,9 @@
 import json
 import unittest
+from collections import Counter
 
 from radar import pics, tt
+from radar.parser import norm_name
 from radar.pool import Pool, people_in, turned
 from tests.test_engine import engine, post
 from tests import test_tt
@@ -127,6 +129,14 @@ class Posters(unittest.TestCase):
         self.assertEqual(Pool({"StarFairy": 39, "StarFiary": 2}, uid).right("StarFiary"), "StarFairy")
         self.assertEqual([Pool({}).right(n) for n in ("RightNow_idol", "StarX", "And", "Arena组合", "Andy")], ["RightNow!!", "StarXross", "And&", "Arena", "Andy"])
         self.assertEqual(Pool({"StarFairy": 10, "StarFiary": 8}, uid).right("StarFiary"), "StarFiary")
+
+    def test_one_group_one_spelling(self):
+        """各场写得不一样的，网页上统一；账号名里放不下的符号照海报；研修生、同一个账号下的另一个团不合并。"""
+        n = {"SeaFoam": 44, "Rever": 34, "PON": 34, "夢響YUMEHIBIKI": 6, "YUMEHIBIKI": 13, "Last_Calling": 20, "LIBER_SIX": 9, "虫信号_BugEyEs": 27, "0nline": 24, "0n!ine": 19, "信号灯Colorful": 9, "信号灯Joyful": 5, "甲团": 9, "甲团研修生": 3, "星辰": 9, "星辰PROJECT": 5, "澪澪mio": 31}
+        u = {"SeaFoam": 1, "Rever": 2, "PON": 3, "夢響YUMEHIBIKI": 4, "YUMEHIBIKI": 4, "Last_Calling": 5, "LIBER_SIX": 6, "虫信号_BugEyEs": 7, "0nline": 8, "0n!ine": 8, "信号灯Colorful": 9, "信号灯Joyful": 9, "甲团": 10, "甲团研修生": 10, "星辰": 11, "星辰PROJECT": 11, "澪澪mio": 12}
+        homes = {norm_name(k): str(v) for k, v in u.items()}
+        pool, shown = Pool(n, lambda x: homes.get(norm_name(x))), Counter(["Seafoam", "SeaFoam", "Rêver", "Rever", "PON!", "夢響YUMEHIBIKI", "Last_Calling", "LastCalling", "LIBER_SIX", "虫信号_BugEyEs", "0nline", "0n!ine", "信号灯Joyful", "甲团研修生", "星辰PROJECT", "澪澪MIO", "Rêver & 甲团", "没见过的团", "PON 小雪生日SP"])
+        self.assertEqual([pool.usual(x, shown) for x in shown], ["SeaFoam", "SeaFoam", "Rêver", "Rêver", "PON!", "YUMEHIBIKI", "LastCalling", "LastCalling", "LIBER_SIX", "虫信号BugEyEs", "0n!ine", "0n!ine", "信号灯Joyful", "甲团研修生", "星辰PROJECT", "澪澪MIO", "Rêver & 甲团", "没见过的团", "PON 小雪生日SP"])
 
     def test_half_a_bracket_is_a_heart(self):
         from radar.pool import tidy

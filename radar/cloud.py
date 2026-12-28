@@ -866,6 +866,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         if (f := shelf.dir / name).exists():
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
+    if shelf:
+        spell(events, groups)
     names = {n for e in events if "who" not in e for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest") and not r.get("dj"))]}
     homes, solo = {n: u for n in sorted(names) if (u := engine.homes.of(n))}, {}
     for e in events:
@@ -901,6 +903,20 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         "config": cfg, "push": {"groups": list(fans), "cities": list(cities), **({k: engine.rang[k] for k in ("at", "title", "got")} if engine.rang else {})}, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])],
         "towns": towns}, ensure_ascii=False), "utf-8")
     return ver, at
+
+
+def spell(events: list[dict], pool) -> None:
+    """同一个团在各场用同一种写法。港澳的照整理好的名册，不动。"""
+    mine = [e for e in events if "who" not in e and e.get("city") not in ("香港", "澳门")]
+    acts = lambda t: [r for r in t["rows"] if not r.get("rest") and not r.get("dj")]
+    shown = Counter(n for e in mine for n in {*e["lineup"], *(r["n"] for t in e.get("tt") or () for r in acts(t))})
+    same = {n: pool.usual(n, shown) for n in [*shown, *(n for e in mine for n in e.get("out") or ())]}
+    for e in mine:
+        for t in e.get("tt") or ():
+            t["rows"] = [{**r, "n": same.get(r["n"], r["n"])} for r in t["rows"]]
+        e["lineup"] = list(dict.fromkeys(same[n] for n in e["lineup"]))
+        if out := e.get("out"):
+            e["out"] = {same[k]: v for k, v in out.items()} if isinstance(out, dict) else [same[n] for n in out]
 
 
 def lengths(store: Store, events: list[dict]) -> None:

@@ -13,7 +13,8 @@ from .who import _PLAIN
 _LOOK = ("il1jtf", "o0qdc", "uvyw", "s5", "6gb9", "2z", "83b", "nmhr", "ceo", "ao", "kx")
 _TWIN = {(a, b) for g in _LOOK for a in g for b in g}
 _TURN = {ord(a): b for a, b in zip("abdeghjmnpquwy69", "eqpa6ylwudbnmh96")}
-_REAL = {"rightnowidol": "RightNow!!", "starx": "StarXross", "and": "And&", "arena组合": "Arena"}  # 账号名和海报上的写法不一样的团：照海报写
+_REAL = {"rightnowidol": "RightNow!!", "starx": "StarXross", "and": "And&", "arena组合": "Arena", "memoofdazemod": "Memo of Daze"}  # 账号名和海报上的写法不一样的团：照海报写
+_KIND = re.compile(r"研修|见习|予备|候补|mini|限定|分队|小队|\d|期|部$", re.I)  # 「某团研修生」是另一个团
 _JUNK = re.compile(r"^\d{3,4}\s*[-~–]|生日|生诞|生誕|毕业|卒业|周年|\bsp\b|披露|^团体?:", re.I)
 
 
@@ -151,6 +152,26 @@ class Pool(list):
             return self.at[self.same[k]]
         name = tidy(name) if name.endswith("公式") else name
         return self.full.get(k) or (got if name.islower() and (got := self.at.get(k, "")).lower() == name else name)
+
+    def usual(self, name: str, shown: Counter = Counter()) -> str:
+        """同一个团在各场写得不一样（「Seafoam」「SeaFoam」「YUMETORI」「采梦YUMETORI」），网页上统一成最常见的那种。
+
+        shown：这次网页上的各种写法。微博账号名里不能有「!」「♡」「ê」，海报上有的话照海报。"""
+        name = self.right(name)
+        if name in _REAL.values() or name in self.full.values() or not (k := key(tidy(name))) or re.search(r"生日|生诞|毕业|sp\b", name, re.I) or k not in self.at and re.search(r"[&+×:·]", name):
+            return name
+        near = lambda x, y: (y in x or x in y) and not _KIND.search(x.replace(y, "", 1) if y in x else y.replace(x, "", 1)) or gap(x, y) <= 0.2
+        rest, kin = {*self._names.get(self.uid.get(k) or self._uid_of(name), ())} - {k}, [k]
+        for x in kin:
+            kin += (more := [y for y in rest if near(x, y)])
+            rest -= {*more}
+        top = max(kin, key=lambda t: (self.n[t], len(t)))
+        forms = {s: key(tidy(s)) for s in shown if not re.search(r"生日|生诞|毕业|sp\b|[(（]", s, re.I)}
+        fancy = [s for s, t in forms.items() if t in kin and (t == top or self.n[t] * 4 >= self.n[top]) and (re.search(r"[!?&♡♥☆★:'*%∞₀-₉]", s) or any("\u0300" <= c <= "\u036f" for c in unicodedata.normalize("NFD", s) if not _wide(s[0])))]
+        name = max(fancy, key=lambda s: (shown[s], s)) if fancy else self.at.get(top, name)
+        if not fancy and ("_" in name or name == name.lower()):  # 「Last_Calling」是账号名，海报上写「LastCalling」；「澪澪mio」写「澪澪MIO」
+            name = max((s for s, t in forms.items() if t == top and "_" not in s and s != s.lower()), key=lambda s: (shown[s], s), default=name)
+        return re.sub(r"(?<=[\u3040-\u9fff])_(?=[A-Za-z])|(?<=[A-Za-z])_(?=[\u3040-\u9fff])", "", name).strip("_")
 
     def exact(self, name: str) -> str | None:
         k = key(tidy(name))

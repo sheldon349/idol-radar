@@ -598,6 +598,9 @@ def bare_venue(v: str | None) -> str:
 
 
 def clean_venue(v: str | None) -> str | None:
+    if v and (m := re.search(r"\s*(?:\.{3}|…)\s*全文\s*$", v)):  # 场地也只剩半截：括号里的地址断了的只留场地名
+        v = v[:m.start()] if v.count("(") <= v.count(")") else v[:v.rindex("(")]
+        v = v if len(re.sub(r"\W", "", v)) > 2 else ""
     v = re.sub(r"^(?:[\u4e00-\u9fff]{0,4}(?:地点|场地|会场|场馆|地址)\s*:|(?:venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
     v = re.sub(r"^地点\W+", "", v)
     v = re.sub(r"(?<=\S)\s*•\s*(?=\S)", "·", v)  # 「广州 •音乐唐人馆」
@@ -734,8 +737,12 @@ _PROSE = re.compile(r"请(?:大家|各位|您|勿|合理|关注)|赠送|抽[奖�
 _BANDS = re.compile(r"\W*乐队(?:阵容|名单|团体|嘉宾)")
 
 
+_TORN = re.compile(r"[^\s/|、,@]*[ \t]*(?:\.{3}|…)[ \t]*全文\s*$")  # 没拿到全文的帖，最后一个名字多半只剩半截
+
+
 def find_lineup(text: str, loose: bool = False) -> list[str]:
     """loose：确定是演出帖了，没有小标题的「甲/乙/丙/丁」「甲 × 乙 × 丙」也算。"""
+    text = _TORN.sub("", text)
     text = _HALF.sub("\n", text)
     lines, found = text.split("\n"), []
     for i, line in enumerate(lines):
@@ -871,6 +878,7 @@ def _is_heading(t: str) -> bool:
 
 def clean_title(t: str) -> str:
     """去掉演出名前后的套话：「重磅官宣|」「正式官宣!」「-@某某 生日SP」、多出来的括号。"""
+    t = re.sub(r"\s*(?:\.{3}|…)\s*全文\s*$", "", t)
     t = re.sub(r"^\W*(?:20\d\d年)?\d{1,2}月\d{1,2}日\s+(?=\S.{5})", "", t)
     t = re.sub(r"^\W*下次(?:再?见|见面)\W+(?=\d)", "", t.strip())  # 「下次见 12.27 某某 live」；「下次见 某某 twoman live」是演出名
     if m := re.match(r"^\W*(\w{2,8})\s*[\]】|:]+\s*(.*\w.*)$", t):

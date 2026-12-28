@@ -1,10 +1,11 @@
 """逐张对照海报原图核对过的时间表：改了读图或者认名字的规则，先看这里有没有变差。"""
+import datetime as dt
 import gzip
 import json
 import unittest
 from pathlib import Path
 
-from radar import pics
+from radar import parser, pics
 from radar.pool import Pool
 from radar.store import Store
 
@@ -26,6 +27,19 @@ class Gold(unittest.TestCase):
             wrong += [(ev["id"], "少了" if x in a else "多了", *x) for x in sorted(a ^ b, key=str)]
         self.assertGreater(rows, 600)
         self.assertEqual(wrong, [], f"{rows} 行里 {len(wrong)} 处不一样")
+
+    def test_posts_still_read_the_same(self):
+        """人工核对过的场次，原帖里读出来的名字、时间、票价、阵容。"""
+        wrong, n = [], 0
+        for text, at, days in json.loads(gzip.decompress((Path(__file__).parent / "posts.json.gz").read_bytes())):
+            got = parser.parse_post(text, dt.datetime.fromisoformat(at))
+            for day, want in days.items():
+                n += len(want)
+                some = [{**e, "n": len(e.get("lineup") or ())} for e in got if e["date"] == day]
+                best = max(some, key=lambda e: sum(e.get(k) == v for k, v in want.items()), default={})
+                wrong += [(text[:20], day, k, v, best.get(k)) for k, v in want.items() if best.get(k) != v]
+        self.assertGreater(n, 150)
+        self.assertEqual(wrong, [])
 
 
 if __name__ == "__main__":

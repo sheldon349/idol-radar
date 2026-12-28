@@ -1050,5 +1050,17 @@ class Camera(unittest.TestCase):
         own = "12月31日 跨年第一夜\n全场禁止摄影\n1月1日 新年第一场\n全程允许摄影"
         self.assertEqual([find_cam(own, d, ref) for d in ("2026-12-31", "2027-01-01")], [[[0, "全场禁止摄影"]], [[1, "全程可摄影"]]])
 
+    def test_a_post_that_was_cut_off(self):
+        """没拿到全文：断在最后的半截名字、半截地址先不要，下一轮拿到全文再补。"""
+        at = dt.datetime(2026, 12, 26, 12)
+        head = "星屑FES Vol.4\n日期:2027.1.9\nOPEN 13:00 START 13:30\n预售票 88\n"
+        one = lambda t: parse_post(head + t, at)[0]
+        e = one("地点:上海·新世界树剧场(黄浦区南京西路2-68号)\n出演团体:\n@午前4时 @Meltic @恋音 ...全文")
+        self.assertEqual((e["lineup"], e["venue"]), (["午前4时", "Meltic"], "上海·新世界树剧场(黄浦区南京西路2-68号)"))
+        self.assertEqual(one("地点:上海·新世界树剧场\n出演团体:\n@午前4时\n@Meltic\n ...全文")["lineup"], ["午前4时", "Meltic"])
+        self.assertEqual(one("地点:新世界树剧场(黄浦区南京西路2-6 ...全文")["venue"], "新世界树剧场")
+        self.assertEqual([one(f"地点:{v} ...全文")["venue"] for v in ("天津市河西区广东路万", "上海")], ["天津市河西区广东路万", None])
+
+
 if __name__ == "__main__":
     unittest.main()

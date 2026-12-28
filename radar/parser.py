@@ -9,6 +9,7 @@ import json
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from itertools import dropwhile
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -1620,6 +1621,18 @@ def _days_on(line: str) -> tuple[str, int]:
     return (f"{m['y']}{m['m']}月{m['a']}日 {m['rest']}", n) if 0 < n < 3 else (line, 0)
 
 
+def _this_year(lines: list[str], ref: dt.date) -> bool:
+    """「2026某团【行程表】」下面从 1.11 排起：写的是这一年演过的，不是明年一月。"""
+    year = None
+    for line in lines:
+        if m := _TRIP.match(line):
+            g = m.groupdict()
+            return year == ref.year and not (g["y"] or g["y2"]) and int(g["m"] or g["m2"]) < ref.month - 1
+        if len(line) < 40 and re.search(r"行程|日程|(?:活动|演出)(?:一览|安排|汇总|日历|预告)|schedule", line, re.I) and (x := re.match(r"\D{0,6}(20\d\d)(?!\d|\s*[-./~年]\s*\d|\s*[-~])", line)):
+            year = int(x[1])
+    return False
+
+
 def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[str, str, str | None]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地]。「1.3 广州」「12.31🏷粤发LIVE」。没写年份的从写的那天（ref）算，往后两个月从今天（today）算。"""
     gone, rows, part, last, lines = False, [], 0, 0, normalize(text).split("\n")
@@ -1645,6 +1658,8 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
                 rest = rest[:26] + next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) for l in below) if x and stages(x[1])), rest[26:])
             rows += [(y, mo, d + j, rest, part) for j in range(more + 1)]
+    if _this_year(lines, ref):
+        rows = [*dropwhile(lambda r: not r[0] and r[1] < ref.month, rows)]
     slip = [i for i, r in enumerate(rows) if r[0] and r[1] < 3 and any(x[0] == r[0] and x[1] == 12 for x in rows[:i])]  # 「2026年12月31日」下面接着「2026年1月1日」：写的是明年
     if slip and (new := [(str(int(r[0]) + 1), *r[1:]) if i in slip else r for i, r in enumerate(rows)]) and (when := [(int(r[0]) % 100, r[1], r[2]) for r in new if r[0]]) == sorted(when):
         rows = new
@@ -1685,6 +1700,8 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
             rows.append((m, line))
     hers, signs = _by_heart(normalize(text), me), _by_sign(normalize(text), me)
     part = lambda m, k: m.groupdict().get(k) or m.groupdict().get(k + "2")
+    if _this_year(lines, ref):
+        rows = [*dropwhile(lambda r: not part(r[0], "y") and int(part(r[0], "m")) < ref.month, rows)]
     loose = {int(part(m, "m")) for m, _ in rows if not part(m, "y")} & {*range(4, 11)} if ref.month in (11, 12, 1, 2) else set()  # 没写年份、一整年都列着的：多半是演过的
 
     same = re.compile(r"[\W_]*".join(map(re.escape, re.sub(r"[\W_]+", "", short))), re.I)  # 「心電♡SiGNAL」去掉心以后断成两截

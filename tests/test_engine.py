@@ -173,7 +173,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual((x["title"], x["lineup"], x["venue"], x["sources"][0]["kind"]), ("Meltic 1ST ANNIVERSARY ONEMAN LIVE(with bandset part)", ["Meltic"], "MAO Livehouse永庆坊店", "团体"))
 
     def test_pages_of_groups_outside_the_list_are_read_in_turn(self):
-        """团自己卖票的派对收进来，拼盘的上台情报不另算；锁着的过三天再翻，没动静的隔天再翻，被拦了歇一个小时。"""
+        """团自己卖票的派对收进来，拼盘的上台情报不另算；没动静的隔天再翻，被拦了歇一个小时。"""
         e, wb, old = engine(), mock.Mock(full_text=lambda p: {**p, "text": party}), now() - dt.timedelta(days=60)
         e.homes.known = {"某团": "71", "锁着的团": "72", "久不更新的团": "73", "被拦的团": "74", "名单里的团": "75"}
         e.cfg["weibo"]["accounts"] = [{"name": "名单里的团", "uid": "75", "role": "团体"}]
@@ -191,6 +191,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(e.rota()[0], "73")  # 近期有演出的先翻
         e.cast.soon = {}
         with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+            wb.search.return_value, wb.profile.return_value = [], {"name": ""}
             self.assertEqual([e.glance(wb, u) for u in ("71", "72", "73", "74", "71")], [2, 0, 1, 0, 0])
         self.assertLessEqual({"wb:1:0", "wb:2:0", "wb:3:0"}, {c.args[0]["id"] for c in hear.call_args_list})  # 谁出席、几点特典，也一起听
         [x] = e.store.events()
@@ -199,6 +200,20 @@ class Pipeline(unittest.TestCase):
         later = now() + dt.timedelta(hours=5)
         with mock.patch("radar.engine.now", return_value=later):
             self.assertEqual(sorted(e.rota()), ["71", "74"])
+
+    def test_a_locked_page_is_found_by_searching(self):
+        """主页要登录才能看的团：按团名搜出她们自己的帖，一样听出席和行程；记住管用的搜法，不再去敲锁着的门。"""
+        e, say = engine(), post(text=f"某团 本周行程\n{DAY.month}.{DAY.day} 出席成员:全员 ...全文", long=True, author="某团_Official", uid="72", id="wb:5:0")
+        e.homes.known = {"某团mou": "72", "某团": "72"}
+        wb = mock.Mock(profile=mock.Mock(return_value={"name": "某团_Official"}), full_text=lambda p: {**p, "text": "某团 本周行程\n出席成员:全员"}, timeline=mock.Mock(side_effect=sources.Locked("要登录")))
+        wb.search.side_effect = lambda w: [say, {**say, "uid": "9", "id": "wb:6:0"}] if w == "某团_Official" else [{**say, "uid": "9", "id": "wb:7:0"}, {**say, "id": "wb:8:0", "at": now() - dt.timedelta(days=90)}]
+        e.store.meta("glance:72", (now() + dt.timedelta(days=3)).isoformat())  # 早先的规矩：锁着的放三天
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+            self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 1, []))
+            with mock.patch("radar.engine.now", return_value=now() + dt.timedelta(hours=4)):
+                self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 1))
+        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou", "某团_Official", "某团_Official"])
+        self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_a_long_post_that_comes_back_cut_is_fetched_again(self):
         """轮流翻主页时没拿到全文的：下回再取，不拿半截的当名单听。"""

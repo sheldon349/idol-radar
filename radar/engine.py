@@ -1148,19 +1148,20 @@ class Engine:
 
     def rota(self) -> list[str]:
         """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""
-        at = lambda u: self.store.meta(f"glance:{u}") or ""
+        far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
+        at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(minutes=90)).isoformat()
         return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
-        """翻一个团的主页。锁着的过三天再来，很久没有动静的过一天再来。"""
+        """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来。"""
         if (self.store.meta("home_rest") or "") > now().isoformat():
             return 0
         mark = lambda **later: self.store.meta(f"glance:{u}", (now() + dt.timedelta(**later)).isoformat())
         mark()
         self._rest(0.4, 1)
         try:
-            posts = [p for p in wb.timeline(u) if p["uid"] == u and not p.get("said")]
+            posts = self._home_posts(wb, u, mark)
             if not any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
                 mark(days=1)
             for i, p in enumerate(posts):
@@ -1170,9 +1171,6 @@ class Engine:
                         posts[i] = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}, "long": False}
                     elif self.store.spare(f"glance:{p['id']}:x", 4):  # 没拿到全文：下回再取
                         self.store.forget(f"glance:{p['id']}")
-        except sources.Locked:
-            mark(days=3)
-            return 0
         except Exception as ex:
             ours = isinstance(ex, (LookupError, TypeError, AttributeError))
             log.log(logging.WARNING if ours else logging.INFO, "团体主页下次再翻：%s %s", u, repr(ex), exc_info=ours)
@@ -1186,6 +1184,33 @@ class Engine:
                 self.cast.hear(p)
         self.herald(wb, posts)
         return len(posts)
+
+    def _home_posts(self, wb: sources.Weibo, u: str, mark) -> list[dict]:
+        """这个团自己发的帖。主页要登录才能看的，按团名搜，记住管用的搜法。"""
+        own = lambda posts: [p for p in posts if p["uid"] == u and not p.get("said")]
+        if (self.store.meta(f"shut:{u}") or "") < now().isoformat():
+            try:
+                return own(wb.timeline(u))
+            except sources.Locked:
+                self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
+                self._rest(0.4, 1)
+        mark(hours=2)
+        name = [*self.cast.soon.get(u, {}).get("names", ()), *sorted((k for k, v in self.homes.known.items() if v == u), key=len, reverse=True)][0]
+        tried, best = set(), []
+        for word in (self.store.meta(f"word:{u}"), name, None, f"{name} 出席成员", f"{name} 偶像"):
+            if word is None and tried:  # 名单里的简称搜不到，用账号的全名
+                self._rest(0.4, 1)
+                word = wb.profile(u)["name"]
+            if word and word not in tried:
+                if tried:
+                    self._rest(0.4, 1)
+                tried.add(word)
+                posts = own(wb.search(word))
+                if any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
+                    self.store.meta(f"word:{u}", word)
+                    return posts
+                best = best or posts
+        return best
 
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""
@@ -1615,7 +1640,7 @@ class Engine:
                     self.homes.lack = None  # 这一轮又多了几场
                     for k in self.homes.due()[:3]:
                         yield "补全详情", lambda k=k: self.find_home(wb, k)
-                    for u in self.rota()[:8]:
+                    for u in self.rota()[:12]:
                         yield "补全详情", lambda u=u: self.glance(wb, u)
                     for what, x in self.cast_due():
                         yield "补全详情", lambda what=what, x=x: self.find_cast(wb, what, x)

@@ -1415,6 +1415,15 @@ class Feasts(unittest.TestCase):
         self.assertEqual([(e["date"], e["city"]) for e in feasts(text, ref, "甲团")], [("2027-01-09", "苏州")])
         self.assertEqual(trips("1.9:30 苏州", ref), [])  # 钟点，不是日子
 
+    def test_a_list_headed_by_this_year(self):
+        """「2026某团【行程表】」下面从 1.11 排起：是这一年演过的，不当成明年一月。"""
+        ref = dt.date(2026, 12, 8); say = lambda head, *days: f"{head}\n\n" + "\n".join(f"✅ {d}" for d in days)
+        old = ("1.11 杭州 某某生日sp", "1.18 杭州", "3.8 杭州")
+        for head, days, want in (("2026某团【行程表】", old, []), ("【2026年行程】", (*old, "12.26 上海", "1.3 杭州 某某生日sp"), ["2026-12-26", "2027-01-03"]), ("某团【行程表】", ("1.11 杭州 某某生日sp", "1.18 杭州"), ["2027-01-11", "2027-01-18"]),
+                                 ("2026-2027 行程", ("1.11 杭州 某某生日sp",), ["2027-01-11"]), ("2027行程", ("1.11 杭州 某某生日sp",), ["2027-01-11"]), ("某某2026生日SP情报披露", ("1.11 杭州 某某生日sp",), ["2027-01-11"])):
+            self.assertEqual([d for d, *_ in trips(say(head, *days), ref)], want, head)
+            self.assertEqual([e["date"] for e in feasts(say(head, *days), ref, "某团")], [d for d in want if d[5:] in ("01-11", "01-03")], head)
+
     def test_a_form_with_labels(self):
         """「📅日程:2026年12月31日」下面接着「2026年1月2日」：写的是明年；「@ 聚八场」写的是在哪；「活动时间:12.25-12.27」是整场活动。"""
         ref = dt.date(2026, 12, 28)

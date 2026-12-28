@@ -2906,6 +2906,10 @@ class Cast:
                 home = next((x for x in rest if not part[x].get(u)), None)
                 if not role and home and same[h, home] < 3 and wears(home) and not wears(h):
                     role = "兼任"
+                tag = lambda m: re.split(r"[_\-]", unicodedata.normalize("NFKC", m["a"]))[-1]
+                if not role and not home and not wears(h) and (x := self.homes.of(tag(m))) and x not in (h, u) and not part[h].get(u) and any(y["u"] == u for y in self.crew(x)) and sum(self.homes.of(tag(y)) == x for y in self.crew(h)) < 3:
+                    out.setdefault(h, {})[u] = [name.get(x) or tag(m), "兼任"]  # 她的账号写着另一个团，那个团的名单上也有她，只是近期没有场次
+                    continue
                 if role:
                     if not home:  # 那个团还没收进来：账号名写着，又认得的才写
                         tail = re.split(r"[_\-]", unicodedata.normalize("NFKC", m["a"]))[-1]

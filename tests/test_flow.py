@@ -816,6 +816,24 @@ class Flow(unittest.TestCase):
         e.ingest_post(trip(1, f"{l(3)} 广州", f"{l(4)} 武汉 (昼生日sp)", f"{l(7)} 武汉 (多莉生日sp)"), "团体"); e.prune()
         self.assertEqual([x[:2] for x in have(e) if x[3]], [(d(7), "永昼Eternal 多莉生日SP")])
 
+    def test_a_small_show_only_the_groups_speak_of(self):
+        """小地方的场，主办没有公告：团体写了几点在哪上台，就收成一场；几个团写了同一处的是一场，主办后来公布了换成主办的。"""
+        l = lambda n: f"{D(n).month}月{D(n).day}日"
+        say = lambda who, n, at, hall="某某酒吧", city="石家庄": post(text=f"本周行程\n【{l(n)}】\n📍{city}\n参演成员|🤍💜\n演出时间|{at}\n演出地点|{hall}", author=who, id=f"wb:{who}{n}:0", url=f"https://weibo.com/{len(who)}/{who}{n}", uid=str(len(who)))
+        have = lambda e: [(x["title"], x["city"], x["venue"], x["start"], x["lineup"]) for x in e.store.events()]
+        e = eng()
+        with mock.patch.object(e, "push", return_value=[]):
+            e.ingest_post(post(text=f"别团 小夜生日SP\n{D(4).year}.{D(4).month}.{D(4).day}\n敬请期待", author="别团", id="wb:9:0", url="https://weibo.com/9/A", uid="9"), "团体")
+            [x] = e.store.events(); self.assertIsNone(x["city"])  # 不知道在哪座城市的别家场次，不挡着
+            e.ingest_post(say("永昼Eternal", 4, "15:15-15:35"), "团体"); e.store.delete(x["id"]); e.ingest_post(say("永昼Eternal", 4, "15:15-15:35"), "团体"); e.prune()
+            self.assertEqual(have(e), [("永昼Eternal 某某酒吧演出", "石家庄", "某某酒吧", "15:15", ["永昼Eternal"])])
+            e.ingest_post(say("KiraNeko", 4, "14:30-14:50"), "团体"); e.prune()
+            self.assertEqual(have(e), [("石家庄 某某酒吧 拼盘演出", "石家庄", "某某酒吧", "14:30", ["永昼Eternal", "KiraNeko"])])
+            e.ingest_post(post(text=show("某某拼盘 vol.3", D(4), "阵容:\n待公布", city="石家庄市某某酒吧"), author="某主办", id="wb:2:0", url="https://weibo.com/7/B", uid="7"), "主催"); e.prune()
+            self.assertEqual([x[:2] for x in have(e)], [("某某拼盘 vol.3", "石家庄")])
+            e.ingest_post(say("永昼Eternal", 4, "15:15-15:35", "另一处剧场"), "团体"); e.prune()
+            self.assertEqual(len(have(e)), 1)  # 那天当地已经有场次：多半就是那一场，不另起一条
+
     def test_a_show_written_only_on_the_picture(self):
         """日子只写在图上的：更正表里写着整场的，读到那条帖子就建出来；重读不会多一场。"""
         book = {"A": {D(5).isoformat(): {"add": {"title": "三周年公演", "city": "成都", "lineup": ["永昼Eternal"]}}, D(-5).isoformat(): {"add": {"title": "演过的", "city": "成都"}}}}

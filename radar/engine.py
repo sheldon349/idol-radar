@@ -163,7 +163,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 47  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 48  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -541,8 +541,14 @@ class Engine:
         for e in rows:
             x = old.pop(e["date"], None)
             e["city"] = e["city"] or self.home.get(norm_name(post["author"]))
-            if not x and self.hers([y for y in live if y["date"] == e["date"]], {**e, "act": post.get("uid")}):
+            slot = e.pop("slot", None)
+            if slot and not x and (y := next((y for y in live if y.get("plan") and y.get("start") and str(y.get("act") or "").isdigit() and y["date"] == e["date"] and y.get("city") == e["city"] and same_spot(y, e)), None)):
+                if not {norm_name(n) for n in e["lineup"]} <= {norm_name(n) for n in y["lineup"]}:  # 另一个团也写了在这里上台：是同一场
+                    y["lineup"], y["start"] = [*y["lineup"], *e["lineup"]], min(y["start"], e["start"])
+                    self.store.patch(y["id"], lineup=y["lineup"], start=y["start"], title=f"{e['city']} {next(iter(stages(y['venue'])), None) or y['venue']} 拼盘演出")
                 continue
+            if not x and (self.hers([y for y in live if y["date"] == e["date"]], {**e, "act": post.get("uid")}) or slot and any(y["date"] == e["date"] and y.get("city") == e["city"] for y in live)):
+                continue  # 只写了自己几点在哪上台的：那座城市当天已经有场次，多半就是那一场
             state, changes, ev = self.store.upsert({**e, "plan": e["lineup"]}, src, x and x["id"])
             self.store.patch(ev["id"], plan=e["lineup"], of=1, act=post.get("uid"), pv=PARSER, title=e["title"])
             out.append(ev)
@@ -564,7 +570,8 @@ class Engine:
         ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2)])
         them = {norm_name(clean_group(n)) for n in held["lineup"]}
         like = lambda x: norm_name(x["title"]) == norm_name(held["title"]) or len(them & {norm_name(clean_group(n)) for n in x["lineup"]}) > 1  # 照着几家的行程占的位：名字一样，或者有两家在
-        return next((x for x in near if ours(x) or like(x) or len(norm_name(me)) >= 4 and norm_name(me) in norm_name(x["title"])), None)
+        there = lambda x: bool(held.get("plan") and held.get("start") and same_spot(x, held) and x.get("start"))  # 她们几点在这里上台，那天这里正好有一场
+        return next((x for x in near if ours(x) or like(x) or there(x) or len(norm_name(me)) >= 4 and norm_name(me) in norm_name(x["title"])), None)
 
     def dedupe(self) -> int:
         """资料补齐、规则改进以后，再对一遍有没有同一场分成两条的。"""

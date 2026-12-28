@@ -638,6 +638,15 @@ class Keeping(unittest.TestCase):
         self.cast.sort(self.post("成员：\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha"))  # 同一条改过了
         self.assertEqual(rows()["7"], {"小夜": ["乙团Beta", "兼任"]})
 
+    def test_a_member_whose_own_group_has_no_show_now(self):
+        """账号写着另一个团、那个团的名单上也有她：那个团近期没有场次，也标出兼任。"""
+        self.cast.homes.of = lambda n: {"甲团Alpha": "7", "乙团": "8", "丙团": "9"}.get(n)
+        self.cast.keep("9", [her(13, "小青", a="小青_丙团")]); self.cast.keep("7", [*CREW, her(13, "小青", a="小青_丙团")])
+        rows = lambda: {m[1]: m[6:] for m in self.cast.tell({"甲团Alpha": "7"}, lambda p: False)["7"]["m"] if len(m) > 6}
+        self.assertEqual(rows(), {"小青": ["丙团", "兼任"]})
+        self.cast.keep("9", [her(14, "小白", a="小白_丙团")])
+        self.assertEqual(rows(), {})  # 那边的名单上没有她：说不准
+
     def test_one_notice_about_several_members(self):
         """一条公告里各人的日子不一样：写着她的那一行为准；没写日子的，看后面剩下的场次里最后一次有她是哪天。"""
         text = "关于成员毕业的通知\n成员莫莫将于2027年1月17日举办生诞祭&毕业式\n成员琉璃因学业原因毕业，不单独举办毕业sp。\n剩余演出如下:\n2026年12月31日\n莫莫/琉璃/云羽+✈️\n2027年1月10日\n琉璃/云羽\n特典券在2027年1月30日前均可使用"

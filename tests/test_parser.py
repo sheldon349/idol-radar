@@ -1484,6 +1484,17 @@ class Feasts(unittest.TestCase):
         self.says("1.1 北京\n1.17天津\n💿@伊甸idya (1.17毕业)")  # 那天毕业，不一定有自己的专场
         self.assertEqual([e["venue"] for e in feasts("1.16 【杭州】柚木生日SP 迷笛\n1.17 新世界树🎂", self.AT, "甲团")], ["迷笛", "新世界树剧场"])
 
+    def test_the_hour_and_the_hall_are_both_there(self):
+        """团体行程里连几点上台、在哪上台都写了的那一天：是一场，场地写实。"""
+        got = lambda t, me="甲团_Official": [(e["date"][5:], e["city"], e["title"], e["venue"], e["start"], e["end"]) for e in feasts(t, self.AT, me) if e.get("slot")]
+        day = "【1月2日·周六】【镜之日】\n📍宁波某某会客厅\n\n参演成员|🤍💜\n演出时间|{}\n特典时间|14:00起\n演出地点|{}\n特典地点|某某会客厅\n\n"
+        self.assertEqual(got("🪭本周行程🪭\n\n【12月31日·周四】\n📍杭州(具体时间地点请dm)\n\n" + day.format("13:30-14:00", "某某会客厅")), [("01-02", "宁波", "甲团 某某会客厅演出", "某某会客厅", "13:30", "14:00")])
+        self.assertEqual(got(day.format("9:30", "浙江省宁波市某某路12号某某广场3楼中庭")), [("01-02", "宁波", "甲团 宁波演出", "某某路12号某某广场3楼中庭", "09:30", None)])
+        self.assertEqual(got("📆:2026.12.31\n\n💫:二次元某某局\n\n🏠:某某广场(乌鲁木齐经开店)\n\n⏰:19:00\n\n出席成员:\n@小夜_甲团\n"), [("12-31", "乌鲁木齐", "二次元某某局", "某某广场(乌鲁木齐经开店)", "19:00", None)])
+        self.assertEqual(got("1月9日\n演出名称:【某某FES VOL13.0】\n演出时间:21:00~21:20\n演出地点:石家庄市某某酒吧"), [("01-09", "石家庄", "某某FES VOL13.0", "某某酒吧", "21:00", "21:20")])
+        for t in (day.format("待定", "某某会客厅"), day.format("13:30-14:00", "待公布"), day.format("13:30", "某某会客厅") + "演出取消", day.format("13:30", "浙江省宁波市 ...全文"), "📆:2026.12.31\n🏠:某某广场(乌鲁木齐经开店)\n⏰:19:00\n欢迎来玩"):
+            self.assertEqual(got(t), [], t)
+
     def test_words(self):
         self.says("*黑猫🐈⬛生日SP定档27.1.2,大家一起来吧", ("01-02", None, "甲团Alpha 黑猫生日SP"))
         self.says("🌟雪咲Nyako的生日SP将于2027.02.13举办。", ("02-13", None, "甲团Alpha 雪咲Nyako生日SP"))

@@ -1622,6 +1622,8 @@ _TRIP = re.compile(r"^\W*(?:(?:(?:演出|活动|出演)?(?:日期|日程|时间)
 _BYGONE = re.compile(r"(?:已(?:经|参[与加演]|结束|完成|举办)|往期|过[往去]|以往|历史|回顾|past|finished|去年)", re.I)
 _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定|upcoming|next|schedule|行程一览|(?:行程|日程|课程|活动)安排", re.I)
 _FEAST = re.compile(r"生日\s*(?:特别)?\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
+_STINT = re.compile(r"^(?:\W*(?:演出|出演|上台|登场|表演|公演)时间|[^\w⏰🕐-🕧]*[⏰🕐-🕧]\W*?)\s*[:|]?\s*((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)(?:\s*[-~–—至到]+\s*((?:[01]?\d|2[0-3]):[0-5]\d))?")
+_STINT_AT = [re.compile(rf"^(?:{x})\s*[:|]?\s*(\S.{{1,40}}?)\s*$") for x in (r"\W*(?:演出|出演|活动|公演)?(?:地点|地址|场地)", r"[^\w📍🏠]*[📍🏠]\W*?")]
 _FIXED = re.compile(r"(?P<who>[^\s,。!！?~:;、/&@()\[\]【】「」『』《》<>]{1,16}?)\s*(?:20\d\d)?\s*(?P<what>生日\s*sp|生[诞誕]\s*(?:祭|sp|公演))\W{0,3}(?:定档|定于|将于|将在|于|在)\W{0,3}(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])", re.I)
 
 _PROMISED = re.compile(r"(?:^|[,，。:\s]|成员)(?P<who>(?!成员)[^\s,。!！?~:;/@()\[\]【】「」『』《》<>]{1,20}?)\s*将\s*[于在]\s*(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])\s*[日号]?(?:(?![不无没])[^\n,，。:;；]){0,16}?(?P<what>生日\s*(?:特别)?\s*(?:sp|公演)|生[诞誕]\s*(?:祭|sp|公演)|(?:毕业|卒业)\s*(?:sp|公演)|[最终終]{2}(?:场|公演))", re.I | re.M)  # 「某某将在1月17日生日SP专场演出结束后毕业」
@@ -1777,7 +1779,7 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None) -> list[tuple[s
 
 def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
     """团体的行程里写明了是什么场的那几行：「1.10 武汉 (多莉生日sp)」「某某生日SP定档27.1.2」。先占个位，等正式公布。me：是哪个团。"""
-    out, gone, rows, me = {}, False, [], clean_group(me)
+    out, gone, rows, slots, me = {}, False, [], [], clean_group(me)
     short = x if len(x := me.split("_")[0].strip()) > 1 else me  # 「黑匣星_SKStern」
     lines = normalize(text).split("\n")
     for i, line in enumerate(lines):
@@ -1790,6 +1792,12 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
             continue
         if not gone:
             rest = line[m.end():]
+            below = lines[i + 1:next((j for j in range(i + 1, min(i + 14, len(lines))) if _TRIP.match(lines[j])), i + 14)]
+            slot, *spot = (next((x for x in map(r.match, below) if x), None) for r in (_STINT, *_STINT_AT))
+            spot = spot[0] or spot[1]
+            told = next((x[1] for x in (re.match(r"[^\w📍🏠⏰🕐-🕧📅📆🎫]*(?:(?:演出|活动)(?:名称?)?|[^\w\s📍🏠⏰🕐-🕧📅📆🎫]+)\s*[:|]\s*((?!.*(?:\d:\d\d|成员|[衣服]装|特典|时间|地[点址]))[^\n@]{3,30})$", l) for l in below[:4]) if x), None) if slot and spot else None  # 「💫:某某青年局」
+            if slot and spot and re.search(r"(?m)^\W*(?:出席|参演|出演|演出|参加)(?:成员|阵容|人员)|演出(?:时间|地点)", text) and not re.search(r"取消|延期|直播|线上|待[定公]|未定|\bdm\b", " ".join([rest, *below]), re.I):
+                slots.append((m, slot.groups(), told, re.split(r"\s*[(\[](?![^()]{0,12}店\))", spot[1])[0], find_city(rest) or next(filter(None, map(find_city, [l for l in below if re.match(r"\W*(?:📍|🏠|地点)", l)])), None) or find_city(spot[1]) or venue_city(spot[1])))  # 「演出时间|13:30-14:00」「演出地点|某某会客厅」：时间地点都定了
             if len(rest) <= 16 and not _FEAST.search(rest) and (stages(rest) or find_city(rest)) and (x := next((l for l in lines[i + 1:i + 3] if re.search(r"\w", l)), "")) and len(x) <= 40 and _FEAST.search(x) and not _TRIP.match(x) and norm_name(short) in norm_name(x):
                 line = f"{line} {re.sub(r'@[^ ]+', ' ', x)}"  # 「2027.01.09 聚8场」下面一行「某某@某某_甲团 生日特别公演」：写着是自己团的
             rows.append((m, line))
@@ -1846,6 +1854,15 @@ def feasts(text: str, ref: dt.date, me: str) -> list[dict]:
     for m in _PROMISED.finditer("\n".join(l for l in lines if not re.search(r"特典券.{0,6}(?:有效|截止|失效)|贩售|拍立得", l))):
         what = re.sub(r"\s+", "", m["what"])
         put(m, f"{'、'.join(re.split('[、&]', m['who']))}{'生日SP' if '日' in what else '生诞祭' if what[0] == '生' else '最终场' if what[0] in '最終' else '毕业公演'}", None)
+    for m, (start, end), told, hall, city in slots:
+        told = clean_title(re.sub(r"网页链接", " ", told or "")).strip()
+        told = told if re.search(r"\w{2}", told) else None
+        hall = re.sub(rf"^(?:[\u4e00-\u9fff]{{2,3}}省)?(?:{city})市?\s*[·・:]?\s*(?=\S{{2}})", "", hall)
+        if city and re.search(r"\w{2}", hall) and not re.search(r"全文$", hall):
+            before = len(out)
+            put(m, f"{short} {hall}演出" if len(hall) <= 14 and not re.search(r"\d+号|[区路街]", hall) else f"{short} {city}演出", city, hall=hall)
+            if len(out) > before:
+                next(reversed(out.values())).update(start=start.zfill(5), end=end and end.zfill(5), slot=1, **({"title": told} if told else {}))
     return list(out.values())
 
 

@@ -170,14 +170,27 @@ class Pipeline(unittest.TestCase):
             raise (sources.Locked if u == "72" else sources.Blocked)("HTTP 432")
         wb.timeline.side_effect = timeline
         self.assertEqual(sorted(e.rota()), ["71", "72", "73", "74"])
-        with mock.patch("radar.engine.time.sleep"):
+        e.cast.soon = {"73": {}}
+        self.assertEqual(e.rota()[0], "73")  # 近期有演出的先翻
+        e.cast.soon = {}
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
             self.assertEqual([e.glance(wb, u) for u in ("71", "72", "73", "74", "71")], [2, 0, 1, 0, 0])
+        self.assertLessEqual({"wb:1:0", "wb:2:0", "wb:3:0"}, {c.args[0]["id"] for c in hear.call_args_list})  # 谁出席、几点特典，也一起听
         [x] = e.store.events()
         self.assertEqual((x["title"], x["date"], x["start"], x["city"], x["lineup"], x["sale_at"]), ("某团动物园跨年派对✨", DAY.isoformat(), "20:00", "长沙", ["某团"], f"{now().date()}T22:00"))
         self.assertEqual((e.rota(), wb.timeline.call_count), ([], 4))
         later = now() + dt.timedelta(hours=5)
         with mock.patch("radar.engine.now", return_value=later):
             self.assertEqual(sorted(e.rota()), ["71", "74"])
+
+    def test_a_long_post_that_comes_back_cut_is_fetched_again(self):
+        """轮流翻主页时没拿到全文的：下回再取，不拿半截的当名单听。"""
+        e, cut = engine(), post(text=f"某团演出情报\n{DAY.year}.{DAY.month}.{DAY.day}\n地址:汉神购物广场 ...全文", long=True, author="某团_Official", uid="71", id="wb:9:0")
+        wb = mock.Mock(full_text=mock.Mock(side_effect=[cut, {**cut, "text": "某团演出情报\n出席成员:全员"}]), timeline=lambda u: [cut])
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+            for _ in range(3):
+                e.glance(wb, "71")
+        self.assertEqual((wb.full_text.call_count, {c.args[0]["text"] for c in hear.call_args_list}), (2, {"某团演出情报\n出席成员:全员"}))
 
     def test_a_groups_schedule_leads_to_the_organizers_posts(self):
         """团体的行程里，「网页链接」就是主催的原帖：没收到过的去看，收到过的、说过的不再看。"""

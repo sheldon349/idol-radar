@@ -1106,7 +1106,7 @@ class Engine:
         """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""
         at = lambda u: self.store.meta(f"glance:{u}") or ""
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]}, (now() - dt.timedelta(hours=3)).isoformat()
-        return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since), key=at)
+        return sorted((u for u in set(self.homes.known.values()) - mine if u.isdigit() and at(u) < since), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
         """翻一个团的主页。锁着的过三天再来，很久没有动静的过一天再来。"""
@@ -1122,7 +1122,10 @@ class Engine:
             for i, p in enumerate(posts):
                 if p["long"] and now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"]) and self.store.is_new(f"glance:{p['id']}"):
                     self._rest(0.4, 1)
-                    posts[i] = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "links", "mentions", "raw")}, "long": False}
+                    if (got := wb.full_text(p)) is not p:
+                        posts[i] = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}, "long": False}
+                    elif self.store.spare(f"glance:{p['id']}:x", 4):  # 没拿到全文：下回再取
+                        self.store.forget(f"glance:{p['id']}")
         except sources.Locked:
             mark(days=3)
             return 0
@@ -1132,8 +1135,11 @@ class Engine:
             if not ours:
                 self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
             return 0
-        for p in posts:
+        for p in posts:  # 谁出席、几点特典、谁毕业，也常常只在这里说
+            self.cast.learn(p)
             self.cast.route(p)
+            if not p["long"]:
+                self.cast.hear(p)
         self.herald(wb, posts)
         return len(posts)
 
@@ -1565,7 +1571,7 @@ class Engine:
                     self.homes.lack = None  # 这一轮又多了几场
                     for k in self.homes.due()[:3]:
                         yield "补全详情", lambda k=k: self.find_home(wb, k)
-                    for u in self.rota()[:5]:
+                    for u in self.rota()[:8]:
                         yield "补全详情", lambda u=u: self.glance(wb, u)
                     for what, x in self.cast_due():
                         yield "补全详情", lambda what=what, x=x: self.find_cast(wb, what, x)

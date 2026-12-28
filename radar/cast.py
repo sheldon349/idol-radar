@@ -783,7 +783,10 @@ def stands(text: str, at: dt.datetime) -> dict[str, list]:
             week.setdefault(x.weekday(), set()).add(x.isoformat())
     for line in re.sub(r"(场次?\s*\d)\s*:", r"\1 ", text).split("\n"):
         if m := next((m for m in _DAY.finditer(line) if line[m.end():m.end() + 1] != "の" and near_by(_date(m, at))), None):
-            day, on, said, ahead, place = _date(m, at).isoformat(), None, None, False, ""
+            d = _date(m, at)
+            if (d - dt.timedelta(days=1)).isoformat() in out and _MEET.search(line[: m.start()]) and re.match(r"\D{0,6}(?:2[4-7]|0?[0-5]):[0-5]\d", line[m.end():]):
+                d -= dt.timedelta(days=1)  # 「特典会时间:1.1 24:00-2:00(凌晨)」：是 12 月 31 日那场演完以后的
+            day, on, said, ahead, place = d.isoformat(), None, None, False, ""
         elif m := re.match(r"\W*(?:day\s*\d|(?:周|星期)([一二三四五六日天]))", line, re.I):  # 「day2 平特…」：是哪一天要往上对，不猜；「周日 …」上面只写过一个周日的，就是那天
             same = week.get("一二三四五六日".index(m[1].replace("天", "日")), ()) if m[1] else ()
             if len(same) != 1:

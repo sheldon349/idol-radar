@@ -27,7 +27,7 @@ from . import mall, sources
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
-from .parser import CITIES, bare_venue, born, buy_page, is_band_account, is_other, norm_name, shop_url
+from .parser import _near, CITIES, bare_venue, born, buy_page, is_band_account, is_other, norm_name, shop_url
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, now
@@ -453,6 +453,23 @@ class CloudEngine(Engine):
             self._sleep(1)
         self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
 
+    def posters(self) -> None:
+        """正文没写哪天的主催原帖：海报读出来了，只写着一个日子的，记下来再读一遍那条帖子。"""
+        box, keep, more = json.loads(self.store.meta("undated") or "{}"), {}, []
+        for bid, (url, pics, at) in box.items():
+            ref = dt.date.fromisoformat(at)
+            got = [n for p in pics if (n := notes(self.store, p))]
+            days = {d for n in got for m, x in n.get("dates") or () if (d := _near(m, x, ref)) and ref <= d <= ref + dt.timedelta(days=120)}
+            if len(days) == 1:
+                self.store.meta(f"dated:{bid}", days.pop().isoformat())
+                self.store.drop_meta([f"visit:{bid}"])
+                more.append([url, "主催"])
+            elif len(got) < len(pics) and now().date() - ref < dt.timedelta(days=7):
+                keep[bid] = box[bid]
+        if keep != box:
+            self.store.meta("undated", json.dumps(keep))
+            self.store.meta("leads", json.dumps([*json.loads(self.store.meta("leads") or "[]"), *more]))
+
     def halls(self, seconds: float = 12) -> None:
         """没有秀动票页的场地：找同一家场地别的演出，借它的坐标。没找到的过半个月再找。"""
         stop, day, where, done = time.time() + seconds, now().date(), Places(self.store), set()
@@ -758,6 +775,7 @@ class CloudEngine(Engine):
                 self._side(f"秀动·{w}", lambda w=w: self._poll_showstart(w))
                 self._sleep(5)
         self._side("秀动·全国", self._poll_showstart_all)
+        self._guard("海报·日期", self.posters)
         self._guard("秀动·场地", self.locate)
         self._guard("秀动·场馆", self.halls)
         if self.late():

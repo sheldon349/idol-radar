@@ -588,6 +588,22 @@ class Cloud(unittest.TestCase):
             e.halls()
         self.assertEqual((n, ask.call_count), (3, 3))  # 一个场地查一次
 
+    def test_the_day_is_only_on_the_poster(self):
+        """主催的正文写了几点、在哪、有谁，没写哪天：海报读出一个日子就补上；图上有好几个日子的不猜。"""
+        text = "新年派对2.0堂堂来袭~\n派对时间:18:00入场 18:10开场\n派对地点:梓驿Space(朝阳门店)\n派对嘉宾:@甲团Alpha @乙团Beta @丙团Gamma @丁团Delta"
+        day = (now() + dt.timedelta(days=4)).date()
+        for others, want in (([], [(day.isoformat(), "北京", "18:10")]), ([[day.month % 12 + 1, 9]], [])):
+            store = Store(":memory:"); e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), store, {})
+            p = post(text=text, author="星焰工厂", uid="9", id="wb:77:0", url="https://weibo.com/9/Ry2", at=now(), pics=["006poster"])
+            wb = mock.Mock(**{"original.return_value": dict(p), "comments.return_value": []})
+            e.ingest_post(p, "主催"); e.posters()
+            self.assertEqual((store.events(), list(json.loads(store.meta("undated"))), "006poster" in json.loads(store.meta("loose"))), ([], ["Ry2"], True))
+            store.meta("pic:006poster", json.dumps({"v": READER, "dates": [[day.month, day.day], *others], "size": [9, 9], "text": []})); e.posters()
+            with mock.patch.object(engine, "LEADS", []), mock.patch.object(e, "_rest"):
+                for _, u, k in e.to_visit():
+                    e.visit(wb, u, k)
+            self.assertEqual([(x["date"], x["city"], x["start"]) for x in store.events("")], want)
+
     def test_spots_are_read_once(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
         rows = [{"city": c, "date": "2026-12-26", "ticket_url": f"https://www.showstart.com/event/{i}", "sources": []} for i, c in ((7, "上海"), (8, "广州"), (8, "广州"))]

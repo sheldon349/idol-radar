@@ -882,6 +882,14 @@ class Keeping(unittest.TestCase):
             self.assertEqual(cast.whose(title), want, title)
         self.assertEqual([cast.whose("小溪生诞祭", x) for x in (["甲团Alpha", "丙团"], ["甲团Alpha", "乙团"], ["丙团"])], [["甲团Alpha"], [], []])  # 主办自己旗下的团里只有她叫这个
 
+    def test_who_does_not_belong(self):
+        """认证是大团成员的、账号名写着另一个团研修生的，不算这个团的人。"""
+        from radar.cast import _away
+        who = lambda why, name="某某": {"name": name, "why": why, "bio": ""}
+        self.assertEqual([_away(who(w)) for w in ("SNH48成员", "前SNH48成员", "甲团偶像团体成员", "某某男子偶像团体成员")], [True, False, False, True])
+        cast = Cast(Store(":memory:"), homes := mock.Mock()); homes.of = lambda n: {"信号灯joyful": "2", "信号灯colorful": "1"}.get(n.lower())
+        self.assertEqual([cast._elsewhere(n, "1", {"信号灯colorful", "信号灯"}) for n in ("桃香Momoka-信号灯Joyful研修生", "桃香Momoka-信号灯Joyful", "桃香Momoka-信号灯Colorful研修生")], [True, True, False])
+
     def test_the_book_is_well_formed(self):
         book = json.loads(Path(sources.__file__).with_name("cast.json").read_text("utf-8"))
         for k, day in book.pop("bye").items():
@@ -897,6 +905,8 @@ class Keeping(unittest.TestCase):
         for k, (a, b, but) in book.pop("rest").items():
             self.assertRegex(k, r"^\d+\|\d+$")
             self.assertTrue(a <= (b or "9") and all(a <= d <= (b or "9") for d in but))
+        for k, c in book.pop("hues").items():
+            self.assertEqual([m[4] for m in book[k.split("|")[0]] if m[0] == k.split("|")[1]], [c], k)
         for h, crew in book.items():
             self.assertTrue(h.isdigit() and crew)
             for m in crew:

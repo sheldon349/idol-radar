@@ -38,7 +38,7 @@ DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live�
     "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
 
 # 小城市的地偶演出常常不上秀动，只在微博上带「#某地地偶#」的话题
-LOCAL = [f"#{c}地偶#" for c in "沈阳 长春 哈尔滨 大连 吉林 东北 石家庄 保定 唐山 太原 山西 呼和浩特 内蒙古 包头 济南 青岛 烟台 潍坊 临沂 山东 徐州 南通 常州 无锡 扬州 合肥 芜湖 安徽 宁波 温州 金华 台州 嘉兴 "
+LOCAL = [f"#{c}地偶#" for c in "苏州 天津 南京 杭州 武汉 长沙 成都 深圳 上海 北京 广州 绍兴 江苏 浙江 沈阳 长春 哈尔滨 大连 吉林 东北 石家庄 保定 唐山 太原 山西 呼和浩特 内蒙古 包头 济南 青岛 烟台 潍坊 临沂 山东 徐州 南通 常州 无锡 扬州 合肥 芜湖 安徽 宁波 温州 金华 台州 嘉兴 "
          "福州 厦门 泉州 福建 南昌 赣州 江西 洛阳 郑州 河南 宜昌 襄阳 荆州 湖北 衡阳 岳阳 湖南 佛山 东莞 珠海 惠州 中山 汕头 湛江 广东 南宁 桂林 柳州 广西 海口 三亚 海南 绵阳 南充 四川 重庆 贵阳 遵义 贵州 昆明 大理 云南 "
          "拉萨 西安 汉中 陕西 兰州 甘肃 西宁 银川 宁夏 乌鲁木齐 新疆 香港 澳门 台湾".split()] + ["茶豆Chamame"]
 
@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 40  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 41  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -545,6 +545,21 @@ class Engine:
                 return 0
             return self._reread(p, ev, src) if p and ev else 0
 
+    def _dated(self, p: dict) -> dict:
+        """正文没写哪天、日子只在海报上的：图上读出来的那天补在前面（见 _undated）。"""
+        day = self.store.meta(f"dated:{(p.get('url') or '').split('?')[0].rpartition('/')[2]}")
+        return {**p, "text": f"日期:{day}\n{p['text']}"} if day and not find_event_dates(normalize(p["text"]), p["at"].date()) else p
+
+    def _undated(self, p: dict) -> None:
+        """主催的原帖写了几点、在哪、有谁，就是没写哪天：记下来，等海报读出来再补。"""
+        if not p.get("pics") or p.get("via") or now() - p["at"] > dt.timedelta(days=6) or find_event_dates(normalize(p["text"]), p["at"].date()):
+            return
+        some = read_post({**p, "text": f"日期:{p['at'].date() + dt.timedelta(days=1)}\n{p['text']}"}, "主催")
+        if len(some) == 1 and (some[0]["start"] or some[0]["open"]) and some[0]["venue"] and len(some[0]["lineup"]) > 2:
+            box = json.loads(self.store.meta("undated") or "{}")
+            self.store.meta("undated", json.dumps({**box, p["url"].rpartition("/")[2]: [p["url"], p["pics"][:3], p["at"].date().isoformat()]}))
+            self.loose(p, True)
+
     def _own_bill(self, found: list[dict], post: dict) -> None:
         """团体自己的专场、生诞祭，没写阵容的：就是她们自己。"""
         for e in found if len(found) == 1 and not found[0]["lineup"] and big_news(post["text"], post["at"].date()) else ():
@@ -552,7 +567,7 @@ class Engine:
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
-        had = ev["sources"]
+        p, had = self._dated({**p, "url": src["url"]}), ev["sources"]
         ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot")}, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
@@ -746,6 +761,8 @@ class Engine:
             return 0
         p.update(long=False, url=url)
         self.store.meta("seeded:visit", "1")
+        if (by_hand(url) or self.store.meta(f"dated:{url.rpartition('/')[2]}")) and not any(s["url"] == url for e in self.store.events("") for s in e["sources"]):  # 核对过有这一场，库里却没有：当新帖读
+            self.store.forget(p["id"])
         self._take_posts(wb, [p], "visit", lambda _: kind)
         self.loose(p, True)
         says = []
@@ -797,7 +814,10 @@ class Engine:
             if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，看过原帖才能归类
                 self.store.delete(into)
             return []
+        post = self._dated(post)
         found = read_post(post, kind)
+        if kind == "主催" and not found:
+            self._undated(post)
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and not is_band(e["title"])
                      and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")]

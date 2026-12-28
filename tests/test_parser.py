@@ -928,6 +928,34 @@ class SlashTimes(unittest.TestCase):
             self.assertEqual(parser.find_times(t), want, t)
 
 
+class PlainWords(unittest.TestCase):
+    AT = dt.datetime(2026, 12, 22, 9)
+
+    def test_start_in_words(self):
+        for t, want in (("🕓:14:00开始", "14:00"), ("预售 20:00开始售票", None), ("特典:16:00开始", None)):
+            self.assertEqual(parser.find_times(t)[1], want, t)
+
+    def test_a_list_ends_where_the_talk_begins(self):
+        """名单下面接着写的说明不是团名；夹在两个 @ 中间没 @ 到的那个是。"""
+        text = "派对嘉宾: @暗夜Main @溺夜时分OBo_Official Reset Two @Dream-Reset @蝉鸣骤雨之后_Official\n本场入场赠送盲盒红包\n奖池见💚\n此次特调收益全部捐赠\n请大家开心享受派对,合理安排出行"
+        self.assertEqual(parser.find_lineup(text), ["暗夜Main", "溺夜时分OBo", "Reset Two", "Dream-Reset", "蝉鸣骤雨之后"])
+        self.assertEqual(parser.find_lineup("参演:\n@仲夏夜 Midsummer Night\n@霜月 Frosty Moon\n@甲团\n@乙团")[0], "仲夏夜 Midsummer Night")
+
+    def test_guests_then_our_own_members(self):
+        self.assertEqual(parser.find_lineup("特邀团体:\n@META_Official\n@Chu2_Official\n@Moira命运之序_official\n出席成员:\n@甲团-九九\n@甲团-奈桃"), ["META", "Chu2", "Moira命运之序"])
+
+    def test_places_tell_the_city(self):
+        self.assertEqual([parser.venue_city(v) for v in ("梓驿Space(朝阳门店)", "聚一场8号馆", "又又中心", "梦歌音乐现场", "首章新所1号楼", "某某空间")], ["北京", "上海", "上海", "天津", "杭州", None])
+
+    def test_two_groups_one_short_name(self):
+        self.assertEqual([parser.clean_group(n) for n in ("Astra女子偶像团体", "Alpha女子偶像团体", "Astra")], ["Astra女子偶像团体", "Alpha", "Astra"])
+
+    def test_plan_with_only_a_city(self):
+        text = "近期活动预告🎫\n\n12.26 太原 闪耀偶像日 VOL.24 圣诞派对\n1.3 太原 小藻生日SP\n1.23 太原\n\n……"
+        self.assertEqual([(e["date"][5:], e["city"], e["title"]) for e in parser.parse_plan(text, self.AT, "TiARA_Official")],
+                         [("12-26", "太原", "闪耀偶像日 VOL.24 圣诞派对"), ("01-03", "太原", "小藻生日SP"), ("01-23", "太原", "TiARA 主催演出（名字待公布）")])
+
+
 class Goods(unittest.TestCase):
     AT = dt.datetime(2026, 12, 9, 9)
 
@@ -952,6 +980,15 @@ class Feasts(unittest.TestCase):
         self.says("‼️2027/1/24 凉時Uri生诞祭&甲团Alpha BANDSET敬請期待", ("01-24", None, "凉時Uri生诞祭&甲团Alpha BANDSET"))
         self.says("1.17上海?\n1.23合肥🩷🎂\n1.24合肥🩷🎓", ("01-23", "合肥", "甲团Alpha 生诞"), ("01-24", "合肥", "甲团Alpha 毕业公演"))
         self.says("1.3 单曲Kioku·2027生誕祭", ("01-03", None, "单曲Kioku·2027生誕祭"))  # 去别人的生诞上演
+
+    def test_who_and_where(self):
+        """名字缺了的，照成员栏和🎂🎓补上；写在哪家的，归到场地。"""
+        me = "夜色特调Carol"
+        self.says("1月16日 鼎植偶像公园\n1月17日 新世界树💙💜🎂\n【成员微博】\n💜@夜色特调_弱弱yowa \n❤️@夜色特调_星铃rinrin \n💙@夜色特调_黛黛sia ", ("01-17", "上海", f"{me} 黛黛sia、弱弱yowa 生诞"), me=me)
+        self.says("1.16 【杭州】柚木生日SP 迷笛\n1.9 武汉,小慎🎂\n1.3 又又中心 金沐妍一周年出道sp[许愿星]\n1.5日 心電♡SiGNAL毕业限定OFF会",
+                  ("01-16", "杭州", "心電SiGNAL 柚木生日SP"), ("01-09", "武汉", "心電SiGNAL 小慎 生诞"), ("01-03", "上海", "心電SiGNAL 金沐妍一周年出道SP"), ("01-05", None, "心電SiGNAL 毕业限定OFF会"), me="心電SiGNAL_Official")
+        self.says("1.1 北京\n1.17天津\n「音乐制作人」\n💿@伊甸idya (1.17毕业)", ("01-17", "天津", "甲团Alpha 伊甸idya 毕业公演"))
+        self.assertEqual([e["venue"] for e in feasts("1.16 【杭州】柚木生日SP 迷笛\n1.17 新世界树🎂", self.AT, "甲团")], ["迷笛", "新世界树"])
 
     def test_words(self):
         self.says("*黑猫🐈⬛生日SP定档27.1.2,大家一起来吧", ("01-02", None, "甲团Alpha 黑猫生日SP"))

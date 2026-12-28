@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import clean_group, fete, is_other, norm_name
+from .parser import clean_group, fete, is_other, is_overground, norm_name
 from .pics import notes, words
 from .sources import Locked
 from .store import now
@@ -134,13 +134,18 @@ def split(name: str, mine: set[str]) -> tuple[str, str]:
     return name, ""
 
 
+def _away(u: dict) -> bool:
+    """别的圈子的账号：资料、认证写着的。「前某某成员」说的是以前。"""
+    return is_other(u["name"], f"{u.get('why')} {u.get('bio')}") or is_overground(re.sub(r"[前原]\s*\S+", "", u.get("why") or ""))
+
+
 def roster(names: list[str], users: list[dict], met: set[str] = frozenset(), own: str = "") -> list[dict]:
     """搜团名搜到的账号里，哪些是现在的成员。账号都叫「成员名_团名」，认证写着「某某偶像团体成员」。met：官号 @ 过的账号。"""
     mine, out = sides(*names), []
     tiny = {s for s in mine if s.isascii() and len(s) < 4}  # 「PON!」这样三个字母的团名容易重，要认证或者官号 @ 过
     for u in users:
         name, why, bio = unicodedata.normalize("NFKC", u["name"]), u.get("why") or "", u.get("bio") or ""
-        if u["uid"] == own or _OFFICIAL.search(name) or _FAN.search(name) or is_other(u["name"], f"{why} {bio}") or _GONE.search(f"{why} {bio} {name}") or "成员" not in why and (_CREW.search(f"{bio} {why}") and not (u["name"] in met and split(name, mine)[1]) or re.search(r"[_\-·. ](?:info|project|staff|studio)$", name, re.I)):
+        if u["uid"] == own or _OFFICIAL.search(name) or _FAN.search(name) or _away(u) or _GONE.search(f"{why} {bio} {name}") or "成员" not in why and (_CREW.search(f"{bio} {why}") and not (u["name"] in met and split(name, mine)[1]) or re.search(r"[_\-·. ](?:info|project|staff|studio)$", name, re.I)):
             continue
         her, team = split(name, mine)
         if team and tiny and not any(_has(s, team) for s in mine - tiny) and (_key(team) not in tiny or u["name"] not in met and not any(_has(s, why) for s in mine)):
@@ -1332,7 +1337,7 @@ class Cast:
         return m["p"] if m and have(m["p"]) else 0
 
     def _badge(self, home: str, u: dict) -> int:
-        if u.get("face") and not is_other(u["name"], f"{u.get('why')} {u.get('bio')}"):
+        if u.get("face") and not _away(u):
             self._save(f"logo:{home}", {"p": u["face"]})
             self.store.meta(f"logo-at:{home}", now().isoformat())
         return 0
@@ -1589,7 +1594,7 @@ class Cast:
                 u = next(iter(self._look(wb, a, rest)), None)
                 if not u:
                     lost.append(c)  # 表上的账号搜不到：多半是改了名字
-                if not u or is_other(u["name"], f"{u.get('why')} {u.get('bio')}") or self.left(home, u["uid"]) and not self._back(home, u["uid"], p["at"]):
+                if not u or _away(u) or self.left(home, u["uid"]) and not self._back(home, u["uid"], p["at"]):
                     continue
                 m = next((m for m in crew if m["u"] == u["uid"]), None)  # 改了名字的老成员
                 if not m:
@@ -1636,7 +1641,7 @@ class Cast:
             self.store.meta(k, now().isoformat())
             rest()
             u = next(iter(self._look(wb, a, rest)), None)
-            if not u or u["uid"] == home or is_other(u["name"], f"{u.get('why')} {u.get('bio')}") or _STAFF.search(u["name"]) or self.left(home, u["uid"]):
+            if not u or u["uid"] == home or _away(u) or _STAFF.search(u["name"]) or self.left(home, u["uid"]):
                 continue
             if m := next((m for m in crew if m["u"] == u["uid"]), None):
                 m["c"] = m["c"] or c
@@ -1791,7 +1796,7 @@ class Cast:
                 users += (new := self._look(wb, a, rest))
                 got |= look(new)
                 for u in new:
-                    if u["uid"] not in got and not is_other(u["name"], f"{u['why']} {u['bio']}") and not _GONE.search(f"{u['why']} {u['bio']}") and not _CREW.search(f"{u['bio']} {u['why']}"):
+                    if u["uid"] not in got and not _away(u) and not _GONE.search(f"{u['why']} {u['bio']}") and not _CREW.search(f"{u['bio']} {u['why']}"):
                         first, *rest_ = re.split(r"[_\-]", unicodedata.normalize("NFKC", u["name"]).strip("_- "))
                         n, r = called(rest_[0] if rest_ and (self.homes.of(first) and not self.homes.of(rest_[0]) or sum(a.startswith(first) for a in self.near[home]) > 1) else first)  # 「鲸鱼汽水_花音」「Harumeku_柚希」是团名写在前面的
                         if n and len(n) < 15:
@@ -1879,7 +1884,8 @@ class Cast:
                 posts = look(x)
             except Locked:
                 posts = []
-            self._vote(home, crew, [v for p in posts for v in shades(p, crew, home) if v[0] == m["a"]])
+            said = [x for p in posts if str(p["uid"]) == home and (x := introduced(p["text"])) and (norm_name(x[0]) == norm_name(m["a"]) or len(m["n"]) > 1 and m["n"] in x[0])]  # 官号单独介绍她的那条，账号后来可能改过名
+            self._vote(home, crew, [v for p in posts for v in shades(p, crew, home) if v[0] == m["a"]] + [(m["a"], x[1], 3) for x in said])
             if next((x["c"] for x in crew if x["u"] == uid), ""):
                 break
             rest()
@@ -1903,7 +1909,7 @@ class Cast:
 
     def _elsewhere(self, name: str, home: str, mine: set[str]) -> bool:
         """「小星Hoshi_ZeroWonder」是 Zero Wonder 的，不是「Zero」的。"""
-        name = unicodedata.normalize("NFKC", name)
+        name = re.sub(r"(?:研[修究]|预备|見習|见习|候补|练习)生$", "", unicodedata.normalize("NFKC", name))
         first, *rest = re.split(r"[_\-—·丨|/ ]+", name.strip("_- "))
         if (team := split(name, mine)[1]) and self.homes.of(team) not in (None, home):
             return True
@@ -2021,11 +2027,11 @@ class Cast:
             for v in users:
                 her, team = split(unicodedata.normalize("NFKC", v["name"]), mine)
                 hers = {_key(s) for s in (*called(re.split(r"[_\-]", her)[0]), re.split(r"[_\-]", her)[0])} - {""}
-                if k in hers and not is_other(v["name"], f"{v['why']} {v['bio']}") and (team or len(k) > 4 and all(called(name)) or not own and len(k) > 2 and re.search(r"偶像\S{0,4}成员|担当|特典", f"{v['why']} {v['bio']}")):
+                if k in hers and not _away(v) and (team or len(k) > 4 and all(called(name)) or not own and len(k) > 2 and re.search(r"偶像\S{0,4}成员|担当|特典", f"{v['why']} {v['bio']}")):
                     fit[v["uid"]] = (bool(team), v)
             best = [v for ok, v in fit.values() if ok] or [v for _, v in fit.values()]
             u = best[0] if len(best) == 1 else None
-        if not u or is_other(u["name"], f"{u.get('why')} {u.get('bio')}"):
+        if not u or _away(u):
             return 0
         her, team = split(unicodedata.normalize("NFKC", u["name"]), sides(*names))
         n, r = (u["n"], u["r"]) if "n" in u else called(re.split(r"[_\-]", her)[0]) if team or re.search(r"[_\-]", u["name"].strip("_-")) else (u["name"].strip("_-"), "")

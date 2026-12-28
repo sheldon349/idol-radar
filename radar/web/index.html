@@ -282,7 +282,7 @@ const hall=e=>{const F=/^(?:负|地下|[A-Za-z]?\d)?\S{0,2}[层楼F]$/;let v=Str
   if(m=v.match(/【(.+?)】/)||v.match(/^(.{2,}?[)）]|.{2,}?(?=[\s（(\/·]))[\s（(\/·]*(?:[^\s（(\/·]{2,3}市)?[^\s（(\/·]{1,6}[区县][^)）]*?(?:路|街|道|巷|广场|\d)/))return m[1];
   v=v.replace(/^[^\s\d]{1,6}?[区县]\s*(?=.{2})/,'');const w=v.replace(/^\S*?[路街道巷]\s?[\d一二三四五六七八九十-]+\s?号(?!馆)\s*/,'');if(w&&!F.test(w))v=w;
   m=v.match(/(?:[层楼F]|^[bB]\d)(?:\d+\s+|\s*)(\S.*?(?:剧场|[Ll][Ii][Vv][Ee]|馆|空间|俱乐部|公园|小镇|厂|现场).*)$/);return m?m[1]:v};
-const isFree=e=>(e.tags||[]).includes('免费')&&e.prices.every(p=>/VIP|优先/i.test(p.name))&&(!!e.prices[0]||!e.sale_at),full=e=>e.title+(e.day?' '+e.day:'');
+const token=p=>p.price<1,isFree=e=>((e.tags||[]).includes('免费')||e.prices.some(token))&&e.prices.every(p=>token(p)||/VIP|优先/i.test(p.name))&&(!!e.prices[0]||!e.sale_at),full=e=>e.title+(e.day?' '+e.day:'');
 const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:fresh1(e)?'<span class="tag">新</span>':'';const tags=e=>mark1(e)+(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('');
 const clock=e=>(nowMs()+288e5-utc(e.date))/6e4;
 // 台上演完接着是终特：写明到几点的照写的，没写的算两小时；终特也过了才是已结束。[几点开始, 几点结束, 结束时间是不是写明的]
@@ -353,7 +353,7 @@ const hallOf=(t,i)=>t.hall||`舞台 ${i+1}`,inHall=e=>e.tt.find((t,i)=>hallOf(t,
 // 点开的一张：大海报、时间地点票价、去哪买、每组几点上台
 const perkOf=(e,s)=>Math.max(0,...(e.tt||[]).flatMap(t=>t.rows.map(r=>r.pb||0)),(e.aft||[])[1]||0,s&&e.perk?mins(e.perk)+(mins(e.perk)<s[0]?1440:0):0);
 // 去哪买：填表和免费领票的写预约
-const sells=e=>{const {sid,app}=buyOf(e),shop=e.shop||'',free=isFree(e),buy=!sid&&safe(e.ticket_url);return {shop,form:free||/表单|问卷/.test(shop),link:sid?app:buy&&(e.sell||!shop||free)?wbo(buy):''}};
+const sells=e=>{const {sid,app}=buyOf(e),shop=e.shop||'',free=isFree(e),buy=!sid&&safe(e.ticket_url);return {shop,form:free&&!batch(e)||/表单|问卷/.test(shop),link:sid?app:buy&&(e.sell||!shop||free)?wbo(buy):''}};
 // 开票倒计时：底色按时间慢慢填满，到点就收起
 function soon(e){
   if(/^(cancelled|postponed)$/.test(e.status)||!unsold(e))return '';

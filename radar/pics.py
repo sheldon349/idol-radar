@@ -611,6 +611,7 @@ def last(tt: list[dict], names: list = ()) -> dict:
 
 
 _BONUS = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?|签售)(?:典?会?|典?會)(?:时间|時間|环节|環節|开始|開始|开场)?\W*$")
+_TILL = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?)\s*[-~–—〜~]+\s*(1\d|2[0-7])\s*[::]\s*([0-5]\d)\W*$")
 _NOT_BONUS = re.compile(r"[平前]特|平行|券|须知|优先|免单|入场|区域|流程")
 
 
@@ -647,17 +648,19 @@ def after(ev: dict, tt: list[dict], store=None, own: list = ()) -> list | None:
             continue
         if part := p not in own and find_days(w) != {(m, d)}:
             w = _today(ev, n)
+        till = {int(x[1]) * 60 + int(x[2]) for l in w if (x := _TILL.search(l)) and not _NOT_BONUS.search(l)}  # 「终演后特典会-24:00」：只写了到几点
+        found += [x for t in till if end and (x := fits(ours[0] if ours else end, t))]
         ps = _abreast(_pieces(n["rows"])) if n.get("rows") and not part else [{**q, "y": i, "h": 1, "x": k, "r": k + 1} for i, l in enumerate(w) for k, q in enumerate(_pieces([[[0, 0, 100, 1], l, 1]]))]
         for q in ps:
             if "text" not in q or not _BONUS.search(q["text"]) or _NOT_BONUS.search(q["text"]):
                 continue
-            side = [x for x in ps if x is not q and abs(x["y"] - q["y"]) < 0.65 * max(q["h"], x["h"])]
+            side = [x for x in ps if x is not q and not ("a" in x and x["b"] is None and x["a"] in till) and abs(x["y"] - q["y"]) < 0.65 * max(q["h"], x["h"])]
             right = min((x for x in side if x["x"] >= q["r"] - q["h"]), key=lambda x: x["x"], default=None)
             left = max((x for x in side if x["r"] <= q["x"] + q["h"]), key=lambda x: x["r"], default=None)
-            down = min((x for x in ps if "a" in x and 0 < x["y"] - q["y"] < 2.6 * max(q["h"], x["h"]) and x["x"] < q["r"] and x["r"] > q["x"]), key=lambda x: x["y"], default=None)
+            down = min((x for x in ps if "a" in x and not (x["b"] is None and x["a"] in till) and 0 < x["y"] - q["y"] < 2.6 * max(q["h"], x["h"]) and x["x"] < q["r"] and x["r"] > q["x"]), key=lambda x: x["y"], default=None)
             found += [x for s in (right, down, left) if s and "a" in s and (x := fits(s["a"], s["b"]))][:1]
     got = max(found, key=lambda x: (x[1] is not None, x[1] or 0), default=None)
-    return [got[0], got[1] or max((b for _, b in said if b), default=None)] if got else ours
+    return [got[0], got[1] or max((b for _, b in said if b and b > got[0]), default=None)] if got else ours
 
 
 def _hm(x: int) -> str:

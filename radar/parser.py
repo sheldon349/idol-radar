@@ -589,14 +589,22 @@ _THEMED = re.compile(r"(?:^|\n)[^\w\n]{0,8}([\u4e00-\u9fff]{2,4})(?:地点|场�
 _SENTENCE = re.compile(r"如需|如有|请[于在勿提联务关您到留注]|[前后]联系|告知|20\d\d[./年]\d|\d{1,2}:\d{2}")
 
 
+_DAY_FIRST = re.compile(r"\s*(?:20\d\d\s*[年./-]\s*)?\d{1,2}\s*[月./-]\s*\d{1,2}\s*日?\s*(?:\([^)\n]{1,8}\))?\s*(?:in\s*(?=\W*[\u4e00-\u9fff])|[@于在])?\s*(?=[^\n]*(?:live|剧[场院]|空间|[馆场]|stage|中心|house|space|俱乐部))", re.I)
+
+
+def _spot_said(m: re.Match) -> str:
+    """「📍2027年1月17日(午场)in上海·MAO Livehouse」：日子后面才是地方。"""
+    return _DAY_FIRST.sub("", m["v"] or m["v2"], count=1) if _DAY_FIRST.match(m["v"] or m["v2"]) else m["v"] or m["v2"]
+
+
 def find_venue(text: str) -> str | None:
-    m = next((m for m in _VENUE.finditer(text) if not _SENTENCE.search(m["v"] or m["v2"])), None)  # 📌 后面也常常是一句提醒
+    m = next((m for m in _VENUE.finditer(text) if not _SENTENCE.search(_spot_said(m))), None)  # 📌 后面也常常是一句提醒
     if not m and (themed := next((m for m in _THEMED.finditer(text) if not re.search(r"特典|见面|领取|招募|工作|排练|[贩售]|会议|排队|集合|寄存|无料|物|投放|取", m[1]) and not _SENTENCE.search(m[2])), None)):
         return clean_venue(themed[2])  # 「狂欢地点」「任务地点」：各家的小标题不一样
     if not m:
         m = _ADDRESS.search(text) or _HOUSE.search(text) or _BESIDE.search(text) or _HELD.search(text)  # 没写「地点:」，直接一行「场地(某市某区…)」或「某某 Livehouse」
         return clean_venue(re.sub(r"^in\s+", "", re.sub(r"\s*[\[\]]\s*", " ", m[1])).strip()) if m else None
-    v, after = clean_venue(m["v"] or m["v2"]), text[m.end():].lstrip(" ").split("\n")[1:2]
+    v, after = clean_venue(_spot_said(m)), text[m.end():].lstrip(" ").split("\n")[1:2]
     if v and _BARE.search(v) and after and _ROOM.search(after[0].strip()) and not _SENTENCE.search(after[0]):  # 地址写在上面，场地名写在下一行
         return clean_venue(f"{after[0].strip()}({v})")
     if v and not _SITE.search(re.sub(r"\([^()]{1,8}[店馆]\)", "", v)) and after and (m := _STREET.match(after[0])) and (road := clean_venue(m[1])):  # 场地名在上面，下一行整行是地址

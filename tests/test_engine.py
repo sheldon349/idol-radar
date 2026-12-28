@@ -344,6 +344,15 @@ class Pipeline(unittest.TestCase):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
         self.assertEqual((e.store.events()[0]["ticket_url"], e.sent), (link, []))
 
+    def test_an_organizer_shares_a_groups_own_show(self):
+        """主催转发了名单以外的团说自己专场的帖子：算那个团自己说的，阵容就是她们。"""
+        e = engine()
+        e.homes.known["某某团"] = "77"
+        text = f"【转+关】抽两位\n🃏活动预告🃏\n🤡琦琦生诞Special Bandset 某某团 Oneman Live🤡\n📍{DAY.year}年{DAY.month}月{DAY.day}日(午场)in上海·MAO Livehouse"
+        e._take_posts(mock.Mock(), [post(text=text, author="某某团_official", uid="77", id="wb:5:0", via="某主催", said={"author": "某主催", "uid": "1", "text": "转发微博", "at": now(), "url": "https://weibo.com/1/X"})], "u1", e.role_of)
+        [x] = e.store.events()
+        self.assertEqual((x["date"], x["lineup"], x["venue"], x["sources"][0]["kind"]), (DAY.isoformat(), ["某某团"], "上海·MAO Livehouse", "团体"))
+
     def test_the_ticket_code_is_a_picture_in_the_comments(self):
         """「🔗见评论区」，评论里只有一张小程序码：页面写明去哪里扫，后来贴了链接就换成链接。"""
         for more, words, want in (("\n🔗见评论区", "今晚十点开", SCAN), ("", "门票⬇️", SCAN), ("", "今晚十点开", None), ("\n🔗见评论区", "时间表 1月30日", None)):

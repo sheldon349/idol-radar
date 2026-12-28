@@ -1005,6 +1005,13 @@ class Details(unittest.TestCase):
         self.assertEqual(parse_post("抽一位送签名海报\n(12月30日下午 15:00 开)\n昆明", dt.datetime(2026, 12, 25, 12)), [])
 
 
+class DayThenHall(unittest.TestCase):
+    def test_the_hall_after_the_day(self):
+        """「📍2027年1月17日(午场)in上海·MAO Livehouse」：日子后面才是地方；「📌1月17日前联系…」不是。"""
+        for text, want in (("📍2027年1月17日(午场)in上海·MAO Livehouse", "上海·MAO Livehouse"), ("📍2027.1.17 @上海·新歌空间", "上海·新歌空间"), ("📌2027年1月17日前联系场务领取", None)):
+            self.assertEqual(find_venue(normalize(text)), want, text)
+
+
 class GroupsOwnParty(unittest.TestCase):
     def test_a_party_with_tickets(self):
         """「2026.12.28 晚上22:00开🎫」是开票；「特典会时间:2027.01.01 24:00-2:00」还是前一晚那场。"""

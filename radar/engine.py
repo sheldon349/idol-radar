@@ -927,6 +927,8 @@ class Engine:
     def ingest_post(self, post: dict, kind: str, silent: bool = False, into: int | None = None) -> list[dict]:
         """一条微博 → 0..n 个场次。silent 用于首次扫描旧帖，只入库不推送。into 表示这是某一场的详情帖。"""
         delay = max(0, int((now() - post["at"]).total_seconds()))
+        if kind == "微博" and post.get("uid") in self.homes.known.values() and big_news(post["text"], post["at"].date()):
+            kind = "团体"  # 名单以外的团说自己的专场、生诞，主催转发了、或者搜到的
         src = {"kind": kind, "author": post["author"], "url": post["url"], "at": post["at"].isoformat(), "delay": delay, **({"born": post["born"].isoformat()} if post.get("born") else {}), **pics_of(post)}
         if kind != "手动" and (self._band(post["author"], post["text"]) or self._other(post)):
             if into and any(e["id"] == into and not e.get("starred") for e in self.store.events("")):  # 总表里的这一行，看过原帖才能归类

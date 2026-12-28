@@ -186,7 +186,7 @@ class Variants(unittest.TestCase):
         self.assertFalse(same_event(es[4], es[5]))
 
     def test_account_tails_are_not_the_name(self):
-        for raw, name in (("Glitch-Reset_偶像团体", "Glitch-Reset"), ("甲乙美_Chiemi但流浪小鼠版", "甲乙美_Chiemi"), ("甲叶hakumei-小姐睡觉中zzz", "甲叶hakumei"), ("无限偶像", "无限偶像")):
+        for raw, name in (("Glitch-Reset_偶像团体", "Glitch-Reset"), ("甲乙美_Chiemi但流浪小鼠版", "甲乙美_Chiemi"), ("甲叶hakumei-小姐睡觉中zzz", "甲叶hakumei"), ("无限偶像", "无限偶像"), ("甲团Niako+解散sp", "甲团Niako"), ("甲团&小美生日sp", "甲团"), ("Prince+", "Prince+"), ("甲团&乙团", "甲团&乙团")):
             self.assertEqual(parser.clean_group(raw), name)
         self.assertEqual(parser.split_names("新增!\nStarGazer\n纯白天使"), ["StarGazer", "纯白天使"])
 

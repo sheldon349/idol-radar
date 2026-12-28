@@ -23,9 +23,10 @@ from collections import Counter
 from pathlib import Path
 
 from . import sources
+from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .parser import CITIES, buy_page, is_band_account, is_other, norm_name, shop_url
-from .pics import TINT, Pics, after, ready
+from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, ics, public_config
 from .store import Store, now
 from .hk import Desk
@@ -710,6 +711,22 @@ def shell(out: Path, repo: str, own: bool = False, say: bool = False, push: str 
     return ver
 
 
+def premieres(engine: CloudEngine, events: list[dict], rows: list[dict], homes: dict[str, str]) -> None:
+    """标出哪个团在哪一场第一次登台：同一个团只标最早的那一场。"""
+    raw, days, done = {e["id"]: e for e in rows}, engine.cast.debuts(), set()
+    who = lambda n: homes.get(n) or engine.homes.of(n) or norm_name(n)
+    first: dict[str, str] = {}
+    for e in [*engine.store.events("2000-01-01"), *(e for e in events if "who" not in e)]:
+        for n in {*e["lineup"], *(r["n"] for t in e.get("tt") or () for r in t["rows"])}:
+            first[who(n)] = min(e["date"], first.get(who(n), "9"))
+    for e in sorted((e for e in events if "who" not in e and e["id"] in raw and e.get("status") != "cancelled"), key=lambda e: (e["date"], e.get("start") or "99")):
+        up = lambda n: first.get(who(n), "9") < e["date"] or days.get(who(n), e["date"]) != e["date"] or engine.cast.before(who(n), e["date"]) or who(n) in done
+        lines = [x for s in raw[e["id"]]["sources"] for p in s.get("pics") or () for x in written(notes(engine.store, p)) or ()]
+        if new := firsts({**e, "sources": raw[e["id"]]["sources"]}, homes, days, up, lines):
+            e["new"] = new
+            done |= {who(n) for n in new}
+
+
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
     """生成可以直接放上 GitHub Pages 的网页。"""
     ver = shell(out, repo)
@@ -726,7 +743,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     rows, groups = [{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())], engine.pool() if shelf else []
     where = Places(engine.store)
     events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot", "cam", "dj", "one")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "slot", "cam", "dj", "one", "new")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.store.meta(f"app:{sources.showstart_id(e)}"), "home": home(e)} for e in rows]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v != e[k].replace("T", " ")}}) for e in events if e["date"] >= at[:10] or running(e, now())]
     more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
@@ -755,6 +772,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         e["lineup"] = [n for n in e["lineup"] if n not in homes or _SOLO.search(n) or one[homes[n]] == n]
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
+    premieres(engine, events, rows, homes)
     crews = engine.cast.tell(homes, have)
     hub.adopt(events, homes, crews)
     cast = {**crews, **hub.cast(events)}

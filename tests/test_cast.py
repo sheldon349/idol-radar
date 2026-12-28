@@ -116,6 +116,12 @@ class Leaving(unittest.TestCase):
         self.assertEqual(leavers(self.post("关于成员琉璃毕业的通知", uid="7"), CREW, "7"), {"2": "2026-12-21"})
         self.assertEqual(leavers(self.post("【重要运营通知】\n结合成员琉璃Ruri的身体状态,决定:琉璃将在1月17日生日SP结束后,正式从甲团毕业。\n2026年12月23日", uid="7"), CREW, "7"), {"2": "2027-01-17"})
         self.assertEqual(leavers(self.post("12.27 莫莫、云羽助演\n小胡桃毕业公演", uid="7"), CREW, "7"), {})
+        for s, want in (("经协商,成员@莫莫Momo_甲团Alpha 、成员@琉璃Ruri_甲团Alpha 将于12月29日演出后,正式从甲团毕业。", {"1": "2026-12-29", "2": "2026-12-29"}),
+                        ("【毕业公告】\n成员云羽Kumoha和琉璃,因个人原因,即日起退出。", {"3": "2026-12-21", "2": "2026-12-21"}), ("成员可可在经过慎重考虑后,决定从甲团毕业。\n12.30 最后一场", {"4": "2026-12-30"}),
+                        ("【毕业公告】\n成员@莫莫Momo_甲团Alpha 、@新人_甲团Alpha 因学业,将于1月3日正式毕业。\n未使用的特典券于2月15日前可用。", {"1": "2027-01-03"}),
+                        ("【毕业公告】\n感谢莫莫一直以来的照顾,成员小丙因学业,将正式从甲团毕业。", {}), ("【毕业公告】\n莫莫将在琉璃毕业后担任队长。", {})):
+            with self.subTest(s):
+                self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
 
     def test_a_former_member_leaves_the_page(self):
         with tempfile.TemporaryDirectory() as d:
@@ -371,6 +377,7 @@ class Keeping(unittest.TestCase):
                      "♡成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团 (见习)\n✈️@客人_外团 (飞行成员)\n♡行程", "❤️@甲甲_星团 💙@乙乙_星团 🩷@丙丙_星团",
                      "甲甲|红色担当\n@甲甲_星团\n\n乙乙|蓝色担当\n@乙乙_星团\n\n丙丙|桃色担当\n@丙丙_星团\n━━━\n暂休成员\n丁丁|紫色担当"):
             self.assertEqual(enrolled(text, {"星团"}), want, text)
+        self.assertEqual([a for a, *_ in enrolled("🥕@甲甲_星团\n☁️@乙乙_星团\n🧀@丙丙_星团\n👾@丁丁_星团", {"星团"})], ["甲甲_星团", "乙乙_星团", "丙丙_星团", "丁丁_星团"])
         self.assertEqual(enrolled("🐱@甲甲_星团\n🦦@乙乙_星团\n🖤@丙丙_星团", {"星团"}), [("甲甲_星团", "", "🐱"), ("乙乙_星团", "", "🦦"), ("丙丙_星团", "黑", "")])
         for text in ("🐱@甲甲\n🦦@乙乙\n🐰@丙丙", "毕业成员\n❤️@甲甲_星团\n💙@乙乙_星团\n🩷@丙丙_星团", "出席成员:\n🐱@甲甲_星团\n🦦@乙乙_星团\n🐰@丙丙_星团"):
             self.assertEqual(enrolled(text, {"星团"}), [], text)
@@ -573,6 +580,41 @@ class Keeping(unittest.TestCase):
         self.cast.hear({**p, "via": p["author"], "said": {"author": p["author"], "at": now(), "text": "明天见", "url": "https://weibo.com/7/z"}})
         self.assertEqual(json.loads(self.store.meta("stand:7"))[day.isoformat()]["v"], [[880, 970, "", "", 840]])
 
+    def test_official_goodbye_is_looked_up(self):
+        """几个月前发的毕业公告，主页翻不到了，搜一次。毕业以后又回来的、现在的成员表上有的，不算。"""
+        self.assertIn(("bye", "7"), self.cast.due())
+        wb, ago = mock.Mock(), lambda n: now() - dt.timedelta(days=n)
+        wb.search.return_value = [self.post("【毕业公告】成员莫莫因学业,即日起正式从甲团毕业。", at=ago(100)), self.post("【毕业公告】成员琉璃因学业,即日起正式从甲团毕业。", at=ago(100)),
+                                  self.post("【毕业公告】成员云羽因学业,即日起正式从甲团毕业。", at=ago(20)), self.post("【毕业公告】成员可可即日起正式从甲团毕业。", at=ago(20), uid="99")]
+        wb.timeline.side_effect = lambda u: [self.post("今天的甲团Alpha", uid=u, author="琉璃Ruri_甲团Alpha", at=ago(3))] if u == "2" else []
+        self.assertEqual(self.cast.do(wb, "bye", "7"), 2)
+        self.assertEqual([m["n"] for m in self.cast.crew("7")], ["琉璃", "可可"])
+        self.assertNotIn(("bye", "7"), self.cast.due())
+        self.assertIsNone(self.cast.who("莫莫Momo_甲团Alpha"))
+
+    def test_back_on_the_table(self):
+        self.cast.bye["7|1"] = (now().date() - dt.timedelta(days=60)).isoformat()
+        self.assertFalse(self.cast._back("7", "1", now() - dt.timedelta(days=50)))
+        self.assertTrue(self.cast._back("7", "1", now()))
+        self.assertEqual(self.cast.crew("7")[0]["n"], "莫莫")
+
+    def test_the_table_says_who_has_left(self):
+        """表里写着「(已毕业)」的，还有「已毕业」下面那几位，是以前的成员；写了哪天才毕业、还没到的，还在。"""
+        from radar.cast import still_named
+        got = still_named("❤️@甲甲_星团\n💜@乙乙_星团 (已毕业)\n💙@丙丙_星团(1.17毕业)\n【已毕业】\n🤍@丁丁_星团\n\n行程 戊戊", "2026-12-28", dt.datetime(2026, 12, 25))
+        self.assertEqual([x for x in ("甲甲", "乙乙", "丙丙", "丁丁", "戊戊") if x in got], ["甲甲", "丙丙", "戊戊"])
+
+    def test_a_namesake_group(self):
+        """「某某-知更Robin」里混进来的「ROBIN-某某」，是另一个团的。"""
+        from radar.cast import half
+        crew = [her(i, n, a=a) for i, (n, a) in enumerate((("甲", "甲-知更Robin"), ("乙", "乙-知更Robin"), ("丙", "丙-知更Robin"), ("丁", "ROBIN-丁")), 1)]
+        self.assertEqual((half(crew, sides("知更Robin")), half(crew[1:], sides("知更Robin"))), ({"4"}, set()))
+
+    def test_first_show_from_the_official_account(self):
+        self.cast.hear(self.post(f"可公开行程:\n{self.md()} 广州(初披露)"))
+        self.assertEqual(self.cast.debuts(), {"7": self.day})
+        self.assertTrue(self.cast.before("7", "9999") or not self.cast._load("stand:7"))
+
     def test_locked_home_falls_back_to_search(self):
         wb = mock.Mock()
         wb.timeline.side_effect = sources.Locked("需要登录")
@@ -597,6 +639,9 @@ class Keeping(unittest.TestCase):
         for k, day in book.pop("bye").items():
             self.assertRegex(f"{k} {day}", r"^\d+\|\d+ 20\d\d-\d\d-\d\d$")
             self.assertIn(k.split("|")[0], book)
+        for k in book.pop("out"):
+            self.assertRegex(k, r"^\d+\|\d+$")
+            self.assertNotIn(k.split("|")[1], {m[0] for m in book.get(k.split("|")[0], ())})
         for u, x in book.pop("aka").items():
             self.assertTrue(u.isdigit() and len(x) in (2, 3) and x[0] and all(c in HEXES for c in x[2:]), x)
         for h, crew in book.items():

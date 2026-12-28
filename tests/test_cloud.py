@@ -13,6 +13,7 @@ from unittest import mock
 
 from radar import cloud, engine, sources
 from radar.engine import now
+from radar.pics import READER
 from radar.store import Store
 from tests.test_engine import DAY, TEXT, post
 
@@ -208,6 +209,19 @@ class Cloud(unittest.TestCase):
         self.assertEqual(json.loads((self.dir / "home/cast.json").read_text("utf-8")), {"7": {"m": [["1", "莫莫", "Momo", "红", "one"], ["2", "琉璃", "", "", 0]]}})
         self.assertTrue((self.dir / "home/p/a_one.jpg").exists())
         self.assertEqual(len(json.loads((self.dir / "home/state.json").read_text("utf-8"))["cast"]), 10)
+
+    def test_a_first_show_is_marked_once(self):
+        """主办标了、官号也说了，只在最早的那一场标；以前上过台的团不标。海报上读到的字也算。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        e.homes.of = {"丁团": "4", "戊团": "5"}.get
+        day = lambda n: (now() + dt.timedelta(days=n)).date().isoformat()
+        for n, title, names, new, pics in ((-3, "旧场", ["甲团"], [], []), (3, "首场", ["甲团", "丁团", "戊团"], ["丁团", "甲团"], ["poster"]), (9, "次场", ["丁团", "戊团"], ["丁团"], [])):
+            e.store.upsert({**BLANK, "title": title, "date": day(n), "city": "广州", "lineup": names}, {**SRC, "url": f"https://weibo.com/1/{title}", "new": new, "pics": pics})
+        e.store.meta("pic:poster", json.dumps({"v": READER, "eye": 2, "text": ["某某祭", "戊团（初披露）"]}))
+        cloud.publish(e, self.dir / "home", "")
+        got = {x["title"]: x for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]}
+        self.assertEqual((got["首场"]["new"], got["次场"].get("new")), (["丁团", "戊团"], None))
+        self.assertFalse(any("new" in x for v in got.values() for x in v["sources"]))
 
     def test_push_does_not_wait_for_the_scan_to_end(self):
         self.run_once(ANON)

@@ -44,7 +44,7 @@ html{--ring:transparent}.tab,input,textarea,select{--ring:var(--pinkt)}
 @media(prefers-color-scheme:dark){.rod{--ink:#fdeef8;--on:rgb(255 255 255/.16);--sa:.34;background:var(--d)}}#sheet{--bg:var(--sheet)}
 .ph{display:grid;place-items:center;aspect-ratio:3/4;border-radius:14px;background:var(--c);overflow:hidden;position:relative}.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ph svg{width:36%;fill:#fff;opacity:.75}.ph.mew{background:var(--c)}.ph.mew svg{position:absolute;inset:0;width:100%;height:100%;opacity:1}
 .tag{font-size:12px;font-weight:700;line-height:20px;border-radius:10px;padding:0 8px;background:#ffe27a;color:var(--plum);white-space:nowrap}
-.tag.t{background:#c9f1e2}.hh .tag{flex:none;line-height:22px;border-radius:11px}.hh .d{background:var(--on);color:var(--ink)}.tag.bad{background:var(--ink);color:var(--card)}
+.tag.t{background:#c9f1e2}.deb{display:inline-block;font:600 11px/18px ui-rounded,"PingFang SC","Noto Sans SC",sans-serif;border-radius:9px;padding:0 7px;margin-left:7px;background:#ffe27a;color:var(--plum);white-space:nowrap;vertical-align:1px}.hh .tag{flex:none;line-height:22px;border-radius:11px}.hh .d{background:var(--on);color:var(--ink)}.tag.bad{background:var(--ink);color:var(--card)}
 .tx h2,.hd h3{font-size:16px;line-height:1.3;margin:0;font-weight:700;overflow-wrap:anywhere}
 .tx h2 span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.tx h2 button{display:block;min-height:0;padding:0;border-radius:0;background:none;text-align:left}.tx h2 button:after{content:"";position:absolute;inset:0;border-radius:49px}.tx h2 button:focus-visible{outline:0}.tx h2 button:focus-visible:after{outline:3px solid var(--ring);outline-offset:2px}
 .star{flex:none;width:44px;padding:0;background:none;display:grid;place-items:center}.rod .star{position:relative;z-index:1}
@@ -294,6 +294,7 @@ const dot=(m,i,l,tag='')=>`<i class="fc d${(mood+hop(l?.[0]?.u)+i*3+hop(m.u)%2)%
 const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),blend=(c,b,k)=>`rgb(${rgb(c).map((x,i)=>Math.round(b[i]+(x-b[i])*k)).join(' ')})`;
 // 卡片底色取海报的主色，靠近海报的一边深，往右变浅；每张都一样
 const tint=e=>{const c=(e.tint||[hue(hostOf(e))])[0],on=(b,k,l)=>`linear-gradient(100deg,${blend(c,b,k)} 22%,${blend(c,b,l)})`;return `--t:${on([255,255,255],.44,.24)};--d:${on([38,20,52],.36,.22)};--s:${rgb(c).join(' ')}`};
+const deb=(e,n)=>(e.new||[]).includes(n)?'<i class="deb">初披露</i>':'';
 const cash=(p,u='')=>p.price&&p.cur?`${p.cur}${p.price}`:p.price||!p.cur?`${p.price}${u}`:'免费';
 function card(e){
   const bad=BAD[e.status],s=span(e),m=clock(e);
@@ -302,7 +303,7 @@ function card(e){
   const cost=isFree(e)?'<i>免费</i>':e.sale_at&&!onSale(e)?`<i class="w">${onDay(e.sale_at)} 开票</i>`:p?`<i>${esc(/VIP|优先/i.test(p.name)?`${p.name} ${cash(p)}`:`${cash(p,' 元')}${e.prices[1]||/起/.test(p.name)?'起':''}`)}</i>`:'';
   // 下面接着的一行：台上是谁；换场时写下一组；没有时间表的，写今天都有谁
   const up=on?e.tt||e.lineup[1]?onNow(e):e.lineup:[],nx=on&&!up[0]&&next1(e),all=on&&!e.tt?e.lineup:[],live=nx?[[`${hm(nx.a)} 登台`,nx.n]]:up[0]||!all[0]?up.map(n=>['正在演出',n]):[['正在演出',all.join('、'),all]],bare=on&&!live[0],end=bare&&e.tt?'终特中':ebb(e);
-  return `<div class="duo"><article class="rod ${e.status==='cancelled'?'off':''}" style="${tint(e)}">${ph(e)}<div class="tx"><div class="hh"><time ${s?'':'class="q"'}>${s?hm(s[0]):'开演时间待公布'}</time>${end?`<span class="aft">${end}</span>`:bare?`<span class="on one">正在演出</span>`:love.length?`<span class="tag fav one">${esc(love.join('、'))}</span>`:''}${e.day?`<span class="tag d">${esc(e.day)}</span>`:''}${bare||end?'':mark1(e)}</div>
+  return `<div class="duo"><article class="rod ${e.status==='cancelled'?'off':''}" style="${tint(e)}">${ph(e)}<div class="tx"><div class="hh"><time ${s?'':'class="q"'}>${s?hm(s[0]):'开演时间待公布'}</time>${end?`<span class="aft">${end}</span>`:bare?`<span class="on one">正在演出</span>`:love.length?`<span class="tag fav one">${esc(love.join('、'))}</span>`:''}${e.day?`<span class="tag d">${esc(e.day)}</span>`:''}${e.new&&!bare&&!end?'<span class="tag">初披露</span>':''}${bare||end?'':mark1(e)}</div>
   <h2><button data-pick="${e.id}" aria-label="${esc(full(e))}"><span>${esc(e.title)}</span></button></h2>${place||cost?`<p>${place?`<span class="one">${esc(place)}</span>`:''}${cost}</p>`:''}</div>${star(e)}</article>${live.map(([t,n,all])=>{const l=all?all.map(n=>facesOf(e,n)[0]):facesOf(e,n);return `<button class="lit" ${!all&&castOf(e,n)?`data-cast="${e.id}" data-n="${esc(n)}"`:`data-pick="${e.id}"`}><span>${l.slice(0,6).map((m,i)=>dot(m,i,l)).join('')}</span><span><small>${t}</small><b class="one">${esc(n)}</b></span></button>`}).join('')}</div>`}
 const ICON={clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',pin:'<path d="M12 21c-5-5-7-8-7-11a7 7 0 0 1 14 0c0 3-2 6-7 11z"/><circle cx="12" cy="10" r="2.500"/>',cash:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 7v2m0 2v2m0 2v2"/>',cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>',nocam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/><path d="M3 3l18 18"/>'};
 const fact=(i,h)=>h?`<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[i]}</svg><div>${h}</div></li>`:'';
@@ -339,7 +340,7 @@ function detail(e){
   const fav=new Set(S.config.groups.map(norm)),s=span(e),{sid,app}=buyOf(e),post=postOf(e),note=!post&&e.who&&e.sources.find(s=>s.kind==='主催'),buy=!sid&&safe(e.ticket_url),free=isFree(e),is=n=>fav.has(norm(n))?'fav':'';
   const perk=perkOf(e,s),end=tail(e,s)||[],begin=(e.aft||[])[0],place=String(spot(e)||'').startsWith(townOf(e))?spot(e):[townOf(e),spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
   const on=e.tt&&(tab==='tt'||!e.lineup.length);
-  const name=(n,off)=>{const u=!isDj(e,n)&&homeOf(e,n);return u&&!off&&castOf(e,n)?`<button class="to ${is(n)}" data-cast="${e.id}" data-n="${esc(n)}" aria-label="${esc(n)}，查看成员">${esc(n)}</button>`:u?`<a class="${is(n)}" href="${hers(u)}" target="_blank" rel="noreferrer" aria-label="${esc(n)}，打开${siteOf(u)==='微博'?'微博':siteOf(u)+' '}主页">${esc(n)}</a>`:`<span class="${is(n)}">${esc(n)}</span>`};
+  const name=(n,off)=>{const u=!isDj(e,n)&&homeOf(e,n);return u&&!off&&castOf(e,n)?`<button class="to ${is(n)}" data-cast="${e.id}" data-n="${esc(n)}" aria-label="${esc(n)}，查看成员">${esc(n)}${deb(e,n)}</button>`:u?`<a class="${is(n)}" href="${hers(u)}" target="_blank" rel="noreferrer" aria-label="${esc(n)}，打开${siteOf(u)==='微博'?'微博':siteOf(u)+' '}主页">${esc(n)}${deb(e,n)}</a>`:`<span class="${is(n)}">${esc(n)}${deb(e,n)}</span>`};
   // 平特和终特：写了时间的，到点就轻轻亮一下那几个字
   const spot1=p=>(p||'').replace(/^(?:[平终前]特|终演后(?:特典)?)/,'').replace(/^[A-Z]$/,'$&区'),bit=(a,z,k,t,w)=>`<small class="pk" ${a?`data-p="${a}" data-q="${z||a+120}"`:''}><i>${k}</i>${t?` ${hm(a)}${z?'–'+hm(z):' 起'}`:''}${w?(t?'，':' ')+`<span>${esc(w)}</span>`:''}</small>`,kind=(a,r)=>r&&a<r?'前特':s&&a>=s[1]-5?'终特':'平特',hers1=n=>((W.m||{})[homeOf(e,n)]||{}).t?.[e.date]||[],sole=n=>S.events.filter(o=>o.date===e.date&&o.lineup.includes(n)).length<2;
   const perks=r=>{if(r.off)return '';if(r.rest)return /特典|[终終后後]特|物[贩販]/.test(r.n)?bit(r.a,r.b||r.a+120,'',0,''):'';
@@ -624,7 +625,8 @@ async function paint(e){
     if(n>1){shape(x,y0,cw,74,[44,44,0,0]);g.fillStyle=pale(.3);g.fill();text(fit(hallOf(t,i),cw-80,32,700),x+cw/2,y0+49,INK,'center');y+=74}
     font(24,600);text('时间',x1,y+42,SOFT2);text('团体',xn,y+42,SOFT2);if(perk)text('特典',xp,y+42,SOFT2);y+=58;
     for(const r of t.rows){g.fillStyle=r.rest?'#f7f2fb':'#f1e4ef';r.rest?g.fillRect(x,y,cw,rowH):g.fillRect(x1,y,cw-72,1.5);
-      font(29,r.rest?400:600);clockAt(r.a,r.b,x1,y+43,r.rest?SOFT2:'#bd1d5c');text(fit(r.n,nw,33,r.rest?400:700),xn,y+44,r.rest?SOFT2:INK);
+      font(29,r.rest?400:600);clockAt(r.a,r.b,x1,y+43,r.rest?SOFT2:'#bd1d5c');const f=(e.new||[]).includes(r.n)?104:0,nm=fit(r.n,nw-f,33,r.rest?400:700);text(nm,xn,y+44,r.rest?SOFT2:INK);
+      if(f){const u=xn+wide(nm)+12;g.fillStyle='#ffe27a';shape(u,y+17,88,32,16);g.fill();font(22,600);text('初披露',u+44,y+41,INK,'center')}
       if(r.pa){font(27);clockAt(r.pa,r.pb,xp,y+43,SOFT2)}if(r.p)text(fit(r.p,r.pa?170:360,25),r.pa?xp+198:xp,y+43,SOFT2);y+=rowH}});
   font(30,400,1);text('地偶雷达',pad+8,H-32);font(24);text('最新安排以主催公布为准',W-pad-8,H-33,SOFT2,'right');return c}
 function shut(now){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;shade(false,now);b?.focus({preventScroll:true})}

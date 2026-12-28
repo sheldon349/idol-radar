@@ -263,6 +263,15 @@ class Keeping(unittest.TestCase):
                         ("飞行嘉宾：@甲甲_某团", {}), ("💜@甲甲_某团（暂休中）", {"甲甲_某团": "暂休"}), ("✈️12.31 广州 @主办", {}), ("飞行成员：@甲甲_某团\n主办：@某某", {"甲甲_某团": "飞行"})):
             self.assertEqual(parts(s), want, s)
 
+    def test_the_team_first(self):
+        """「Y-SNOVA-里奈Rina」「恋语心契_莲音」：团名写在前面；没写不看私信的、别的团的不算。"""
+        us = [{"uid": str(i), "name": n, "bio": b, "why": "", "fans": "67", "sex": "f", "face": ""} for i, (n, b) in enumerate((("Y-SNOVA-里奈Rina", "紫色担当 🚫dm"), ("Y-SNOVA-Dyu丢", "DM🚫你发的我都会看"), ("Y-SNOVA_小鹿的朋友", "")))]
+        self.assertEqual([(m["n"], m["r"]) for m in roster(["Y-SNOVA"], us)], [("里奈", "Rina"), ("丢", "Dyu")])
+        self.assertEqual([split(n, {"gfo4ce", "fo4ce"}) for n in ("千璃Cheri-G-FO4CE", "G-FO4CE_千璃Cheri", "千璃_某某")], [("千璃Cheri", "G-FO4CE"), ("千璃Cheri", "G-FO4CE"), ("千璃_某某", "")])
+        us = [{**us[0], "uid": str(i), "name": n, "bio": b} for i, (n, b) in enumerate((("恋语心契_莲音", "莲动之音｜dm🚫"), ("恋语心契_蛇蛇FuFu", "🐍🐍")))]
+        self.assertEqual([m["n"] for m in roster(["恋语心契Kokoro"], us)], ["莲音"])
+        self.assertEqual([called(x) for x in ("N小姐", "又又Coyuyu", "奏Sol")], [("N小姐", ""), ("又又", "Coyuyu"), ("奏", "Sol")])
+
     def test_more_ways_to_write_the_list(self):
         """【红色】、「飞行成员」小标题、中间夹着「(已毕业)」；标了飞行、有自己颜色的也在表上，嘉宾不在。"""
         three = [("甲甲_某团", "红", ""), ("乙乙_某团", "绿", ""), ("丙丙_某团", "灰", "")]
@@ -749,6 +758,19 @@ class Keeping(unittest.TestCase):
         cast._crew(wb, "7", lambda: None)
         self.assertEqual([(m["c"], m["p"]) for m in cast.crew("7") if m["u"] in "15"], [("橙", "p1"), ("紫", "p5")])
         self.assertEqual([(m["n"], m["r"], m["a"][-4:]) for m in cast.crew("7") if m["u"] in "68"], [("六六", "Sati", "0103"), ("無名", "Nana", "lpha")])
+
+    def test_half_a_name_is_not_enough(self):
+        """「甲团计划-幽灵」只沾了半个团名，最近也没提过全名：不算；官号成员表上的人，名字里不写团名也留着；短名和别的团撞了就不单独搜。"""
+        store = Store(":memory:"); cast = Cast(store, mock.Mock(of=lambda n: None, known={}), Path("没有这个文件")); cast.soon = {"7": {"names": ["甲团Alpha"]}}
+        cast.keep("7", [her(1, "莫莫"), her(6, "六六", a="六六_XII")]); store.meta("odd:7", '["6"]')
+        store.meta("roll", json.dumps({"7": {"t": now().isoformat(), "u": ["1", "6"]}}))
+        wb = mock.Mock(); wb.search.return_value = []
+        wb.users.return_value = [user(1, "莫莫_甲团Alpha", "甲团Alpha偶像团体成员"), user(6, "六六_XII", "甲团Alpha偶像团体成员"), user(8, "幽灵-甲团计划", "甲团计划偶像团体成员"), user(9, "无曲-甲团企划", "甲团企划偶像团体成员")]
+        wb.timeline.side_effect = lambda u: [{"text": "今天是甲团Alpha的公演" if u == "9" else "甲团计划的公演", "at": now(), "mentions": [], "uid": u, "author": "", "id": "wb:" + u, "url": "", "pics": []}] if u != "7" else []
+        cast._crew(wb, "7", lambda: None)
+        self.assertEqual(sorted(m["u"] for m in cast.crew("7")), ["1", "6", "9"]); self.assertEqual(json.loads(store.meta("odd:7")), ["8"])
+        cast.homes.known = {"乙团alpha": "8"}
+        self.assertEqual([cast._shared("7", w) for w in ("Alpha", "甲团")], [True, False])
 
     def test_whose_day_it_is(self):
         """只写「谁的生诞」「哪个团周年」的，也知道是哪个团；名字对不全、两个团都有这个人、拼盘，都不猜。"""

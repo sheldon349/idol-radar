@@ -147,7 +147,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 33  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 34  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -504,6 +504,11 @@ class Engine:
                 return 0
             return self._reread(p, ev, src) if p and ev else 0
 
+    def _own_bill(self, found: list[dict], post: dict) -> None:
+        """团体自己的专场、生诞祭，没写阵容的：就是她们自己。"""
+        for e in found if len(found) == 1 and not found[0]["lineup"] and big_news(post["text"], post["at"].date()) else ():
+            e["lineup"], e["title"] = own_bill(post["text"], clean_group(post["author"]), e["title"], self.pool().near)
+
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
         ev["sources"] = [{**s, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in ev["sources"]]
@@ -511,6 +516,11 @@ class Engine:
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
         found = read_post(p, src["kind"])
+        if src["kind"] == "团体":
+            bare = len(found) == 1 and not found[0]["lineup"]
+            self._own_bill(found, p)
+            if bare and ev["lineup"] and found[0]["date"] == ev["date"]:  # 原帖里没有单列阵容，当时怎么认的还怎么算
+                found[0]["lineup"] = ev["lineup"]
         same = sorted((e for e in found if e["date"] == ev["date"]), key=lambda e: (not same_event({**ev, "start": None}, {**e, "start": None}), e["day"] != ev.get("day"), e["start"] != ev.get("start")))
         if same:
             e = same[0]
@@ -544,7 +554,9 @@ class Engine:
             ours = len(posts) == 1 and norm_name(ev["title"]) in norm_name(p["text"])  # 名字本来就是从这条帖子里读的，按新的读法来
             self.store.patch(ev["id"], **took, **({} if board or len(own) > 1 and not ours and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
         elif len(own) == 1 and not ev.get("starred"):  # 这条帖子里没有这一天的演出，是以前认错的
-            if board:
+            if board and {ev["date"]} >= {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), (p.get("made") or p["at"]).date())}:
+                pass  # 总表链接过来的，正文只写了「详见下图」：日期在图上，还是这一场
+            elif board:
                 self.store.patch(ev["id"], start=None, open=None, prices=[], lineup=[], sources=[s for s in ev["sources"] if s["kind"] == "揭示板"])
             else:
                 self.store.delete(ev["id"])
@@ -745,9 +757,7 @@ class Engine:
             fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料
             mine = big_news(post["text"], post["at"].date())
             found = [e for e in found if not fresh or mine or self._matches_known(e)]
-            for e in found if mine and len(found) == 1 else ():
-                if not e["lineup"]:
-                    e["lineup"], e["title"] = own_bill(post["text"], clean_group(post["author"]), e["title"], self.pool().near)
+            self._own_bill(found, post)
         if kind == "主催" and all(e["date"] < now().date().isoformat() for e in found) and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
             with self.store.lock:
                 found = self._take_plan(lines, post, src, silent)

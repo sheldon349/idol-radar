@@ -138,6 +138,16 @@ class Posters(unittest.TestCase):
         pool, shown = Pool(n, lambda x: homes.get(norm_name(x))), Counter(["Seafoam", "SeaFoam", "Rêver", "Rever", "PON!", "夢響YUMEHIBIKI", "Last_Calling", "LastCalling", "LIBER_SIX", "虫信号_BugEyEs", "0nline", "0n!ine", "信号灯Joyful", "甲团研修生", "星辰PROJECT", "澪澪MIO", "Rêver & 甲团", "没见过的团", "PON 小雪生日SP"])
         self.assertEqual([pool.usual(x, shown) for x in shown], ["SeaFoam", "SeaFoam", "Rêver", "Rêver", "PON!", "YUMEHIBIKI", "LastCalling", "LastCalling", "LIBER_SIX", "虫信号BugEyEs", "0n!ine", "0n!ine", "信号灯Joyful", "甲团研修生", "星辰PROJECT", "澪澪MIO", "Rêver & 甲团", "没见过的团", "PON 小雪生日SP"])
 
+    def test_only_the_marks_differ(self):
+        """港澳台的名字不经过团名池，只差符号、假名大小的也统一；太短的、字不同的不动。"""
+        from radar.cloud import spell
+        ev = lambda city, *names, **k: {"city": city, "lineup": [*names], **k}
+        events = [ev("台湾", "月宵◇クレシエンテ", "Flora Fiore", "ECHO"), ev("台湾", "月宵◇クレシェンテ", "Flora・Fiore", "StarEcho", tt=[{"rows": [{"n": "Flora Fiore"}]}]), ev("香港", "Stardust Novel", "PON!", "Right Now", who=1),
+                  ev("香港", "Stardust☆Novel", who=1), ev("上海", "PON", "RightNow!!", out={"RightNow!!": "x"})]
+        spell(events, Pool({}))
+        self.assertEqual([e["lineup"] for e in events], [["月宵◇クレシェンテ", "Flora・Fiore", "ECHO"], ["月宵◇クレシェンテ", "Flora・Fiore", "StarEcho"], ["Stardust☆Novel", "PON!", "RightNow!!"], ["Stardust☆Novel"], ["PON", "RightNow!!"]])
+        self.assertEqual((events[1]["tt"][0]["rows"], events[4]["out"]), ([{"n": "Flora・Fiore"}], {"RightNow!!": "x"}))
+
     def test_half_a_bracket_is_a_heart(self):
         from radar.pool import tidy
         self.assertEqual([tidy(x) for x in ("Neo(Pop", "蝴蝶空鏡(仅27)", "某团(仅")], ["Neo Pop", "蝴蝶空鏡", "某团"])

@@ -23,6 +23,7 @@
 "RxTUQAyp4": {"2027-01-08": {"fill": {"city": "成都", "venue": "天府红7F舞台"}}},
 "RwQDoqeiM": {"2027-01-30": {"tags": ["带乐队"]}},
 "RwnEanSen": {"2027-01-10": {"sale_at": null, "fill": {"city": "上海"}}},
-"Qqi9Juo7K": {"2027-01-24": {"title": "星辰Project 9th Live", "fill": {"lineup": ["星辰PROJECT"]}}},
+"Qqi9Juo7K": {"2027-01-23": {"fill": {"lineup": ["iceSoda", "超野", "iceLova"]}},
+              "2027-01-24": {"title": "星辰Project 9th Live", "fill": {"lineup": ["星辰PROJECT"]}}},
 "groups": ["Y-SNOVA"]
 }

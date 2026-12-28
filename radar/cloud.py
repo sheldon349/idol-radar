@@ -20,7 +20,7 @@ import time
 import traceback
 import unicodedata
 import urllib.request
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import mall, sources
@@ -930,6 +930,9 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     return ver, at
 
 
+_KANA = str.maketrans("ァィゥェォャュョッぁぃぅぇぉゃゅょっ", "アイウエオヤユヨツあいうえおやゆよつ")
+
+
 def spell(events: list[dict], pool) -> None:
     """同一个团在各场用同一种写法。港澳的照整理好的名册，不动。"""
     mine = [e for e in events if "who" not in e and e.get("city") not in ("香港", "澳门")]
@@ -942,6 +945,16 @@ def spell(events: list[dict], pool) -> None:
         e["lineup"] = list(dict.fromkeys(same[n] for n in e["lineup"]))
         if out := e.get("out"):
             e["out"] = {same[k]: v for k, v in out.items()} if isinstance(out, dict) else [same[n] for n in out]
+    shown, forms, seen = Counter(n for e in events for n in {*e["lineup"]}), defaultdict(set), {same[n] for n in shown}  # 只差符号、假名大小的（「Flora・Fiore」「Flora Fiore」「クレシエンテ」「クレシェンテ」），港澳台的也一起统一
+    for n in shown:
+        forms[re.sub(r"[\W_]", "", unicodedata.normalize("NFKC", n).lower()).translate(_KANA)].add(n)
+    best = {n: max(v, key=lambda s: (s in seen, shown[s], bool(re.search("[ァィゥェォャュョッぁぃぅぇぉゃゅょっ]", s)), len(s), s)) for k, v in forms.items() if len(v) > 1 and len(k) > 3 for n in v}
+    for e in events if best else ():
+        e["lineup"] = list(dict.fromkeys(best.get(n, n) for n in e["lineup"]))
+        for t in e.get("tt") or ():
+            t["rows"] = [{**r, "n": best.get(r["n"], r["n"])} for r in t["rows"]]
+        if isinstance(out := e.get("out"), dict):
+            e["out"] = {best.get(k, k): v for k, v in out.items()}
 
 
 def lengths(store: Store, events: list[dict]) -> None:

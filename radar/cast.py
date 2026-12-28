@@ -31,7 +31,7 @@ _SAID = re.compile(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝
 _FAN = re.compile(r"应援|后援|粉丝|[单激]推|bot|图站|招募|制作人|经纪|运营|staff|切录|纪念号|字幕|超话|动漫社|单推人|的狗$|的猫$|备用|小号|日常号", re.I)
 _CREW = re.compile(r"博物|古董|工作室|手游|图频|偶像厨|只是.{0,8}(?:ota|粉丝)|(?:单|激|主)推[::]|普通ota|现役ota|不婚|摄影|coser(?!.*成员)", re.I)
 _GONE = re.compile(r"毕业(?!SP|公演)|卒业|引退|已退[团圈]|退团|幕を閉じ|终止活动|停止活动|活动结束|(?<!午)前(?!线|往|进|世|台|排|方).{0,8}成员|旅程就?到这里|求职中|不做地偶|已?离开(?!了?这)|元(?!气|旦|宵).{0,8}(?:メンバー|成员)|已离[团队]|不再担任")
-_NO_DM = re.compile(r"(?:dm|私信).{0,8}?(?:不[会能回]|🚫|只看|会看|允许|禁止|関閉|关闭|無法|无法)", re.I)  # 「DM会看不回」是偶像才写的
+_NO_DM = re.compile(r"(?:dm|私信).{0,8}?(?:不[会能回]|🚫|只看|会看|允许|禁|関閉|关闭|無法|无法)|(?:🚫|禁止?)\s*dm", re.I)  # 「DM会看不回」是偶像才写的
 _IN = re.compile(r"成员|担当|所属|研修生|偶像|\bdm\b|私信|特典", re.I)
 
 
@@ -87,6 +87,8 @@ def called(s: str) -> tuple[str, str]:
         return s, ""
     cn = "".join(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]+", s))
     en = " ".join(re.findall(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\d'.]*", s))
+    if cn and len(en) == 1:  # 「N小姐」：一个字母不是罗马字名
+        return s, ""
     return (cn, en) if cn and en else (cn or en or s, "")
 
 
@@ -118,6 +120,8 @@ def split(name: str, mine: set[str]) -> tuple[str, str]:
     if (m := re.fullmatch(r".{0,5}?(.+)的(\S{2,12})", name)) and any(_has(s, m[1]) for s in mine):  # 「触碰空色轨迹的Aina」
         return m[2], m[1]
     cuts = [(name[:m.start()], name[m.end():]) for m in re.finditer(r"[_\-—·丨|/ ]+", name) if name[m.end():]]
+    if not any(_key(b) in mine for _, b in cuts) and (own := next((c for c in reversed(cuts) if _key(c[0]) in mine and re.search(r"[_\-—·丨|/ ]", c[0])), None)):  # 「Y-SNOVA-里奈Rina」：团名在前，团名里自己带横线
+        return own[1], own[0]
     for a, b in cuts:
         if _key(b) in mine or any(_has(s, b) for s in mine) and not any(_has(s, a) for s in mine):
             return a, b
@@ -146,7 +150,8 @@ def roster(names: list[str], users: list[dict], met: set[str] = frozenset(), own
             if more and any(_key(x) in _key(f"{why} {bio}") for s in mine for x in (her + s, s + her)):  # 简介写「Harumeku_春意渐浓成员」，账号叫「Harumeku_柚希」
                 her = more[0]
         elif not (u["name"] in met or ours and _IN.search(f"{why} {bio}") or "成员" in why
-                  or _key(team) in mine and name.endswith(team) and all(called(her)) and u.get("sex") != "m" and (_fans(u.get("fans")) >= 80 or _NO_DM.search(bio)) and not re.search(r"(?<!动漫)博主|官方|微博|店", why)):
+                  or _key(team) in mine and name.endswith(team) and all(called(her)) and u.get("sex") != "m" and (_fans(u.get("fans")) >= 80 or _NO_DM.search(bio)) and not re.search(r"(?<!动漫)博主|官方|微博|店", why)
+                  or len(_key(team)) > 3 and _key(team) in mine and name.startswith(team) and u.get("sex") != "m" and _NO_DM.search(bio)):  # 「恋语心契_莲音」：团名写在前面，简介写着不看私信
             continue
         n, r = called(re.sub(r"(?<=\w)[_\-].*(?:\d{3}|备战|预约|生诞|生日|关心).*$", "", her).split("_")[0] or her)  # 「Riri-勇者赞歌270101预约中」
         if not n or len(n) > 14:
@@ -1483,11 +1488,14 @@ class Cast:
         for w in [*briefs(names), name][:2]:  # 「骸時鏡夢GaijiKyoumu」的成员账号里只写「骸時鏡夢」：用短的团名再搜
             if len(roster(names, users, own=home)) < 5:
                 rest()
-                users += wb.users(f"{w} 成员")
+                if not (more := wb.users(f"{w} 成员")) and w != name and len(w) > 2 and not self._shared(home, w):  # 加了「成员」反而什么都搜不到：只搜团名
+                    rest()
+                    more = wb.users(w)
+                users += more
         if me := next((u for u in users if u["uid"] == home), None):
             self._badge(home, me)
         if me and self._alone(me, names):
-            self.keep(home, [])
+            self.keep(home, [m for m in had if m["u"] == home])  # 单独登台的，只有她自己
             return 0
         own = me["name"] if me else ""
         for a in [a for a in self._tags(wb, home, [*names, own], rest) if a not in {u["name"] for u in users}][:9]:  # 搜索只给几个，没给全的按 @ 过的账号补
@@ -1511,12 +1519,17 @@ class Cast:
         for u in self._kin(home, [*names, own], users, got):
             got.pop(u)
         sure = {u["uid"] for u in users if "成员" in f"{u['why']} {u['bio']}"}
-        mine, no = sides(*names, own), json.loads(self.store.meta(f"odd:{home}") or "[]")
+        mine, no = sides(*names, own), [u for u in json.loads(self.store.meta(f"odd:{home}") or "[]") if u not in self.on(home)]
         known = {m["u"] for m in had}
         for u in [u for u in got if self.left(home, u)]:
             got.pop(u)
         namesake = half([*got.values(), *(m for m in had if m["u"] not in got)], mine)
-        for u in [u for u, m in got.items() if u in namesake or not split(unicodedata.normalize("NFKC", m["a"]), mine)[1]]:  # 名字里没写团名的，看看最近还提不提这个团
+        full, team = {_key(_OFFICIAL.sub("", unicodedata.normalize("NFKC", n))) for n in [*names, own]} - {""}, lambda m: _key(split(unicodedata.normalize("NFKC", m["a"]), mine)[1])
+        for u in [u for u, m in got.items() if u not in known | self.on(home) and u not in namesake and (t := team(m)) not in mine | {""} and any(s in t for s in mine) and not any(s in t for s in full)]:
+            if u in no or not (her := self._still(wb, u, full, rest)):  # 「采梦计划」「myuto_order」只沾了半个团名：微博里提过全名的才算
+                got.pop(u)
+                no += [u] * (u not in no and her == "")
+        for u in [u for u, m in got.items() if u not in self.on(home) and (u in namesake or not split(unicodedata.normalize("NFKC", m["a"]), mine)[1])]:  # 名字里没写团名的，看看最近还提不提这个团
             if got[u]["a"] in self.near.get(home, ()) and (got[u]["a"] in self.often or u in sure) or u not in namesake and u in sure and any(s in _key(got[u]["a"]) for s in mine):  # 「阿飯KuMo-1227ReRaom」也写了团名
                 continue
             her = "" if u in no or len(no) > 40 else self._still(wb, u, mine, rest, next((x for x in users if x["uid"] == u), None))
@@ -1612,6 +1625,11 @@ class Cast:
         away = {x for s in kin.values() for x in s - mine if len(x) > 3 and not any(x in y for y in mine)}
         return [u for u, m in got.items() if _key(split(unicodedata.normalize("NFKC", m["a"]), mine)[1]) in both and not any(s in said.get(u, "") for s in mine - both)
                 and (any(s in said.get(u, "") for s in away) or any(u == m2["u"] for h in kin for m2 in self.crew(h)))] if both else []
+
+    def _shared(self, home: str, word: str) -> bool:
+        """「叶明hakumei」的后一半也是「薄明HAKUMEI」的名字，「電波TOXIC」的前一半「電波退廃記録」也有：单拿它去搜，搜到的是另一个团。"""
+        k = _key(word)
+        return any(h != home and h.lstrip("-") != home and k in n for n, h in self.homes.known.items()) or any(h != home and k in sides(*v["names"]) for h, v in self.soon.items())
 
     def _alone(self, u: dict, names: list[str]) -> bool:
         """个人偶像、单独登台的成员，主页是她自己的，不是团的。"""

@@ -412,6 +412,24 @@ class Flow(unittest.TestCase):
         e.reread(wb, x); x, = e.store.events()
         self.assertEqual((x["start"], x["title"], len(x["lineup"]), x["prices"][0]["price"]), ("14:00", "冬日公演", 3, 58)); self.assertEqual(e.to_reread(), [])
 
+    def test_reread_keeps_what_only_the_picture_says(self):
+        """总表链接过来的帖子只写了「详见下图」：还是那一场，来源留着；正文写的是别的日子，才是认错了。"""
+        for text, left in (("元旦Off会【一宣】🔥\n详见下图", 2), (show("别的公演", D(12)), 1)):
+            e = eng(); wb = mock.Mock(); row = {**src("揭示板"), "url": "https://weibo.com/7/B"}
+            ev = e.store.upsert({**BLANK, "title": "元旦Off会", "date": D(9).isoformat()}, row)[2]
+            e.store.patch(ev["id"], sources=[row, src("团体", 1)], lineup=["甲团"]); x, = e.to_reread()
+            wb.original.return_value = {"text": text, "at": now(), "links": [], "author": "甲团_Official"}
+            e.reread(wb, x); x = next(x for x in e.store.events() if x["id"] == ev["id"])
+            self.assertEqual((len(x["sources"]), x["lineup"]), (left, ["甲团"] * (left > 1)))
+
+    def test_reread_of_a_groups_own_show(self):
+        """团体自己的生诞祭没写阵容，第一次按她们自己算，重读也一样；整理过的名字不改回去。"""
+        for had, want in (([], ["甲乙团"]), (["甲乙团Alpha"], ["甲乙团Alpha"])):
+            e = eng(); wb = mock.Mock(); text = f"【小月生诞祭】\n{D(9):%Y.%m.%d}\n地点：某某Live House\n开演：18:00"
+            ev = e.store.upsert({**BLANK, "title": "小月生诞祭", "date": D(9).isoformat(), "lineup": had}, src("团体", 1))[2]; x, = e.to_reread()
+            wb.original.return_value = {"text": text, "at": now(), "links": [], "author": "甲乙团_Official"}
+            e.reread(wb, x); self.assertEqual(e.store.events()[0]["lineup"], want)
+
     def test_board_rows_get_a_second_look(self):
         """只有总表写过、详情帖当时没读懂的，规则改进后再读一次，只读一次。"""
         e = eng(); ev = e.store.upsert({**BLANK, "title": "冬日公演", "detail_url": "https://weibo.com/1/a"}, src("揭示板"))[2]

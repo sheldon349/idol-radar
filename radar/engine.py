@@ -1164,13 +1164,16 @@ class Engine:
             posts = self._home_posts(wb, u, mark)
             if not any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
                 mark(days=1)
+            left = 3  # 读法改进以后长帖要重取一遍，分几回取完
             for i, p in enumerate(posts):
-                if p["long"] and now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"]) and self.store.is_new(f"glance:{p['id']}"):
+                key = f"glance:{p['id']}#{PARSER}"
+                if left and p["long"] and now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"]) and self.store.is_new(key):
+                    left -= 1
                     self._rest(0.4, 1)
                     if (got := wb.full_text(p)) is not p:
                         posts[i] = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}, "long": False}
                     elif self.store.spare(f"glance:{p['id']}:x", 4):  # 没拿到全文：下回再取
-                        self.store.forget(f"glance:{p['id']}")
+                        self.store.forget(key)
         except Exception as ex:
             ours = isinstance(ex, (LookupError, TypeError, AttributeError))
             log.log(logging.WARNING if ours else logging.INFO, "团体主页下次再翻：%s %s", u, repr(ex), exc_info=ours)

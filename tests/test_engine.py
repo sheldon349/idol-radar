@@ -201,6 +201,17 @@ class Pipeline(unittest.TestCase):
         with mock.patch("radar.engine.now", return_value=later):
             self.assertEqual(sorted(e.rota()), ["71", "74"])
 
+    def test_long_posts_are_read_again_by_better_rules(self):
+        """读法改进以后，以前听过的长帖再取一遍全文；一次最多取三条。"""
+        e, n = engine(), iter(range(99))
+        cut = [post(text=f"某团 {DAY.month}.{DAY.day} 广州 ...全文", long=True, author="某团_Official", uid="71", id=f"wb:{i}:0") for i in range(6)]
+        wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": f"某团 {DAY.month}.{DAY.day} 广州 {next(n)}"}), timeline=lambda u: [dict(p) for p in cut])
+        with mock.patch("radar.engine.time.sleep"):
+            for version, want in ((1, 3), (1, 6), (1, 6), (2, 9), (2, 12)):
+                with mock.patch("radar.engine.PARSER", version):
+                    e.glance(wb, "71")
+                self.assertEqual(wb.full_text.call_count, want, version)
+
     def test_a_locked_page_is_found_by_searching(self):
         """主页要登录才能看的团：按团名搜出她们自己的帖，一样听出席和行程；记住管用的搜法，不再去敲锁着的门。"""
         e, say = engine(), post(text=f"某团 本周行程\n{DAY.month}.{DAY.day} 出席成员:全员 ...全文", long=True, author="某团_Official", uid="72", id="wb:5:0")

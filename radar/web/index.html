@@ -303,7 +303,7 @@ window.fete=(()=>{
     <label class="opt" for="tuck"><i class="ic p5"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg></i><b><span>隐藏待公布场次</span><small>仅在「待公布」和「收藏」中显示</small></b><input type="checkbox" role="switch" id="tuck"></label>
     <div class="opt cl" id="tellRow"><i class="ic p6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-5 4v-4H5.500A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5zM8.500 11h.01M12 11h.01M15.500 11h.01"/></svg></i><b><span>问题反馈</span><small>信息有误或使用异常</small></b><button class="pill" id="tellGo" aria-expanded="false" aria-controls="tell">填写</button><a class="pill" id="report" href="https://www.diouleida.com/#say" target="_blank" rel="noreferrer">填写</a></div>
     <form id="tell" class="cl" hidden><textarea id="tellText" maxlength="800" aria-label="问题描述" placeholder="请描述遇到的问题，并写明相关场次或团体"></textarea>
-    <input id="tellWho" maxlength="80" aria-label="联系方式（选填）" placeholder="联系方式（选填）"><input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <input id="tellSite" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
     <button class="go">提交</button></form>
     </div>
     <h2 class="lo h">手机推送</h2>
@@ -874,7 +874,7 @@ function drawReport(){$('tellRow').hidden=OWN&&!SAY;$('tellGo').hidden=!SAY;$('r
 const openTell=on=>{$('tell').hidden=!on;$('tellGo').setAttribute('aria-expanded',on);$('tellGo').textContent=on?'收起':'填写';if(on){$('tellText').focus({preventScroll:true});const y=$('tell').getBoundingClientRect().bottom+16-document.querySelector('nav').getBoundingClientRect().top;if(y>0)scrollBy({top:y,behavior:still.matches?'auto':'smooth'})}};
 $('tellGo').onclick=()=>openTell($('tell').hidden);$('tellText').oninput=()=>{try{sessionStorage.setItem('tell',$('tellText').value)}catch{}};  // 写到一半网页刷新了，也还在
 $('tell').onsubmit=run(async ev=>{ev.preventDefault();const b=$('tell').querySelector('.go'),text=$('tellText').value.trim();if(text.length<2)return toast('请填写问题描述');b.disabled=true;b.textContent='正在提交';
-  try{const r=await fetch('say',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,who:$('tellWho').value,site:$('tellSite').value,note:about().join('，')}),signal:AbortSignal.timeout?.(20000)}).catch(()=>{throw Error('网络连接失败，请稍后重试')}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'提交失败，请稍后重试');$('tell').reset();$('tellText').oninput();openTell(false);toast('已提交，感谢反馈')}
+  try{const r=await fetch('say',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,site:$('tellSite').value,note:about().join('，')}),signal:AbortSignal.timeout?.(20000)}).catch(()=>{throw Error('网络连接失败，请稍后重试')}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'提交失败，请稍后重试');$('tell').reset();$('tellText').oninput();openTell(false);toast('已提交，感谢反馈')}
   finally{b.disabled=false;b.textContent='提交'}});
 // 添加到主屏幕：浏览器给了安装许可的，点一下就弹出确认；iPhone 和没有给许可的，给出图示
 let offer;const UA=navigator.userAgent,pad=/Macintosh/.test(UA)&&navigator.maxTouchPoints>1,next=/OpenHarmony|ArkWeb/.test(UA);  // next：鸿蒙 5 以后的系统，不再写 Android

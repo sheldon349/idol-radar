@@ -21,7 +21,7 @@ export async function onRequestPost({request}) {
     const store = blob.getStore('push'), {blobs} = await store.list({prefix: 'say/', consistency: 'strong'});
     if (blobs.length >= 100) return say(429, '近期反馈较多，请稍后再试');
     const at = Date.now();
-    await store.setJSON(`say/${at}-${[...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, '0')).join('')}`, {t, w: line(d.who, 80), n: line(d.note, 200), at});
+    await store.setJSON(`say/${at}-${[...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, '0')).join('')}`, {t, n: line(d.note, 200), at});
     return say(200);
   } catch (x) { console.log('反馈没有存成', x.name, x.code, x.message); }
   return say(502, '提交失败，请稍后重试');

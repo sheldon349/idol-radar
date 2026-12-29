@@ -542,13 +542,13 @@ class Cloud(unittest.TestCase):
         """网页里写的反馈发到手机：收到了才删，没收到的重发；内容不进日志，也不进公开的存档。"""
         cfg = cloud.build_config({"BARK": f"https://api.day.app/{BARK}/"}, {}, "", "广州")
         e, sent, asked, fail = cloud.CloudEngine(cfg, Store(":memory:"), {}), [], [], []
-        mail = [{"k": "say/1-a", "t": "日期写错了", "w": "微信 abc", "n": "设备 Android"}, {"k": "say/2-b", "t": "少了一场", "w": "", "n": ""}]
+        mail = [{"k": "say/1-a", "t": "日期写错了", "n": "设备 Android"}, {"k": "say/2-b", "t": "少了一场", "n": ""}]
         node = lambda how, done: asked.append(list(done)) or ("", json.dumps([m for m in mail if m["k"] not in done]))
         with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "a/b", "GH_TOKEN": ""}), mock.patch.object(e, "node", side_effect=node), mock.patch("radar.engine.Engine.push", lambda s, title, body, *a: sent.append((title, body, a[-1])) or list(fail)), \
                 mock.patch.object(e, "read_hits", side_effect=lambda age=60: dict(hits)), self.assertLogs("radar") as logs:
             hits = {0: 5, 1: 5}
             e.letters(); e.letters()
-            self.assertEqual([x[:2] for x in sent], [("问题反馈", "日期写错了\n联系方式：微信 abc\n设备 Android"), ("问题反馈", "少了一场")])
+            self.assertEqual([x[:2] for x in sent], [("问题反馈", "日期写错了\n设备 Android"), ("问题反馈", "少了一场")])
             slot = {q["say"]: m["slot"] for m in e.sent for q in m["q"]}
             hits[slot["say/2-b"]] += 1  # 后一条收到了，前一条断网时丢了
             for m in e.sent:
@@ -568,7 +568,7 @@ class Cloud(unittest.TestCase):
             e.letters()
             self.assertEqual(e.heard, ["say/1-a", "say/2-b"])
             e.heard, sent[:] = [], []  # 一下子来很多的，几封合成一条，太长的截短；连着两条发不出去就等下一次
-            mail[:] = [{"k": f"say/{i}-c", "t": f"第{i}条" + "<" * 800, "w": "", "n": "", "at": time.time() * 1000} for i in range(12)]
+            mail[:] = [{"k": f"say/{i}-c", "t": f"第{i}条" + "<" * 800, "n": "", "at": time.time() * 1000} for i in range(12)]
             with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}):  # 回执这会儿读不到，刚写的先留着
                 e.letters()
             self.assertEqual((sent, e.heard), ([], []))
@@ -576,10 +576,10 @@ class Cloud(unittest.TestCase):
             self.assertEqual(([x[0] for x in sent], len(e.heard)), (["问题反馈"] * 5, 5))  # 每条都装不下，一次最多五条，剩下的等下一次
             self.assertTrue(all(len(x[1].encode()) + 5 * x[1].count("<") < 3700 for x in sent), [len(x[1]) for x in sent])
             e.heard, sent[:] = [], []
-            mail[:] = [{"k": f"say/{i}-d", "t": f"第{i}条" + "字" * 300, "w": f"微信 {i}", "n": "", "at": time.time() * 1000} for i in range(6)]
+            mail[:] = [{"k": f"say/{i}-d", "t": f"第{i}条" + "字" * 300, "n": f"设备 {i}", "at": time.time() * 1000} for i in range(6)]
             e.letters()
             self.assertEqual(([x[0] for x in sent], len(e.heard)), (["问题反馈（3 条）", "问题反馈（3 条）"], 6))
-            self.assertTrue(all(any(m["t"] in x[1] and m["w"] in x[1] for x in sent) for m in mail))  # 合成一条的，一个字都不少
+            self.assertTrue(all(any(m["t"] in x[1] and m["n"] in x[1] for x in sent) for m in mail))  # 合成一条的，一个字都不少
             e.heard, sent[:], fail[:] = [], [], ["x"]
             e.letters()
             self.assertEqual((len(sent), e.heard), (2, []))

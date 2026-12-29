@@ -859,7 +859,7 @@ class CloudEngine(Engine):
             blind = bool(os.environ.get("GH_TOKEN")) and not self.read_hits()  # 回执这会儿读不到：刚写的先留着，免得没收到就删了
             with self.sent_lock:
                 got = [x for x in got if not told(x["k"]) and not (blind and time.time() * 1000 - x.get("at", 0) < 36e5)]  # 发过的在等回执
-            whole = lambda x: "\n".join(v for v in (x["t"], x.get("w") and f"联系方式：{x['w']}", x.get("n")) if v)
+            whole = lambda x: "\n".join(v for v in (x["t"], x.get("n")) if v)
             parts: list[tuple[list, str]] = []
             for x in got:  # 一下子来很多的，装得下的合成一条
                 one = whole(x)

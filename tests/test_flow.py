@@ -1202,6 +1202,14 @@ class Flow(unittest.TestCase):
             e.homes.known[who.lower()] = f"90000000{i}"
             e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", url=f"https://weibo.com/90000000{i}/V{i}"))
 
+    def test_one_hall_does_not_speak_for_the_whole_city(self):
+        """成都一天不止一场：只有丁团写了场地，别家只写了城市，不能说都在那里；丁团也照样列着。小城市两家的，多半就是同一处。"""
+        where = "成都 天府红7F胜记冰室"
+        e = eng(); self.going(e, {"甲团": "成都", "乙团": "成都", "丙团": "成都", "丁团": where}); [x] = self.settled(e)
+        self.assertEqual((x["venue"], x["title"], sorted(x["lineup"])), (None, "成都 拼盘演出（名字待公布）", sorted(["甲团", "乙团", "丙团", "丁团"])))
+        e = eng(); self.going(e, {"甲团": "成都", "丁团": where}); [x] = self.settled(e)
+        self.assertEqual((x["venue"], sorted(x["lineup"])), ("胜记冰室", sorted(["甲团", "丁团"])))
+
     def settled(self, e):
         """跑到不动为止只要一遍：第二遍存档一个字都不改（每五分钟跑一轮，来回改会不停地推送）。"""
         dump = lambda: {x["id"]: {k: v for k, v in x.items() if k != "updated"} for x in e.store.events("")}

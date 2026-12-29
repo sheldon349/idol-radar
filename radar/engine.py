@@ -140,6 +140,7 @@ _NOT_COMING = re.compile(r"抽|奖|恭喜|祝贺|评委|主持|观演|围观|助
                          r"|转让|转票|[收出]票|[帮代]转|招聘|(?:特别|个人|个人名义|飞行)(?:出席|[出参]演|参[加与])|作为(?:观众|嘉宾|特邀)", re.I)  # 抽奖、道贺、去看演出、来不了的；只有一位成员去的
 _POLITE = re.compile(r"祝[^\n,。!~]{0,20}?(?:顺利|成功|快乐)|(?:链接|票|单|表|图|详情|信息|指路|预约|周边|视频)[^\w\n]{0,2}[都就也全]?在这[里儿]|在这[里儿]\s*(?:祝|感谢|谢|向|给大家|[和跟]大家说)|(?:欢迎|想要?|快来|踊跃|有意向?|各位|大家来?)[^\W_]{0,4}(?:出席|[出参]演|参[加与])|(?:出席|[出参]演|参[加与])(?:的(?:大家|各位|朋友|老师|团|姐妹)|名单(?:在这[里儿])?|团体)"
                     r"|(?:观众|大家|[求给])全员|全员(?:[送赠免转可都签看])|(?:下[次回场]|改天|过[两几]天|有[机缘]会?|以后|将来)[^\n,。!]{0,8}见|(?:去年|往年|上[次回]|上一?场)[^\n。!]{0,12}|[和跟]我们一起[^\W_]{0,3}(?:支持|应援|关注|期待|转发|助力|给|为)", re.I)  # 说的不是自己来演：「祝某某首次出演顺利」「购票链接在这里」「欢迎大家参加」「下次见面」
+_BIG = {"深圳", "成都", "武汉", "杭州"}  # 一天不止一场的城市
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _SINGS = re.compile(r"歌手|唱作人")
 _NUMBER = re.compile(r"[\W_]*(?:vol|no|ver|第)?\W*(?:\d|[一二三四五六七八九十廿壹贰貳叁肆伍陆柒捌玖拾零]+\s*(?:$|[期场场回弹层夜]|\W))", re.I)  # 「某某·叁拾贰」「某某 Vol.12」：系列名后面的期数
@@ -609,7 +610,7 @@ class Engine:
                         if len(spots) == 1 and city not in ("上海", "北京") and not any(x["city"] == city for x in here):  # 那天全城没有别的演出：只写了城市的，去的多半也是这里
                             us = [*us, *(u for u, w in free.items() if not w[1])]
                         want[day, city, spot] = [free[u] for u in us]
-                    elif len(spots) == 1 and not any(x["city"] == city for x in here) and city not in ("上海", "北京", "广州") and (more := [u for u, w in free.items() if not w[1]]):  # 那天全城还没有别的演出，一个写了场地、一个只写了城市
+                    elif len(spots) == 1 and not any(x["city"] == city for x in here) and city not in ("上海", "北京", "广州") and (more := [u for u, w in free.items() if not w[1]]) and not (len(more) > 2 and city in _BIG):  # 那天全城还没有别的演出，一个写了场地、一个只写了城市
                         want[day, city, spot] = [free[u] for u in (*us, *more)]
                         us = [*us, *more]
                     elif (name := one_bill([billed(named.get((day, us[0]), ""))])[0]) and not free[us[0]][4:] and not any(named_in(name, x["title"]) for x in live if x["date"] == day and x.get("act") != MET) \
@@ -622,11 +623,12 @@ class Engine:
                     else:
                         continue
                     free = {u: v for u, w in free.items() if (v := less(w, stages(spot)) if u in us else w)}
+                lost = {} if city in ("上海", "北京") else {u: w for u, w in free.items() if w[1]}  # 只有她一个写了场地，别家在不在一处说不准
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 full = city not in ("上海", "北京", "广州", "成都") and any(x.get("city") == city and x.get("status") != "cancelled" and len({*x["lineup"]}) >= 5 for x in here)  # 那天城里已经有一场阵容齐的拼盘：多出来一两家只写了城市的，多半也是去那里
                 if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场）
-                    want[day, city, None] = [*free.values()]
+                    want[day, city, None] = [*free.values(), *lost.values()]
             for (day, city, at), who in want.items():
                 spot, part = (stage_at(at) or (None,))[0], wing(at)  # 「MAO Livehouse 中大二号馆」：场馆、哪个馆分开记
                 who = sorted(who, key=lambda w: w[3], reverse=True)

@@ -61,6 +61,9 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
 
 // 写明的结束时间已经包括终演后特典：不再往后加两小时
 // 写明演过零点的照写的显示
+{const P=page(state(),{m:{}},{now:'2027-01-23T12:00:00'}),f=o=>P.span(show({open:null,start:'13:30',end:'14:00',...o}));  // 只有一个团、写明演半小时的
+  assert.deepEqual([...f({title:'甲团 某某客厅演出',lineup:['甲团']})],[810,840,1]);
+  assert.ok(f({title:'某某剧场 拼盘演出',lineup:['甲团']})[1]>840);assert.ok(f({title:'某某祭',lineup:['甲团','乙团']})[1]>840)}
 {const P=page(state(),{m:{}},{now:'2027-01-23T12:00:00'}),f=(start,end)=>P.span(show({open:null,start,end}));
   assert.deepEqual([f('21:00','24:30'),f('21:00','00:30'),f('14:00','18:00')],[[1260,1470,1],[1260,1470,1],[840,1080,1]]);
   assert.match(P.detail(show({start:'21:00',end:'24:30'})).replace(/<[^>]*>/g,''),/结束 次日 0:30/)}

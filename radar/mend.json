@@ -106,8 +106,9 @@
 "Rxi1AljWq": {"2027-01-17": {"title": "SeaFoam 小幸Sachi生日SP・毕业"}},
 "Rxs1XmplO": {"2026-12-31": {"day": null}},
 "RycntsCeL": {"2026-12-31": {"title": "Summer & SanderSonia Fes. 再见2026", "prices": [{"name": "上部", "price": 0}, {"name": "下部预售票", "price": 68}, {"name": "下部现场票", "price": 88}], "shop": "微信小程序", "ticket_hint": "微信小程序搜「夏至偶像计划」", "mini": "#小程序://夏至偶像计划/8fqneIlYQwUrqbz", "cam": [[1, "摄影票 148，可在后排摄影区拍摄"], [0, "普通票用户禁止摄影、摄像"]], "part": ["18:50", "19:00"]}},
-"Ry2WoeNVS": {"2026-12-31": {"fill": {"prices": [{"name": "跨年船票起价", "price": 298}]}}},
+"Ry2WoeNVS": {"2026-12-31": {"fill": {"prices": [{"name": "跨年船票起价", "price": 298}]}, "venue": "珠江翡翠号(珠江夜游大沙头码头金航)"}},
 "RycY0okVE": {"2026-12-31": {"title": "初空花火,岁末夜明 轰趴OFF会"}},
 "RydgkfAAE": {"2026-12-31": {"title": "B站跨年干杯夜", "fill": {"start": "18:00"}}},
+"RycnV7ARN": {"2027-01-03": {"title": "心跳序曲 · Prologue 新年 KTV/桌游 off 会", "city": "上海", "lineup": ["心跳序曲Prologue"], "prices": [{"name": "优先票", "price": 168}, {"name": "普通票", "price": 218}]}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

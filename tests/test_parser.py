@@ -1412,6 +1412,19 @@ class GroupsOwnParty(unittest.TestCase):
         self.assertEqual([hosted("信号灯Joyful", x) for x in (e["title"], "某某 POP Vol.3", "别人家的派对")], [True, False, False])
         self.assertTrue(hosted("GWIDOL团", "GW idoldoll 珠江跨年航班"))
 
+    def test_her_own_name_above_the_title(self):
+        """第一行「甲团序曲 · Alpha」只是自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么；「优先票|5000 积分+¥168」是 168 元。"""
+        text = "甲团序曲 · Alpha\n\n新年 KTV/桌游 off 会\n\n旧岁落幕,新章启幕 ✨\n\n📅 时间|2027.01.03\n⏰ 开场|14:00\n📍 地点|某某广场附近\n🎫 票务信息\n▪️ 优先票|5000 积分+¥168(限 10 张)\n▪️ 普通票|¥218(限 10 张)"
+        [e] = parse_post(text, dt.datetime(2026, 12, 29, 18), own=True)
+        self.assertEqual((e["title"], e["start"], [(p["name"], p["price"]) for p in e["prices"]]), ("甲团序曲 · Alpha 新年 KTV/桌游 off 会", "14:00", [("优先票", 168), ("普通票", 218)]))
+        self.assertEqual(parse_post(text.replace("新年 KTV/桌游 off 会", "莫莫生诞物贩预约"), dt.datetime(2026, 12, 29, 18), own=True)[0]["title"], "甲团序曲 · Alpha")
+
+    def test_where_the_ship_leaves(self):
+        """「活动地点:某某号」下面写着「登船地点:某某码头」：括号里写上码头，不然不知道去哪。"""
+        text = "❄️ ALPHA 珠江跨年航班 ❄️\n📅 活动日期:2026 年 12 月 31 日\n⏰ 活动时间:21:00—00:30\n📍 活动地点:珠江某某号\n📍 登船地点:珠江夜游某某码头\n🎫 购票方式:详见海报二维码"
+        [e] = parse_post(text, dt.datetime(2026, 12, 28, 17), own=True)
+        self.assertEqual((e["venue"], e["start"], e["end"]), ("珠江某某号(珠江夜游某某码头)", "21:00", "24:30"))
+
     def test_the_slogan_above_the_name(self):
         """「甲团 喊你一起跨年啦」是口号，下面「12月31日 🍻 某某跨年干杯夜」才是名字；「票务:免费 时间:18:00」写在同一行。"""
         text = "ALPHA 喊你一起跨年啦✨\n@甲甲 @乙乙 \n12月31日 🍻🍻🍻 某站跨年干杯夜\n在黄石·点石成金,快乐起飞! \n🎫票务:免费 🆓 🕕时间:18:00 \n📍地址:湖北省黄石市交通路步行街\n共有三大区域"

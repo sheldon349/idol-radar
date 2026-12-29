@@ -781,6 +781,7 @@ def find_prices(text: str) -> list[dict]:
     text = re.sub(r"(?<=[¥￥$])([ \t]*\d{1,3}),(\d{3})(?![\d,])", r"\1\2", text)  # 「¥4,000(+1D)」
     text = re.sub(r"(?<![\d,])(?:(\d{1,2}),)?(\d{3,4})[ \t]*円", r"¥\1\2", text)  # 「前売2,000円」
     text = re.sub(r"(女[性生])票?[ \t]*:?[ \t]*(?:[¥￥][ \t]*0(?![\d.])|[無无]料(?=\W|入|$)|免费(?=\W|入|$))", r"\1票0元", text)  # 「女性 ¥0」
+    text = re.sub(r"(票[ \t]*[|:]?[ \t]*)\d{2,6}[ \t]*积分[ \t]*[+➕加][ \t]*(?=[¥￥]?[ \t]*\d{2,4}(?!\d))", r"\1", text)  # 「优先票|5000 积分+¥168」
     text = re.sub(r"💴\ufe0f?", "¥", re.sub(r"(?<=\d)[ \t]*人民元", "元", re.sub(r"前売り?(?:[券票])?(?=[ \t]*:?[ \t]*[¥￥]?\d)", "预售票", text)))  # 「前売120人民元 / 当日140人民元」「门票:💴120」
     text = re.sub(r"(前区|优先)(?:入场)?[券票](?=[ \t]*:?[ \t]*[¥￥]?\d{2,4}(?!\d))", r"\1票", text)  # 「前区入场券:80」
     text = re.sub(r"(?<!\w)预[ \t]*:?[ \t]*(\d{2,4})[ \t]*[¥￥元r]?[ \t]*[,，/、| ][ \t]*现场?[ \t]*:?[ \t]*(?=\d{2,4}(?![\d:]))", r"预售票\1 现场票", text)  # 「预55,现65」
@@ -911,6 +912,8 @@ def find_venue(text: str) -> str | None:
         m = m or re.search(r"(?m)^[^\n]*\d:\d{2}[^\w\n]*\n[^\w\n]*((?:%s)市[\u4e00-\u9fff]{1,4}[区县][^\n:,，。@]{2,40}?)[ \t]*$" % "|".join(CITIES), text)  # 日期时间下面一行就是地址
         return clean_venue(re.sub(r"^in\s+", "", re.sub(r"\s*[\[\]]\s*", " ", m[1])).strip()) if m else None
     v, after = clean_venue(_spot_said(m)), text[m.end():].lstrip(" ").split("\n")[1:2]
+    if v and "(" not in v and (pier := re.search(r"(?m)^[^\w\n]*(?:登船|上船|乘船)(?:地[点址]|码头|位置)[ \t]*:[ \t]*([^\n:,，。!?@#]{3,24}?)[^\w)\n]*$", text)) and pier[1] not in v:
+        return f"{v}({clean_venue(pier[1])})"  # 「活动地点:某某号」下面「登船地点:某某码头」：要去的是码头
     if v and _BARE.search(v) and after and _ROOM.search(after[0].strip()) and not _SENTENCE.search(after[0]):  # 地址写在上面，场地名写在下一行
         return clean_venue(f"{after[0].strip()}({v})")
     if v and not _SITE.search(re.sub(r"\([^()]{1,8}[店馆]\)", "", v)) and after and (m := _STREET.match(after[0])) and (road := clean_venue(m[1])):  # 场地名在上面，下一行整行是地址
@@ -1578,6 +1581,8 @@ def _whole_title(text: str, title: str) -> str:
         return clean_title(whole)  # 「【FINALONEMAN情报】」，下面才是「某团 Final Oneman」
     if longer := next((b for _, b in big if b.startswith(title) and len(b) > len(title)), None):
         return clean_title(longer)  # 第一行「甲团一周年」，下面才是「甲团一周年纪念Live」
+    if len(lines) > 1 and not _SHOW_WORD.search(title) and norm_name(clean_title(tidy(lines[0]))) == norm_name(title) and re.search(r"off\s*会|派对|茶会|见面会|轰趴", n := tidy(lines[1]), re.I) and 3 < len(n) <= 24 and not re.search(r"[\d,，。:!?@|「『《【]|预约|物贩|通贩", n) and not _is_heading(n) and not _COLUMN.search(n):
+        return clean_title(n) if norm_name(title) in norm_name(n) else f"{title} {clean_title(n)}"  # 第一行只写着自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么
     if not big or (_SHOW_WORD.search(title) or "主催" in title) and not re.search(r"信息|导航", title):
         return title
     at = next((i for i, l in enumerate(lines) if title[:8] in l), None)

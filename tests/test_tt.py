@@ -483,6 +483,16 @@ class Shelf(unittest.TestCase):
             self.says(self.a, day, title, "甲团Alpha", "小梨Liz", "夏夏Moa")
             self.assertEqual(self.shelf.dress({**ev, "title": title, "lineup": ["甲团Alpha"]}, [ev], pool).get("lineup") or [], want, title)
 
+    def test_who_says_she_comes_and_who_is_on_the_poster(self):
+        """主催没写阵容，一两个团自己发帖说要来：海报上读出来的别的团还在；2MAN、海报上一个也对不上的不动。"""
+        pool = Pool({n: 9 for n in ("甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")}, lambda n: None)
+        own = {**self.events[0]["sources"][0], "kind": "团体", "author": "丁团Delta_official", "url": "https://weibo.com/9/z", "pics": []}
+        ev = {**self.events[0], "title": "冬日大特典会", "sources": [*self.events[0]["sources"], own]}
+        self.says(self.a, "2026.12.26", ev["title"], "甲团Alpha", "乙团Beta", "丙团Gamma")
+        for title, lineup, want in ((ev["title"], ["甲团Alpha", "丁团Delta"], ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"]), (ev["title"], ["丁团Delta"], None), (ev["title"], ["甲团Alpha", "丁团Delta", "戊团Echo"], None), ("甲乙 2MAN LIVE", ["甲团Alpha", "丁团Delta"], None)):
+            self.assertEqual(self.shelf.dress({**ev, "title": title, "lineup": lineup}, [ev], pool).get("lineup"), want, (title, lineup))
+        self.assertIsNone(self.shelf.dress({**ev, "sources": ev["sources"][:1], "lineup": ["甲团Alpha", "乙团Beta"]}, [ev], pool).get("lineup"))
+
     def test_doors_from_the_poster(self):
         """帖子没写几点，海报上写了的，拿来补上；说法不一致、不是这一天的、已经写了别的时间的，都不动。"""
         ev = {**self.events[0], "start": None, "open": None}; name = ev["title"]

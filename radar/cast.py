@@ -725,10 +725,13 @@ _CROSS = re.compile(r"(?<![\d.:])((?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d
 _ROW_DAY = re.compile(r"(?m)^([^\w\n]*)(3[01]|[12]\d|0?[1-9])([日号號])?(?=\s*(出席|出勤|参演)?)(?=\s*(?:%s|[^\d\s.,:/月·\-~–—年%%人张元点个場场期]))" % _HEART)
 
 
+_ICON_THEN = re.compile(r"(时间|時間|时段|日期|日程|地[点址]|位置|场地|区域|成员|衣装|服装)[ \t]*[\u2300-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff\ufe0f]{1,4}[ \t]*:")  # 标签和冒号中间夹着小图标
+
+
 def _even(text: str, at: dt.datetime) -> str:
     """两种读法先做的整理：全角换半角，「〜」当「~」；「12.25-27」下面只写几号的「25❤️💛」「28出席:❤️」，补上月份。"""
     text = unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
-    text = re.sub(r"(?<=\d) :(?=\d\d)", ":", text)  # 「20 :10」
+    text = re.sub(r"(?<=\d) :(?=\d\d)", ":", _ICON_THEN.sub(r"\1:", text))  # 「20 :10」；「特典时间⏰:」
     text = re.sub(r"特点(?=(?:会|服装|衣装|时间|区域|地点|位置))", "特典", short_day(text))  # 「特点时间1500~1700」：打错的字
     if not _DAY.search(text):  # 「2026年的最后一天也和我们一起度过吧」：全文没有别的日期，说的就是 12 月 31 日
         text = re.sub(r"(?:(20\d\d)\s*年?|今年)的?最后一天", lambda m: f" {m[1] or at.year}.12.31 ", text, count=1)

@@ -128,12 +128,15 @@ def short_day(s: str) -> str:
     return _SHORT_DAY.sub(r"\g<1>202\2.\3.\4 ", s)
 
 
+_LABEL = re.compile(r"(时间|日期|日程|地点|地址|场地|票务|票价)[ \t]*[\u2300-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff\ufe0f]{1,4}[ \t]*:")  # 「时间⏰: 2026.12.31」「地点📍:某某」：标签和冒号中间夹着小图标
+
+
 def normalize(s: str) -> str:
     s = short_day(s)
     if len(re.findall("[點會時開場進價門當優劵參團體辦賣預舉賓陣於為與]", s)) > 3:  # 有几个繁体字才算，别去动日文名
         s = re.sub(r"(开场|开演)\s*/\s*(?=\d{1,2}:\d{2})", r"\1 ", _OLD_WORD.sub(lambda m: _OLD[m[0]], s))  # 「上半部开场 / 11:45」
     s = s.replace("\u200b", "").replace("\ufeff", "").replace("\xa0", " ").replace("\u3000", " ")
-    s = s.replace("\r\n", "\n").replace("：", ":").replace("｜", "|")
+    s = _LABEL.sub(r"\1:", s.replace("\r\n", "\n").replace("：", ":").replace("｜", "|"))
     s = re.sub(r"『([^『』\n]*[「【][^『』\n]*)』", lambda m: "『" + re.sub(r"[ \t]*[【】][ \t]*", " ", re.sub("「([^「」]*)」", "“\\1”", m[1])).strip() + "』", s)  # 「『【某某 FES 2026】「某某周年庆典」』」：外面那层才是整个演出名
     s = re.sub(r"(?m)(?<=\S)[ \t]*【[ \t]*(%s)[ \t]*】(?=[^\w\n]*$)" % "|".join(_PINYIN), r" \1", s, flags=re.I)  # 「某某日×某某 【 Guangzhou 】」：括号里只是城市
     s = re.sub(r"(?i)\b(open|start)[ \t]*[▶►➤➡→]+\ufe0f?[ \t]*(?=\d)", r"\1 ", s)  # 「OPEN▶13:45 / START:14:00」
@@ -2297,9 +2300,9 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
-    ("九序音乐中心", "深圳", "九序"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
+    ("九序音乐中心", "深圳", "九序"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
-    ("MAO Livehouse", None, "(?:^|[^a-z])mao(?=live|(?![a-z]))"))]  # 地偶常去的场地，各家的写法
+    ("MAO Livehouse", None, "(?:^|[^a-z])mao(?=live|(?![a-z]))|^(?!.*mao).*中大[一二]号?(?:馆|(?=\\s|$))"))]  # 地偶常去的场地，各家的写法
 
 
 def stages(text: str | None) -> dict[str, str | None]:
@@ -2449,8 +2452,11 @@ def _turn(line: str) -> list[str]:
     return [f"{m['l']}{f'{x.year}年' if y else ''}{x.month}月{x.day}日 {then if i else m['rest']}" for i, x in enumerate(days[::len(days) - 1] if m["to"] in "/&、" else days)]
 
 
+_CITY_FIRST = re.compile(rf"^(\W*)({'|'.join(CITIES)})市?\s*((?:(?:20)?2\d\s*[年./\-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9])(?!\d|\s*[:%.]|\s*[-~–]\s*\d+:)\s*[日号]?)(.*)$")
+
+
 def _rows(text: str) -> list[str]:
-    """行程一天一行：「12.06长春、12.16长春」拆开；「13.31 成都」夹在 12.27 和 1.1 中间，只能是 12.31。"""
+    """行程一天一行：「12.06长春、12.16长春」拆开；「13.31 成都」夹在 12.27 和 1.1 中间，只能是 12.31；「深圳12.19 某某中心」一行行都把城市写在前面的，换成日期在前。"""
     out = []
     for line in (x for l in normalize(text).split("\n") for x in _turn(l)):
         each = re.split(r"[、,;|/\s]+(?=(?:20\d\d\s*[年./\-]\s*)?\d{1,2}\s*[月./]\s*\d)", line.strip())
@@ -2460,7 +2466,8 @@ def _rows(text: str) -> list[str]:
             far = lambda mo, d: ((int(mo) - int(a[1])) % 12, int(d))  # 从上一行那个月数起
             if len(fit := [mo for mo in range(1, 13) if int(m[3]) <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mo - 1] and far(*a.groups()) < far(mo, m[3]) < far(*b.groups())]) == 1:
                 out[i] = f"{m[1]}{fit[0]}{m[2]}"
-    return out
+    turned = [_CITY_FIRST.match(l) for l in out]
+    return [f"{m[1]}{m[3].rstrip()} {m[2]} {m[4].lstrip()}".rstrip() if m else l for m, l in zip(turned, out)] if sum(map(bool, turned)) > 1 else out
 
 
 def _redone(rows: list[tuple], lines: list[str], ref: dt.date, today: dt.date) -> bool:
@@ -2505,6 +2512,12 @@ def _there(line: str) -> re.Match | None:
     return m if m and stages(m[1]) else None
 
 
+def _after(rows: list[tuple], n: int) -> bool:
+    """横线下面那一段只剩这个月的一两行，但紧接着上面最后一行的日子：「12.24 西安」一条横线「12.26 西安 / 12.31 西安」。"""
+    i = next(i for i, r in enumerate(rows) if r[4] == n)
+    return i > 0 and rows[i - 1][1] == rows[i][1] and rows[i - 1][2] < rows[i][2] and all(a[1:3] < b[1:3] for a, b in zip(rows[i:], rows[i + 1:]))
+
+
 def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None]]:
     return [x[:3] for x in trip_rows(text, ref, today, stale)]
 
@@ -2525,7 +2538,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
             line = f"{m[2]} {m[1]}"
         m = _TRIP.match(line)
         if not m:
-            if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line)):
+            if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line) or re.fullmatch(r"[^\w\n]*[「【『\[][^\W\d]{0,4}(?<!待)(?<!未)(?:完成|达成|落幕)[」】』\]]\W*", line)):  # 「闪耀完成」单独一行
                 gone = True
             elif len(line) < 40 and _AHEAD.search(line):
                 gone = False
@@ -2574,7 +2587,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
             near.add(rows[i][4])
     far = [n for y, mo, _, _, n in rows if not y and n not in near and 3 <= (mo - ref.month) % 12 <= 9]  # 没写年份、一整年都列着的：多半是演过的。只听最上面那一段
     only = rows[0][4] if len(far) > 1 and far.count(rows[0][4]) < 2 else -1 if len(far) > 1 else None
-    soon = n if only is not None and rows[0][4] not in near and (n := rows[-1][4]) in near and len({mo for y, mo, _, _, k in rows if k == n and not y}) > 1 and (next(r[1] for r in rows[::-1] if r[4] != n) - ref.month + 3) % 12 < 4 else None  # 上面列着演过的好几个月，一直排到最近，隔一条横线，最后这段从这个月排到下个月：是接下来的。新的写在上面的，最底下那段是去年冬天
+    soon = n if only is not None and rows[0][4] not in near and (n := rows[-1][4]) in near and (len({mo for y, mo, _, _, k in rows if k == n and not y}) > 1 or _after(rows, n)) and (next(r[1] for r in rows[::-1] if r[4] != n) - ref.month + 3) % 12 < 4 else None  # 上面列着演过的好几个月，一直排到最近，隔一条横线，最后这段从这个月排到下个月：是接下来的。新的写在上面的，最底下那段是去年冬天
     out, bare, seen, wings = {}, {}, None, {}
     for y, mo, d, rest, n in rows:
         was, seen = seen, (mo, d)

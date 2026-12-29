@@ -757,7 +757,8 @@ class Attendance(unittest.TestCase):
     def test_a_members_own_act_on_the_same_day(self):
         """「甲团演出时间:15:50-16:10」「莫莫sp演出时间:19:50-20:10」：团几点上台听自己那一行；「平特时间」下面隔了三个多小时的「特典时间」是终特。"""
         text = "特殊项目启动:莫莫生日sp\n\n日期:2027.01.03\n地址:某市某某购物中心负一层\n出席成员:❤️🩵🤍💛💚🩷\n甲团演出时间:15:50-16:10\n莫莫sp演出时间:19:50-20:10\n\n平特时间:16:20-17:30\n特典时间:20:50-22:50\n(❤️🩵🤍🩷参与特典"
-        self.assertEqual(stands(text, AT, ["甲团", "Alpha"]), {"2027-01-03": [[980, 1050, "平", "", 950], [1250, 1370, "终", "", 950]]})
+        for names in (["甲团", "Alpha"], ["莫莫SP", "甲团"]):  # 时间表上「莫莫SP」单独一行，也认作这个团
+            self.assertEqual(stands(text, AT, names), {"2027-01-03": [[980, 1050, "平", "", 950], [1250, 1370, "终", "", 950]]}, names)
         self.assertEqual(stands("1.3 某地\n莫莫sp演出时间:19:50-20:10\n特典时间:20:50-22:50", AT, ["甲团"]), {"2027-01-03": [[1250, 1370, "", "", 1190]]})  # 只写了她的 SP
 
     def test_a_birthday_booth_in_rounds(self):
@@ -804,7 +805,7 @@ class Attendance(unittest.TestCase):
 
     def test_the_dress_beside_the_names(self):
         """妆造也是衣装；跟名单写在一行、没写冒号的，也读得出来；还没定的不写。"""
-        for text, want in (("舞台/特典妆造:中华风", "中华风"), ("服装 中华风", "中华风"), ("衣装💃新年", "新年"), ("服装 待定", None), ("服装 见图", None), ("👗衣装:跨年主题新衣装", "跨年主题新衣装"), ("演出服装 :中华风 旗袍", "中华风 旗袍"), ("服装 真夏特辑", "真夏特辑"), ("服装 费用自理", None), ("衣装 初披露!", None), ("衣装🎀大家喜欢吗", None), ("服装为了大家特地准备", None), ("妆造:@某某老师", None), ("妆造:阿强\n摄影:小王", None), ("衣装:Alpha Party!", "Alpha Party!"), ("服装:白 ...全文", None)):
+        for text, want in (("舞台/特典妆造:中华风", "中华风"), ("服装 中华风", "中华风"), ("衣装💃新年", "新年"), ("服装 待定", None), ("特典衣装:待更新", None), ("服装:待公布", None), ("服装 见图", None), ("👗衣装:跨年主题新衣装", "跨年主题新衣装"), ("演出服装 :中华风 旗袍", "中华风 旗袍"), ("服装 真夏特辑", "真夏特辑"), ("服装 费用自理", None), ("衣装 初披露!", None), ("衣装🎀大家喜欢吗", None), ("服装为了大家特地准备", None), ("妆造:@某某老师", None), ("妆造:阿强\n摄影:小王", None), ("衣装:Alpha Party!", "Alpha Party!"), ("服装:白 ...全文", None)):
             self.assertEqual(self.names(f"12.27\n出席成员:❤️💙\n{text}").get("w"), want, text)
         for text, want in (("12.27 出席成员:莫莫、琉璃 舞台/特典妆造:中华风", "中华风"), ("12.27\n出席成员:莫莫、琉璃 服装 机能风", "机能风")):
             self.assertEqual(self.names(text), {"h": ["莫莫", "琉璃"], "w": want}, text)
@@ -1677,6 +1678,20 @@ class Keeping(unittest.TestCase):
         crew = [her(i, "甲", a=a) for i, a in enumerate(("甲Yuri_虚影Shadow", "乙_虚影Shadow", "丙_虚影Shadow", "丁_ShadowLover", "Shadow7night-戊", "己_Shadow", "庚_Shadow1227备战", "辛_NeoShadow"), 1)]
         self.assertEqual(half(crew, sides("虚影Shadow")), {"4", "5", "6"})
 
+    def test_until_the_small_hours_of_the_next_day(self):
+        """「22:35-次日1:00」「22:35-1月1日1:00」「22:35-(次日)1点」：都是到第二天凌晨一点。"""
+        from radar.cast import stands
+        for till, end in (("次日1:00", 1500), ("(次日)1:00", 1500), ("次日凌晨1:00", 1500), ("1月1日1:00", 1500), ("2027.1.1 01:00", 1500), ("次日1点半", 1530), ("凌晨1点", 1500), ("1:00", 1500), ("23:30", 1410)):
+            text = f"【12月31日 星期四】\n『某某年会』\n出席成员:小奏\n演出时间:22:10-22:25\n特典时间:22:35-{till}\n特典服装:打歌服\n\n【1月2日 星期六】\n演出时间:14:15-14:30\n特典时间:14:45-16:15"
+            got = stands(text, dt.datetime(2026, 12, 29, 14), ["甲团"], {})
+            self.assertEqual((got["2026-12-31"][0][:2], got["2027-01-02"][0][:2]), ([1355, end], [885, 975]), till)
+
+    def test_accounts_heard_before_the_crew_was_known(self):
+        """「出席成员:@甲团-Kururu」听到时还没有成员表，记的是账号；成员表补上以后，就是她本人出席。"""
+        crew = [{**her(1, "Kururu", "", ""), "a": "甲团Alpha-Kururu"}, {**her(2, "Hana", "", ""), "a": "甲团Alpha-Hana"}]
+        got = finish({"plus": ["甲团Alpha-Kururu", "路人"], "at": ["甲团Alpha-Kururu"]}, crew)
+        self.assertEqual((got["h"], got["p"]), (["1"], ["路人"]))
+
     def test_only_the_accounts_above_the_day(self):
         """「@甲 @乙」单独一行，下面就是「12月31日 某某跨年夜」「📍地址」：来的是她们俩；全团都 @ 了的是署名，不算。"""
         text = "ALPHA 喊你一起跨年啦\n{}\n12月31日 🍻 某站跨年夜\n快乐起飞!\n🎫票务:免费 时间:18:00\n📍地址:某市交通路步行街"
@@ -1690,6 +1705,14 @@ class Keeping(unittest.TestCase):
         from radar.cast import _nick
         crew = [her(1, "実彌", "Mimi", "紫"), her(2, "風鈴", "Suzuri", "黄"), her(3, "小昼", "Nana", "粉"), her(4, "小夜", "nana", "蓝")]
         self.assertEqual([(_nick(w, crew) or {}).get("u") for w in ("咪咪", "米米", "娜娜", "露露", "咪")], ["1", "1", None, None, None])
+
+    def test_called_by_the_last_part_of_her_name(self):
+        """「雕雕」是白雕雕；两位都以这个结尾的，不猜。"""
+        from radar.cast import _nick
+        crew = [{**her(1, "Bai", "", ""), "k": "白雕雕"}, her(2, "黑兔子", "", "黑"), her(3, "白兔子", "", "白"), her(4, "爱丽丝", "", "粉")]
+        self.assertEqual([(_nick(w, crew) or {}).get("u") for w in ("雕雕", "兔子", "丽丝")], ["1", None, "4"])
+        got = who("12月31日 某某跨年夜\n出席成员:🤍💛、雕雕✈️", [{**crew[0], "a": "baidiao"}, {**crew[1], "c": "黄"}, crew[2]])["2026-12-31"]
+        self.assertEqual((sorted(got["h"]), got.get("g")), (["Bai", "白兔子", "黑兔子"], None))
 
     def test_the_guest_brings_her_own_icon(self):
         """「出席成员：🩹🪶🕷@某某」：自己的团员都登记了图标，没见过的「🕷」是来飞行的那位，不算成剩下的团员。"""

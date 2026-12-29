@@ -1036,6 +1036,34 @@ class Flow(unittest.TestCase):
         e.store.meta(f"trip:{u}", "{}"); e.cast.do(wb, "path", u)
         self.assertEqual(([*json.loads(e.store.meta(f"trip:{u}"))["days"]], wb.full_text.call_count), ([D(i).isoformat() for i in (3, 12)], 3))
 
+    def test_the_schedule_is_not_the_pinned_post(self):
+        """主页开着、置顶的是成员介绍：搜一次「团名 行程」，把另一条里的行程表找出来；置顶的就是行程表，就不用搜。"""
+        rows = "".join(f"\n{D(i).month}.{D(i).day} 西安" for i in (3, 4))
+        for pin, asked in (("【成员】\n甲子\n乙丑", ["戊团 行程"]), ("【行程】" + rows, [])):
+            e, u = eng(), "900000005"
+            e.homes.known["戊团"] = u
+            e.store.upsert({**BLANK, "title": "某某拼盘", "date": D(3).isoformat(), "lineup": ["戊团", "己团"]}, src("主催"))
+            e.store.meta(f"top:{u}", "wb:81:0@x#5")
+            e.cast.plan(e.store.events(), set())
+            p = {**post(text=pin, author="戊团", uid=u, id="wb:81:0", url=f"https://weibo.com/{u}/P"), "long": False}
+            wb = mock.Mock(); wb.bid.return_value = "P"; wb.original.return_value = p
+            wb.search.return_value = [{**p, "text": "行程预告" + rows, "id": "wb:82:3", "url": f"https://weibo.com/{u}/T"}]
+            e.cast.do(wb, "path", u)
+            self.assertEqual([c[0][0] for c in wb.search.call_args_list], asked)
+            self.assertEqual([*json.loads(e.store.meta(f"trip:{u}"))["days"]], [D(i).isoformat() for i in (3, 4)])
+
+    def test_groups_never_asked_come_first(self):
+        """主页锁着的团排队搜行程：一次都没搜过、也不知道她们要去哪的先来，读法改进以后要重读的排最后。"""
+        e = eng()
+        for i, (way, trip) in enumerate((("0|2026-01-01T00:00:00", "{}"), ("", '{"days": {}}'), ("", ""))):
+            u = f"90000001{i}"
+            e.homes.known[f"团{i}号"] = u
+            e.store.upsert({**BLANK, "title": f"某某拼盘{i}", "city": "上海", "date": D(3 + i).isoformat(), "lineup": [f"团{i}号"]}, src("主催"))
+            e.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
+            [e.store.meta(k, v) for k, v in ((f"way:{u}", way), (f"trip:{u}", trip)) if v]
+        e.cast.plan(e.store.events(), set())
+        self.assertEqual([x[1] for x in e.cast.due() if x[0] == "path"], ["900000012", "900000011", "900000010"])
+
     def test_the_schedule_of_a_group_that_hosts(self):
         """名单里算主催、自己也有成员上台的团：近期一场都没排到，也去看她的行程；主页锁着就搜。只办演出的不看。"""
         e, u = eng(), "900000009"

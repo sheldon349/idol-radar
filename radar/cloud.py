@@ -31,7 +31,7 @@ from .check import decode, read_cities
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
-from .parser import _near, CITIES, bare_venue, born, buy_page, hall_name, is_band_account, is_other, norm_name, shop_url, stages
+from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, fete, feted, hall_at, hall_name, is_band_account, is_other, named_in, norm_name, road_said, shop_url, stages, wing
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, next_sale, now, opens, shown
@@ -565,7 +565,7 @@ class CloudEngine(Engine):
     def halls(self, seconds: float = 12) -> None:
         """没有秀动票页的场地：找同一家场地别的演出，借它的坐标。没找到的过半个月再找。"""
         stop, day, where, done = time.time() + seconds, now().date(), Places(self.store), set()
-        for e in ({**x, "venue": x.get("venue") or x.get("lent")} for x in self.store.events()):
+        for e in ({**x, "venue": x.get("venue") or x.get("lent")} for x in map(placed, self.store.events())):
             if not e.get("venue") or not e.get("city") or (tag := Places.tag(e)) in done or where.of(e):
                 continue
             done.add(tag)
@@ -996,10 +996,17 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
         soft(what, step)
 
 
+def placed(e: dict) -> dict:
+    """照着各团行程占的位，写明了是哪个馆的，写在场馆名后面：「MAO Livehouse 中大二号馆」。"""
+    full = f"{e['venue']} {e['wing']}" if e.get("wing") and e.get("venue") and not wing(e["venue"]) and "venue" not in hand.fixed(e) else None  # 更正表里写着「SD Livehouse 南馆」的，不再写一遍
+    return {**e, "venue": full, "title": e["title"].replace(e["venue"], full, 1)} if full else e
+
+
 class Places:
     """每一场在地图上的哪个点：[纬度, 经度, 场地名, 详细地址]。没有秀动页面的，借用同一家场地的。"""
 
     def __init__(self, store):
+        self.store, self.said = store, None
         self.own = {k.partition(":")[2]: v for k in store.meta_keys("spot:") if (v := json.loads(store.meta(k)))}
         self.known = [(v, set(self.key(v[2])), set(self.road(v[3]))) for v in self.own.values()]
         self.found = {k[5:]: v for k in store.meta_keys("hall:") if (v := json.loads(store.meta(k)).get("spot"))}
@@ -1030,8 +1037,21 @@ class Places:
             return v[:4]
         if not e.get("venue") or not e.get("city"):
             return None
-        some = [e["venue"], *(p for p in re.split(r"[&＆]", e["venue"])[:3] if p != e["venue"])]  # 「某某空间(某店)& 某某 LIVE」：两处挨着
+        some = [e["venue"], *(p for p in re.split(r"[&＆]", e["venue"])[:3] if p != e["venue"]), *filter(None, [hall_at(e["venue"])])]  # 「某某空间(某店)& 某某 LIVE」：两处挨着；「聚8场」：换成场馆的全名再找
         return next((s for v in some if (s := self.near(v, e["city"]))), None) or self.found.get(self.tag(e))
+
+    def road_of(self, venue: str, city: str) -> str | None:
+        """地图上还没有的场馆，各家帖子里写的地址：两个以上的号都这么写才用；详略不同的取都写了的那一段，互相对不上的不用。"""
+        if self.said is None:
+            self.said = {}
+            trips = [json.loads(self.store.meta(k) or "{}") for k in self.store.meta_keys("trip:")]
+            for at, text, who in (*((e["city"], e["venue"], {s["author"] for s in e["sources"]}) for e in self.store.events("") if e.get("venue")),
+                                  *((b["days"][d][0], x, {b["name"]}) for b in trips for d, w in b.get("what", {}).items() if d in b["days"] for x in w.split("\n"))):
+                if got := road_said(text):
+                    self.said.setdefault((at, got[0]), {}).setdefault(got[1], []).append(who)
+        roads = self.said.get((city, hall_at(venue)), {})
+        good = [x for x in roads if all(x in y or y in x for y in roads) and any(not a & b for a, b in itertools.combinations([w for y, ws in roads.items() if x in y for w in ws], 2))]
+        return max(good, key=len, default=None)
 
     def near(self, venue: str, city: str) -> list | None:
         venue = re.sub("喜邻里(?:商业中心)?", "粤發LIVE", venue) if city == "广州" and not re.search("粤[发發]", venue) else venue  # 粤發LIVE 就在喜邻里
@@ -1133,18 +1153,35 @@ def premieres(engine: CloudEngine, events: list[dict], rows: list[dict], homes: 
             done |= {who(n) for n in new}
 
 
+def together(names: list[str]) -> str:
+    """几个名字合成一个：同一位的生诞两家都写了、演出名里已经带着的，只留写得全的那个。"""
+    out: list[str] = []
+    for n in names:
+        i = next((i for i, x in enumerate(out) if named_in(n, x) or named_in(x, n) or born(n) and born(x) and feted(n, x) and fete(n) == fete(x)), None)
+        if i is None:
+            out.append(n)
+        elif len(norm_name(n)) > len(norm_name(out[i])):
+            out[i] = n
+    return " × ".join(out)
+
+
 def fold(rows: list[dict]) -> list[dict]:
-    """寿星自己的预告和照着各团行程占的位，说的是同一场：合成一条，用预告的名字，阵容、场地两边凑齐。"""
+    """寿星自己的预告和照着各团行程占的位，说的是同一场：合成一条，用预告的名字，阵容、场地两边凑齐。寿星以外的团只是推断的，记在 near。日程没写城市的，城市空着。"""
+    rows = [{**e, **({"city": None} if e.get("base") and "city" not in hand.fixed(e) else {}), **({"near": None} if e.get("near") and "lineup" in hand.fixed(e) else {})} for e in rows]  # 更正.txt 里写了城市、阵容的，就不是推断的了
     by, new, gone = {e["id"]: e for e in rows}, {}, set()
+    named = lambda x: [] if "名字待公布" in x["title"] or x.get("start") and x["title"].endswith("演出") else [x["title"]]  # 行程里写着活动名的；「某团 某某剧场演出」只是写了几点在哪上台
     for x in rows:
         if not (hers := [by[i] for i in x.get("fold") or () if i in by]):
             if x.get("feast") and "title" not in hand.fixed(x):  # 行程那一行就写着「生日sp」
-                new[x["id"]] = {**x, "title": " × ".join(x["feast"]), "tags": [*(x.get("tags") or ()), *["生诞"] * any(map(born, x["feast"]))]}
+                new[x["id"]] = {**x, "title": together([*named(x), *x["feast"]]), "tags": [*(x.get("tags") or ()), *["生诞"] * any(map(born, x["feast"]))]}
             continue
         a, *more = hers
         gone |= {e["id"] for e in (x, *more)}
-        new[a["id"]] = {**a, "title": a["title"] if "title" in hand.fixed(a) else " × ".join(dict.fromkeys([*(shown(e["title"]) for e in hers), *(x.get("feast") or ())])), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) and "venue" not in hand.fixed(a) else a.get("venue"),
-                        "lineup": a["lineup"] if "lineup" in hand.fixed(a) else list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
+        kept = hand.fixed(a)
+        near = set() if "lineup" in kept else ({n for e in (x, *hers) for n in e.get("near") or ()} | ({*x["lineup"]} if str(x.get("act") or "").isdigit() else set())) - {n for e in hers for n in e["lineup"] if n not in (e.get("near") or ())}
+        new[a["id"]] = {**a, "title": a["title"] if "title" in kept else together([*named(x), *(shown(e["title"]) for e in hers), *(x.get("feast") or ())]), "city": a.get("city") or x.get("city"), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) and "venue" not in kept else a.get("venue"),
+                        "lineup": a["lineup"] if "lineup" in kept else list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
+                        "near": [n for n in dict.fromkeys(n for e in (*hers, x) for n in e["lineup"]) if n in near] or None,
                         "sources": [*{s["url"]: s for e in (x, *more, a) for s in e["sources"]}.values()][::-1], "was": [w for e in (a, x, *more) for w in (*(e.get("was") or ()), *(() if e is a else (f"{e['id']}|{e['first_seen']}",)))]}
     return [new.get(e["id"], e) for e in rows if e["id"] not in gone]
 
@@ -1185,6 +1222,9 @@ def put_out(engine: CloudEngine, out: Path, *a) -> tuple[str, str]:
         store.aside = set()
 
 
+_INNER = {"met", "pv", "hosts", "detailed", "retried", "redated", "traced", "guests"}  # 自己记事用的，网页上不看，不公开
+
+
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:
     """生成可以直接放上 GitHub Pages 的网页。"""
     ver = shell(out, repo)
@@ -1198,12 +1238,12 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         """没写城市的，按主催常驻的城市归类，跟推送时一样。"""
         at = [] if e.get("city") else engine.towns(e)
         return None if not at else at[0] if at[0] in engine._crowd(e) else next((c for c in at if c in cities), at[0])
-    rows, groups = fold([{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())]), engine.pool() if shelf else []
+    rows, groups = fold([{**placed(e), "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())]), engine.pool() if shelf else []
     where, lent, came = Places(engine.store), {e["id"]: e["lent"] for e in rows if e.get("lent")}, {e["id"]: [*e["came"]] for e in rows if e.get("came") and not e["lineup"]}  # 帖子里没写阵容的：海报上读出来的后面，接上自己说要来的团
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold", "lens", "off", "came", "lent", "feast", "hand", "hide")}, "spot": where.of(e), **({k: v for k, v in shelf.dress(e, rows, groups, engine.cast.times(e, rows)).items() if k not in hand.fixed(e)} if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "still", "hand")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold", "lens", "off", "came", "lent", "feast", "wing", "base", "hand", "hide")}, "spot": where.of(e), **({k: v for k, v in shelf.dress(e, rows, groups, engine.cast.times(e, rows)).items() if k not in hand.fixed(e)} if shelf else {}),
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "host", "still", "hand")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"], e.get("plan"))} for e in events]
-    events = [{**e, "venue": lent[e["id"]], "spot": where.of({**e, "venue": lent[e["id"]]})} if e["id"] in lent and not e.get("venue") else e for e in events]  # 帖子和海报都没写在哪，来的团的行程里写了
+    events = [{**e, "venue": lent[e["id"]], "trail": 1, "spot": where.of({**e, "venue": lent[e["id"]]})} if e["id"] in lent and not e.get("venue") else e for e in events]  # 帖子和海报都没写在哪，来的团的行程里写了，网页上注明
     events = [{**e, "lineup": [*e["lineup"], *(n for n in came[e["id"]] if not match(n, e["lineup"], strict=True))]} if e["id"] in came else e for e in events]
     hub = Hub(engine.store, shelf.dir if shelf else None)
     events = [without({**e, "old": {k: v for k, v in (e.get("old") or {}).items() if e.get(k) and v not in (e[k], e[k].replace("T", " "))}}) for e in events if e["date"] >= at[:10] or running(e, now())]
@@ -1219,7 +1259,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         if e.get("city") == "上海" and e.get("venue"):
             e["venue"] = e["venue"].replace("黄埔区", "黄浦区")  # 帖子常写错字
         if e.get("venue"):
-            e["venue"] = hall_name(e["venue"], e.get("city"))  # 「喜邻里」：商场里的那家场馆叫什么
+            road = where.road_of(e["venue"], e["city"]) if e.get("city") and not e.get("spot") and hall_at(e["venue"]) and not _STREETS.search(e["venue"]) else None
+            e["venue"] = hall_name(e["venue"], e.get("city")) + (f"（{road}）" if road else "")  # 「喜邻里」：商场里的那家场馆叫什么
     events.sort(key=lambda e: e["date"])
     own = alone([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])
     events = [{**e, "own": 1} if e["id"] in own else e for e in events]
@@ -1244,7 +1285,13 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         for n in sorted(e["lineup"], key=lambda n: n not in tt):
             if n in homes and not _SOLO.search(n):
                 one.setdefault(homes[n], n)
+        who = lambda n: homes.get(n) or engine.homes.of(n) or norm_name(n)
+        near, sure = ({who(n) for n in some} for some in (e.get("near") or (), [*tt, *(n for n in e["lineup"] if n not in (e.get("near") or ()))]))
         e["lineup"] = [n for n in e["lineup"] if n not in homes or _SOLO.search(n) or one[homes[n]] == n]
+        if near := [n for n in e["lineup"] if who(n) in near - sure]:  # 只是照行程推断的那几个团，写法跟着阵容；上了时间表的不算
+            e["near"] = near
+        else:
+            e.pop("near", None)
     homes |= {n: u.pop() for n, u in sorted(solo.items()) if len(u) == 1}  # 两场的「某某生日SP」不是同一个人，就都不跳转
     have = (lambda pid: shelf.face(pid).exists()) if shelf else (lambda pid: False)
     premieres(engine, events, rows, homes)
@@ -1269,7 +1316,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     towns = sorted(c for c in {region(e.get("city") or e.get("home")) for e in [*engine.store.events(""), *events]} | set(cities) if c and re.fullmatch(r"\w+", c))
     (out / "cast.json").write_text(who, "utf-8")
     (out / "state.json").write_text(json.dumps({
-        "now": at, "ver": ver, "events": events, "homes": homes, "cast": hashlib.sha256(who.encode()).hexdigest()[:10], "health": health, "delay": engine.median_delay(),
+        "now": at, "ver": ver, "events": [{k: v for k, v in e.items() if k not in _INNER} for e in events], "homes": homes, "cast": hashlib.sha256(who.encode()).hexdigest()[:10], "health": health, "delay": engine.median_delay(),
         "config": cfg, "push": {"groups": list(fans), "cities": list(cities), **({k: engine.rang[k] for k in ("at", "title", "got")} if engine.rang else {})}, "candidates": [c for c in engine.store.candidates() if c["n"] > 1 and not re.search(r"(?i)mall$|商场|购物中心|百货|广场$", c["name"])],
         "towns": towns}, ensure_ascii=False), "utf-8")
     return ver, at
@@ -1290,6 +1337,8 @@ def spell(events: list[dict], pool) -> None:
         e["lineup"] = list(dict.fromkeys(same[n] for n in e["lineup"]))
         if e.get("new"):
             e["new"] = [same.get(n, n) for n in e["new"]]
+        if e.get("near"):
+            e["near"] = list(dict.fromkeys(same.get(n) or pool.usual(n, shown) for n in e["near"]))  # 阵容照图改过写法的，也一样改
         if out := e.get("out"):
             e["out"] = {same[k]: v for k, v in out.items()} if isinstance(out, dict) else [same[n] for n in out]
     shown, forms, seen = Counter(n for e in events for n in {*e["lineup"]}), defaultdict(set), {same[n] for n in shown}  # 只差符号、假名大小的（「Flora・Fiore」「Flora Fiore」「クレシエンテ」「クレシェンテ」），港澳台的也一起统一
@@ -1300,6 +1349,8 @@ def spell(events: list[dict], pool) -> None:
         e["lineup"] = list(dict.fromkeys(best.get(n, n) for n in e["lineup"]))
         for t in e.get("tt") or ():
             t["rows"] = [{**r, "n": best.get(r["n"], r["n"])} for r in t["rows"]]
+        if e.get("near"):
+            e["near"] = list(dict.fromkeys(best.get(n, n) for n in e["near"]))
         if isinstance(out := e.get("out"), dict):
             e["out"] = {best.get(k, k): v for k, v in out.items()}
         if isinstance(who := e.get("who"), dict):  # 主页也跟着换成统一后的名字

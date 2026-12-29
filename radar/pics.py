@@ -250,6 +250,7 @@ _SPAN = re.compile(rf"(?<![\d:]){_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _SHOW = re.compile(rf"演出\W{{0,3}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _DOOR = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
 _ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
+_WHOLE_SHOW = re.compile(rf"(?:{_START}|live\s*时间)\W{{0,4}}{_CLOCK}\s*[-~–—]+\s*{_CLOCK}", re.I)  # 「演出时间:16:00-17:20」：从几点到几点
 _FORE = re.compile(rf"(?m)(?:^|[)\]】日号])\W{{0,3}}{_CLOCK}[ \t]*(?:入场|进场|检票)(?!结束|截止|完毕|顺序|口)")  # 「10:35 入场」：时间写在前面，后面跟着的是别的时间
 
 
@@ -272,6 +273,7 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
             got.setdefault(fit[-1], set()).update((None, x[1].zfill(5)) for l in w if find_days([l]) == {(m, d)} and (x := re.search(rf"演出\W{{0,3}}{_CLOCK}", l)))
             continue
         text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", re.sub(r"(?i)(?<!\d)0pen", "OPEN", x))) for x in w).replace("丨", "|")
+        text = _WHOLE_SHOW.sub(lambda x: f"开演 {x[1]}" if (lambda a, b: 60 < (b[0] * 60 + b[1] - a[0] * 60 - a[1]) % 1440 <= 720)(*([*map(int, t.split(":"))] for t in x.groups()[:2])) else x[0], text)  # 演一个多钟头以上的，写的是整场，前面那个就是开演（跨年的演过零点：「21:00-00:30」）；二十分钟的是一个团上台
         if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)):
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
@@ -464,8 +466,27 @@ def absent(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str
 _HEADING = re.compile(r"(?:参演|参与|出演|参加|登场|演出).{0,10}(?:团体|偶像|组合|阵容|艺人)|^\W*(?:阵容|line\s*-?\s*up)\W*$", re.I)
 
 
+_THANKS = re.compile(r"主办|主催|协办|承办|鸣谢|感谢|支持|赞助|合作|制作|设计|摄影|出品|票务", re.I)
+
+
+def _names(ev: dict, n: dict, groups: list[str]) -> list[str]:
+    """海报上没写「参演团体」，团名直接排着的：认得的团至少有三个，图也确实只是这一场的，才算。"""
+    fit = proof(ev, n) if hasattr(groups, "near") else None
+    if len(ev["lineup"]) == 1 and (born(ev["title"]) or re.search(r"one[\s-]?man|ワンマン|专场|周年|anniversary", ev["title"], re.I)):
+        return []  # 自己的专场、生诞：海报上排着的多半是成员，「小梨」「夏夏」团名库里也有
+    if not fit or fit[0] or fit[1] or len(find_days(words(n) or [])) != 1:
+        return []
+    spot, out, lines = plain_key(ev.get("venue") or ""), [], words(n) or []
+    for l0, l in zip(["", *lines], lines):  # 「主办:」单独一行的，下面一行是主办的名字
+        for x in () if _THANKS.search(l) or len(l0) < 10 and _THANKS.search(l0) and not re.search(r"[:：]\s*\w", l0) else re.split(r"\s{2,}|[/|｜·•、,，]", l):
+            x = x.strip(" -—_*★☆♡.:：")
+            if 2 <= len(x) <= 30 and (hit := groups.near(x)) and not (spot and plain_key(hit) in spot):
+                out.append(hit)
+    return out if len(out := list(dict.fromkeys(out))) > 2 else []
+
+
 def bill(ev: dict, store, groups: list[str]) -> list[str]:
-    """正文没写阵容的，用海报上「参演团体」下面列的。至少认得两个才算。"""
+    """正文没写阵容的，用海报上「参演团体」下面列的，至少认得两个才算；没写这几个字的，靠团名库认。"""
     out: list[str] = []
     for p in of(ev):
         n = notes(store, p) or {}
@@ -478,11 +499,11 @@ def bill(ev: dict, store, groups: list[str]) -> list[str]:
             if not re.search(r"[^\W\d_]{2}", l) or re.fullmatch(r"\W*\d+\s*[张份名位元个]\W*", l):
                 continue
             l = l.strip(" ·•-—")
-            n = None if l.startswith("@") else l if told(l, groups) else match(l, groups, True)
-            got, miss = ([*got, n], 0) if n else (got, miss + 1)
+            who = None if l.startswith("@") else l if told(l, groups) else match(l, groups, True)
+            got, miss = ([*got, who], 0) if who else (got, miss + 1)
             if miss > 3:
                 break
-        out = max(out, list(dict.fromkeys(got)), key=len)
+        out = max(out, list(dict.fromkeys(got)), [] if len(got) > 1 else _names(ev, n, groups), key=len)
     return out if len(out) > 1 else []
 
 
@@ -1030,7 +1051,7 @@ class Pics:
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
         if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if told(n, groups) and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
-        if not acts and not e["lineup"] and (seen := bill(e, self.store, groups)):
+        if not acts and len(e["lineup"]) < 2 and (seen := bill(e, self.store, groups)) and (not e["lineup"] or match(e["lineup"][0], seen) and len(seen) > 2):
             more["lineup"] = seen
             if json.dumps(seen) != self.store.meta(f"bill:{e['id']}"):
                 self.store.meta(f"bill:{e['id']}", json.dumps(seen))  # 找成员、取头像时也要用

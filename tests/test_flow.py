@@ -585,7 +585,7 @@ class Flow(unittest.TestCase):
         plan = post(text=text, author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A", mentions=["永昼Eternal"])
         e = eng(); e.store.upsert({**BLANK, "date": D(7).isoformat(), "title": "VERGE · 永昼Eternal Oneman"}, src("揭示板", 3)); e.flush(); e.out.clear()
         e.ingest_post(plan, "主催"); e.prune(); e.flush()
-        self.assertEqual([(x["date"], x["title"], x["venue"]) for x in e.store.events() if x.get("plan")], [(D(2).isoformat(), "夏至 主催演出（名字待公布）", None), (D(5).isoformat(), "夏至 主催演出（名字待公布）", "喜邻里"), (D(9).isoformat(), "夏至 主催演出（名字待公布）", "唐人馆"), (D(9).isoformat(), "夏至 主催演出（名字待公布）", None)])
+        self.assertEqual([(x["date"], x["title"], x["venue"]) for x in e.store.events() if x.get("plan")], [(D(2).isoformat(), "成都 生诞演出（名字待公布）", None), (D(5).isoformat(), "喜邻里 演出（名字待公布）", "喜邻里"), (D(9).isoformat(), "唐人馆 演出（名字待公布）", "唐人馆"), (D(9).isoformat(), "成都 演出（名字待公布）", None)])
         self.assertEqual(len(e.out), 1); self.assertEqual(e.to_reread(), []); e.out.clear()
         e.ingest_post(post(text=show("岁末 LIVE", D(5), city="广州·粤发LIVE"), author="夏至Official", id="wb:2:0", url="https://weibo.com/9/B"), "主催"); e.flush()
         x, = [x for x in e.store.events() if x["date"] == D(5).isoformat()]; self.assertEqual((x["title"], x["venue"], x["plan"]), ("岁末 LIVE", "广州·粤发LIVE", None)); self.assertTrue(e.out[0][0].startswith("主催已官宣｜"))
@@ -769,6 +769,91 @@ class Flow(unittest.TestCase):
         e.store.patch(y["id"], lineup=[m.replace("甲团", "甲组合") for m in y["lineup"]])
         self.assertEqual((e.converge(), "甲组合" in next(z for z in e.store.events() if z["id"] == y["id"])["lineup"]), (0, True))  # 同一个团换个写法，不反复改
 
+    def test_two_halls_of_one_livehouse(self):
+        """同一天，两个团在 MAO 中大二号馆，两个团在 MAO 太古仓：是两场。只写了「MAO」的，那天写明的只有一处就算在那里，有两处就不猜。"""
+        day = f"{D(9).month}.{D(9).day}"
+        two, dock = (f"本周活动情报\n{day} 广州·MAO LIVE HOUSE中大二号馆", f"本周活动情报\n{day}（四） 广州\n📍 MaoLivehouse（中大二号馆）"), (f"演出信息\n{day}（四）：MAO LiveHouse 太古仓",) * 2
+        def held(*texts, had=None):
+            e = eng()
+            if had:
+                e.store.upsert({**BLANK, "title": "某某 Vol.5", "date": D(9).isoformat(), "city": "广州", "venue": had, "lineup": []}, src("主催"))
+            for i, t in enumerate(texts):
+                n = "甲乙丙丁戊"[i] + "团"; e.homes.known[n] = f"90000000{i}"
+                e.cast.route(post(text=t, author=n, uid=f"90000000{i}", id=f"wb:7{i}:0", url=f"https://weibo.com/90000000{i}/R{i}"))
+            e.settle_plans(); self.assertEqual(e.converge(), 0)
+            return sorted((x["venue"], x.get("wing", ""), "".join(sorted(m[0] for m in x["lineup"]))) for x in e.store.events())
+        M = "MAO Livehouse"
+        self.assertEqual(held(*two, *dock), sorted([(M, "中大二号馆", "乙甲"), (M, "太古仓", "丁丙")]))
+        self.assertEqual(held(two[0], dock[0]), [])  # 一处一个团，都不占
+        self.assertEqual(held(*two, f"行程\n{day} 广州 MAO"), [(M, "中大二号馆", "丙乙甲")])
+        self.assertEqual(held(*two, *dock, f"行程\n{day} 广州 MAO"), sorted([(M, "中大二号馆", "乙甲"), (M, "太古仓", "丁丙")]))
+        self.assertEqual(held(*[f"行程\n{day} 广州 MAO"] * 2), [(M, "", "乙甲")])
+        self.assertEqual(held(*two, had="MAO LiveHouse 太古仓"), [("MAO LiveHouse 太古仓", "", ""), (M, "中大二号馆", "乙甲")])  # 那边已经有一场，不是这两个团的
+        self.assertEqual(held(*two, had="中大Mao LiveHouse(2号馆)"), [("中大Mao LiveHouse(2号馆)", "", "乙甲")])  # 场次里是帖子原来的写法，也认得出
+        self.assertEqual(held(*[f"行程\n{day} 广州 MAO"] * 2, had="MAO LIVE HOUSE 广州中大一号馆"), [("MAO LIVE HOUSE 广州中大一号馆", "", "乙甲")])
+
+        inside, tower = f"行程\n{day} 上海\n📍某某路823号又又中心B1楼104聚一场5号馆", f"行程\n{day} 上海 又又中心"  # 有的写里面的馆，有的写大楼：是一场
+        self.assertEqual(held(inside, inside, tower, tower), [("聚一场5号馆", "", "丁丙乙甲")])
+        self.assertEqual(held(inside, inside, tower), [("聚一场5号馆", "", "乙甲")])
+
+    def test_two_halls_in_all_kinds_of_writing(self):
+        """一天跑两个馆的团、写法不一的两处、只写了「MAO」的官宣：不中断扫描，跑一遍就停下来，谁在哪个馆不弄混。"""
+        def held(rows, city="上海", **o):
+            e = eng()
+            if o:
+                e.store.upsert({**BLANK, "title": "某某之夜", "date": D(9).isoformat(), "city": city, "lineup": [], **o}, src("主催"))
+            self.going(e, {n: f"{city} {x}" for n, x in rows.items()})
+            return sorted((cloud.placed(x)["venue"] if x.get("act") else x["title"], x.get("city"), "".join(sorted(m[0] for m in x["lineup"]))) for x in self.settled(e) if x["date"] == D(9).isoformat())
+        tower, eight = "聚一场5号馆", "聚一场8号馆"
+        self.assertEqual(held({"甲团": tower, "乙团": tower, "丙团": "又又中心/聚8", "丁团": "又又中心/聚8"}), [(tower, "上海", "丁丙乙甲"), (eight, "上海", "丁丙")])  # 5号馆就在又又中心里
+        self.assertEqual(held({"甲团": "又又中心", "乙团": tower, "丙团": tower}, venue="又又中心"), [("某某之夜", "上海", "丙乙甲")])
+        self.assertEqual(held({"甲团": "聚8场", "乙团": "聚8场", "丙团": "聚8场➕新世界树", "丁团": "新世界树"}, venue=eight, lineup=["戊团", "丙团"]), [("新世界树剧场", "上海", "丁丙"), ("某某之夜", "上海", "丙乙戊甲")])
+        two, dock = "MAO中大二号馆", "太古仓MAO"
+        self.assertEqual(held({"甲团": two, "乙团": two, "丙团": dock, "丁团": dock}, "广州", venue="MAO Livehouse", lineup=["甲团"]),
+                         [("MAO Livehouse 太古仓", "广州", "丁丙"), ("某某之夜", "广州", "乙甲")])  # 官宣只写了「MAO」：甲团的行程里写着是中大二号馆
+        self.assertEqual(held({"甲团": "聚8场/新世界树 某某之夜 Vol.2"}, title="某某之夜 Vol.2", venue=eight, lineup=["甲团", "戊团"]), [("某某之夜 Vol.2", "上海", "戊甲")])  # 早就在那一场里了，另一处还没别的团
+
+    def test_everything_settles_in_one_round(self):
+        """补进一个团，才知道是哪座城市；知道了城市，别处的占位才对得上。都在这一轮里做完，不留到五分钟以后。"""
+        e = eng(); e.store.upsert({**BLANK, "title": "某某之夜", "date": D(9).isoformat(), "city": None, "venue": "聚一场8号馆", "lineup": ["庚团"]}, src("主催"))
+        self.going(e, {"甲团": "上海 聚8场", "乙团": "上海 聚8场"}); [x] = [x for x in self.settled(e) if x["date"] == D(9).isoformat()]
+        self.assertEqual((x["city"], sorted(m[0] for m in x["lineup"])), ("上海", ["乙", "庚", "甲"]))
+
+    def test_old_trips_say_no_hall(self):
+        """早先存的行程、占的位都没记是哪个馆：按没写算，还是那一场，不多出一条。"""
+        e, day = eng(), D(9).isoformat()
+        for i, n in enumerate(("甲团", "乙团")):
+            e.homes.known[n] = f"90000000{i}"
+            e.store.meta(f"trip:90000000{i}", json.dumps({"name": n, "days": {day: ["广州", "SD Livehouse", f"https://weibo.com/90000000{i}/R{i}", f"2026-12-2{i}T10:00:00"]}}))
+        self.assertEqual((e.converge(), e.converge()), (1, 0)); [x] = e.store.events()
+        e.cast.route(post(text=f"本周活动情报\n{D(9).month}月{D(9).day}日(日) 广州\n📍SD Livehouse(南馆)", author="甲团", uid="900000000", id="wb:70:1", url="https://weibo.com/900000000/R9"))
+        e.converge(); [y] = e.store.events()
+        self.assertEqual((y["id"], y["venue"], y["wing"], sorted(y["lineup"])), (x["id"], "SD Livehouse", "南馆", ["乙团", "甲团"]))
+        self.assertEqual(e.converge(), 0)
+        old = json.loads(e.store.meta("trip:900000000")); del old["wing"]; e.store.meta("trip:900000000", json.dumps(old))
+        for kw in ({}, {"venue": "SD Livehouse 南馆", "wing": None}):  # 场次上写明过的（更正表也会写），不因为行程里没记就抹掉
+            e.store.patch(x["id"], **kw); self.assertEqual(e.converge(), 0); [z] = e.store.events()
+            self.assertEqual(cloud.placed(z)["venue"], "SD Livehouse 南馆")
+
+    def test_what_she_calls_the_hall(self):
+        """同一个号一条只写「新世界」，另一条同一天写明了「新世界城12F聚8场」：两天都这样，她写的「新世界」就是聚8场，只管她这个号。"""
+        a, b, c = (f"{D(n).month}.{D(n).day}" for n in (3, 5, 8)); pin = f"演出行程\n{a} 上海 新世界\n{b} 上海 新世界\n{c} 上海 新世界"
+        def went(*texts, uid="900000001"):
+            e = eng()
+            for i, t in enumerate(texts):
+                e.cast.route(post(text=t, author="甲团", uid=uid, id=f"wb:8{i}:0", url=f"https://weibo.com/{uid}/R{i}", at=engine.now() - dt.timedelta(minutes=60 - i)))
+            return e, [json.loads(e.store.meta(f"trip:{uid}"))["days"][D(n).isoformat()][1] for n in (3, 5, 8)]
+        full = lambda d, x="聚8场": f"本周行程\n{d} 上海\n📍 上海市某某路2-68号新世界城12F{x}"
+        tree, eight = "新世界树剧场", "聚一场8号馆"
+        self.assertEqual(went(pin)[1], [tree] * 3)
+        self.assertEqual(went(pin, full(a))[1], [eight, tree, tree])  # 只对上一天，不算
+        e, got = went(pin, full(a), full(b)); self.assertEqual(got, [eight] * 3)
+        self.assertEqual(went(full(a), full(b), pin)[1], [eight] * 3)  # 先写明、后来置顶里只写「新世界」
+        self.assertEqual(went(pin, full(a), full(b, "新世界树剧场"))[1], [eight, tree, tree])  # 两天说得不一样
+        self.assertEqual(went(pin, f"行程\n{a}（聚8➕新世界）", f"行程\n{b}（聚8➕新世界）")[1][2], tree)  # 并排写成两个地方的，新世界不是聚8
+        e.cast.route(post(text=pin, author="乙团", uid="900000002", id="wb:89:0", url="https://weibo.com/900000002/R9"))
+        self.assertEqual({x[1] for x in json.loads(e.store.meta("trip:900000002"))["days"].values()}, {tree})  # 别的号照旧
+
     def test_a_birthday_notice_is_part_of_that_days_bill(self):
         """团自己写的「某某生日SP」，说的就是当天那场拼盘：网页上只出一条，用生日的名字、凑齐阵容；正式的公布了一起换掉。在茶餐厅自己办的单独算。"""
         def told(city, *rows):
@@ -847,6 +932,7 @@ class Flow(unittest.TestCase):
                 cloud.publish(e, Path(d) / "home", "", [], mock.Mock(dir=Path(d), dress=lambda *_: got))
                 x = next(x for x in json.loads((Path(d) / "home/state.json").read_text("utf-8"))["events"] if x["title"].startswith("某夏"))
             self.assertNotIn("lent", x)
+            self.assertEqual("trail" in x, x.get("venue") == "1933老场坊")  # 从行程里借来的，网页上注明
             return x.get("venue")
         e, at = told("(1933)", "上海")
         [x] = e.store.events()
@@ -950,6 +1036,31 @@ class Flow(unittest.TestCase):
         e.store.meta(f"trip:{u}", "{}"); e.cast.do(wb, "path", u)
         self.assertEqual(([*json.loads(e.store.meta(f"trip:{u}"))["days"]], wb.full_text.call_count), ([D(i).isoformat() for i in (3, 12)], 3))
 
+    def test_the_schedule_of_a_group_that_hosts(self):
+        """名单里算主催、自己也有成员上台的团：近期一场都没排到，也去看她的行程；主页锁着就搜。只办演出的不看。"""
+        e, u = eng(), "900000009"
+        e.cfg["weibo"]["accounts"] = [{"name": n, "uid": x, "role": r} for n, x, r in (("某某事务所", "900000008", "主催"), ("戊团_official", u, "主催"), ("己团", "900000007", "团体"))]
+        e.homes.known = {"某某社": "900000008", "戊团": u, "己团": "900000007"}
+        for x in (u, "900000007"):
+            e.cast.keep(x, [{"u": f"{x}1", "a": "小夏_戊团", "n": "小夏", "r": "", "c": "", "p": ""}])
+        e.cast.plan([], set())
+        tour = lambda: [x for x in e.cast.due() if x[0] == "tour"]
+        self.assertEqual(tour(), [("tour", u)])
+        days = [D(i) for i in (3, 9, 10, 17)]  # 四个多月前发的，表是后来改的，没给修改时间
+        p = {**post(text="演出：" + "".join(f"\n{d.month}.{d.day} {x}" for d, x in zip(days, ("鼎植", "聚八", "聚八", "某某 Festival mao"))), author="戊团_official", uid=u, id="wb:81:0", url=f"https://weibo.com/{u}/T"), "at": now() - dt.timedelta(days=130), "long": False}
+        wb = mock.Mock(); wb.timeline.side_effect = sources.Locked("锁着"); wb.search.side_effect = lambda q: [p] if q == "戊团 行程" else []
+        e.cast.do(wb, "tour", u)
+        self.assertEqual({d: x[:2] for d, x in json.loads(e.store.meta(f"trip:{u}"))["days"].items()}, {d.isoformat(): ["上海", h] for d, h in zip(days, ("鼎植偶像公园", "聚一场8号馆", "聚一场8号馆", "MAO Livehouse"))})
+        self.assertEqual(tour(), [])
+        e.store.meta(f"way:{u}", f"{e.store.meta(f'way:{u}').partition('|')[0]}|{(now() - dt.timedelta(days=6)).isoformat()}")
+        self.assertEqual(tour(), [("tour", u)])  # 过五天再看一次
+        e.store.meta(f"shut:{u}", ""); e.store.meta(f"trip:{u}", "{}"); wb.search.reset_mock()
+        wb.timeline.side_effect = None; wb.timeline.return_value = [{**p, "text": p["text"][:8], "long": True}, {**p, "id": "wb:82:0"}]; wb.full_text.return_value = p
+        e.cast.do(wb, "tour", u)
+        self.assertEqual(len(json.loads(e.store.meta(f"trip:{u}"))["days"]), 4); wb.search.assert_not_called()  # 主页开着的，看置顶那条
+        e.store.meta(f"trip:{u}", "{}"); e.cast.route({**p, "made": p["at"] - dt.timedelta(days=9)})
+        self.assertEqual(json.loads(e.store.meta(f"trip:{u}")).get("days", {}), {})  # 知道是哪天改的，照那天算
+
     def test_a_name_kept_for_the_groups_own_notice(self):
         """更正表里给生日预告起的名字，不拿去给照着同一条帖子占的拼盘用。"""
         d = D(9).isoformat()
@@ -1006,6 +1117,214 @@ class Flow(unittest.TestCase):
             e.settle_plans(); e.settle_plans()
             self.assertEqual([x["lineup"] for x in e.store.events()], [want])
 
+    def test_a_birthday_of_someone_elses_member(self):
+        """别家成员的生诞，两个去演的团各自写在行程里：还是一场，两个团都算，名字用写得全的、不带团名；自己团的照旧带。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"; crew = lambda *n: [{"u": f"{n[0]}{i}", "a": f"{x}_团", "n": x, "r": "", "c": ""} for i, x in enumerate(n)]
+        told = lambda *rows: [(x["title"], x["lineup"]) for x in self._birthdays(crew, rows)]
+        a, b = ("甲团", f"{l(9)} 广州 Yukii生诞祭"), ("乙团", f"{l(9)} 广州 Yukii 2027生诞祭 love letter")
+        for rows in ((a, b), (b, a), (a, b, a)):
+            with self.subTest(rows):
+                [(title, lineup)] = told(*rows)
+                self.assertEqual((title, sorted(lineup)), ("Yukii 2027生诞祭 love letter", ["乙团", "甲团"]))
+        own = ("丙团", f"{l(9)} 广州 Yukii生诞祭")  # 她自己的团
+        for rows in ((a, own), (own, a)):
+            [(title, lineup)] = told(*rows)
+            self.assertEqual((title, sorted(lineup)), ("丙团 Yukii生诞祭", ["丙团", "甲团"]))
+        self.assertEqual(sorted(told(a, ("乙团", f"{l(9)} 上海 Yukii生诞祭"))), [("Yukii生诞祭", ["乙团"]), ("Yukii生诞祭", ["甲团"])])  # 不在一座城市
+        self.assertEqual(told(("甲团", f"{l(9)} 广州 没见过的人生诞祭")), [("甲团 没见过的人生诞祭", ["甲团"])])
+
+    def _birthdays(self, crew, rows):
+        e = eng(); ids = {n: f"90000000{i}" for i, n in enumerate(("甲团", "乙团", "丙团"))}; e.homes.known |= ids
+        for n, names in (("甲团", ("莫莫", "琉璃", "小昼")), ("乙团", ("星铃", "弱弱", "黛黛")), ("丙团", ("Yukii", "朝露", "青苔"))):
+            e.cast._save(f"crew:{ids[n]}", crew(*names))
+        for i, (n, row) in enumerate(rows):
+            e.ingest_post(post(text=f"近期行程\n{row}", author=n, uid=ids[n], id=f"wb:6{i}:0", url=f"https://weibo.com/{ids[n]}/B{n}", secs=100 - i), "团体")
+        return e.store.events()
+
+    def test_the_shows_own_name_beats_the_schedule(self):
+        """一条写「小绝生日sp」，另一条写了那场演出自己的名字：同一场，用演出的名字。只在搜索里见过的帖子，一样占位。"""
+        d = D(9); e = eng(); e.homes.known["甲团"] = "900000001"
+        say = lambda t, i, kind="微博", at=60: e.ingest_post(post(text=t, author="甲团", uid="900000001", id=f"wb:7{i}:0", url=f"https://weibo.com/900000001/S{i}", secs=at), kind)
+        got = lambda: [(x["title"], x["lineup"], x["city"]) for x in e.store.events()]
+        say(f"「尾声」将在{d.month}.{d.day} HiLAND Hyper Link小绝生诞中回归", 1, at=90); self.assertEqual(got(), [("HiLAND Hyper Link 小绝生诞", ["甲团"], None)])
+        say(f"近期行程\n{d.month}.{d.day} 武汉 小绝生日sp", 2); self.assertEqual(got(), [("HiLAND Hyper Link 小绝生诞", ["甲团"], "武汉")])
+        e, row = eng(), f"近期行程\n{d.month}.{d.day} 武汉 小绝🎂"
+        say(row, 3); self.assertEqual(got(), [])  # 没认过主页的账号，搜到的不算
+        e.homes.known["甲团"] = "900000001"; say(row, 4, at=60 * 86400); self.assertEqual(got(), [])  # 两个月前的
+        say(row, 5); self.assertEqual(got(), [("甲团 小绝 生诞", ["甲团"], "武汉")])
+
+    def test_the_schedule_adds_whose_day_it_is(self):
+        """主催日程改过，名字后面添上了是谁的生诞：跟着改；换了别的写法的不动。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"; e = eng()
+        for i, t in enumerate(("【偶像回响Live Vol.39】", "【偶像回响Live Vol.39】林林🎂")):
+            e.ingest_post(post(text=f"主催日程预告:\n{l(3)}{t}\n{l(9)}【偶像回响Live Vol.40】\n{l(12)}【某某Fes 2.0】", author="夏至Official", id=f"wb:1:{i}", url="https://weibo.com/9/A", secs=60 - i), "主催")
+        self.assertEqual([x["title"] for x in e.store.events()], ["偶像回响Live Vol.39 林林生诞", "偶像回响Live Vol.40", "某某Fes 2.0"])
+
+    def test_her_own_show_has_her_in_it(self):
+        """名字里写着自己团名的 One Man、周年、生诞，没单列阵容：至少有自己，写了几个日子的也算；别家的专场不算。"""
+        rows = lambda *t: [{"title": x, "lineup": []} for x in t]
+        for titles, want in ((("VERGE · 永昼Eternal Mini Oneman-Live", "某某拼盘 Vol.3"), [["永昼Eternal"], []]), (("永昼Eternal 2周年", "别团 One Man Live"), [["永昼Eternal"], []])):
+            found = rows(*titles); eng()._own_bill(found, {"author": "永昼Eternal_Official", "text": ""})
+            self.assertEqual([x["lineup"] for x in found], want)
+
+    def going(self, e, rows, n=9, cut="近期行程"):
+        """几个团各发一条行程：{团: 那一行写什么}，日子都是同一天。编号跟着团名走。"""
+        for who, line in rows.items():
+            i = "甲乙丙丁戊己庚辛".index(who[0]) + 1
+            e.homes.known[who.lower()] = f"90000000{i}"
+            e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", url=f"https://weibo.com/90000000{i}/V{i}"))
+
+    def settled(self, e):
+        """跑到不动为止只要一遍：第二遍存档一个字都不改（每五分钟跑一轮，来回改会不停地推送）。"""
+        dump = lambda: {x["id"]: {k: v for k, v in x.items() if k != "updated"} for x in e.store.events("")}
+        e.settle_plans(); one = dump()
+        self.assertEqual((e.settle_plans(), dump()), (0, one))
+        return cloud.fold(e.store.events())
+
+    def test_who_is_only_guessed(self):
+        """照着同一天、同一个地方放进来的团，另记在 near 里，阵容照旧写着；正文、转发、同一个活动名、旗下的团连场馆都对上的，不算推断。"""
+        def told(rows, title="戊团 小红生日SP", kind="团体", patch=(), **o):
+            e = eng(); e.homes.known["戊团"] = "900000005"
+            e.store.upsert({**BLANK, "date": D(9).isoformat(), "title": title, "lineup": ["戊团"], **o}, src(kind, author="戊团" if kind == "团体" else "某夏"))
+            e.store.patch(e.store.events()[0]["id"], **dict(patch)); self.going(e, rows)
+            [x] = self.settled(e)
+            return x["title"], x["lineup"], x.get("near") or []
+        guest = {"venue": "某某剧场", "start": "18:00"}
+        self.assertEqual(told({"甲团": "广州 喜邻里"}, venue="粤发LIVE"), ("戊团 小红生日SP", ["戊团", "甲团"], ["甲团"]))  # 只是同一个场馆
+        self.assertEqual(told({"甲团": "广州 喜邻里"}, venue="粤发LIVE", patch={"came": ["甲团"]})[2], [])  # 她们转发时说了要来
+        self.assertEqual(told({"甲团": "广州 参加某某文化年会"}, "某某文化年会", "主催", lineup=["戊团", "己团"], **guest), ("某某文化年会", ["戊团", "己团", "甲团"], []))  # 写了同一个活动名
+        ours = {"plan": ["某夏", "甲团", "乙团"], "title": "某夏 主催演出（名字待公布）", "kind": "主催", "lineup": []}
+        self.assertEqual(told({"甲团": "广州 喜邻里", "乙团": "广州"}, venue="喜邻里", patch={"plan": ours["plan"]}, **{k: v for k, v in ours.items() if k != "plan"})[1:], (["甲团", "乙团"], ["乙团"]))  # 旗下的：场馆对得上的算，只有城市的是推断
+        self.assertEqual(told({}, "戊团 小红生日SP")[2], [])
+
+    def test_a_guess_that_is_later_written_down(self):
+        """推断的团，后来主办的正文写上了，就不再是推断的；公布的阵容比推断的短，也听公布的。"""
+        e = eng(); d = D(9).isoformat(); base = {**BLANK, "date": d, "title": "戊团 小红生日SP", "venue": "粤发LIVE"}
+        e.store.upsert({**base, "lineup": ["戊团"]}, src("主催")); self.going(e, {"甲团": "广州 喜邻里", "乙团": "广州 粤发LIVE"})
+        self.assertEqual(self.settled(e)[0]["near"], ["甲团", "乙团"])
+        e.store.upsert({**base, "lineup": ["戊团", "甲团_Official"]}, src("主催", 2)); [x] = self.settled(e)
+        self.assertEqual((sorted(x["lineup"]), x["near"]), (["乙团", "戊团", "甲团_Official"], ["乙团"]))
+        e.store.upsert({**base, "lineup": ["戊团", "甲团", "乙团"]}, src("主催", 3)); [x] = self.settled(e)
+        self.assertEqual((len(x["lineup"]), x.get("near")), (3, None))
+
+    def test_guests_folded_into_a_birthday(self):
+        """占位并进寿星的预告：寿星那几个团以外都是推断的；没有寿星的占位拼盘不另记。"""
+        e = eng(); self.going(e, {"甲团": "上海 新世界树 生日sp", "乙团": "上海 新世界树", "丙团": "上海 新世界树"})
+        [x] = self.settled(e); self.assertEqual((x["title"], sorted(x["lineup"]), sorted(x["near"])), ("甲团 生日SP", ["丙团", "乙团", "甲团"], ["丙团", "乙团"]))
+        e = eng(); self.going(e, {"甲团": "上海 新世界树", "乙团": "上海 新世界树"})
+        [x] = self.settled(e); self.assertEqual((x["title"].endswith("拼盘演出（名字待公布）"), x.get("near")), (True, None))
+        e = eng(); e.store.upsert({**BLANK, "title": "甲团 小夏生日SP", "date": D(9).isoformat(), "city": "武汉", "lineup": ["甲团"]}, src("团体"))
+        e.store.patch(e.store.events()[0]["id"], plan=["甲团"], act="900000001"); self.going(e, {"甲团": "武汉", "乙团": "武汉", "丙团": "武汉"})
+        [x] = self.settled(e); self.assertEqual((x["title"], x["lineup"][0], sorted(x["near"])), ("甲团 小夏生日SP", "甲团", ["丙团", "乙团"]))
+
+    def test_the_guesses_follow_the_spelling_on_the_page(self):
+        """网页上统一了写法，near 里的跟着；没有推断的就不带这一项，日程没写城市的不把常驻的城市当成写明的。"""
+        e = eng(); e.no_app = True; d = D(9).isoformat()
+        for i in range(3):
+            e.store.upsert({**BLANK, "title": f"别场{i}", "date": D(20 + i).isoformat(), "lineup": ["空色轨迹", "戊团"]}, src("主催", 50 + i)); e.store.learn_groups(["空色轨迹"])
+        e.store.upsert({**BLANK, "title": "戊团 小红生日SP", "date": d, "lineup": ["戊团", "空色軌跡", "甲团"], "met": ["空色軌跡", "甲团"], "near": ["空色軌跡"]}, src("团体", 60))
+        e.store.upsert({**BLANK, "title": "某某派对", "date": d, "base": 1, "plan": ["夏至"]}, src("主催", 61, "夏至Official"))
+        with tempfile.TemporaryDirectory() as t:
+            cloud.publish(e, Path(t) / "home", "", [], mock.Mock(dir=Path(t), dress=lambda *_: {}, face=lambda _: Path(t) / "x"))
+            x, y = (next(x for x in json.loads((Path(t) / "home/state.json").read_text("utf-8"))["events"] if x["title"] == n) for n in ("戊团 小红生日SP", "某某派对"))
+        self.assertEqual((x["near"], x["near"][0] in x["lineup"], "near" in y, "base" in y, y["city"], y["home"]), (["空色轨迹"], True, False, False, None, GZ))
+
+    def test_a_schedule_that_does_not_say_where(self):
+        """主催的日程没写城市：先按常驻的归类，网页上空着；正式公告说在别处，照样换掉占位，不留两条。写明了城市的，别处的不是它。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        def left(*posts, at=""):
+            e = eng(); e.ingest_post(post(text=f"主催日程预告:\n{l(5)} {at}黑塔生诞祭\n{l(6)} {at}???\n{l(9)} {at}过小年包饺子(马年封箱)\n……\n旗下团体:\n@永昼Eternal", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A", mentions=["永昼Eternal"]), "主催"); e.prune()
+            self.assertEqual([e.wants(x)[0] for x in e.store.events()], [True] * 3)
+            for i, (who, kind, title, n, city) in enumerate(posts):
+                e.ingest_post(post(text=show(title, D(n), city=city), author=who, id=f"wb:{i + 5}:0", url=f"https://weibo.com/8/F{i}"), kind); e.prune()
+            return [(x["title"], x["city"]) for x in self.settled(e) if x["date"] < D(9).isoformat()]
+        self.assertEqual(left(), [("黑塔生诞祭", None), ("夏至 主催演出（名字待公布）", None)])
+        self.assertEqual(left(at="广州 "), [("黑塔生诞祭", GZ), ("夏至 主催演出（名字待公布）", GZ)])
+        away = ("夏至Official", "主催", "新春大作战 Vol.81 ~黑塔Rita生诞祭~", 5, "长沙市某某LIVE"), ("夏至Official", "主催", "冬日公演", 6, "长沙市某某LIVE")
+        self.assertEqual(left(*away), [("新春大作战 Vol.81 ~黑塔Rita生诞祭~", "长沙"), ("冬日公演", "长沙")])
+        self.assertEqual(left(("别家", "主催", "别家的公演", 6, "长沙市某某LIVE")), [("黑塔生诞祭", None), ("夏至 主催演出（名字待公布）", None), ("别家的公演", "长沙")])
+        self.assertEqual(sorted(left(away[1], at="广州 ")), [("冬日公演", "长沙"), ("夏至 主催演出（名字待公布）", GZ), ("黑塔生诞祭", GZ)])
+
+    def test_an_old_name_is_replaced_on_the_next_read(self):
+        """起名的办法改了：早先占的位，重读那条日程就换成新名字，还是原来那一条，不推送。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        e = eng(); sheet = post(text=f"近期活动预告🎫\n{l(2)} 成都·?🎂\n{l(5)} 广州·喜邻里\n{l(9)} 广州·唐人馆", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A")
+        e.ingest_post(sheet, "主催"); e.prune(); e.flush(); e.out.clear(); ids = [x["id"] for x in e.store.events()]
+        for i in ids:
+            e.store.patch(i, title="夏至 主催演出（名字待公布）", pv=0, met=["永昼Eternal"])
+        e.ingest_post(sheet, "主催"); e.prune(); e.flush()
+        self.assertEqual([(x["id"], x["title"]) for x in e.store.events()], list(zip(ids, ("成都 生诞演出（名字待公布）", "喜邻里 演出（名字待公布）", "唐人馆 演出（名字待公布）"))))
+        self.assertEqual(e.out, [])
+
+    def test_the_name_from_the_lines_of_the_groups(self):
+        """占位的几个团里，有团在行程那行写了活动名的，就用那个名字；一个团自己写全了日子、场馆、活动名的也占一条。"""
+        def told(rows, had=()):
+            e = eng()
+            for i, x in enumerate(had):
+                e.store.upsert({**BLANK, "date": D(9).isoformat(), "city": "福州", **x}, src("主催", 70 + i))
+            self.going(e, rows)
+            return [(x["title"], x["venue"], len(x["lineup"]), x.get("near")) for x in self.settled(e)]
+        self.assertEqual(told({"甲团": "福州音企only", "乙团": "福州音企o"}), [("福州音企only", None, 2, None)])
+        self.assertEqual(told({"甲团": "台州怪奇大作战", "乙团": "台州 怪奇大作战"})[0][0][-5:], "怪奇大作战")  # 两个团写得一样
+        self.assertEqual(told({"甲团": "福州 怪奇大作战", "乙团": "福州"})[0][0], "福州 拼盘演出（名字待公布）")  # 只有一个团写、又看不出是活动名
+        self.assertEqual(told({"甲团": "天津 星映津湾 Vol.02 梦歌音乐现场"}), [("星映津湾 Vol.02", "梦歌音乐现场", 1, None)])
+        self.assertEqual(told({"甲团": "天津 梦歌音乐现场"}), [])
+        self.assertEqual(told({"甲团": "天津 星映津湾 Vol.02"}), [])  # 没写在哪个场馆
+        self.assertEqual(told({"甲团": "福州 甲团专场", "乙团": "福州"})[0][0], "福州 拼盘演出（名字待公布）")  # 一家自己的专场，不拿来叫几家一起的
+        full = {"title": "星映津湾 Vol.02", "city": "天津", "venue": "梦歌音乐现场", "lineup": ["戊团", "己团", "庚团"], "start": "14:00"}
+        self.assertEqual([x[0] for x in told({"甲团": "天津 星映津湾 Vol.02 梦歌音乐现场"}, [full])], ["星映津湾 Vol.02"])
+
+    def test_a_slot_takes_the_name_another_group_wrote(self):
+        """一个团只写了自己几点在哪上台，另一个团写了那天那里是哪一场：是同一场，用那个名字；只写了时间地点的那个团是推断的。"""
+        def told(line):
+            e, d = eng(), D(9); e.homes.known |= {"duststar": "900000001", "心電signal": "900000002"}
+            for i, (who, text) in enumerate((("心電SiGNAL_Official", f"剩余演出场次为:\n{d.year}年{d.month}月{d.day}日 {line}\n{D(11).month}月{D(11).day}日 毕业限定OFF会"),
+                                             ("DustStar_Official", f"本周活动\n\n📅日程:{d:%Y.%m.%d}(周日)\n📍 地点:天津梦歌现场(河东区津塘路154号金地广场3层339)\n🕐演出时间:15:50-16:15\n👗特典时间:17:40-19:40\n💃演出成员:🩵🤍💜🩷"))):
+                p = post(text=text, author=who, uid=f"90000000{2 - i}", id=f"wb:{i + 1}:0", url=f"https://weibo.com/90000000{2 - i}/A{i}"); e.ingest_post(p, "团体"); e.cast.route(p)
+            e.flush(); e.out.clear(); rows = [(x["title"], x["start"], x["lineup"], x.get("near") or []) for x in self.settled(e) if x["date"] == d.isoformat()]
+            e.flush(); self.assertEqual(e.out, [])
+            return rows
+        self.assertEqual(told("星映津湾 Vol.02 梦歌音乐现场"), [("星映津湾 Vol.02", "15:50", ["DustStar", "心電SiGNAL"], ["DustStar"])])
+        self.assertEqual(told("梦歌音乐现场")[0][0], "DustStar 梦歌现场演出")
+
+    def test_a_group_names_the_host(self):
+        """「12.31 夏至×宫灯百合联合主办🌿出道场」没写城市：那天夏至正好排着一场，就是它；排着两场的说不准，别家的不动。"""
+        def told(line, sheet="{d} 广州·喜邻里"):
+            e, d = eng(), f"{D(9).month}.{D(9).day}"
+            e.ingest_post(post(text=f"近期活动预告🎫\n{sheet.format(d=d)}\n{D(12).month}.{D(12).day} 广州·唐人馆\n{D(13).month}.{D(13).day} 广州·唐人馆", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A"), "主催"); self.going(e, {"甲团": line})
+            return [(x["title"], x["lineup"], x.get("near") or []) for x in self.settled(e) if x["date"] == D(9).isoformat()]
+        self.assertEqual(told("夏至×宫灯百合联合主办🌿出道场"), [("夏至×宫灯百合 联合主办（名字待公布）", ["甲团"], [])])
+        self.assertEqual(told("夏至主办🌿出道场"), [("喜邻里 演出（名字待公布）", ["甲团"], [])])
+        self.assertEqual(told("别家×宫灯百合联合主办"), [("喜邻里 演出（名字待公布）", [], [])])
+        self.assertEqual({x[0] for x in told("夏至×宫灯百合联合主办", "{d} 广州·喜邻里\n{d} 广州·唐人馆")}, {"喜邻里 演出（名字待公布）", "唐人馆 演出（名字待公布）"})
+
+    def test_her_own_schedule_says_the_city(self):
+        """团体自己的预告没写城市，先照常驻的算；她们的行程里那天写了在哪座城市，就是那里。"""
+        def told(*lines):
+            e = eng(); e.homes.known["永昼eternal"] = "8"
+            say = lambda n, text: post(text=text, author="永昼Eternal", id=f"wb:{n}:0", url=f"https://weibo.com/8/T{n}", uid="8")
+            e.ingest_post(say(1, f"行程预告:\n{D(3).month}.{D(3).day} 南京\n{D(6).month}.{D(6).day} (多莉生日sp)"), "团体")
+            for i, line in enumerate(lines):
+                e.cast.route(say(i + 2, f"近期行程\n{D(6).month}.{D(6).day} {line}\n{D(8).month}.{D(8).day} 南京"))
+            return [(x["title"], x["city"]) for x in self.settled(e)]
+        self.assertEqual(told(), [("永昼Eternal 多莉生日SP", None)])
+        self.assertEqual(told("武汉"), [("永昼Eternal 多莉生日SP", "武汉")])
+
+    def test_one_group_holding_a_place_gives_way(self):
+        """只有一个团写着、先占了位的那一场，正式公布了就换成正式的，不留两条。"""
+        e = eng(); self.going(e, {"甲团": "天津 星映津湾 Vol.02 梦歌音乐现场"}); [x] = self.settled(e)
+        e.ingest_post(post(text=show("星映津湾Special Vol.02", D(9), "参演:甲团/乙团/丙团", "天津市河东区梦歌音乐现场"), author="没听过的主催", id="wb:2:0", url="https://weibo.com/7/B"), "主催"); [y] = self.settled(e)
+        self.assertEqual((x["title"], y["title"], y.get("plan"), f"{x['id']}|{x['first_seen']}" in y["was"]), ("星映津湾 Vol.02", "星映津湾Special Vol.02", None, True))
+
+    def test_the_archive_uses_the_common_spelling(self):
+        """行程补进来的团，存档里就用大家通用的写法；早先存着的写法不反复改。"""
+        e = eng()
+        for i in range(3):
+            e.store.upsert({**BLANK, "title": f"别场{i}", "date": D(20 + i).isoformat(), "lineup": ["空色轨迹", "戊团"]}, src("主催", 50 + i)); e.store.learn_groups(["空色轨迹"])
+        e.homes.known["空色軌跡"] = "900000009"
+        e.cast.route(post(text=f"近期行程\n{D(9).month}.{D(9).day} 上海 新世界树", author="空色軌跡", uid="900000009", id="wb:59:0", url="https://weibo.com/900000009/V9")); self.going(e, {"甲团": "上海 新世界树"})
+        self.assertEqual(sorted(self.settled(e)[0]["lineup"]), ["甲团", "空色轨迹"])
+
     def fix(self, e, *lines):
         """更正.txt 里写着这几行。"""
         self.addCleanup(hand.load)
@@ -1055,6 +1374,43 @@ class Flow(unittest.TestCase):
         self.assertEqual(sorted(x[1] for x in have(e) if x[0] == d(6)), ["别家 LIVE", "永昼Eternal 多莉生日SP"])  # 不是一座城市
         e.ingest_post(trip(1, f"{l(3)} 广州", f"{l(4)} 武汉 (昼生日sp)", f"{l(7)} 武汉 (多莉生日sp)"), "团体"); e.prune()
         self.assertEqual([x[:2] for x in have(e) if x[3]], [(d(7), "永昼Eternal 多莉生日SP")])
+
+    def test_the_same_trip_found_by_searching(self):
+        """名单外的团在主页上写了几点在哪演、已经占了位；搜索又搜到同一条，那一场要留着。"""
+        text = f"演出信息\n【{D(4).month}月{D(4).day}日】\n📍宁波\n参演成员|🤍💜\n演出时间|13:30-13:50\n演出地点|某某会客厅"
+        p = post(text=text, author="永昼Eternal", id="wb:1:0", url="https://weibo.com/8/A", uid="8")
+        e = eng(); e.homes.known["永昼eternal"] = "8"; have = lambda: [(x["title"], x["city"], x["start"]) for x in e.store.events()]
+        e.ingest_post(p, "微博"); self.assertEqual(have(), [])
+        e.ingest_post(p, "团体"); first = have(); self.assertEqual(first, [("永昼Eternal 某某会客厅演出", "宁波", "13:30")])
+        for kind in ("微博", "微博", "团体", "微博"):
+            e.ingest_post(p, kind); self.assertEqual(have(), first)
+        e.ingest_post({**p, "id": "wb:1:1", "text": "演出信息\n敬请期待"}, "微博"); self.assertEqual(have(), [])  # 真从行程里拿掉了的，照旧撤下
+
+    def test_the_last_one_before_new_year(self):
+        """先说了那天是最终场、谁的生日，行程里又写「1.17杭州(封箱)」：名字留着说得具体的。一月的旧帖到年底才看到，不占明年的位。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        trip = lambda n, ago, *rows: post(text="行程预告:\n" + "\n".join(rows), author="永昼Eternal", id=f"wb:{n}:0", url=f"https://weibo.com/8/T{n}", uid="8", secs=ago * 86400)
+        have = lambda e: [x["title"] for x in e.store.events()]
+        for rows, want in ((("最终场", "(封箱)"), "永昼Eternal 最终场"), (("多莉生日sp", "(封箱)"), "永昼Eternal 多莉生日SP"), (("(封箱)", "多莉生日sp"), "永昼Eternal 多莉生日SP"), (("(封箱)", "(封箱)"), "永昼Eternal 封箱")):
+            e = eng()
+            for n, row in enumerate(rows):
+                e.ingest_post(trip(n, 3 - n, f"{l(19)} 杭州 {row}"), "团体")
+            self.assertEqual(have(e), [want], rows)
+            e.ingest_post(trip(1, 2, f"{l(19)} 杭州 {rows[1]}"), "团体"); self.assertEqual(have(e), [want], rows)
+        e = eng(); e.ingest_post(trip(5, 340, f"{l(19)} 杭州【封箱】", f"{l(20)} 上海 多莉生诞祭"), "团体"); self.assertEqual(have(e), [])
+
+    def test_guests_who_name_someone_elses_birthday(self):
+        """寿星自己的团、「参演甲团小蓝生诞祭」「@小蓝_甲团 生诞祭」的团各写一条：是一场，谁先谁后结果一样；几条再读一遍，存档零改动、不多推。"""
+        day = f"{D(9).month}.{D(9).day} 上海 "
+        rows = [post(text=f"行程\n{day}{t}", author=who, uid=u, id=f"wb:{u}:0", url=f"https://weibo.com/{u}/T", secs=3600 * int(u)) for u, who, t in (("1", "甲团Alpha", "小蓝生诞祭"), ("2", "乙团Beta", "参演甲团Alpha小蓝生诞祭"), ("3", "丙团Gamma", "@小蓝_甲团Alpha 生诞祭"))]
+        for order in ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)):
+            e = eng(); e.cast.stranger = lambda who, u: u != "1" and "小蓝" in who
+            whole = lambda: [{k: v for k, v in x.items() if k != "updated"} for x in e.store.events()]
+            for i in order: e.ingest_post(rows[i], "团体")
+            e.flush(); had, n = whole(), len(e.out)
+            self.assertEqual([(x["title"], sorted(x["lineup"]), x["plan"], x["act"]) for x in had], [("甲团Alpha 小蓝生诞祭", ["丙团Gamma", "乙团Beta", "甲团Alpha"], ["甲团Alpha"], "1")], order)
+            for i in order: e.ingest_post(rows[i], "团体"); self.assertEqual(whole(), had, order)
+            e.flush(); self.assertEqual(len(e.out), n)
 
     def test_a_small_show_only_the_groups_speak_of(self):
         """小地方的场，主办没有公告：团体写了几点在哪上台，就收成一场；几个团写了同一处的是一场，主办后来公布了换成主办的。"""
@@ -1371,6 +1727,197 @@ class Flow(unittest.TestCase):
         for days in ((8,), (9,), (9, 10), (9, 10)):
             e.ingest_roundup([*map(row, days), *more], post(author="地下偶像相关揭示板", id=f"wb:8:{len(e.out)}", url="https://weibo.com/7/B"), False); e.flush()
         self.assertEqual([x["date"] for x in e.store.events() if "VOLT" in x["title"]], [D(9).isoformat(), D(10).isoformat()])
+
+    def test_a_town_written_by_hand_in_a_sheet_without_towns(self):
+        """主办日程没写城市的那几行，更正.txt 里写了城市：网页上显示写的那座；日程编辑过、重读，还是同一条；那一行去掉，回到空着。"""
+        l = lambda n: f"{D(n).month}.{D(n).day}"
+        e = eng()
+        sheet = post(text=f"主催日程预告:\n{l(5)} 黑塔生诞祭\n{l(6)} 春日公演\n{l(9)} 过小年包饺子(马年封箱)\n……\n旗下团体:\n@永昼Eternal", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A", mentions=["永昼Eternal"])
+        seen = lambda: [(x["id"], x["title"], x["city"]) for x in cloud.fold(e.store.events())]
+        e.ingest_post(sheet, "主催")
+        self.assertEqual(seen(), [(1, "黑塔生诞祭", None), (2, "春日公演", None), (3, "过小年包饺子(马年封箱)", None)])
+        self.fix(e, f"改 {D(5).isoformat()} 黑塔生诞祭 城市=长沙")
+        e.settle_plans()
+        self.assertEqual(seen()[0], (1, "黑塔生诞祭", "长沙"))
+        e.ingest_post({**sheet, "id": "wb:1:1", "text": sheet["text"].replace("春日", "夏日")}, "主催")
+        e.prune()
+        self.assertEqual(seen(), [(1, "黑塔生诞祭", "长沙"), (2, "夏日公演", None), (3, "过小年包饺子(马年封箱)", None)])
+        self.fix(e)
+        self.assertEqual(seen()[0], (1, "黑塔生诞祭", None))
+
+    def test_a_lineup_written_by_hand_is_not_a_guess(self):
+        e, day = eng(), D(9).isoformat()
+        e.homes.known["戊团"] = "900000005"
+        e.store.upsert({**BLANK, "date": day, "title": "戊团 小红生日SP", "lineup": ["戊团"], "venue": "粤发LIVE"}, src("主催"))
+        self.going(e, {"甲团": "广州 喜邻里", "乙团": "广州 粤发LIVE"})
+        near = lambda: [(x["lineup"], x.get("near")) for x in cloud.fold(self.settled(e))]
+        self.assertEqual(near(), [(["戊团", "甲团", "乙团"], ["甲团", "乙团"])])
+        self.fix(e, f"改 {day} 小红生日SP 阵容=戊团、甲团")
+        self.assertEqual(near(), [(["戊团", "甲团"], None)])
+        self.fix(e)
+        self.assertEqual(near(), [(["戊团", "甲团", "乙团"], ["甲团", "乙团"])])
+
+    def test_a_name_written_by_hand_still_takes_the_others(self):
+        """只写了自己几点在哪上台的那条，更正.txt 里写了名字：名字不动，同一场的别的团照样补进来。"""
+        e, d = eng(), D(9)
+        e.homes.known |= {"duststar": "900000001", "心電signal": "900000002"}
+        ask = lambda: [(x["title"], x["lineup"]) for x in self.settled(e) if x["date"] == d.isoformat()]
+        for i, (who, text) in enumerate((("DustStar_Official", f"本周活动\n\n📅日程:{d:%Y.%m.%d}\n📍 地点:天津梦歌现场(河东区津塘路154号金地广场3层339)\n🕐演出时间:15:50-16:15\n👗特典时间:17:40-19:40"),
+                                         ("心電SiGNAL_Official", f"剩余演出场次为:\n{d.year}年{d.month}月{d.day}日 星映津湾 Vol.02 梦歌音乐现场\n{D(11).month}月{D(11).day}日 毕业限定OFF会")), 1):
+            p = post(text=text, author=who, uid=f"90000000{i}", id=f"wb:{i}:0", url=f"https://weibo.com/90000000{i}/A{i}")
+            e.ingest_post(p, "团体")
+            if i == 1:
+                self.fix(e, f"改 {d.isoformat()} 梦歌 名字=大派对")
+            e.cast.route(p)
+        self.assertEqual(ask(), [("大派对", ["DustStar", "心電SiGNAL"])])
+        self.fix(e)
+        self.assertEqual(ask(), [("星映津湾 Vol.02", ["DustStar", "心電SiGNAL"])])
+
+    def test_a_hall_as_the_page_shows_it(self):
+        """网页上写着「MAO Livehouse 中大二号馆 拼盘演出」：照着抄进更正.txt 找得到；场地改成别处的，馆名不再跟着。"""
+        e, day = eng(), D(9).isoformat()
+        self.going(e, {"甲团": "广州 中大二号馆MAO", "乙团": "广州 MAO Livehouse 中大二号馆", "丙团": "广州 中大二号馆MAO"})
+        seen = lambda: [(p["title"], p["venue"]) for p in map(cloud.placed, self.settled(e))]
+        title = "MAO Livehouse 中大二号馆 拼盘演出（名字待公布）"
+        self.assertEqual(seen(), [(title, "MAO Livehouse 中大二号馆")])
+        self.fix(e, f"改 {day} MAO Livehouse 中大二号馆 拼盘演出 场地=某某剧场")
+        self.assertEqual([v for _, v in seen()], ["某某剧场"])
+        self.fix(e)
+        self.assertEqual(seen(), [(title, "MAO Livehouse 中大二号馆")])
+
+
+class Seats(unittest.TestCase):
+    """占位：照日程、行程先占的一条，跟别的来源对得上、不重复，合并过一遍就不再变。"""
+    TEAMS = {"甲团": ("莫莫", "琉璃", "小昼"), "乙团": ("星铃", "弱弱", "黛黛"), "丙团": ("Yukii", "朝露", "青苔"), "丁团": ("小夏", "小冬", "小春")}
+    ID = {n: f"90000000{i}" for i, n in enumerate("甲团 乙团 丙团 丁团".split(), 1)}
+    L = staticmethod(lambda n: f"{D(n).month}.{D(n).day}")
+
+    def setUp(self):
+        self.e = self.fresh()
+
+    def fresh(self, home=()):
+        e = eng(); e.homes.known |= self.ID; e.home |= dict(home)
+        for n, names in self.TEAMS.items():
+            e.cast._save(f"crew:{self.ID[n]}", [{"u": f"{n}{i}", "a": f"{x}_{n}", "n": x, "r": "", "c": ""} for i, x in enumerate(names)])
+        return e
+
+    def say(self, e, who, row, i, head="近期行程"):
+        """一个团发一条（或者改了同一条，i 越大越新）行程。"""
+        p = post(text=f"{head}\n{row}", author=who, uid=self.ID[who], id=f"wb:6{self.ID[who][-1]}:{i}", url=f"https://weibo.com/{self.ID[who]}/B{who}", secs=500 - i)
+        e.cast.route(p); e.ingest_post(p, "团体")
+
+    def slot(self, city, hall, at="13:30-14:00", n=9):
+        return f"剩余演出场次为:\n{D(n):%Y年%m月%d日} {city}\n演出地点|{hall}\n演出时间|{at}\n出席成员:全员"
+
+    def still(self, e):
+        """再合并、再清理几遍，一处也不改。返回网页上看到的。"""
+        e.prune(); a = {x["id"]: {k: v for k, v in x.items() if k != "updated"} for x in e.store.events("")}
+        self.assertEqual([e.settle_plans(), e.settle_plans()], [0, 0]); e.prune()
+        self.assertEqual({x["id"]: {k: v for k, v in x.items() if k != "updated"} for x in e.store.events("")}, a)
+        return sorted((x["date"], x["city"], x["title"], x["venue"], sorted(x["lineup"])) for x in cloud.fold(e.store.events()))
+
+    def test_schedule_with_and_without_the_city(self):
+        """主催日程这回写了城市、那回没写（存的是常驻城市）：还是同一场，编号和收藏都留着，不再推一遍。"""
+        bare, full = f"{self.L(5)} 黑塔生诞祭\n{self.L(9)} 某某Fes 2.0", f"{self.L(5)} 长沙 黑塔生诞祭\n{self.L(9)} 长沙 某某Fes 2.0"
+        plan = lambda t, n: post(text=f"主催日程预告:\n{t}\n{self.L(12)} 过小年包饺子\n……\n旗下团体:\n@永昼Eternal", author="夏至Official", id=f"wb:{n}:0", url=f"https://weibo.com/9/A{n}", secs=100 - n, mentions=["永昼Eternal"])
+        for one, two in ((bare, full), (full, bare)):
+            e = self.fresh({"夏至": GZ}); e.ingest_post(plan(one, 1), "主催"); e.prune(); e.flush()
+            for x in e.store.events(): e.store.patch(x["id"], starred=True)
+            old = {x["title"]: x["id"] for x in e.store.events()}; e.out.clear()
+            e.ingest_post(plan(two, 2), "主催"); e.prune(); e.flush()
+            self.assertEqual({x["title"]: x["id"] for x in e.store.events()}, old)
+            self.assertTrue(all(x["starred"] for x in e.store.events())); self.assertEqual(e.out, [])
+            self.assertEqual([x["city"] for x in sorted(e.store.events(), key=lambda x: x["date"])][:2], ["长沙", "长沙"])
+            self.assertEqual([x[1] for x in self.still(e)], ["长沙", "长沙", None])  # 一直没写城市的，网页上空着
+
+    def test_schedule_two_shows_a_day(self):
+        """一天两场的，补写了城市以后，各归各的名字。"""
+        plan = lambda t, n: post(text=f"主催日程预告:\n{t}\n{self.L(12)} 过小年包饺子\n……\n旗下团体:\n@永昼Eternal", author="夏至Official", id=f"wb:{n}:0", url=f"https://weibo.com/9/A{n}", secs=100 - n, mentions=["永昼Eternal"])
+        e = self.fresh({"夏至": GZ}); e.ingest_post(plan(f"{self.L(5)} 某某Fes 1.0\n{self.L(5)} 某某Fes 2.0", 1), "主催"); old = {x["title"]: x["id"] for x in e.store.events()}
+        e.ingest_post(plan(f"{self.L(5)} 长沙 某某Fes 1.0\n{self.L(5)} 广州 某某Fes 2.0", 2), "主催")
+        self.assertEqual({x["title"]: x["id"] for x in e.store.events()}, old)
+        self.assertEqual({x["title"]: x["city"] for x in e.store.events()}, {"某某Fes 1.0": "长沙", "某某Fes 2.0": GZ, "过小年包饺子": GZ})
+
+    def test_one_group_never_doubles_a_known_show(self):
+        """只有一个团写了活动名的：那一场已经有了（Vol.02 和 Vol.2、公告没写场馆、已经取消）就不另占。"""
+        row = f"{self.L(9)} 天津 MOMENTIA FES Vol.02 梦歌音乐现场"
+        for had, n in (({"title": "MOMENTIA FES Vol.2"}, 1), ({"title": "MOMENTIA FES Vol.2", "venue": "天津市某某路津湾广场"}, 1), ({"title": "MOMENTIA FES Vol.2", "status": "cancelled"}, 1), ({"title": "摩曼蒂亚祭"}, 1),
+                       ({"title": "MOMENTIA FES Vol.21", "venue": "天津市某某路津湾广场", "start": "13:00", "lineup": ["A团", "B团", "C团", "D团", "E团"]}, 2), ({"title": "摩曼蒂亚祭", "venue": "MAO Livehouse", "start": "14:00"}, 2)):
+            e = self.fresh(); e.store.upsert({**BLANK, "date": D(9).isoformat(), "city": "天津", **had}, src("主催", 70)); self.say(e, "甲团", f"{row}\n{self.L(20)} 南京", 0)
+            self.assertEqual(len(self.still(e)), n, had)
+
+    def test_settles_in_one_go(self):
+        """合并一遍改动了别的，接着再合并，直到不动为止：下一轮扫描不会又改一回。"""
+        e = self.e; steps = iter([3, 1, 0, 9])
+        with mock.patch.object(e, "converge", side_effect=lambda: next(steps)):
+            self.assertEqual(e.settle_plans(), 4)
+
+    def test_city_written_later_wins(self):
+        """团体的预告先没写城市、存的常驻城市；后来她自己、或者同去的团写明了在哪，就听写明的。"""
+        for who in ("甲团", "乙团"):
+            e = self.fresh({"甲团": GZ}); self.say(e, "甲团", f"{self.L(9)} Yukii生诞祭", 0); self.say(e, who, f"{self.L(9)} 武汉 Yukii生诞祭", 1)
+            [x] = self.still(e); self.assertEqual(x[1:3], ("武汉", "Yukii生诞祭"), who)
+        e = self.fresh({"甲团": GZ}); self.say(e, "乙团", f"{self.L(9)} 武汉 Yukii生诞祭", 0); self.say(e, "甲团", f"{self.L(9)} Yukii生诞祭", 1)
+        self.assertEqual(self.still(e)[0][1], "武汉")
+
+    def test_one_guest_drops_out(self):
+        """两个团的行程里都写着去同一位的生诞：一个团改了行程不去了，另一个团写的还在。"""
+        for gone, left in (("甲团", "乙团"), ("乙团", "甲团")):
+            e = self.fresh(); [self.say(e, n, f"{self.L(9)} 广州 Yukii生诞祭", i) for i, n in enumerate(("甲团", "乙团"))]
+            self.say(e, gone, f"{self.L(10)} 广州 某某专场", 5)
+            [x] = [x for x in self.still(e) if x[0] == D(9).isoformat()]; self.assertEqual(x[2:], ("Yukii生诞祭", None, [left]))
+
+    def test_same_star_written_twice(self):
+        """两个团的行程写着一样的「某某 Vol.10~小夏生日SP」：名字只写一遍。"""
+        e = self.e; [self.say(e, n, f"{self.L(9)} 天津 7.in TIANJIN Vol.10.0~小夏生日SP 梦歌音乐现场\n{self.L(20 + i)} 南京", 0) for i, n in enumerate(("甲团", "乙团"))]
+        self.assertEqual([x[2] for x in self.still(e)], ["7.in TIANJIN Vol.10.0~小夏生日SP"])
+        for names, one in ((["小藻生日SP", "TiARA研修生 小藻生日SP"], "TiARA研修生 小藻生日SP"), (["甲团 小夏生日SP", "甲团 小冬生日SP"], "甲团 小夏生日SP × 甲团 小冬生日SP"), (["甲团 生日SP", "乙团 生日SP"], "甲团 生日SP × 乙团 生日SP")):
+            self.assertEqual(cloud.together(names), one)
+
+    def test_stage_time_and_a_birthday_in_the_same_hall(self):
+        """一个团只写了几点在哪上台，另一个团写着那天那里是谁的生诞：先后倒过来也是一张卡片。别处的生诞是另一场。"""
+        a, b = ("甲团", self.slot("天津", "梦歌音乐现场")), ("乙团", f"{self.L(9)} 天津 梦歌音乐现场 弱弱生日SP")
+        for steps in ((a, b), (b, a)):
+            e = self.fresh(); [self.say(e, w, r, i) for i, (w, r) in enumerate(steps)]
+            self.assertEqual(self.still(e), [(D(9).isoformat(), "天津", "乙团 弱弱生日SP", "梦歌音乐现场", ["乙团", "甲团"])])
+        e = self.fresh(); self.say(e, *a, 0); self.say(e, "乙团", f"{self.L(9)} 天津 新歌空间 弱弱生日SP", 1); self.assertEqual(len(self.still(e)), 2)
+
+    def test_stage_time_moved_elsewhere(self):
+        """两个团写了在同一处上台；一个团后来改到别处，不把另一个团也带过去。重读旧的那条，名字不变回去。"""
+        e = self.e; self.say(e, "甲团", self.slot("武汉", "某某空间"), 0); self.say(e, "乙团", self.slot("武汉", "某某空间", "14:00-14:20"), 1)
+        both = [(x[2], x[4]) for x in self.still(e)]; self.assertEqual(both, [("武汉 某某空间 拼盘演出", ["乙团", "甲团"])])
+        self.say(e, "甲团", self.slot("武汉", "某某空间"), 2); self.assertEqual([(x[2], x[4]) for x in self.still(e)], both)
+        self.say(e, "甲团", self.slot("武汉", "另一家剧场"), 3); self.assertEqual([(x[3], x[4]) for x in self.still(e)], [("另一家剧场", ["甲团"])])
+
+    def test_her_own_slot_is_not_a_guess(self):
+        """账号叫 Kawaiium，团名存的是 Kawa!!um：照主页认得是同一个团，不把她再补进自己那场一遍；自己写了活动名的，不算推断。"""
+        e = self.e; e.homes.known["kawaum"] = "7884585771"; e.store.learn_groups(["Kawa!!um"])
+        p = post(text="近期行程\n" + self.slot('天津', '梦歌音乐现场').replace("天津\n", "天津\n【波浪线文化年会】\n"), author="Kawaiium_Official", uid="7884585771", id="wb:77:0", url="https://weibo.com/7884585771/K1", secs=100)
+        e.cast.route(p); e.ingest_post(p, "团体"); self.say(e, "乙团", f"{self.L(9)} 天津 波浪线文化年会 梦歌音乐现场", 1); self.still(e)
+        [x] = e.store.events(); self.assertEqual((x["title"], x["lineup"], x.get("near")), ("波浪线文化年会", ["Kawaiium", "乙团"], None))
+
+    def test_a_checked_city_is_no_guess(self):
+        """更正表里写明了城市的，不再是照常驻推断的。"""
+        e = self.fresh({"夏至": GZ}); p = post(text=f"主催日程预告:\n{self.L(5)} 黑塔生诞祭\n{self.L(9)} 某某Fes 2.0\n{self.L(12)} 过小年包饺子", author="夏至Official", id="wb:1:0", url="https://weibo.com/9/A1")
+        with mock.patch.dict(store.MEND, {"A1": {D(9).isoformat(): {"city": "长沙"}}}):
+            e.ingest_post(p, "主催"); e.ingest_post(p, "主催")
+            self.assertEqual([x[1] for x in self.still(e)], [None, "长沙", None])
+
+    def test_same_hall_same_minute_same_lineup(self):
+        """同一条帖子早先读成「奇妙青年局二次元」，核对过叫「二次元奇妙青年局」：场地、开演、阵容一样，重读不多出一场。阵容不一样的照样分开。"""
+        e = self.e; had = {**BLANK, "date": D(9).isoformat(), "city": "乌鲁木齐", "venue": "万达广场（乌鲁木齐经开店）", "start": "19:00", "lineup": ["占星时刻"]}
+        e.store.upsert({**had, "title": "奇妙青年局二次元"}, src("团体")); e.store.upsert({**had, "title": "二次元奇妙青年局"}, src("团体")); self.assertEqual(len(e.store.events()), 1)
+        e.store.upsert({**had, "title": "跨年倒数派对", "lineup": ["别的团"]}, src("团体", 2)); self.assertEqual(len(e.store.events()), 2)
+
+    def test_her_birthday_headline_over_a_known_show(self):
+        """团体的帖子大标题是「某某 BIRTHDAY」，下面引号里写着当天那场的名字：说的就是那一场。引号里是别的话、或者在别处的，另算。"""
+        text = f"EyesOnly\n【瞳战:HIBIKI BIRTHDAY】\n\n⚔️响生诞预告视频公开⚔️\n\n「起承转合」\n\n{D(9).year}.{self.L(9)} in空格现场\n昆明"
+        for t, n in ((text, 1), (text.replace("起承转合", "备战生诞版"), 2), (text.replace("空格现场", "另一处现场"), 2)):
+            e = self.fresh(); e.homes.known["eyesonly"] = "7951139687"
+            e.store.upsert({**BLANK, "title": "起承转合", "date": D(9).isoformat(), "city": "昆明", "venue": "云南省昆明市盘龙区瑞鼎城空格现场", "open": "11:30", "start": "12:00", "lineup": ["EyesOnly", "獸行錄"]}, src("微博", 3))
+            e.ingest_post(post(text=t, author="EyesOnly_Official", uid="7951139687", id="wb:81:0", url="https://weibo.com/7951139687/E1"), "团体")
+            self.assertEqual((len(e.store.events()), "起承转合" in [x["title"] for x in e.store.events()]), (n, True), t)
+
 
 if __name__ == "__main__":
     unittest.main()

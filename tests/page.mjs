@@ -10,12 +10,24 @@ function page(state,cast,{now,hash='',ls={}}={}){
   const document={documentElement:Object.assign(Object.create(null),{dataset:{cloud:'https://github.com/x/y',ver:'v'},classList:{contains:()=>false,toggle(){},add(){},remove(){}},style:{setProperty(){}}}),hidden:false,getElementById:id=>els[id]??=chain(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>chain(),fonts:{}};
   const localStorage={getItem:k=>ls[k]??null,setItem:(k,v)=>ls[k]=v},sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
   const RealDate=Date;class D extends RealDate{constructor(...a){a.length?super(...a):super(D.t)}static now(){return D.t}}D.t=now?RealDate.parse(now+'+08:00'):RealDate.now();
-  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined}`);
+  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
   return G(state,cast,{document,location:{hash,hostname:'x',protocol:'https:',href:'https://x/',pathname:'/',search:''},localStorage,sessionStorage,navigator:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari',maxTouchPoints:5},matchMedia:()=>({matches:false}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},IntersectionObserver:class{observe(){}disconnect(){}},Date:D,performance:{now:()=>5000},history:{pushState(){},replaceState(){}},CSS:{escape:x=>x},fetch:async()=>({}),scrollTo(){},scrollY:0,innerHeight:800,innerWidth:400});
 }
 
 const show=(o)=>({id:1,title:'某某公演',date:'2027-01-23',city:'上海',venue:'某某剧场',open:'13:30',start:'14:00',end:'18:00',lineup:['甲团','乙团'],prices:[],tags:[],sources:[{kind:'主催',author:'某主催',url:'https://weibo.com/1/A',at:'2027-01-01T00:00:00'}],who:{},...o});
 const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:'1',push:{cities:[]},accounts:[],log:[],config:{groups:[]}});
+
+// 改过时间、场馆的，卡片上写「已调整」；取消的只写取消，演完的不写；没改过的照旧
+{const c=(o,now='2027-01-22T15:00:00')=>{const P=page(state(show(o)),{m:{}},{now});return P.card(P.S.events[0]).replace(/<[^>]*>/g,'|')};
+  for(const o of [{old:{start:'13:00'}},{tt_at:'2027-01-22T10:00:00'},{old:{date:'2027-01-22'}}])assert.match(c(o),/\|已调整\|/);
+  for(const o of [{},{old:{}},{old:{start:'13:00'},status:'cancelled'}])assert.doesNotMatch(c(o),/已调整/);assert.match(c({old:{start:'13:00'},status:'cancelled'}),/已取消/);
+  for(const x of [c({old:{start:'13:00'},new:['甲团']}),c({tt_at:'2027-01-22T10:00:00',new:['甲团']})]){assert.match(x,/初披露.*已调整/);assert.doesNotMatch(x,/\|新\|/)}assert.match(c({new:['甲团']}),/\|初披露\|/);assert.match(c({new:['甲团'],old:{start:'13:00'},status:'cancelled'}),/初披露.*已取消/);
+  assert.doesNotMatch(c({old:{start:'13:00'}},'2027-01-23T21:00:00'),/已调整/)}
+
+// 成员页：点头像出来的按钮写清楚去哪；详情页的按钮写的是动作
+{const P=page(state(show({})),{m:{}},{now:'2027-01-22T15:00:00'}),[a,b]=['7','https://www.instagram.com/abc/'].map(u=>P.way({u,n:'甲一'}));
+  assert.match(a,/href="https:\/\/m\.weibo\.cn\/u\/7".*aria-label="前往 甲一 的微博">前往微博</);assert.match(b,/href="https:\/\/www\.instagram\.com\/abc\/".*>前往 Instagram</);
+  assert.match(P.detail(P.S.events[0]),/>查看(微博原文|主办公告)</)}
 
 // 推送先到、网页还没更新：按同一段编号里最大的比（港台的编号从八十万起）
 for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],true]])
@@ -48,6 +60,20 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   // 倒数第二组：刚下台就开特典，最后一组还在演，写的就是平特
   const late=[{pic:'x',rows:[{n:'甲团',a:1120,b:1140},{n:'乙团',a:1150,b:1200},{n:'终演后特典',a:1205,b:1380,rest:1}]}];
   assert.match(words({end:null,last:1200,aft:[1205,1380],tt:late},[1160,1300,'','',1120]),/甲团正在演出平特 19:20–21:40/)}
+// 只知道当天行程在同一座城市的团：跟写明的阵容分开列，数字只数写明的；拼盘占位说清楚这些团是按行程列的
+{const see=(o,...t)=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'}),h=P.detail(P.S.events[0]);return h.replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
+  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 2\|.*甲团\|乙团\|当天行程也在上海\|丙团\|/s);
+  assert.match(see({}),/阵容 2\|.*甲团\|乙团\|(?!.*当天行程)/s);
+  assert.match(see({act:'拼',venue:null}),/团体 2\|.*当天行程在上海的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天行程在某某剧场的团体/);
+  assert.match(see({near:['甲团','乙团']}),/团体 2\|.*当天行程在上海的团体\|甲团\|乙团\|/s);
+  assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
+// 地图：内地和港澳台各记各的默认。港澳台没选过的列出全部，Google 在最前面；有门牌号按门牌号找，画面缩得很远、坐标不准的也一样
+{const see=(o,ls={})=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00',ls});return P.detail(P.S.events[0]).match(/<div class="maps.*?<\/div>/s)[0]},order=h=>[...h.matchAll(/<option value="(\w+)"/g)].map(m=>m[1]).join();
+  const tw={city:'台湾',venue:'台北 某音樂',spot:[25.1,121.5,'某音樂','100臺北市某區某路一段94號B1']},cn={spot:[31.2,121.4,'某某剧场','某路1号']},far={map:'"amap"'};
+  assert.equal(order(see(cn)),'apple,amap,baidu,qq,google');assert.equal(order(see(tw)),'google,apple,amap,baidu,qq');assert.equal(order(see(tw,far)),'google,apple,amap,baidu,qq');
+  assert.match(see(cn,far),/href="iosamap:/);assert.match(see(tw,{...far,map2:'"google"'}),/href="comgooglemaps:\/\/\?q=100%E8%87%BA/);assert.equal(order(see(cn,{map2:'"google"'})),'apple,amap,baidu,qq,google');
+  assert.match(see(cn),/comgooglemaps:\/\/\?q=31\.2%2C121\.4"/);assert.match(see({...tw,spot:[null,null,...tw.spot.slice(2)]}),/iosamap:\/\/poi\?[^"]*name=100%E8%87%BA/);
+  assert.match(see({city:'香港',venue:'某某 Livehouse（观塘道368号某某中心1楼）'}),/comgooglemaps:\/\/\?q=%E9%A6%99%E6%B8%AF%20[^"]*368/)}
 // 过节：祝福、装扮和整页配色同一张日期表，按北京时间，过了换回平常的
 {const src=fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),js=src.split('<script id="fest">')[1].split('</script>')[0],els={wear:{innerHTML:''},tip:{innerHTML:''}},metas=[{content:'#ffd0e4'},{content:'#53295f'}];
   const document={querySelectorAll:()=>metas,getElementById:i=>els[i]??null,createElement:()=>({}),head:{append:e=>els[e.id]=e}},w={};new Function('window','document','fete',js)(w,document,()=>{});const F=w.fete,at=(d,h='12:00')=>Date.parse(`${d}T${h}:00+08:00`),days=(...l)=>l.map(d=>F.key(at(d))).join();

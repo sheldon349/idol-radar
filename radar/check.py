@@ -143,7 +143,7 @@ def check(env: dict, state: Path, root: Path = HERE.parent) -> list[str]:
             text, bad = "", (1, str(ex))
         if not bad:
             if text.encode() != raw:  # 换成程序都认得的编码
-                f.write_text(text, "utf-8", newline="")
+                f.write_bytes(text.encode())
             if not kept.exists() or kept.read_bytes() != text.encode():
                 kept.write_bytes(text.encode())
             now_.pop(path, None)
@@ -155,7 +155,7 @@ def check(env: dict, state: Path, root: Path = HERE.parent) -> list[str]:
                 f.with_name(f"{name}.写坏").write_bytes(raw)
             shutil.copyfile(kept, f)
         elif text:
-            f.write_text(text, "utf-8", newline="")
+            f.write_bytes(text.encode())
         then = "这次先用上一份好的，扫描照常。" if back else "别的行照用。" if text and usable(name, text) else "没有上一份可以用，扫描会停，请马上改。"
         print(f"{path} 第 {bad[0]} 行：{bad[1]}。{then}")
         key = f"{zlib.crc32(raw or b''):x}"

@@ -8,6 +8,7 @@ from unittest import mock
 
 from radar import pics, tt
 from radar.pics import Pics
+from radar.pool import Pool
 from radar.store import MEND, Store
 from radar.tt import moves
 from tests.test_engine import engine, post
@@ -30,6 +31,11 @@ def brief(tables):
 
 
 class Quit(unittest.TestCase):
+    def test_whose_slot_it_is(self):
+        """「FiNA夢三周年sp」是 FiNA夢 的第二段；「泉生日SP」说的是一个人，认不出是哪个团。"""
+        for name, want in (("FiNA夢三周年sp", "FiNA夢"), ("1UP一周年SP", "1UP"), ("Vitaleet三周年sp", "Vitaleet"), ("甲团Alpha+莫莫生日SP", "甲团Alpha"), ("泉生日SP", "泉生日SP"), ("柔柔Ronnie 出道一周年SP", "柔柔Ronnie 出道一周年SP"), ("三周年sp", "三周年sp"), ("SPARKLE", "SPARKLE")):
+            self.assertEqual(tt.whose(name), want)
+
     L = ["绝星悖论", "NovaNyx月蚀誓", "Astra", "终电爱丽丝", "Aunova", "鳴ル神"]
 
     def test_who_cannot_come(self):
@@ -447,11 +453,35 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "跨年活动", "甲团Alpha", "乙团Beta")
         self.assertEqual(pics.bill(ev, self.store, known), [])
 
+    def test_lineup_from_a_poster_without_a_heading(self):
+        """海报上没写「参演团体」，团名直接排着：靠团名库认，三个以上、图也只说这一场的才算；主办、鸣谢那几行不算。"""
+        pool = Pool({n: 9 for n in ("甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")}, lambda n: None)
+        ev, head = {**self.events[0], "lineup": []}, ["2026.12.26", self.events[0]["title"]]
+        self.says(self.a, *head, "甲团Alpha", "乙团Beta | 丙团Gamma", "主办:丁团Delta", "拼盘演出", "敬请期待")
+        self.assertEqual(pics.bill(ev, self.store, pool), ["甲团Alpha", "乙团Beta", "丙团Gamma"])
+        self.assertEqual(pics.bill(ev, self.store, ["甲团Alpha", "乙团Beta", "丙团Gamma"]), [])
+        for rows in (["甲团Alpha", "乙团Beta"], ["2026.12.27", "甲团Alpha", "乙团Beta", "丙团Gamma"]):
+            self.says(self.a, *head, *rows)
+            self.assertEqual(pics.bill(ev, self.store, pool), [], rows)
+
+    def test_one_name_under_the_heading(self):
+        """海报上「参演团体」下面只认得一个团：不补，也不能出错（出错那一场就从网页上掉了）；下面一行才写主办名字的，不当成来演的；自己的专场上排着的是成员。"""
+        pool = Pool({n: 9 for n in ("甲团Alpha", "乙团Beta", "丙团Gamma", "小梨Liz", "夏夏Moa")}, lambda n: None)
+        ev, day = {**self.events[0], "lineup": []}, "2026.12.26"
+        for rows, want in ((["参演团体", "甲团Alpha"], []), (["参演团体", "甲团Alpha", "敬请期待"], []), (["甲团Alpha", "参演团体:", "乙团Beta"], []), (["甲团Alpha | 丙团Gamma", "参演团体:", "乙团Beta"], ["甲团Alpha", "丙团Gamma", "乙团Beta"]),
+                           (["甲团Alpha", "乙团Beta", "主办:", "丙团Gamma"], []), (["主办:某某文化", "甲团Alpha", "乙团Beta", "丙团Gamma"], ["甲团Alpha", "乙团Beta", "丙团Gamma"])):
+            self.says(self.a, day, ev["title"], *rows)
+            self.assertEqual(pics.bill(ev, self.store, pool), want, rows)
+            self.assertEqual(self.shelf.dress(ev, [ev], pool).get("lineup") or [], want, rows)
+        for title, want in (("甲团Alpha 二周年专场", []), ("甲团Alpha 小梨生诞祭", []), ("霜降之夜 Vol.3", ["甲团Alpha", "小梨Liz", "夏夏Moa"])):
+            self.says(self.a, day, title, "甲团Alpha", "小梨Liz", "夏夏Moa")
+            self.assertEqual(self.shelf.dress({**ev, "title": title, "lineup": ["甲团Alpha"]}, [ev], pool).get("lineup") or [], want, title)
+
     def test_doors_from_the_poster(self):
         """帖子没写几点，海报上写了的，拿来补上；说法不一致、不是这一天的、已经写了别的时间的，都不动。"""
         ev = {**self.events[0], "start": None, "open": None}; name = ev["title"]
         for lines, want in ((("OPEN 10:40 / START 11:00",), ("10:40", "11:00")), (("OPEN", "13:05", "START", "13:20"), ("13:05", "13:20")), (("OPEN / START", "13:05 / 13:20"), ("13:05", "13:20")),
-                            (("检票时间:13.30演出时间:14.00",), ("13:30", "14:00")), (("START 19:00",), (None, "19:00")), (("演出时间:12.26",), (None, None)), (("演出时间 13:00-13:20",), (None, None)),
+                            (("检票时间:13.30演出时间:14.00",), ("13:30", "14:00")), (("START 19:00",), (None, "19:00")), (("演出时间:12.26",), (None, None)), (("演出时间 13:00-13:20",), (None, None)), (("演出时间：16:00-17:20",), (None, "16:00")), (("LIVE时间+13:00-20:10",), (None, "13:00")), (("演出时间：21:00-00:30",), (None, "21:00")), (("演出时间 13:30-13:00",), (None, None)), (("入场 15:30 演出时间 16:00–17:20",), ("15:30", "16:00")),
                             (("10:35入场10:45开场",), ("10:35", "10:45")), (("(星期日) 10:35 入场  10:45 开演",), ("10:35", "10:45")),
                             (("10:35 入场", "10:45 开演", "10:50 " + ev["lineup"][0]), ("10:35", "10:45")), (("12:00 检票", "12:30 开始入场", "13:00 开演"), (None, None)), (("13:00 入场 13:30 开始特典",), (None, None)),
                             (("OPEN 10:40 / START 11:00", "OPEN 17:00 / START 17:30"), (None, None))):

@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from . import hand
-from .parser import _blank, bare_venue, born, is_other, norm_name, same_event, shop_url, showstart_id, stages
+from .parser import _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -39,16 +39,23 @@ def hall(v: str) -> str:
 
 
 def one_hall(a: str, b: str) -> bool:
-    """两边都认得出是同一家场馆，几号馆、哪个馆、哪家店也没有写得不一样：「某路2-68号某城12F 聚一场8号馆」「聚一场8号馆(某城12F)」。"""
-    x, y = (set(stages(v)) for v in (a, b))
+    """两边都认得出是同一家场馆，b 没有多写明是哪家店、也没有写成另一个馆：「某路2-68号某城12F 聚一场8号馆」「聚一场8号馆(某城12F)」，「中大二号馆」「中大店」。"""
+    place = lambda v: {"聚一场5号馆" if h == "又又中心" else h for h in stages(v)}  # 5号馆就在又又中心里
+    x, y = place(a), place(b)
     if x != y or len(x) != 1:  # 「某某 5号馆(又又中心) (某路823号)」：括号里是商场和地址
-        x, y = (set(stages(re.sub(r"\([^()]*\)|（[^（）]*）", " ", v))) for v in (a, b))
-    m, n = ({*re.findall(r"\d+\s*号馆|[东南西北]\s*(?=场?馆|厅|区(?!域))|[\u4e00-\u9fff]{2}店", norm_name(v))} for v in (a, b))
-    return len(x) == 1 and x == y and m == n
+        x, y = (place(re.sub(r"\([^()]*\)|（[^（）]*）", " ", v)) for v in (a, b))
+    if len(x) != 1 or x != y or not at_hall(a, b):
+        return False
+    if (name := next(iter(x))).endswith("Livehouse"):  # 有好几家店、好几个馆的，只看是哪一个：「广州中大店(2号馆)」「中大二号馆」
+        return wing(a).startswith(wing(b)) or bool(wing(a)) and wing(b).startswith(wing(a))
+    m, n = ({re.sub(r"\s", "", h) for h in re.findall(r"\d+\s*号馆|[东南西北]\s*(?=场?馆|厅|区(?!域))|[\u4e00-\u9fff]{2}店", norm_name(v))} - {*re.findall(r"\d号馆", name)} for v in (a, b))
+    return n <= m
 
 
 def finer(a: str, b: str) -> bool:
     """b 说的是同一个地方，还写明了是哪家店、哪个馆。"""
+    if (x := wing(a)) and x != (y := wing(b)) and y.startswith(x) and len(a) <= len(b):  # 「中大MAO」→「MAO Livehouse 中大二号馆」
+        return True
     return len(x := hall(a)) >= 2 and x in hall(b) and bool(re.search("店(?!区)|馆", b)) and not re.search("店|馆", a)
 
 
@@ -67,6 +74,12 @@ def fits(e: dict, k: str, v: str) -> bool:
 
 def _mins(t: str) -> int:
     return int(t[:2]) * 60 + int(t[3:])
+
+
+def unsaid(e: dict, said: list[str]) -> list[str]:
+    """照行程补进来的团（met）里，正文没有写到的那些。"""
+    have = {norm_name(clean_group(n)) for n in said}
+    return [m for m in e.get("met") or () if norm_name(clean_group(m)) not in have]
 
 
 def alone(events: list[dict]) -> set[int]:
@@ -126,8 +139,10 @@ def mend(e: dict) -> dict:
             day, _, word = when.partition(" ")
             if day != e.get("date") or word not in e["title"]:
                 continue
-            fix = {k: v for k, v in fix.items() if k != "title"} if e["title"].endswith("拼盘演出（名字待公布）") else fix  # 名字是写给这个团自己那条预告的
+            fix = {k: v for k, v in fix.items() if k != "title"} if e.get("act") == "拼" or e["title"].endswith("拼盘演出（名字待公布）") else fix  # 名字是写给这个团自己那条预告的
             e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "cam", "tags", "add", "gone")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            if e.get("base") and (at := fix.get("city") or fix.get("fill", {}).get("city")):  # 城市核对过了，不再是照常驻的那座推断的
+                e.update(city=at, base=None)
             if "rows" in fix:
                 s["rows"] = fix["rows"]
             s.update({k: fix[k] for k in ("spots", "ends") if k in fix})
@@ -364,7 +379,7 @@ class Store:
         listed = showstart_id(old)
         bare = bool(kinds & {"主催", "团体"}) and not late and not old.get("plan") and not any(old.get(k) for k in ("start", "open", "venue"))
         if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
-            old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None)
+            old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None, **({"city": new.get("city"), "base": None} if old.get("base") else {}))  # 城市原来是照主催常驻的算的：听公告的
             changes.append("主催已官宣")
         elif bare and not listed and kinds == {"团体"} and src["kind"] == "主催" and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
             old["title"] = new["title"]  # 团先发的生日预告，现在正式的公布了
@@ -390,8 +405,8 @@ class Store:
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
                 continue
-            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b))) or one_hall(a, b)):
-                old[k] = max(a, b, key=len)  # 一个地方的两种写法，不算变更，留写得细的；新写明是哪家店、哪个馆的照报
+            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b))) or one_hall(a, b) or (_PLATFORM.sub("", a).strip() == b.strip() or _PLATFORM.sub("", b).strip() == a.strip())):
+                old[k] = max(a, b, key=lambda v: (len(wing(v)), len(v)))  # 一个地方的两种写法，不算变更，留写得细的（「某某会展中心 互动舞台」）；新写明是哪家店的照报
                 continue
             if k == "sale_at" and b <= now().isoformat():
                 old[k] = b  # 已经开票了，不用再说开票时间
@@ -429,7 +444,9 @@ class Store:
         if new.get("perk") and (src["kind"] == "主催" or src["kind"] == "团体" and not old.get("perk")):
             old["perk"] = new["perk"]
         sole = not late and src["kind"] in ("主催", "团体", "场地") and any(s["url"] == src["url"] for s in old["sources"]) and all(s["url"] == src["url"] or s["kind"] in ("揭示板", "秀动", "获批") for s in old["sources"])  # 只有这一条原帖，现在改过了
-        had = [n for n in old["lineup"] if n not in (old.get("came") or ())]
+        had = [n for n in old["lineup"] if n not in (old.get("came") or ()) and n not in (old.get("met") or ())]  # 照行程猜的，不跟公布的比多少
+        if old.get("met"):
+            old["met"] = unsaid(old, new["lineup"])
         if len(new["lineup"]) > len(had) or sole and len(new["lineup"]) >= max(2, 0.6 * len(had)):
             old["lineup"] = new["lineup"]
         if len(new["prices"]) > len(old["prices"]) or sole and new["prices"] and len(new["prices"]) == len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
@@ -445,16 +462,16 @@ class Store:
                 s.pop("still", None)
                 s.update({k: src[k] for k in ("pics", "pics_at", "still") if k in src})  # 后来补发了时间表
             if s["url"] == src["url"]:
-                s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new") if k in src})
+                s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new", "host") if k in src})
         return changes + ["状态：照常"] * (new.get("status") != "cancelled" and Store._rejoin(old))
 
     @staticmethod
     def _rejoin(e: dict, more: list[dict] = ()) -> bool:
-        """只凭一个团在评论里说来不了算的取消（off 里的 by，见 engine._called_off）：后来别家也写了这一场，那就只是她们不来。"""
-        by = (e.get("off") or {}).get("by")
-        if not by or e.get("status") != "cancelled" or len({s["author"] for s in [*e["sources"], *more]}) < 2:
+        """只凭一个团在评论里说来不了算的取消（off 里的 by，见 engine._called_off）：后来别家也写了这一场，那就只是她们不来。by 有第三项的，是看公告认她作主办（见 engine._runs）：后来有主催、场馆发了这一场，就是认错了。"""
+        by, all_ = (e.get("off") or {}).get("by"), [*e["sources"], *more]
+        if not by or e.get("status") != "cancelled" or not (any(s["kind"] in ("主催", "场地") and s["author"] != by[0] for s in all_) if by[2:] else len({s["author"] for s in all_}) > 1):
             return False
-        e.update(status=None, off=None, out={**(e.get("out") or {}), by[0]: by[1]})
+        e.update(status=None, off=None, **({} if by[2:] else {"out": {**(e.get("out") or {}), by[0]: by[1]}}))
         return True
 
     def evenings(self) -> None:
@@ -484,6 +501,8 @@ class Store:
         for k in ("start", "open", "end", "perk", "venue", "city", "day", "sale_at", "status", "off", "ticket_url", "ticket_hint", "shop", "tt_note", "approval", "on_sale", "detail_url", "detailed"):
             if b.get(k) and not a.get(k) and fits(a, k, b[k]):
                 a[k] = b[k]
+        if a.get("met") or b.get("met"):  # 一边照行程猜的，另一边写着了
+            a["met"] = list(dict.fromkeys(m for x, y in ((a, b), (b, a)) for m in unsaid(x, [n for n in y["lineup"] if n not in (y.get("met") or ())])))
         for k in ("lineup", "prices"):
             a[k] = max(a[k], b[k], key=len)
         a["tags"] = list(dict.fromkeys([*(a.get("tags") or []), *(b.get("tags") or [])]))

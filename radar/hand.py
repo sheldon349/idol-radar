@@ -207,7 +207,7 @@ def _named(word: str, e: dict) -> float:
     t = " ".join(names)
     if len(w) >= 2 and w in t:
         return 2
-    bits, there = [(b, p) for b in word.split() if (p := plain(b))], plain(f"{hall_name(v, e.get('city')) if (v := e.get('venue') or e.get('lent')) else ''}{v or ''}{e.get('city') or ''}")  # 网页上的场地名（见 parser.hall_name）
+    bits, there = [(b, p) for b in word.split() if (p := plain(b))], plain(f"{hall_name(v, e.get('city')) if (v := e.get('venue') or e.get('lent')) else ''}{v or ''}{e.get('wing') or ''}{e.get('city') or ''}")  # 网页上的场地名（见 parser.hall_name、cloud.placed）
     close = lambda c: any(abs(_mins(c) - _mins(x)) <= 30 for x in (e.get("start"), e.get("open")) if x)
     if any(len(p) >= 2 and p in t for _, p in bits) and all(p in t or p in there or (c := clock(b)) and close(c) for b, p in bits):
         return 1 if all(p in t or clock(b) in (None, e.get("start")) for b, p in bits) else .5

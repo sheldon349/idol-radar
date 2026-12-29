@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import CITIES, clean_group, fete, is_other, is_overground, norm_name, outings, trips
+from .parser import CITIES, billed, clean_group, fete, is_other, is_overground, mall_only, norm_name, outings, trip_rows, vowed
 from .pics import notes, words
 from .sources import Blocked, Locked
 from .store import now
@@ -273,7 +273,7 @@ def parts(text: str) -> dict[str, str]:
     return out
 
 
-_INTRO = re.compile(r"成员\s*(?:公开|披露|介绍|档案|登场)|新体制|新视觉|公式照|アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*:|カラー\s*:", re.I)
+_INTRO = re.compile(r"成员\s*(?:公开|披露|介绍|档案|登场)|新体制|新视觉|公式照|アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*[:-]|カラー\s*:", re.I)
 
 
 def _close(text: str) -> str:
@@ -290,7 +290,7 @@ def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
     ats = [a for a in dict.fromkeys(re.findall(r"@([\w·\-]+)", text)) if not _OFFICIAL.search(a) and not _STAFF.search(a)]
     if bare and not ats and (m := re.search(r"(?m)^\W*[\u4e00-\u9fff]{0,2}(?:名字|姓名|昵称|艺名|name)\W{0,3}[:\s]\s*([\w·\-]{2,20})\s*$", text, re.I)):  # 只写了艺名，没有 @
         ats = [m[1]]
-    said = {next((c for n in range(len(w), 0, -1) if (c := hue(w[:n]))), "") if w else HEARTS[h] for h, w in [*_LABEL.findall(text), *(("", w) for w in re.findall(r"(?<![A-Za-z])[Cc](?:olou?r|OLOU?R)\s*:\s*([\u4e00-\u9fff]{1,4})", text))]} | {hue(m[1]) for m in _ROLE.finditer(text)}
+    said = {next((c for n in range(len(w), 0, -1) if (c := hue(w[:n]))), "") if w else HEARTS[h] for h, w in [*_LABEL.findall(text), *(("", w) for w in re.findall(r"(?<![A-Za-z])[Cc](?:olou?r|OLOU?R)\s*[:-]\s*([\u4e00-\u9fff]{1,4})", text))]} | {hue(m[1]) for m in _ROLE.finditer(text)}
     if len(beat := {HEARTS[h] for h in re.findall(rf"({_HEART})\s*(?:カラー|[Cc]olou?r|颜色)\s*:", text)}) == 1:  # 「💜カラー:菖蒲色」：听那颗心的
         said = beat
     said = said or {hue(w) for w in re.findall(r"(?m)^\W*颜色\s*:\s*([\u4e00-\u9fff]{1,4})\s*$", text)}
@@ -1733,6 +1733,9 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     me = next((m for m in crew if m["u"] == str(p["uid"])), None)
     if me and (c := self_shade(p, me, crew) or not p.get("via") and signed(text, me)):
         out.append((me["a"], c, 3))  # 自我介绍里写的「应援色:🤍」
+    for line in text.split("\n") if n == 3 else ():  # 成员表一行一位：「🌈小染,生日3.31,应援色:丁香紫(A182D8)@小染_某团」
+        if len(ats := re.findall(r"@([\w·\-]+)", line)) == len(said := _LABEL.findall(line)) == 1 and _key(ats[0]) in by and (c := HEARTS[said[0][0]] if said[0][0] else tint(said[0][1])):
+            out.append((by[_key(ats[0])], c, 3))
     for line in text.split("\n") if not me else ():  # 「今天是紫色担当@甲 的生日」
         who, said = [m["a"] for m in crew if re.search(rf"@{re.escape(_plain(m['a']))}(?![\w-])", _plain(line))], [m for m in _ROLE.finditer(line) if "担当" in m[0]]
         if len(who) == len(said) == 1 and line.count("@") < 3 and not _NOT_ME.search(line[max(0, said[0].start() - 6):said[0].end()]) and (c := hue(said[0][1])):
@@ -1930,8 +1933,18 @@ def team_of(why: str) -> str:
 
 
 HUE = 2  # 找应援色的办法改进了就加一，没颜色的重新找一遍
-WAY = 1  # 团体行程的读法（parser.trips）改进了就加一，见 Cast._path
+WAY = 2  # 团体行程的读法（parser.trips）改进了就加一，见 Cast._path
 _ROW = ("u", "a", "n", "r", "c", "p", "no", "k", "s")  # cast.json 里每个人依次写的，k 是官号写名单时用的别称，s 是代表她的小图标
+
+
+def _told(what: str) -> bool:
+    """行程那一行除了在哪，还写了是什么活动、谁的生诞、谁主办的。"""
+    return bool(billed(what)[0] or re.search(r"[🎂🥚]|生[日诞誕]|主[办辦催]", what.split("\n")[0]))
+
+
+def _tour(p: dict) -> list[tuple[str, str, str | None, str]]:
+    """官号这一条里写的行程。没给修改时间的，不知道后来改没改过。"""
+    return trip_rows(p["text"], p["at"].date(), now().date(), p.get("made", p["at"]) == p["at"])
 
 
 _IN_TALK = re.compile(r"(?m)^[^\n]*(?:特典|[平终前]特)[^\n]{0,16}(?:评论|留言)[^\n]*$")
@@ -1960,6 +1973,7 @@ class Cast:
         self.uids: dict[str, str] = {}
         self.read: dict[str, list[dict]] = {}
         self.also = lambda p: None  # 读到官号的行程，别处也要用
+        self.hosts = lambda: ()  # 名单里算主催、自己也上台的团
         self.herald = lambda wb, posts: None  # 自己主页上说的周年、专场、生诞
         self.loose = lambda p, linked=False: None  # 没写成场次、图上可能有特典时间的
         self.from_: dict[str, list[tuple[str, set[str]]]] = {}  # 哪条微博说的是哪几天、哪几个团的演出
@@ -2149,6 +2163,24 @@ class Cast:
                 teams.setdefault(h, n)
         return list(teams.values()) if homes or len(teams) == 1 else []
 
+    def marks(self, home: str) -> dict[str, str]:
+        """行程里代表哪位成员的记号：她的小图标，和只有她一个人用的那种颜色的心。{"🍚": "饭饭Hina", "💙": "可可Koko"}"""
+        crew, out = self.crew(home), {}
+        name = lambda m: m["n"] + (r if (r := m.get("r") or "") and not re.fullmatch(r"([a-z])\1+", r) else "")  # 「sss」是凑账号的
+        for h, c in HEARTS.items():
+            if h not in "💗💖💕" and len(hers := [m for m in crew if m["c"] == c]) == 1 and hers[0]["n"]:
+                out[h] = name(hers[0])
+        for m in crew:
+            if (s := m.get("s")) and unicodedata.category(s[0]) == "So" and sum(x.get("s") == s for x in crew) == 1 and m["n"]:
+                out["🍀" if s[0] == "☘" else s[0]] = name(m)
+        return out
+
+    def stranger(self, who: set[str], home: str) -> bool:
+        """寿星是别的团的：名字对得上别的团的成员，这个团自己的资料里没有她。自己的资料不到三位的，说不准。"""
+        self.who("")
+        ours = {k for m in self.rows(home) for k in (_key(m["n"]), _key(m.get("r") or ""), _key(m["a"])) if k} | {_key(w) for x in self._load(f"lost:{home}").get("m", ()) for w in x[:2]}
+        return len(self.crew(home)) > 2 and any(self.names.get(w) for w in who) and not any(w in k or len(k) > 1 and k in w for w in who for k in ours)
+
     # ---- 该看谁
     def plan(self, events: list[dict], near: set[str] = frozenset(), days: int = 35) -> dict[str, dict]:
         """最近一个月要演的团：主页 → 怎么写的、最近是哪天、是不是要推送的城市。"""
@@ -2221,9 +2253,10 @@ class Cast:
         seat.sort(key=lambda u: (far(u) > 1, any(d in self.soon[u]["days"] for d in self._load(f"seat:{u}")), fresh(u), ear(u), not self.soon[u]["near"], self.soon[u]["at"]))  # 还没有名单的先听
         again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for k in ("seat", "stand") for d, g in self._load(f"{k}:{u}").items())]
         path = [u for u in line if u.isdigit() and ("wb:" in (self.store.meta(f"top:{u}") or "") or (self.store.meta(f"shut:{u}") or "") >= t.isoformat()) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or (self.store.meta(f"shut:{u}") or "") >= t.isoformat() and had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 行程的读法改进以后，置顶的那条再读一遍；主页锁着的，每五天搜一次
+        tour = [u for u in self.hosts() if u not in self.soon and self.crew(u) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 自己也办演出的团，近期一场都没排到：不去看，就一直不知道她们要去哪
         lost = [x for x, (_, n, at) in self._load("lost").items() if x.partition("|")[0] in self.soon and n < 6 and at < (t - dt.timedelta(days=(1, 1, 2, 4, 8, 8)[n])).isoformat()]
         seat = dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])
-        lanes = [[(k, x) for x in xs] for k, xs in (("ear", again[:8]), ("seat", seat), ("path", path[:3]), ("lost", lost[:2]), ("song", song[:1]), ("crew", find[:2]), ("bye", part[:2]), ("face", [*sing[:3], *face][:4]), ("logo", logo[:6]), ("hue", lone[:3])) if xs]
+        lanes = [[(k, x) for x in xs] for k, xs in (("ear", again[:8]), ("seat", seat), ("path", path[:3]), ("tour", tour[:1]), ("lost", lost[:2]), ("song", song[:1]), ("crew", find[:2]), ("bye", part[:2]), ("face", [*sing[:3], *face][:4]), ("logo", logo[:6]), ("hue", lone[:3])) if xs]
         first = [x for lane in lanes for x in lane if x[0] in ("ear", "seat") and far(x[1]) <= 1][:3]  # 今明两天谁来最要紧
         k = (t.hour * 60 + t.minute) // 5 % max(1, len(lanes))  # 一轮做不完这么多：几类活轮着来，每轮换一类打头
         return [*first, *(x for row in itertools.zip_longest(*lanes[k:], *lanes[:k]) for x in row if x and x not in first)]
@@ -2368,43 +2401,84 @@ class Cast:
         """记下官号的行程：哪天、在哪座城市、哪个场地。几个团都写着同一处，主催还没官宣的，见 engine.converge。"""
         if p.get("said") or p.get("via"):
             return
-        k, today = f"trip:{p['uid']}", now().date().isoformat()
-        got, had = {}, self._load(k).get("days", {})
-        for d, c, h in trips(p["text"], p["at"].date(), now().date()):
+        k, today, book = f"trip:{p['uid']}", now().date().isoformat(), self._load(f"trip:{p['uid']}")
+        got, had, wings, new = {}, book.get("days", {}), book.get("wing", {}), {}
+        for d, c, h, w in _tour(p):
             x = got.setdefault(d, [c, h, p["url"], p["at"].isoformat()])
             x += [h] * (h != x[1])  # 「1.9²(聚8➕新世界)」：第二个场地记在最后面
+            if w:
+                new.setdefault(d, {})[h] = w  # 哪家店、哪个馆：「中大二号馆」
         whole = not re.search(r"全文\W*$", p["text"])
         days = {d: x for d, x in had.items() if d >= today and (d in got or x[2] != p["url"] or not whole)}  # 改过的行程里没有这一天了
-        names, said = self._load(k).get("what", {}), outings(p["text"]) if got else {}
+        names, said = book.get("what", {}), outings(p["text"]) if got else {}
+        bare = set(book.get("bare", [d for d, x in had.items() if x[1] in (None, "新世界树剧场") and mall_only(names.get(d))]))  # 这几天只写了商场「新世界」
+        only = {d for d in got if mall_only(said.get((int(d[5:7]), int(d[8:]))))}
+        vague = bare | only
+        alias = self._alias(p["uid"], {d: x for d, x in got.items() if d in had and had[d][0] == x[0] and had[d][2] != x[2]}, had, only, bare)
         for d, x in got.items():
             if d >= today and (d not in days or x[3] >= days[d][3] and (x[1] or not days[d][1] or x[0] != days[d][0]) or x[1] and not days[d][1]):
-                days[d] = x
-        what = {**{d: w for d, w in names.items() if d in days}, **{d: w for d in got if d in days and (w := said.get((int(d[5:7]), int(d[8:])), "").strip())}}
-        if days != had or what != names:
-            self._save(k, {"name": p["author"], "days": days, **({"what": what} if what else {})})
+                wings = {**wings, d: {**(wings.get(d, {}) if d in had and had[d][0] == x[0] else {}), **new.get(d, {})}}  # 后来只写「MAO」的，前面写明过哪个馆就还是那个
+                days[d], bare = x, bare | {d} if d in only else bare - {d}
+        bare &= {*days}
+        if alias:
+            days = {d: [x[0], alias, *x[2:]] if d in bare else x for d, x in days.items()}
+        wings = {d: w for d, x in days.items() if (w := {h: v for h, v in wings.get(d, {}).items() if h in (x[1], *x[4:])})}
+
+        def kept(d: str, w: str) -> bool:
+            """还听原来那句：同一天的几条帖子，写了活动名的比只写城市的准，差不多的听那天在哪也听了的那一条；没显示全的不算。"""
+            same = lambda x: x[0] == days[d][0] and (d in vague or not (x[1] and days[d][1]) or bool({x[1], *x[4:]} & {days[d][1], *days[d][4:]}))
+            if not same(got[d]):  # 说的是别的地方，比记着的那条旧
+                return True
+            old = names.get(d) if d in had and same(had[d]) else None
+            if not old or (cut := re.search(r"\W*全文\W*$", w)) and old.startswith(w[:cut.start()]):
+                return bool(old)
+            edited = days[d][2] == had[d][2] and days[d][3] > had[d][3]
+            return _told(old) and not edited if _told(old) != _told(w) else days[d][2] != p["url"]
+
+        what = {**{d: w for d, w in names.items() if d in days}, **{d: w for d in got if d in days and (w := said.get((int(d[5:7]), int(d[8:])), "").strip()) and not kept(d, w)}}
+        vows = book.get("host", {})  # 点了主办是谁、没写在哪座城市的：{日子: [写的什么, 哪条]}
+        host = {d: x for d, x in {**{d: x for d, x in vows.items() if x[1] != p["url"] or not whole}, **{d: [w, p["url"]] for d, w in vowed(p["text"], p["at"].date()).items()}}.items() if d >= today and d not in days}
+        if days != had or what != names or wings != book.get("wing", {}) or bare != {*book.get("bare", ())} or host != vows:
+            self._save(k, {"name": p["author"], "days": days, **({"what": what} if what else {}), **({"wing": wings} if wings else {}), **({"bare": sorted(bare)} if bare else {}), **({"host": host} if host else {})})
+
+    def _alias(self, uid: str, got: dict, had: dict, only: set[str], bare: set[str]) -> str | None:
+        """同一个号说同一天，一条只写「新世界」，另一条写明了是哪个馆：两天都对得上，她写的「新世界」就是那里，只管她这一个号。"""
+        old, both = self._load(f"alias:{uid}"), {d: (y := had[d] if d in only else x)[1:2] + y[4:] for d, x in got.items() if (d in only) != (d in bare)}
+        seen = {**old, **{d: h for d, hs in both.items() if (h := hs[0] if len(hs) == 1 else next((h for h in hs if h == "新世界树剧场"), None))}}  # 「聚8➕新世界」：写成两个地方的，「新世界」就不是聚8
+        if seen != old:
+            self._save(f"alias:{uid}", dict(sorted(seen.items())[-6:]))
+        return next(iter(seen.values())) if len(seen) > 1 and len({*seen.values()}) == 1 else None
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:
-        return {"seat": self._seat, "ear": self._ear, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo, "bye": self._bye, "path": self._path, "lost": self._lost}[what](wb, x, rest)
+        return {"seat": self._seat, "ear": self._ear, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo, "bye": self._bye, "path": self._path, "tour": self._path, "lost": self._lost}[what](wb, x, rest)
 
     def _path(self, wb, home: str, rest) -> int:
         """官号的行程：置顶的照记下的编号再取一次；主页锁着、看不到置顶的，搜「团名」「团名 行程」。"""
-        done, had, name = f"{WAY}|{now().isoformat()}", self.store.meta(f"way:{home}") or "", re.sub(r"[!！](?!\w)|(?<=\S\S)_.*", "", self.soon.get(home, {}).get("names", [""])[0])  # 「某团_另一种写法」只搜前半
+        names = self.soon.get(home, {}).get("names") or sorted((k for k, u in self.homes.known.items() if u == home), key=len, reverse=True) or [""]
+        done, had, name = f"{WAY}|{now().isoformat()}", self.store.meta(f"way:{home}") or "", re.sub(r"[!！](?!\w)|(?<=\S\S)_.*", "", names[0])  # 「某团_另一种写法」只搜前半
         self.store.meta(f"way:{home}", done)
         try:
+            if home not in self.soon and (self.store.meta(f"shut:{home}") or "") < now().isoformat():  # 近期没排到演出的，没人去看过她的主页开不开着
+                try:
+                    if top := next((p for p in wb.timeline(home) if p["uid"] == home and not p.get("said")), None):  # 最上面那条就是置顶
+                        self.route({**top, **{k: v for k, v in wb.full_text(top).items() if k == "text"}} if top["long"] else top)
+                except Locked:
+                    self.store.meta(f"shut:{home}", (now() + dt.timedelta(days=3)).isoformat())
+                rest()
             for i, m in enumerate([*re.finditer(r"wb:(\d+):", self.store.meta(f"top:{home}") or "")][:2]):
                 if i:
                     rest()
                 if (p := wb.original(f"https://weibo.com/{home}/{wb.bid(m[1])}")) and p["uid"] == home:
                     self.route(p)
             if name and (self.store.meta(f"shut:{home}") or "") >= now().isoformat():
-                there, days = {}, lambda p: sum(d >= now().date().isoformat() for d, *_ in trips(p["text"], p["at"].date(), now().date()))
+                there, days = {}, lambda p: sum(d >= now().date().isoformat() for d, *_ in _tour(p))
                 for q in (f"{name} 行程", name):
                     rest()
-                    there |= {p["id"]: p for p in wb.search(q) if p["uid"] == home and not p.get("said") and not p.get("via") and now() - p["at"] < dt.timedelta(days=60)}
+                    there |= {p["id"]: p for p in wb.search(q) if p["uid"] == home and not p.get("said") and not p.get("via") and (now() - p["at"] < dt.timedelta(days=60) or _tour(p))}
                     if any(days(p) > 2 for p in there.values()):
                         break
-                full = [p["id"] for p in sorted((p for p in there.values() if p["long"]), key=lambda p: (days(p), bool(re.search("行程|日程|预定|schedule", p["text"], re.I)), p["at"]), reverse=True)[:3]]  # 没显示全的，最像行程表的三条才去取全文
+                full = [p["id"] for p in sorted((p for p in there.values() if p["long"]), key=lambda p: (days(p), p["at"] - p.get("made", p["at"]) > dt.timedelta(days=14), bool(re.search("行程|日程|预定|schedule", p["text"], re.I)), p["at"]), reverse=True)[:3]]  # 没显示全的，最像行程表的三条才去取全文；发了很久还在改的，多半是置顶
                 for p in sorted(there.values(), key=lambda p: p["at"]):
                     if p["long"] and p["id"] not in full:
                         continue

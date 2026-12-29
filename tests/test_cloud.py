@@ -350,6 +350,9 @@ class Cloud(unittest.TestCase):
         got = {x["title"]: x for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]}
         self.assertEqual((got["首场"]["new"], got["次场"].get("new")), (["丁团", "戊团"], None))
         self.assertFalse(any("new" in x for v in got.values() for x in v["sources"]))
+        e.store.patch(next(x["id"] for x in e.store.events() if x["title"] == "首场"), met=["戊团"], near=["戊团"], guests=["丁团"], base=None, hosts=["甲"], retried=True, pv="x", wing="中大")
+        cloud.publish(e, self.dir / "home", ""); x = next(x for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"] if x["title"] == "首场")
+        self.assertEqual((x["near"], {"met", "guests", "hosts", "retried", "pv", "wing", "base", "lent", "fold", "feast", "told"} & {*x}), (["戊团"], set()))  # 自己记事用的不公开
         e.store.patch(next(x["id"] for x in e.store.events() if x["title"] == "首场"), new=["乙团", "丁团"])  # 核对过写在更正表里的，和认出来的合在一起
         cloud.publish(e, self.dir / "home", "")
         self.assertEqual(next(x["new"] for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"] if x["title"] == "首场"), ["乙团", "丁团", "戊团"])
@@ -741,6 +744,40 @@ class Cloud(unittest.TestCase):
             e.halls()
         self.assertEqual((n, ask.call_count), (3, 3))  # 一个场地查一次
 
+    def test_a_short_name_finds_the_hall_on_the_map(self):
+        """帖子只写「聚8场」：换成场馆的名字再找，地图上有。"""
+        store = Store(":memory:")
+        store.meta("spot:1", json.dumps([31.2352, 121.4736, "聚一场IDOL 某某路新世界店", "上海市黄浦区某某路2-68号 新世界12楼聚一场8号馆", "上海"]))
+        store.meta("spot:2", json.dumps([31.2184, 121.421, "聚一场IDOL 某某公园又又中心店", "上海市长宁区某某路823号又又中心B1聚一场 5号馆", "上海"]))
+        of = lambda venue: (cloud.Places(store).of({"venue": venue, "city": "上海", "sources": []}) or [0])[0]
+        self.assertEqual([of("聚8场"), of("新世界城12F聚8场"), of("聚5场"), of("聚一场")], [31.2352, 31.2352, 31.2184, 0])
+
+    def test_the_address_from_the_posts(self):
+        """地图上没有的场馆，两个号写的地址对得上，就写在后面；只有一个号写过、互相对不上的不写。"""
+        def shown(*venues, trip=""):
+            store = Store(":memory:"); e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), store, {}); e.no_app = True; day = (now() + dt.timedelta(days=9)).date()
+            row = lambda i, v, d: store.upsert({"title": f"某某{'甲乙丙丁'[i]}之夜", "day": None, "date": d.isoformat(), "city": "厦门", "start": None, "open": None, "venue": v, "prices": [], "lineup": [f"{'甲乙丙丁'[i]}团"], "tags": []}, {"kind": "主催", "author": f"主催{i}", "url": f"https://weibo.com/{i}/R{i}", "at": "", "delay": 0})
+            for i, v in enumerate(venues):
+                row(i, v, day - dt.timedelta(days=30 + i))
+            if trip:
+                store.meta("trip:9", json.dumps({"name": "抹茶", "days": {day.isoformat(): ["厦门", "E-FIVE BOX", "u", ""]}, "what": {day.isoformat(): trip}}))
+            row(3, "E-FIVE BOX", day)
+            with tempfile.TemporaryDirectory() as d:
+                cloud.publish(e, Path(d) / "home", "")
+                return next(x["venue"] for x in json.loads((Path(d) / "home/state.json").read_text("utf-8"))["events"] if x["date"] == day.isoformat())
+        far = "某省某市某区瑞景商业广场2楼 (Efive-BOX)"
+        self.assertEqual(shown(far, trip="活动地点:瑞景商业广场2楼 E-FIVE"), "E-FIVE BOX（瑞景商业广场2楼）")
+        self.assertEqual(shown(far, far), "E-FIVE BOX（某省某市某区瑞景商业广场2楼）")
+        for had in ((far,), (far, "某市某某路9号3楼 E-FIVE"), ("厦门 E-FIVE", "E-FIVE BOX")):
+            self.assertEqual(shown(*had), "E-FIVE BOX", had)
+
+    def test_the_page_says_which_hall(self):
+        """各团行程占的位：网页上写明是哪个馆，地图也找那个馆；没写明的只写场馆名。"""
+        e = {"title": "MAO Livehouse 拼盘演出（名字待公布）", "venue": "MAO Livehouse", "wing": "中大二号馆"}
+        self.assertEqual((cloud.placed(e)["title"], cloud.placed(e)["venue"]), ("MAO Livehouse 中大二号馆 拼盘演出（名字待公布）", "MAO Livehouse 中大二号馆"))
+        for x in ({**e, "wing": ""}, {k: v for k, v in e.items() if k != "wing"}, {**e, "venue": None}, {**e, "venue": "MAO Livehouse 中大二号馆"}):
+            self.assertEqual(cloud.placed(x), x)
+
     def test_the_day_is_only_on_the_poster(self):
         """主催的正文写了几点、在哪、有谁，没写哪天：海报读出一个日子就补上；图上有好几个日子的不猜。"""
         text = "新年派对2.0堂堂来袭~\n派对时间:18:00入场 18:10开场\n派对地点:梓驿Space(朝阳门店)\n派对嘉宾:@甲团Alpha @乙团Beta @丙团Gamma @丁团Delta"
@@ -861,6 +898,8 @@ class Cloud(unittest.TestCase):
         e.store.meta(f"pic:{a['pic']}", json.dumps({"v": READER, "size": [1000, 1500], "rows": [[[50, 50 * i, 400, 50 * i + 30], w, 0.99] for i, w in enumerate((a["title"], f"{y}.{int(m)}.{int(d)}", "10:35入场10:45开场"), 1)]}, ensure_ascii=False))
         shelf.tidy(); self.assertTrue(e.store.meta(f"pic:{a['pic']}")); self.assertEqual([p for p in shelf.unread(False) if p.startswith("t_")], [])
         got = shelf.dress(x, e.store.events(), []); self.assertEqual((got["open"], got["start"]), ("10:35", "10:45"))
+        self.assertEqual(shelf.dress({**x, "start": "10:45"}, e.store.events(), [])["open"], "10:35")  # 秀动写了 10:45 开演：跟海报一样，把入场补上
+        self.assertEqual([shelf.dress({**x, **other}, e.store.events(), []).get("open") for other in ({"start": "18:00"}, {"start": "10:45", "date": (cloud.dt.date.fromisoformat(day) + cloud.dt.timedelta(days=1)).isoformat()})], [None, None])  # 时间或日子对不上的不补
 
     def test_each_ticket_has_its_own_sale_time(self):
         """无料票已经能领、VIP 票明晚才开：页面和提醒都写明是哪一种。重复的值在页面里提成了参数。"""

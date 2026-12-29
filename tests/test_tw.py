@@ -70,6 +70,12 @@ class Taiwan(unittest.TestCase):
         crew = self.hub.cast([e])["https://www.instagram.com/kf/"]["m"]
         self.assertEqual([(m[0], m[1]) for m in crew], [("https://www.instagram.com/a/", "甲子"), ("https://www.instagram.com/kf/", "乙女")])  # 毕业的不列，没有主页的用团的
 
+    def test_a_map_seen_from_far_away(self):
+        at = lambda wide, address="某市某路1号": tw.spot({"name": "某音樂", "address": address, "embedUrl": f"https://maps/!1d{wide}!2d121.481785!3d25.030012!"})
+        self.assertEqual(at("3614.9"), [25.030012, 121.481785, "某音樂", "某市某路1号"])
+        self.assertEqual(at("28921.3"), [None, None, "某音樂", "某市某路1号"])  # 画面的中心离场馆几公里，只留地址
+        self.assertIsNone(at("28921.3", None))
+
     def test_an_hour_written_with_one_digit(self):
         """「2026-11-07T9:30:00」也读得懂；有一场读不懂的，别的照常。"""
         self.shows["x-1"] = show(doors=f"{DAY}T9:00:00", start=f"{DAY}T9:30:00")

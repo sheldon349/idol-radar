@@ -15,7 +15,8 @@ _TWIN = {(a, b) for g in _LOOK for a in g for b in g}
 _TURN = {ord(a): b for a, b in zip("abdeghjmnpquwy69", "eqpa6ylwudbnmh96")}
 _REAL = {"rightnowidol": "RightNow!!", "starx": "StarXross", "and": "And&", "arena组合": "Arena", "memoofdazemod": "Memo of Daze", "华": "華SinoIdol"}  # 账号名和海报上的写法不一样的团：照海报写
 _KIND = re.compile(r"研修|见习|予备|候补|mini|限定|分队|小队|\d|期|部$", re.I)  # 「某团研修生」是另一个团
-_JUNK = re.compile(r"^\d{3,4}\s*[-~–]|生日|生诞|生誕|毕业|卒业|周年|\bsp\b|披露|^团体?:", re.I)
+_JUNK = re.compile(r"^\d{3,4}\s*[-~–]|生日|生诞|生誕|毕业|卒业|周年|\bsp\b|披露|^团体?:|排序|鸣谢|仅供参考|为准|敬请|参演day|步行约"
+                   r"|^(?:出席|参演|出演)?(?:成员|嘉宾|乐队|团体|dj)$|^(?:无料|無料|免费)入[场場]|^(?:主办|协办|支持)单位$|^场地支持$|^拼盘(?:公演|演出)$|阵容如下|^微博\W|^微博$|^special\W*$|^livehouse[\u4e00-\u9fff]+店$", re.I)
 
 
 @lru_cache(50000)

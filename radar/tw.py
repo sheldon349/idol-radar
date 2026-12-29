@@ -29,7 +29,7 @@ API = "https://idolinfohub.com/api/v1/"
 IMG = "https://images.idolinfohub.com/"
 ART = (IMG, hk.IMG, hk.PIC, "https://s2.showstart.com/", "https://pub-bc531d59e5894c35a8a8caa51b94ab24.r2.dev/", "https://static.accupass.com/", "https://cdn.peraichi.com/")  # 海报从这几处取：都是主办自己放上去的
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; idol-calendar)", "Accept": "application/json"}
-WAY = 2  # 读法改了就加一，资料站没更新也重读一遍
+WAY = 3  # 读法改了就加一，资料站没更新也重读一遍
 FIRST = 900000  # 编号从这里开始，和别处来的场次错开
 CUR = {"NTD": "NT$", "TWD": "NT$", "HKD": "HK$", "MOP": "MOP$", "JPY": "JP¥"}
 SHOPS = {"kktix.cc": "KKTIX", "kktix.com": "KKTIX", "tickets.funone.io": "FunOne", "tiget.net": "TIGET", "accupass.com": "ACCUPASS",
@@ -64,9 +64,12 @@ def shop_of(url: str | None) -> str | None:
 
 
 def spot(v: dict) -> list | None:
-    """地图嵌入地址里带着经纬度。"""
-    m = re.search(r"!2d(-?\d+\.\d+)!3d(-?\d+\.\d+)", v.get("embedUrl") or "")
-    return [round(float(m[2]), 6), round(float(m[1]), 6), v["name"], v.get("address") or v["name"]] if m else None
+    """地图嵌入地址里带着经纬度。那是画面的中心：缩得很远的（!1d 是画面的跨度）中心离场馆能有几公里，不能用，留着地址去找。"""
+    m = re.search(r"(?:!1d([\d.]+))?!2d(-?\d+\.\d+)!3d(-?\d+\.\d+)", v.get("embedUrl") or "")
+    if not m:
+        return None
+    at = [None, None] if m[1] and float(m[1]) > 9000 else [round(float(m[3]), 6), round(float(m[2]), 6)]
+    return [*at, v["name"], v.get("address") or v["name"]] if at[0] or v.get("address") else None
 
 
 _SMALL = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ")  # 花体小号大写，写成平常的字母

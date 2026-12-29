@@ -9,7 +9,7 @@ import unicodedata
 from difflib import SequenceMatcher
 from functools import lru_cache
 
-from .parser import clean_group, norm_name
+from .parser import _ENCORE, clean_group, norm_name
 
 _T = r"(?<!\d)(?<!\d:)([012]?\d) ?[:.] ?([0-5]\d)(?!\d)"
 _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?\d) ?[:.] ?([0-5]\d)(?!\d)")
@@ -567,8 +567,9 @@ def spelled(ev: dict, groups: list[str]) -> dict:
 
 
 def whose(name: str) -> str:
-    """「某团+某某生日SP」是哪个团的。"""
-    return (re.split(r"\s*[+&×]\s*", name)[0] or name) if _SOLO.search(name) else name
+    """「某团+某某生日SP」「某团三周年sp」是哪个团的。"""
+    first = (re.split(r"\s*[+&×]\s*", name)[0] or name) if _SOLO.search(name) else name
+    return first[: m.start()] if (m := _ENCORE.search(first)) and m["year"] else first
 
 
 _ACT = r"(?:出席|参加|出演|参演|登场|登台|到场|参与)"

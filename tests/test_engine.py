@@ -11,7 +11,7 @@ from unittest import mock
 from radar import sources
 from radar.__main__ import lan_ips
 from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org
-from radar.parser import find_city
+from radar.parser import find_city, own_bill
 from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
 from radar.store import Store, now
@@ -63,10 +63,11 @@ class Pipeline(unittest.TestCase):
         def told(a, b):
             old = {"title": "x", "lineup": [], "prices": [], "sources": [src], "venue": a}
             return len(Store._merge(old, {**old, "venue": b}, src)), old["venue"]
-        for a, b in (("某某剧场", "某某剧场(黄浦区某某路2-68号 某某城12楼6号馆)"), ("某某LIVE武汉店", "某某LIVE武汉店(洪山区某某广场5号门旁3F)")):
+        for a, b in (("某某剧场", "某某剧场(黄浦区某某路2-68号 某某城12楼6号馆)"), ("某某LIVE武汉店", "某某LIVE武汉店(洪山区某某广场5号门旁3F)"), ("广州琶洲某某世贸博览馆", "广州琶洲某某世贸博览馆 互动舞台")):  # 漫展里的哪个舞台，也是同一处
             self.assertEqual((told(a, b), told(b, a)), ((0, b), (0, b)))
         self.assertEqual([told("某某LIVE", b)[0] for b in ("某某LIVE(二号馆)", "某某LIVE(中山路店)")], [1, 1])
         self.assertEqual(told("某某剧场(甲区某某路1号)", "某某剧场(乙区某某街9号)")[0], 1)
+        self.assertEqual(told("某某博览馆 主舞台", "某某博览馆 副舞台"), (1, "某某博览馆 副舞台"))  # 换了个舞台要说
         old = {"title": "x", "lineup": [], "prices": [], "sources": [src], "venue": "ThreeLive", "sale_at": "2099-01-01T20:00"}
         self.assertEqual(Store._merge(old, {**old, "venue": "NEXTLIVE", "sale_at": "2099-01-02T20:00"}, src), ["开票时间：2099-01-01 20:00 → 2099-01-02 20:00", "场地：ThreeLive → NEXTLIVE"])
         a, b = "某市某区某路2-68号某城12F 聚一场8号馆", "上海 · 聚一场8号馆(某路某城12F)"  # 同一家场馆换个写法
@@ -74,6 +75,24 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b.replace("8", "5")}, src), [f"场地：{a} → " + b.replace("8", "5")])
         a, b = "上海 · 聚一场5号馆(又又中心) (长宁区某某路823号 又又中心B1)", "上海 · 聚一场5号馆(长宁区某某路823号又又中心B1)"  # 括号里是商场
         self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b}, src), [])
+
+    def test_the_same_hall_written_another_way(self):
+        """「广州中大店（二号馆）」和「中大二号馆」是同一个馆，不报场地变更；后来写明了哪个馆的记下来；换到太古仓才是改了场地。"""
+        src = {"kind": "主催", "author": "甲", "url": "a"}
+        def told(a, b):
+            old = {"title": "x", "lineup": [], "prices": [], "sources": [src], "venue": a}
+            return len(Store._merge(old, {**old, "venue": b}, src)), old["venue"]
+        for a, b in (("MAO Livehouse广州中大店（二号馆）", "MAO LIVE HOUSE中大二号馆"), ("中大Mao LiveHouse(2号馆)", "广州·MAO LIVE HOUSE中大二号馆")):
+            self.assertEqual((told(a, b)[0], told(b, a)[0]), (0, 0), a)
+        self.assertEqual(told("中大MAO", "MAO Livehouse 中大二号馆"), (0, "MAO Livehouse 中大二号馆"))
+        for b in ("MAO LiveHouse 太古仓", "MAO LIVE HOUSE 广州中大一号馆"):
+            self.assertEqual(told("MAO LIVE HOUSE中大二号馆", b), (1, b))
+        two, tower = "广州中大MAO 2号馆", "某某路823号又又中心B1楼104 聚一场5号馆"
+        for b in ("MAO Livehouse 广州(中大店)", "MAO Livehouse广州", "中大店二号馆 MAO"):  # 后来写得粗的，还记着原来那个馆
+            self.assertEqual((told(two, b)[0], "2" in told(two, b)[1] or "二" in told(two, b)[1]), (0, True), b)
+        for a, b in (("又又中心", "聚一场5号馆"), ("聚一场5号馆(又又中心)", tower), ("聚8场", "聚一场8号馆"), ("聚一场8号馆", "某某路2-68号新世界城12F聚8场")):  # 5号馆就在又又中心里
+            self.assertEqual((told(a, b), told(b, a)), ((0, max(a, b, key=len)),) * 2, a)
+        self.assertEqual(told("聚一场5号馆", "聚一场8号馆"), (1, "聚一场8号馆"))
 
     def test_end_time_is_filled_in_quietly(self):
         blank = {"title": "x", "lineup": [], "prices": []}
@@ -458,6 +477,32 @@ class Pipeline(unittest.TestCase):
         [x] = e.store.events()
         self.assertEqual((x["title"], x["lineup"], x["venue"]), ("郑州平行线动漫展", ["某某团"], "郑州·中原国际会展中心"))
 
+    def test_a_groups_own_off_party(self):
+        """名单以外的团自己办的 OFF会：有名字、有完整的日子就收，城市场地没写就留空。去别家的、顺口一提的不收。"""
+        text = "#心電SiGNAL[超话]# \n【毕业限定OFF会】\n%s\n（具体时间地点将另行告知）\n\n凭积分卡报名参加OFF会：\n持有30积分起，免费入场并赠送五寸团切拍立得1张\n持有20积分起，入场费用18元/人\n不足20积分的，入场费用58元/人\n\n入场券购买：http://t.cn/AXQkJ9eu"
+        whole = f"{DAY.year}年{DAY.month}月{DAY.day}日 晚间"
+
+        def hear(words):
+            e = engine()
+            e.homes.known["心電SiGNAL"] = "77"
+            e.herald(mock.Mock(), [post(text=words, author="心電SiGNAL_Official", uid="77", id="wb:6:0")])
+            return [(x["date"], x["title"], x["lineup"], x["city"], x["venue"], x["day"], len(x["prices"]), x["ticket_hint"]) for x in e.store.events()]
+        want = [(DAY.isoformat(), "心電SiGNAL 毕业限定OFF会", ["心電SiGNAL"], None, None, "晚间", 2, "凭积分卡报名，30积分起免费")]
+        self.assertEqual(hear(text % whole), want)
+        for other in (text % f"{DAY.month}.{DAY.day} 晚间", text.replace("【毕业限定OFF会】", "【关于OFF会的说明】") % whole, text % whole + "\n我团18:00登台", text % whole + "\n特典时间：19:00-20:00", text % whole + "\n主办：某某文化", text % whole + "\n地点：B站直播间"):
+            self.assertEqual(hear(other), [], other)
+        fair = f"某某动漫展 声优见面会\n{DAY:%Y年%m月%d日} 14:00\n地点：广州某某会展中心\n票价60元"
+        self.assertEqual([x[1] for x in hear(fair)], ["某某动漫展 声优见面会"])  # 漫展的节目，前面不写她们的团名
+
+    def test_an_off_party_of_two_groups(self):
+        """「ReNus × 云梦 Special off会」：名字里认得出的团都在；写着自己是主办的见面会，来的是哪几个团等公布。"""
+        known = {"云梦": "云梦CloudDream", "ReNus": "ReNus"}.get
+        self.assertEqual(own_bill("", "ReNus", "ReNus × 云梦 Special off会", known), (["ReNus", "云梦CloudDream"], "ReNus × 云梦 Special off会"))
+        self.assertEqual(own_bill("", "ReNus", "ReNus & 圣诞派对 off会", known), (["ReNus"], "ReNus & 圣诞派对 off会"))
+        e = engine()
+        x, = self.again(e, f"{DAY:%Y.%m.%d}杭州 | 地下偶像粉丝见面会\n\n时间：{DAY:%Y.%m.%d}（周日）12:00-21:00\n地点：杭州市萧山区某某棋牌\n预售票78元/人\n\n主办：\n眩晕症Megrims", "")
+        self.assertEqual((x["title"], x["lineup"]), ("地下偶像粉丝见面会", []))
+
     def test_an_organizer_shares_a_groups_own_show(self):
         """主催转发了名单以外的团说自己专场的帖子：算那个团自己说的，阵容就是她们。"""
         e = engine()
@@ -571,6 +616,101 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(after(t)[0], want, t)
         for t in ("没有余票了哦", "不加票", "不会加票的", "不追加票了"):
             self.assertEqual(after(["票已售罄", t])[0], "soldout", t)
+
+    def again(self, e, text, words, author="眩晕症Megrims", who=None, ago=0.01, kind="团体", long=False, heard=True):
+        """先收一条公告，再听发帖人（或 who）转发它时写的话。"""
+        url = "https://weibo.com/1/OWN"
+        p = post(text=text, author=author, id="wb:1:0", bid="OWN", url=url, uid="1", secs=9 * 86400, mentions=[])
+        got = e.ingest_post(p, kind, silent=True) if heard else []
+        said = {"author": who or author, "uid": "2" if who else "1", "at": now() - dt.timedelta(days=ago), "text": words, "url": "https://weibo.com/1/RE"}
+        e.heed([{**p, "long": long, "via": who or author, "said": said}])
+        return [next(x for x in e.store.events("") if x["id"] == g["id"]) for g in got] if heard else e.store.events("")
+
+    HELD = """偶像心跳☆抵达日2.0 免费公益活动【终宣】
+
+时间：{0}（周日）12:15-19:40
+地点：杭州市萧山区ETALIVEHALL（奥体AT天地负一层A102b）
+免票观演，12:00进场，12:15开演
+
+舞台演出时间表：
+12:15-12:30 Gara@Garaaaa
+12:30-12:45 毛绒暴打团fluffyboxing@毛绒暴打团Fluffy_Boxing
+12:45-13:00 ChorDoux@ChorDoux
+13:00-13:15 乱反射RANDOM@乱反射RANDOM_OFFICAL
+13:15-13:30 Pilipala@Pilipala_official
+17:45-18:05 冬未Fuyumi生日sp@冬未Fuyumi_眩晕症Megrims
+#杭州地下偶像##地下偶像##眩晕症Megrims[超话]#""".format(f"{DAY:%Y.%m.%d}")
+
+    def test_called_off_when_reposting_her_own(self):
+        """转发自己的公告说「接主办通知，因不可抗力，本场活动取消」，跟写在自己评论里一样算；别人转发时说的不算。"""
+        text = f"和小F前往中原大地 逛郑州平行线动漫展\n#小偶像# #漫展#\n📆{DAY:%Y.%m.%d}📍郑州·中原国际会展中心 🕙10:00\n🎫B站 💰75 早鸟39 现场88 VIP168 🔗评论区\n*我团演出时间待定，建议大家尽早入场！"
+        words = "接主办通知，因不可抗力，本场活动取消。 小F哭泣😭"
+        for who, ago, rings in ((None, 0.01, 1), (None, 6, 0), ("路人", 0.01, 0)):
+            e = engine()
+            x, = self.again(e, text, words, "-FIVEver-", who, ago)
+            self.assertEqual((x["lineup"], x["status"], len(e.sent)), (["FIVEver"], None if who else "cancelled", rings))
+            self.again(e, text, words, "-FIVEver-", who, ago, heard=False)
+            self.assertEqual(len(e.sent), rings)  # 每轮都会看到这条转发：只算一次
+        x, = self.again(engine(), text, "照常举行！刚刚主办确认演出照常//@-FIVEver-:" + words, "-FIVEver-")
+        self.assertIsNone(x["status"])  # 后面那句说得早，听前面的
+        e, wb = engine(), mock.Mock()
+        self.again(e, text, "", "-FIVEver-")
+        wb.timeline.return_value = [{**post(text=text, author="-FIVEver-", uid="1", url="https://weibo.com/1/OWN", secs=9 * 86400), "via": "-FIVEver-", "said": {"author": "-FIVEver-", "uid": "1", "at": now() - dt.timedelta(days=6), "text": words, "url": "https://weibo.com/1/RE"}}]
+        self.assertEqual((e._home_posts(wb, "1", lambda **k: None), e.store.events()[0]["status"]), ([], "cancelled"))  # 过了几天才翻到她的主页
+
+    def test_a_group_that_runs_the_show_can_call_it_off(self):
+        """名单里算团体的号办的场：完整的公告、只讲一天、没有别的号发过、自己不在阵容里，她说取消才是整场取消。差一条都不算。"""
+        words, src = "非常抱歉告知，本次活动取消，抽奖照旧，6个月内可线下兑换。", lambda k, a: {"kind": k, "author": a, "url": f"https://weibo.com/5/{a}", "at": now().isoformat(), "delay": 0}
+        for long in (False, True):  # 转发里带的原文常常只有前半截，这时照收帖时看的全文算
+            e = engine()
+            x, = self.again(e, self.HELD, words, long=long)
+            self.assertEqual((x["status"], [t.split("｜")[0] for t, *_ in e.sent]), ("cancelled", ["状态"]))
+            blank = {"title": x["title"], "date": x["date"], "city": x["city"], "venue": x["venue"], "lineup": [], "prices": [], "tags": [], "status": None}
+            e.store.upsert(blank, src("团体", "ChorDoux"))
+            self.assertEqual(e.store.events()[0]["status"], "cancelled")
+            e.store.upsert(blank, src("场地", "ETALIVEHALL"))  # 场馆后来也发了这一场：是把她认错成主办了
+            self.assertEqual([(y["status"], y.get("out")) for y in e.store.events()], [(None, None)])
+        day = self.HELD.split("\n")[2]
+        for text in (self.HELD + "\n我团13:30登台", self.HELD + "\n特典时间：14:00", self.HELD + "\n出席成员：小红 小蓝", self.HELD + "\n上海小分队将会为大家带来精彩演出！", "本周行程\n" + self.HELD, self.HELD + "\n主办：某某文化",
+                     self.HELD.replace("免票观演，", "").replace("免费", "").replace("-12:30 ", " ").replace("-12:45 ", " ").replace("-13:00 ", " "), self.HELD.replace("ChorDoux@ChorDoux", "眩晕症Megrims@眩晕症Megrims"), self.HELD.replace(day, day + f"\n下一场：{DAY + dt.timedelta(days=7):%Y.%m.%d}")):
+            self.assertEqual({y["status"] for y in self.again(engine(), text, words)} - {None}, set(), text)
+        e = engine()
+        x, = self.again(e, self.HELD, "")
+        e.store.patch(x["id"], sources=[*x["sources"], src("主催", "某某文化")])
+        self.assertIsNone(self.again(e, self.HELD, words, heard=False)[0]["status"])
+
+    def test_a_meeting_called_off(self):
+        """场次本身就是见面会的，「本次特典会取消」是整场取消；是演出的，只是没有特典。"""
+        text = f"""{DAY:%Y.%m.%d}杭州 | 地下偶像粉丝见面会
+
+时间：{DAY:%Y.%m.%d}（周日）12:00-21:00
+地点：杭州市萧山区奥体AT天地负一层B128号（赢麻24H自助棋牌）&108号（卡路里咖啡轻食）
+入场门票（两场馆通用）：预售票78元/人，当日票88元/人
+摆放应援物料需要在{DAY - dt.timedelta(days=1):%m.%d} 18:00前私信主办方预留位置。
+
+嘉宾签售时间表：
+Gara@Garaaaa ，13:00-14:00&19:00-20:00，棋牌室1号桌
+眩晕症Megrims，18:10-19:10&20:00-21:00，棋牌室5号桌
+
+主办：
+眩晕症Megrims"""
+        words = "因为不可抗力，本次特典会取消，已下单的特典会门票已退回，特典福利券问题请私信官号进行沟通"
+        self.assertEqual([x["status"] for x in self.again(engine(), text, words)], ["cancelled"])
+        self.assertEqual([x["status"] for x in self.again(engine(), text, "特典会门票抽奖取消")], [None])
+        self.assertEqual([x["status"] for x in self.again(engine(), self.HELD, words)], [None])
+
+    def test_part_of_it_called_off(self):
+        """缺席的是一位成员、取消的是一个人的平特、限购、抽奖、某个环节，说取消的是来演的团：整场都照常。"""
+        for words in ("因身体原因，@秋音Akina-PumpkinPuff 将缺席本周末的演出，对大家造成的不便我们深感抱歉。已经购买团切/秋音电切的粉丝如果可以联系客服进行延期处理。", "杨淳平特取消，可以在摊位提前买券", "本场活动取消限购", "抽奖活动取消", "抽奖取消，活动照常",
+                      "应援棒环节取消", "合影环节因故取消", "本次活动取消入场抽签", "SN两天演出取消，已购买电切的订单陆续退款", "乱反射RANDOM因故取消出演", "成员冬未Fuyumi因故取消出演本场活动"):
+            self.assertEqual({x["status"] for x in self.again(engine(), self.HELD, words)}, {None}, words)
+        yard = f"YGG IDOL Fes -{DAY:%m.%d} 高小一生日sp\n📆{DAY:%Y.%m.%d} 🕥10:30 🕔我团17:00\n📍新世界城12楼6号馆新世界树剧场\n🎫秀动 💰78 摄影98 当日98 🔗评论区\n上海小分队将会为大家带来精彩演出！"
+        for told in (lambda e: self.again(e, yard, "因不可抗力，本场活动取消", "-FIVEver-", heard=False), lambda e: e.ingest_post(post(text=f"非常抱歉，因不可抗力，{DAY.month}月{DAY.day}日的演出取消", author="-FIVEver-", id="wb:9:0", bid="N", url="https://weibo.com/1/N", uid="1"), "团体")):
+            e = engine()
+            x, = self.again(e, yard, "", "-FIVEver-")
+            e.store.patch(x["id"], lineup=["FIVEver", "甲团Alpha"], sources=[*x["sources"], {"kind": "场地", "author": "新世界树剧场", "url": "https://weibo.com/6/V", "at": now().isoformat(), "delay": 0}])
+            told(e)
+            self.assertEqual([(y["status"], list(y["out"])) for y in e.store.events()], [(None, ["FIVEver"])])  # 来演的团说取消，只算她们不来
 
     def test_a_comment_rings_only_once(self):
         """评论有时翻得到、有时翻不到：算过的那条不再算，售罄、加票不来回推送。"""
@@ -826,6 +966,31 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(e.sent), 1)
         e.ingest_post(post(text=TEXT.replace("16:00", "16:30")), "主催")
         self.assertIn("开演时间：16:00 → 16:30", e.sent[1][1])
+
+    def test_a_dated_note_from_the_organizer(self):
+        """主催另发一条写着日子和名字的短帖：「本场取消见送」不能把整场标成取消；「演出已取消，请凭票退款」「演出推迟」要认得。"""
+        day, text = f"{DAY.month}月{DAY.day}日", f"【霜降之夜 Vol.3】\n日期:{DAY:%Y年%m月%d日}\n地点:广州MAO Livehouse\nSTART 13:30\n预售票:58元\n参演团体:\n甲星Alpha\n乙团Beta"
+        for words, want, rings in (("因场地原因，本场取消见送", None, 0), ("本场演出取消限购", None, 0), ("本场取消现场票，只有预售", None, 0), ("成员小红因身体原因取消本次演出", None, 1), ("乙团Beta因成员受伤，演出取消，其余团体照常演出", None, 1),
+                                   ("演出取消，特典会也一并取消，请凭票联系退款", "cancelled", 1), ("演出已取消", "cancelled", 1), ("本场演出推迟，新的时间另行通知", "postponed", 1), ("演出推迟10分钟开始", None, 0)):
+            e = engine(); e.ingest_post(post(text=text, author="主办甲", id="wb:1:0", url="https://weibo.com/1/A"), "主催", silent=True)
+            for _ in range(2):
+                e.ingest_post(post(text=f"【霜降之夜 Vol.3】\n{day}\n{words}", author="主办甲", id="wb:2:0", url="https://weibo.com/1/B"), "主催")
+            self.assertEqual(([x["status"] for x in e.store.events()], len(e.sent)), ([want], rings * (1 if want else 2)), words)
+
+    def test_her_own_night_with_guests(self):
+        """自己的周年、专场、成员生诞请了别的团来：她们说取消、延期，就是整场的事，不是「她们不来了」。去别家的场照旧只算她们不来。"""
+        text = f"【{{}}】\n日期:{DAY:%Y年%m月%d日}\n地点:广州MAO Livehouse\nSTART 13:30\n预售票:58元\n参演团体:\n甲星Alpha\n乙团Beta\n丙语Gamma"
+        for title, ours in (("甲星Alpha 二周年专场", True), ("甲星Alpha 小红生诞祭", True), ("小红Red生诞祭", True), ("霜降之夜 Vol.3", False), ("乙团Beta 小蓝生诞祭", False), ("甲星Alpha×乙团Beta 周年专场", False), ("AlphaBeat 三周年拼盘", False)):
+            for words, st in ((f"非常抱歉，原定{DAY.month}月{DAY.day}日的{title}因故取消，已购票的朋友将全额退款", "cancelled"), (f"非常抱歉，原定{DAY.month}月{DAY.day}日的{title}因故延期，新的时间另行通知", "postponed")):
+                want = (st, []) if ours else (None, ["甲星Alpha"] if st == "cancelled" else [])
+                for way in ("另发一条", "转发自己"):
+                    e = engine(); e.cast.crew = lambda home: [{"n": "小红", "r": "Red", "u": "9", "a": "小红_甲星Alpha", "c": "", "s": ""}]
+                    if way == "转发自己":
+                        x, = self.again(e, text.format(title), words, "甲星Alpha")
+                    else:
+                        e.ingest_post(post(text=text.format(title), author="甲星Alpha", id="wb:1:0", url="https://weibo.com/1/A"), "团体", silent=True)
+                        e.ingest_post(post(text=words, author="甲星Alpha", id="wb:2:0", url="https://weibo.com/1/B"), "团体"); x, = e.store.events()
+                    self.assertEqual((x["status"], list(x.get("out") or [])), want, (title, words, way))
 
     def test_loose_cancel_notice(self):
         e = engine()

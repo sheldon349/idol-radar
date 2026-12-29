@@ -301,15 +301,31 @@ _REST = re.compile(r"暂休|活动休止|休止活动|(?:暂停|停止)(?:一切
 _BACK = re.compile(r"结束暂休|暂休(?:期|活动)?(?:已|正式)?结束|复归|恢复活动|回归舞台|(?:正式|将)回归")
 
 
+_TILL = re.compile(r"[至到]\s*(?:(明年|20\d\d\s*年)\s*的?)?\s*(1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])\s*月(?:份)?\s*(初|上旬|中旬?|下旬|底|末)?(?!\s*[\d一二三十])")
+
+
+def _rest_end(line: str, at: dt.datetime) -> str:
+    """「暂休至明年四月」「至12月底」：只写到月的，算到那个月的最后一天。早回来了，名单上会点她的名。"""
+    if not (m := _TILL.search(line)):
+        return ""
+    mon = int(m[2]) if m[2].isdigit() else "一二三四五六七八九十".find(m[2][-1]) + 1 + 10 * (len(m[2]) > 1)
+    year = int(m[1][:4]) if m[1] and m[1][:2] == "20" else at.year + (m[1] == "明年" or not m[1] and mon < at.month)
+    last = dt.date(year + mon // 12, mon % 12 + 1, 1) - dt.timedelta(days=1)
+    return last.replace(day={"初": 5, "上": 10, "中": 15}.get((m[3] or "底")[0], last.day)).isoformat()
+
+
 def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
     """官号的暂休、回归通知：{uid: [哪天起, 哪天止]}，没写的留空。只说今天来不了的、成员表上的「(暂休)」不在这里。"""
     text, out = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", ""), {}
     whole = [d for m in _DAY.finditer(text) if (d := _date(m, p["at"])) and d >= p["at"].date()]
-    for line in text.split("\n"):
+    each = lambda l: x if len(_REST.findall(l)) > 1 and len(x := re.split(r"[;。]", l)) > 1 else [l]  # 「甲自11月29日起暂休至明年四月;乙自12月20日起暂休」：一句说一位
+    for line in (x for l in text.split("\n") for x in each(l)):
         rest, back = _REST.search(line), _BACK.search(line)
         if not rest and not back or _PART.search(line) or re.search(r"缺席|请假|无法出席|不出席|特典券|往期|感谢|暂休期间|本次", line[:(rest or back).end()]):
             continue
         days = [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]
+        if rest and not days and p.get("pics") and re.match(r"的?(?:公告|通知|声明|说明)", line[rest.end():]):  # 「关于@甲 @乙 的暂休公告」：哪天起写在图上，图读完了再记
+            continue
         if (h := re.search(rf"({_HEART})\s*(?:暂休|休止)前(?:的)?最后一[场次]", line)) and len(who := [m["u"] for m in crew if m["c"] and m["c"] == _heart(h[1])]) == 1:  # 「本场为❤️暂休前最后一场」
             if days or whole:
                 out[who[0]] = [((days or whole)[0] + dt.timedelta(days=1)).isoformat(), ""]
@@ -325,7 +341,7 @@ def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
         after = re.search(r"(?:演出|公演|活动|场次|出演|live|sp(?![a-z])|生诞祭?|专场)(?:结束)?(?:之?后|完)|最后一[场次]", line[:rest.start()], re.I)
         start = first + dt.timedelta(days=bool(after and days))
         till = days[-1].isoformat() if days and days[-1] > start and re.search(r"[至到]|[-~–—]", line) else ""  # 「10月25日演出后,于10月26日至12月底暂休」：10月26日是开始的那天
-        out.update({u: [start.isoformat(), till] for u in who})
+        out.update({u: [start.isoformat(), till or _rest_end(line, p["at"])] for u in who})
     return out
 
 
@@ -1989,7 +2005,7 @@ class Cast:
                 continue
             if a:
                 new[f"{home}|{u}"] = [a, b, [], at]
-            elif old and not old[1]:
+            elif old and (not old[1] or b < old[1]):  # 比说好的早回来
                 new[f"{home}|{u}"] = [old[0], b, [], at]
         if new != had:
             self._save("naps", new)
@@ -1998,7 +2014,8 @@ class Cast:
         """[哪天起, 哪天止, [这几天照常来], 记下的时间]：核对过的、官号发过通知的，再是成员表上标着「暂休」的。"""
         k, x = f"{home}|{uid}", self.part(home).get(uid, [""])
         if k in self.rest or (z := self._load("naps").get(k)) and not (z[1] and x[0] == "暂休" and x[2] > z[1]):  # 通知里说的日子过了，后来改的成员表上还标着暂休：没回来
-            return self.rest.get(k) or z[:3]
+            mine, heard = self.rest.get(k), self._load("naps").get(k)
+            return heard[:3] if not mine or mine[3:] and heard and heard[3] > mine[3] else mine  # 核对过以后官号又发了通知的，照后来的
         return [x[2], "", []] if x[0] == "暂休" else None
 
     def keep(self, home: str, crew: list[dict]) -> None:
@@ -2573,7 +2590,7 @@ class Cast:
 
     def _bye(self, wb, home: str, rest) -> int:
         """官号发过的毕业公告：几个月前发的、主页锁着的，搜得到。毕业以后又回来的不算。"""
-        self.store.meta(f"bye-at:{home}", now().isoformat())
+        self.store.meta(f"bye-at:{home}", (now() - dt.timedelta(days=8)).isoformat())  # 搜到一半被拦了：明天再来
         names, crew, got, today, said = self.soon[home]["names"], self.rows(home), {}, now().date(), self._load("bye-said")
         found = wb.search(f"{names[0]} 毕业 公告")
         rest()
@@ -2593,6 +2610,7 @@ class Cast:
             for u, d in leavers(p, crew, home).items():
                 if p["at"].isoformat() >= said.get(f"{home}|{u}", "") and (d >= today.isoformat() or not self.left(home, u)):  # 官号后来又发过公告的，照后来的；已经算毕业的，写明是以后哪天才改回来
                     got[u] = max(d, got.get(u, ""))
+        self.store.meta(f"bye-at:{home}", now().isoformat())
         seats = {u: d for d, g in sorted(self._load(f"seat:{home}").items()) for u in g.get("here", ())}
         for u, d in [*got.items()]:
             if d < today.isoformat() and (u in self.on(home) or seats.get(u, "") > d or d < (today - dt.timedelta(days=60)).isoformat() and self._still(wb, u, sides(*names), rest, since=d)):

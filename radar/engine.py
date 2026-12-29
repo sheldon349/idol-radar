@@ -186,7 +186,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 51  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 52  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -392,7 +392,7 @@ class Engine:
                 nonlocal n
                 had = x["lineup"] or self.cast.whose(x["title"], x.get("plan"))
                 x["lineup"] = [*had, *(m for m in new if m not in had)]
-                self.store.patch(x["id"], lineup=x["lineup"], met=[*(x.get("met") or []), *new])
+                self.store.patch(x["id"], lineup=x["lineup"], met=list(dict.fromkeys([*(x.get("met") or []), *new])))
                 bill[x["id"]] = [*x["lineup"], *bill[x["id"]]]
                 n += 1
 
@@ -861,12 +861,16 @@ class Engine:
     def _comes(self, p: dict) -> None:
         """官号转发这一场的原帖，写着「12月31日全员出席」「在这里见」：就是来演的，阵容里没有的补上，手写的场次也一样（见 store.mend）。"""
         s, u, say = p["said"], p["said"].get("uid"), normalize(voices(p)[0][1]).translate(_MODERN)
-        if u == p["uid"] or now() - s["at"] > dt.timedelta(days=21) or not _COMING.search(_POLITE.sub(" ", say)) or _NOT_COMING.search(say) or "事务所" in s["author"] or is_other(s["author"]) \
+        trip = json.loads(self.store.meta(f"trip:{u}") or "{}").get("days", {})  # 什么也没说、只是转发：她自己的行程写着那天在那座城市，去的就是这一场
+        told = bool(_COMING.search(_POLITE.sub(" ", say)))
+        if u == p["uid"] or now() - s["at"] > dt.timedelta(days=21) or not told and not trip or _NOT_COMING.search(say) or "事务所" in s["author"] or is_other(s["author"]) \
                 or u not in self.homes.known.values() and u not in self.cast.soon or self.cast.one_of(u) or self.role_of(s) == "主催" and len(self.cast.crew(u)) < 2:
             return
         days = {d.isoformat() for d in days_said(say, s["at"].date())}
         with self.store.lock:
             mine = [e for e in self.store.events("") if any((x["url"] or "").split("?")[0] == p["url"] for x in e["sources"])]
+            if not told:
+                mine = [e for e in mine if (t := trip.get(e["date"])) and t[0] == e.get("city") and not (t[1] and (at := stages(e.get("venue"))) and t[1] not in at)]
             for day in {e["date"] for e in mine if e["date"] in days or not days and len(mine) == 1}:
                 here = [e for e in mine if e["date"] == day >= now().date().isoformat() and e.get("status") != "cancelled" and not _ALONE.search(e["title"])]
                 names = {n: e for e in here for n in [*e["lineup"], *(e.get("came") or ()), *(e.get("out") or ()), *self._drawn(e["id"])]}

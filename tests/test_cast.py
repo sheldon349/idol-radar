@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, _DAY, _date, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
+from radar.cast import EAR, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -1698,10 +1698,36 @@ class Keeping(unittest.TestCase):
             self.assertIsNone(self.cast.who("莫莫Momo_甲团Alpha"))
             self.assertEqual([m[1] for m in self.cast.tell({"甲团Alpha": "7"})["7"]["m"]], ["琉璃", "云羽", "可可"])
 
+    def test_two_breaks_in_one_sentence_on_a_picture(self):
+        """正文只有「关于@甲 @乙 的暂休公告」，两个人哪天起、到几月都写在图上的同一句里。"""
+        head, at = "关于@莫莫Momo_甲团Alpha @琉璃_甲团Alpha 的暂休公告", dt.datetime(2026, 11, 9, 18)
+        said = "因未来数月处于学业备考关键阶段,莫莫Momo自11月29日起暂休至明年四月;琉璃Ruri 自12月20日起暂休至明年四月。"
+        self.assertEqual(resting({"text": head, "at": at, "pics": ["a"]}, CREW), {})
+        self.assertEqual(resting({"text": f"{head}\n{said}", "at": at, "pics": []}, CREW), {"1": ["2026-11-29", "2027-04-30"], "2": ["2026-12-20", "2027-04-30"]})
+        for t, want in (("暂休至2027年2月", "2027-02-28"), ("暂休至12月初", "2026-12-05"), ("暂休到十二月底", "2026-12-31"), ("暂休至1月15日", "")):
+            self.assertEqual(_rest_end(t, at), want, t)
+        k = "7|2"  # 核对过的写着哪天记的：官号后来又发了通知，照后来的
+        self.cast.rest[k] = ["2026-12-20", "2027-04-30", [], "2026-11-09T18:00:00"]
+        self.assertEqual(self.cast.napping("7", "2")[:2], ["2026-12-20", "2027-04-30"])
+        self.cast.nap({"uid": "7", "text": "成员琉璃将于2月1日起暂休至3月", "at": dt.datetime(2027, 1, 5, 9)})
+        self.assertEqual(self.cast.napping("7", "2")[:2], ["2027-02-01", "2027-03-31"])
+        self.cast.nap({"uid": "7", "text": "成员琉璃将于3月1日正式回归", "at": dt.datetime(2027, 2, 20, 9)})
+        self.assertEqual(self.cast.napping("7", "2")[:2], ["2027-02-01", "2027-02-28"])
+
+    def test_a_cut_off_search_comes_back_the_next_day(self):
+        self.cast.soon["7"], wb = {"names": ["甲团Alpha"], "days": [], "near": False, "at": ""}, mock.Mock()
+        wb.search.side_effect = OSError("歇一会儿")
+        with self.assertRaises(OSError):
+            self.cast._bye(wb, "7", lambda: None)
+        self.assertLess(self.store.meta("bye-at:7"), (now() - dt.timedelta(days=7)).isoformat())
+        wb.search.side_effect, wb.search.return_value = None, []
+        self.cast._bye(wb, "7", lambda: None)
+        self.assertGreater(self.store.meta("bye-at:7"), (now() - dt.timedelta(days=1)).isoformat())
+
     def test_the_first_day_of_a_break_is_not_its_end(self):
         """「10月25日演出后,于10月26日至12月底暂休」：10月26日是开始那天；说的日子过了，后来的成员表上还标着暂休，就是没回来。"""
         p = {"text": "成员琉璃将于10月25日演出活动后,于2026年10月26日至2026年12月底暂休。", "at": dt.datetime(2026, 10, 20, 11)}
-        self.assertEqual(resting(p, CREW), {"2": ["2026-10-26", ""]})
+        self.assertEqual(resting(p, CREW), {"2": ["2026-10-26", "2026-12-31"]})
         self.assertEqual(resting({**p, "text": "成员琉璃将于10月26日至11月9日暂休"}, CREW), {"2": ["2026-10-26", "2026-11-09"]})
         self.cast._save("naps", {"7|2": ["2026-10-26", "2026-11-09", [], "2026-10-20T11:00:00"]})
         for mark, want in ((["暂休", "https://weibo.com/7/t", "2026-12-22"], ["2026-12-22", "", []]), (["", "", ""], ["2026-10-26", "2026-11-09", []])):

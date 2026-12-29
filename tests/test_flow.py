@@ -844,8 +844,9 @@ class Flow(unittest.TestCase):
     def test_a_group_says_it_is_coming(self):
         """官号转发这一场的原帖说「全员出席」「在这里见」：补进阵容，照人工核对写的场次也补，原帖重读以后还在。抽奖、道贺、去看的、别的日子的不算。"""
         a, b = D(5), D(6)
-        def told(text, who="丁团_Official", days=(a,), **o):
+        def told(text, who="丁团_Official", days=(a,), trip=None, **o):
             e = eng(); e.homes.known |= {"丁团": "900000004", "甲团": "900000001"}
+            trip and e.store.meta("trip:900000004", json.dumps({"name": who, "days": {a.isoformat(): [*trip, "https://weibo.com/900000004/T", now().isoformat()]}}))
             rows = [{**BLANK, "title": f"某某拼盘{d.day}", "date": d.isoformat(), "city": "杭州", "venue": "某某剧场", "lineup": ["甲团", "乙团"]} for d in days]
             for r in rows:
                 e.store.upsert(r, src("主催"))
@@ -860,6 +861,8 @@ class Flow(unittest.TestCase):
                   "欢迎大家参加!", "购票链接在这里", "参演名单在这里", "祝@某某 首次出演顺利!", "祝参演的大家演出顺利", "观众全员送小卡", "和我们一起支持妹妹团吧", "在这里祝大家圣诞快乐", "上次全员出席,很开心"):
             self.assertEqual(told(t)[2], [have], t)
         self.assertEqual(told("全员出席", who="路人", uid="77")[2], [have])
+        for t, trip, want in (("转发微博", ("杭州", None), more), ("好期待", ("杭州", "某某剧场"), more), ("转发微博", ("上海", None), have), ("恭喜", ("杭州", None), have)):  # 只是转发，自己的行程里写着那天去那座城市
+            self.assertEqual(told(t, trip=trip)[2], [want], (t, trip))
         self.assertEqual(told("在这里见!", days=(a, b))[2], [have, have])  # 一条帖子两天，没说是哪天
         self.assertEqual(told(f"{md(b)}在这里见!", days=(a, b))[2], [have, more])
         e, [r], _ = told("全员出席")

@@ -1764,6 +1764,11 @@ class Engine:
         ago = (now() - dt.timedelta(hours=3)).isoformat()
         return [u for u in self._rota()[0] if (self.store.meta(f"glance:{u}") or "") < ago][:4 if now().hour in range(8, 24) else 2]
 
+    def _busy(self) -> set[str]:
+        """手上有演出的，还有这个月刚办完的：刚办完一场，常常接着官宣下一场。"""
+        today = now().date()
+        return {s["author"] for e in self.store.events((today - dt.timedelta(days=30)).isoformat()) for s in e["sources"] if e["date"] >= today.isoformat() or s["kind"] in ("主催", "场地")}
+
     def _rota(self) -> tuple[list[str], list[str]]:
         """（这两天就要演的，其余的），都是越久没翻的越前。"""
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
@@ -2422,7 +2427,7 @@ class Engine:
             rest = sorted((a for a in accounts if a not in pinned),
                           key=lambda a: -999 * (a.get("uid") in lost) + checked.get(a["name"], -99) + (6 if a["role"] in ("团体", "场地") else 0))
             # 要推送的城市的主催每轮都看，排在最前；其余的按多久没看排，最近办过演出的多看几次
-            busy = {s["author"] for e in self.store.events() for s in e["sources"]}
+            busy = self._busy()
             first_of = self.prefer | self.awaited()
             mine, others = [a for a in rest if a.get("uid") in first_of], [a for a in rest if a.get("uid") not in first_of]
             others.sort(key=lambda a: -(round_no - checked.get(a["name"], -99)) * (4 if a.get("uid") in near else 2 if a["name"] in busy else 1) - 999 * (a.get("uid") in lost))

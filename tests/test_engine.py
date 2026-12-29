@@ -243,6 +243,13 @@ class Pipeline(unittest.TestCase):
         with mock.patch("radar.engine.now", return_value=later):
             self.assertEqual(sorted(e.rota()), ["71", "74"])
 
+    def test_who_may_announce_next(self):
+        """主页多看几次的：手上有演出的，和这个月刚办完的主催。很久没办的、只是去演过的团不算。"""
+        e = engine()
+        for n, (who, days) in enumerate((("甲主催", 5), ("乙主催", -12), ("丙主催", -60), ("丁团", -12), ("戊团", 3))):
+            e.store.upsert({"title": f"{who}的演出", "date": (now().date() + dt.timedelta(days=days)).isoformat(), "city": "上海", "venue": None, "lineup": [], "prices": [], "tags": []}, {"kind": "团体" if "团" in who else "主催", "author": who, "url": f"https://weibo.com/{n}/A", "at": now().isoformat(), "delay": 0})
+        self.assertEqual(e._busy(), {"甲主催", "乙主催", "戊团"})
+
     def test_acts_on_stage_soon_are_looked_at_first(self):
         """这两天就要演的团跟别的团一半一半地看：特典时间、临时改动都在这时候说。"""
         e = engine()

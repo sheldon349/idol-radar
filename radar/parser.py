@@ -2538,7 +2538,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
             line = f"{m[2]} {m[1]}"
         m = _TRIP.match(line)
         if not m:
-            if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去)的?(?:行程|活动|演出)", line) or re.fullmatch(r"[^\w\n]*[「【『\[][^\W\d]{0,4}(?<!待)(?<!未)(?:完成|达成|落幕)[」】』\]]\W*", line)):  # 「闪耀完成」单独一行
+            if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去|(?<!未)结束)的?(?:行程|活动|演出)", line) or re.fullmatch(r"[^\w\n]*[「【『\[][^\W\d]{0,4}(?<!待)(?<!未)(?:完成|达成|落幕)[」】』\]]\W*", line)):  # 「闪耀完成」单独一行
                 gone = True
             elif len(line) < 40 and _AHEAD.search(line):
                 gone = False

@@ -386,6 +386,17 @@ class Pipeline(unittest.TestCase):
                 e.glance(wb, "71")
         self.assertEqual((wb.full_text.call_count, {c.args[0]["text"] for c in hear.call_args_list}), (2, {"某团演出情报\n出席成员:全员"}))
 
+    def test_an_old_pinned_schedule_is_read_whole_once(self):
+        """置顶的行程挂了一个多月、没显示全：翻主页时取一次全文，把后面的日子记下来；别的旧帖不取。"""
+        e, day = engine(), now().date() + dt.timedelta(days=9)
+        pin, old = (post(text="某团置顶 ...全文", long=True, author="某团_Official", uid="71", id=f"wb:{n}:3", secs=40 * 86400) for n in (9, 8))
+        e.store.meta("top:71", "wb:9:3@2026-01-01#5")
+        wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": f"某团置顶\n未来行程\n{day.month}.{day.day} 上海"}), timeline=lambda u: [pin, old])
+        with mock.patch("radar.engine.time.sleep"):
+            for _ in range(3):
+                e.glance(wb, "71")
+        self.assertEqual((wb.full_text.call_count, list(json.loads(e.store.meta("trip:71") or "{}").get("days", {}))), (1, [day.isoformat()]))
+
     def test_a_groups_schedule_leads_to_the_organizers_posts(self):
         """团体的行程里，「网页链接」就是主催的原帖：没收到过的去看，收到过的、说过的不再看。"""
         from radar.sources import Weibo

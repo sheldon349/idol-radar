@@ -22,7 +22,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import hand, sources
-from .cast import EAR_AT, Cast
+from .cast import EAR_AT, WAY, Cast
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
@@ -617,7 +617,7 @@ class Engine:
                             and not any(x.get("city") == city and not stages(x.get("venue")) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 同城还有没说在哪、也没公布阵容的，说不准是不是同一场。只有一个团写着，日子、场馆、活动名都全：「2027年1月3日 星映津湾 Vol.02 梦歌音乐现场」
                         want[day, city, spot] = [free[us[0]]]
                         lone.add((day, city, spot))
-                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city for x in here))) and not any(x.get("city") in (city, None) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
+                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city and not (x.get("venue") and fair_name(x)) for x in here))) and not any(x.get("city") in (city, None) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
                         want[day, city, spot] = [w]
                         lone.add((day, city, spot))
                     else:
@@ -1817,9 +1817,11 @@ class Engine:
         """一个团自己发的几条帖：长的取全文，出席成员、特典时间、行程都听一遍，自己办的大场收进来。"""
         try:
             left = 3  # 读法改进以后长帖要重取一遍，分几回取完
+            pin = {*re.findall(r"wb:\d+", self.store.meta(f"top:{u}") or "")}  # 置顶那条常写着往后的行程，写了多久都要读
             for i, p in enumerate(posts):
-                key = f"glance:{p['id']}#{PARSER}"
-                if left and p["long"] and now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"]) and self.store.is_new(key):
+                fresh = now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"])
+                key = f"glance:{p['id']}#{PARSER if fresh else f'w{WAY}'}"
+                if left and p["long"] and (fresh or p["id"].rpartition(":")[0] in pin) and self.store.is_new(key):
                     left -= 1
                     self._rest(0.4, 1)
                     if (got := wb.full_text(p)) is not p:

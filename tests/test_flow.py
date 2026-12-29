@@ -1402,6 +1402,8 @@ class Flow(unittest.TestCase):
         there = {"title": "某某 Fes", "venue": "聚一场8号馆", "lineup": ["乙团", "丙团"], "start": "13:00"}
         self.assertEqual([x[0] for x in told("上海 新世界树", [there])], ["某某 Fes", want[0]])
         self.assertEqual([x[0] for x in told("上海 新世界树", [{"title": "某某 Fes", "venue": None}])], ["某某 Fes"])
+        fair, club = ({"city": "武汉", "title": t, "venue": v, "lineup": ["乙团", "丙团"], "start": "13:00"} for t, v in (("某某动漫游戏嘉年华 地下偶像", "国际博览中心"), ("某某 Fes", "ThreeLive")))
+        self.assertEqual([len(told("武汉 MAO Livehouse", x)) for x in ([], [fair], [club])], [1, 2, 1])  # 外地同一天只有漫展的，场馆写得明明白白的还是另一场
         self.assertEqual([x[0] for x in told("上海 新世界树", later={"title": "某某 Fes", "venue": "新世界树剧场", "lineup": ["甲团", "乙团"], "start": "13:00"})], ["某某 Fes"])
 
     def test_her_own_schedule_says_the_city(self):

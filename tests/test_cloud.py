@@ -416,7 +416,7 @@ class Cloud(unittest.TestCase):
                 ver = cloud.shell(self.dir / f"w{own}", "someone/idol-radar", own, own, key)
         mine, theirs = ((self.dir / f"w{own}/index.html").read_text("utf-8") for own in (False, True))
         self.assertIn(f'data-cloud="https://github.com/someone/idol-radar" data-ver="{ver}"', mine)
-        mine, theirs = mine.replace('<meta name="robots" content="noindex"><title>地偶雷达</title>', ""), re.sub(r'<title>地偶雷达｜[^<]+</title>\n<meta name="apple-mobile-web-app-title" content="地偶雷达"><meta name="description" content="地偶雷达[^"]+"><link rel="canonical" href="https://www.diouleida.com/">', "", theirs)
+        mine, theirs = mine.replace('<meta name="robots" content="noindex"><title>地偶雷达</title>', ""), re.sub(r'<title>地偶雷达｜[^<]+</title>\n<meta name="apple-mobile-web-app-title" content="地偶雷达"><meta name="description" content="地偶雷达[^"]+"><link rel="canonical" href="https://www.diouleida.com/"><meta name="msvalidate.01" content="[0-9A-F]{32}">', "", theirs)
         self.assertEqual(theirs.replace(f' data-own data-say data-push="{key}" data-ver=', " data-ver="), mine)
         self.assertNotIn("<title>", mine)
         self.assertNotIn("noindex", theirs)

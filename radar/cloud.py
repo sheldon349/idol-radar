@@ -1029,7 +1029,7 @@ def shell(out: Path, repo: str, own: bool = False, say: bool = False, push: str 
     ver = hashlib.sha256(page.encode()).hexdigest()[:10]  # 桌面图标打开的旧网页靠它知道有新版
     page = page.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-cloud="https://github.com/{repo}"{extra} data-ver="{ver}">', 1)
     if own:  # 搜得到的只有自己域名上的这一份
-        head = f'<title>地偶雷达｜地下偶像演出场次、开票时间与时间表</title>\n<meta name="apple-mobile-web-app-title" content="地偶雷达"><meta name="description" content="地偶雷达：全国地下偶像（地偶）演出日历，查看各城市的场次、开票时间、时间表和出席成员。"><link rel="canonical" href="{SITE}">'
+        head = f'<title>地偶雷达｜地下偶像演出场次、开票时间与时间表</title>\n<meta name="apple-mobile-web-app-title" content="地偶雷达"><meta name="description" content="地偶雷达：全国地下偶像（地偶）演出日历，查看各城市的场次、开票时间、时间表和出席成员。"><link rel="canonical" href="{SITE}"><meta name="msvalidate.01" content="1222A4A3F7F6B80949112745C334A58E">'
         for f, text in {"robots.txt": f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n", f"{SEEK}.txt": SEEK, "sitemap.xml": f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}</loc><changefreq>hourly</changefreq></url></urlset>\n'}.items():
             (out / f).write_text(text, "utf-8")
     else:

@@ -24,7 +24,7 @@ from pathlib import Path
 from . import hand, sources
 from .cast import Cast
 from .debut import marked
-from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
@@ -1193,6 +1193,20 @@ class Engine:
                     name = self.cast.soon.get(u, {}).get("names", [clean_group(s["author"])])[0]
                     self.store.patch(here[0]["id"], came={**(here[0].get("came") or {}), name: s["url"]})
 
+    def _at_fair(self, p: dict) -> None:
+        """漫展里的地偶节目，主办常常只写了一部分团。别的团自己的行程里写着那天去这个漫展的，算上她。"""
+        u = p.get("uid")
+        if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=45) or u not in self.homes.known.values() and u not in self.cast.soon or not (rows := fairs(p["text"], p["at"].date())) or self.cast.one_of(u) or "事务所" in p["author"] or self._other(p) or self._band(p["author"], p["text"]):
+            return
+        with self.store.lock:
+            here = [(k, e) for e in self.store.events() if len(k := fair_name(e)) >= 2 and e["lineup"] and e.get("status") != "cancelled"]
+            for day, words in rows:
+                mine = [e for k, e in here if e["date"] == day and re.search(re.escape(k) + r"(?:sp|\d|[\u4e00-\u9fff]){0,6}?(?:漫展|动漫|嘉年华|同人展)", norm_name(words)) and find_city(words) in (None, e["city"])]
+                if len(mine) != 1 or _NOT_COMING.search(words) or self._me(p["author"], mine[0]["lineup"], strict=True) or any(self.homes.of(n) == u for n in [*mine[0]["lineup"], *(mine[0].get("out") or ())]):
+                    continue
+                name = self.cast.soon.get(u, {}).get("names", [clean_group(p["author"])])[0]
+                self.store.patch(mine[0]["id"], came={**(mine[0].get("came") or {}), name: p["url"]})
+
     def _rehoused(self, p: dict) -> None:
         """临演前换了楼，主办没有另外发公告，来演的团各自改了情报：「首章新所1号楼」都写成「3号楼」。两个团写的一样、都比主办那条新，就改过来（见 store.mend）。"""
         if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=21) or not (new := _BLOCK.search(find_venue(text := normalize(p["text"])) or "")):
@@ -1808,6 +1822,7 @@ class Engine:
             if not p["long"]:
                 self.cast.hear(self.cast.below(wb, p, lambda: self._rest(0.4, 1)) if p.get("talk") else p)
                 self._rehoused(p)
+                self._at_fair(p)
                 self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                 p.get("via") or p.get("said") or self.cast.sort(p)
         self.herald(wb, posts)
@@ -2318,6 +2333,7 @@ class Engine:
                 if not cut:
                     self.cast.hear(p)
                     self._rehoused(p)
+                    self._at_fair(p)
                     self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                     p.get("via") or p.get("said") or self.cast.sort(p)
                 kind = kind_of(p)

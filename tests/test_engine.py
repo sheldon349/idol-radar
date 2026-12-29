@@ -522,6 +522,19 @@ class Pipeline(unittest.TestCase):
         [x] = e.store.events()
         self.assertEqual((x["title"], x["lineup"], x["venue"]), ("郑州平行线动漫展", ["某某团"], "郑州·中原国际会展中心"))
 
+    def test_a_group_joins_the_convention_we_have(self):
+        """漫展主办只写了一个团，另一个团在自己的行程里写着也去：算上她。别的城市的、不去了的，不算。"""
+        d, both, one = DAY, ["甲团Alpha", "某某团"], ["甲团Alpha"]
+        for line, want in (("40th郑州平行线漫展\n地点:中原会展中心二层4号馆\n参与成员:全员\n演出时间:13:00-13:20", both), ("???", one), ("平行线动漫嘉年华SP", both), ("武汉平行线漫展", one), ("平行线漫展因故无法参加", one), ("曲线漫展", one)):
+            e = engine(); e.homes.known["某某团"] = "77"
+            e.store.upsert({"title": "平行线动漫游戏嘉年华·郑州站 地下偶像", "day": None, "date": d.isoformat(), "city": "郑州", "start": None, "open": None, "end": None, "venue": "郑州中原会展中心 互动舞台", "prices": [], "lineup": ["甲团Alpha"], "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None, "tags": [], "detail_url": None},
+                           {"kind": "主催", "author": "平行线动漫游戏嘉年华", "url": "https://weibo.com/9/A", "at": now().isoformat(), "delay": 0})
+            next_day = d + dt.timedelta(days=1)
+            say = post(text=f"近期行程\n{d.month}.{d.day}\n{line}\n{next_day.month}.{next_day.day}\n???", author="某某团_official", uid="77", id="wb:6:0", url="https://weibo.com/77/B")
+            for _ in range(2):  # 同一条听两遍也只算一回
+                e._listen(mock.Mock(), "77", [dict(say)])
+                self.assertEqual([(x["title"], x["lineup"]) for x in e.store.events() if x["date"] == d.isoformat() and not x.get("plan")], [("平行线动漫游戏嘉年华·郑州站 地下偶像", want)], line)
+
     def test_a_free_open_rehearsal(self):
         """自己办的「公开排练」：不收门票，写明了几点在哪，也是一场。只说了哪天的不收。"""
         text = f"【公排公告/无料入场】\n某某团公开排练企划 vol.3\n📅 举办日期:{DAY.year}年{DAY.month}月{DAY.day}日%s\n📍 活动地址:朝阳区北投购物公园银塔之约斜对面\n出演成员:@小葵Aoi-某某团\n本场免费,北京地铁北土城站B口出站"

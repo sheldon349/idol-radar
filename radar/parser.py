@@ -1369,6 +1369,7 @@ def clean_group(name: str) -> str:
     n = re.sub(r"(?<=\w)\s*[+&]\s*[^\s+&]{0,8}(?:解散|毕业|卒业|生日|生诞|初披露|出道(?:第?\d{1,2}|第?[一二三四五六七八九十两]{1,3})周年)(?:sp|祭|公演|环节)*$", "", n, flags=re.I)  # 「某团+解散sp」「某团+莫莫出道一周年SP」
     n = re.sub(r"(?<=.)[\s_\-一]*(?:official|offical|offcial|info|project|online)[_\-]*$", "", n, flags=re.I)
     n = n if norm_name(n) in _twins() else _SUFFIX.sub("", n)
+    n = re.sub(r"(?<=[A-Za-z]{3})组合$", "", n)  # 「@Arena组合」是账号的写法
     n = re.sub(r"(?<=\w\w)但\S{1,8}版$|(?<=\w\w)-[\u4e00-\u9fff]{2,10}中[zZ]*$", "", n)  # 「某团_偶像团体」「某某但流浪小鼠版」
     return re.sub(r"[\s:_\-]+$", "", n)
 
@@ -3726,6 +3727,28 @@ def _goods(e: dict) -> str | None:
     return m and m[0]
 
 
+def fair_name(e: dict) -> str:
+    """漫展叫什么：「40th广州萤火虫漫展」「萤火虫动漫游戏嘉年华·广州站 地下偶像」都是「萤火虫」。"""
+    t = norm_name(re.split(r"动漫(?:\w{0,3}嘉年华|展|节)|漫展|同人展", unicodedata.normalize("NFKC", e["title"]))[0]) if _FAIR_TITLE.search(e["title"]) else ""
+    t = re.sub(r"第?\d+(?:st|nd|rd|th|届)|20\d\d年?|元旦|新年|跨年|国庆|五一|暑假|寒假|第一次", "", t)
+    return t.replace(e.get("city") or " ", "")
+
+
+def fairs(text: str, ref: dt.date) -> list[tuple[str, str]]:
+    """行程里写着去漫展的那几段：[(哪天, 那一段)]。一天一段的，日期后面、下一个日期前面是一段；全文只说了一天的，整条都算。"""
+    text, out, days, block = normalize(text), [], set(), []
+    if not _FAIR_TITLE.search(text):
+        return []
+    if len(only := days_said(text, ref)) == 1:
+        return [(min(only).isoformat(), text)]
+    for line in [*text.split("\n"), None]:
+        if when := days_said(line, ref) if line is not None else {None}:
+            out += [(d.isoformat(), "\n".join(block)) for d in sorted(days)]
+            days, block = when, []
+        block.append(line)
+    return [x for x in out if _FAIR_TITLE.search(x[1])]
+
+
 def same_event(a: dict, b: dict) -> bool:
     """不同账号转发、揭示板总表、秀动上架都会提到同一场，合并成一条。"""
     if a["date"] != b["date"] or (a.get("city") and b.get("city") and a["city"] != b["city"]):
@@ -3765,6 +3788,8 @@ def same_event(a: dict, b: dict) -> bool:
         return True  # 同一天、同一位的生诞，不管后来给公演起了什么名字
     if any(len(t) >= 4 and v != t and v.startswith(t) for t, v in ((ta, vb), (tb, va))):
         return True  # 团体说自己在「某某漫展(会展中心)」有演出，就是漫展的那一场
+    if a.get("city") and a["city"] == b.get("city") and len(x := fair_name(a)) >= 2 and x == fair_name(b):
+        return True  # 同城同一天的同一个漫展，各家写的名字长短不一
     if ta and tb and (ta == tb or (min(len(ta), len(tb)) >= 5 and (ta in tb or tb in ta))):
         return True
     if any(len(x) >= 2 and x == norm_name(re.split(r"[|~:]", t["title"])[0]) for x, t in ((ta, b), (tb, a))):

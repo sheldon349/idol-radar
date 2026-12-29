@@ -3,7 +3,7 @@ import json
 import unittest
 
 from radar import parser
-from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
+from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fairs, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -549,9 +549,19 @@ class Merge(unittest.TestCase):
 
     def test_a_group_at_a_convention_is_the_convention_show(self):
         a = dict(parse_post(NEMULESS, POSTED)[0], title="萌卡动漫展", venue="长沙红星国际会展中心", start="12:20", open=None, city="长沙", lineup=[])
+        for t, same in (("第56届萌卡动漫展", True), ("长沙萌卡漫展", True), ("40th长沙米卡漫展", False), ("长沙漫展", False)):  # 同城同一天的同一个漫展，各家写的名字长短不一
+            self.assertEqual(same_event(dict(a, start=None, venue="甲馆"), dict(a, title=t, venue="乙馆二层4号馆", start=None)), same)
         b = dict(a, title="春意渐浓Harumeku第一次漫展拼盘", venue="萌卡动漫展(长沙红星国际会展中心)", start=None)
         self.assertTrue(same_event(a, b) and same_event(b, a))
         self.assertFalse(same_event(a, dict(b, date="2099-01-01")))
+
+    def test_the_day_of_a_convention(self):
+        """一天一段的行程：漫展写在哪天那一段；全文只说了一天的，日期写在漫展名前面、后面都算。"""
+        at = dt.date(2026, 12, 29)
+        days = lambda t: [d for d, _ in fairs(t, at)]
+        self.assertEqual(days("元旦行程\n1.1\n40th广州平行线漫展\n演出时间:13:00-13:20\n1.2\n???\n1.3\n某某见面会\n地点:深圳某某LIVE"), ["2027-01-01"])
+        self.assertEqual(days("一起逛平行线动漫展\n📆2027.1.2📍郑州"), ["2027-01-02"])
+        self.assertEqual(days("元旦行程\n1.1\n上海 某某剧场\n1.2\n北京 某某LIVE"), [])
 
     def test_one_group_written_two_ways(self):
         self.assertEqual(norm_name("SØNICIDE"), norm_name("SONICIDE"))

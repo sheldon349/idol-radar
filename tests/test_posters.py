@@ -1,9 +1,11 @@
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -41,7 +43,7 @@ class Posters(unittest.TestCase):
         lines = ["冬日公演", "2026.12.26", "Open 12.30", "Start 13:00", "聚一场5号馆", "预售 ¥68", "现场 ¥88", "候鸟航線", "晨昏境", "HoshiBoshi", "新来的团"]
         said = dict(open="12:30", start="13:00", venue="聚一场5号馆", prices=[68, 88], lineup=["候鸟航线", "晨昏境", "HoshiBoshi", "新来的团", "特典会", "甲社"])
         self.assertEqual(self.fill(lines, **said), {"open": "12:30", "start": "13:00", "venue": "聚一场5号馆", "prices": [{"name": "预售票", "price": 68}, {"name": "现场票", "price": 88}],
-                                                    "lineup": ["候鸟航线", "晨昏境", "HoshiBoshi", "新来的团"]})
+                                                    "lineup": ["候鸟航线", "晨昏境", "HoshiBoshi"]})
         full = {"open": "12:00", "start": "12:40", "venue": "别处剧场", "prices": [{"name": "普票", "price": 50}], "lineup": ["甲", "乙", "丙"]}
         self.assertEqual(self.fill(lines, False, full, **said), {})  # 博文写了的，以博文为准
 
@@ -91,6 +93,58 @@ class Posters(unittest.TestCase):
         self.assertEqual(self.fill(lines, e={"lineup": ["晨昏境"]}, lineup=["候鸟航线", "晨昏境"]), {"lineup": ["候鸟航线", "晨昏境"]})
         self.assertEqual(self.fill(lines, lineup=["候鸟航线", "晨昏境", "SkyLine_Studio"]), {})
 
+    def test_who_made_the_poster_is_not_in_the_show(self):
+        """协办、摄影，没见过的名字（也可能是另一个圈子的），都不收；寿星是成员，不是团；主办的团名字写在演出名里，照收。"""
+        two = ["冬日公演", "2026.12.26", "候鸟航线", "晨昏境"]
+        for more, x in ((["协办:星光漫社"], "星光漫社"), (["摄影:老王同学"], "老王同学"), (["黑狼BLACKWOLF"], "黑狼BLACKWOLF")):
+            self.assertEqual(self.fill([*two, *more], lineup=["候鸟航线", "晨昏境", x]), {"lineup": ["候鸟航线", "晨昏境"]}, x)
+        self.assertEqual(self.fill([*two, "男子地下偶像拼盘"], lineup=["候鸟航线", "晨昏境"]), {})
+        self.pool = Pool({"候鸟航线": 9, "晨昏境": 9, "小梨花": 9, "HoshiBoshi": 9})
+        self.assertEqual(self.fill(["小梨花生诞祭", *two[1:], "小梨花"], e={"title": "小梨花生诞祭"}, lineup=["小梨花", "候鸟航线", "晨昏境"]), {"lineup": ["候鸟航线", "晨昏境"]})
+        self.assertEqual(self.fill(["候鸟航线主催 冬日公演", "2026.12.26", "晨昏境 HoshiBoshi"], e={"title": "候鸟航线主催 冬日公演"}, lineup=["候鸟航线", "晨昏境", "HoshiBoshi"]), {"lineup": ["候鸟航线", "晨昏境", "HoshiBoshi"]})
+
+    def test_the_doors_are_not_the_start(self):
+        day = ["冬日公演", "2026.12.26", "演出地点:某处"]
+        self.assertEqual(self.fill([*day, "入场 18:00"], open="18:00", start="18:00"), {})
+        self.assertEqual(self.fill([*day, "入场 18:00"], e={"open": "18:00"}, start="18:00"), {})
+        self.assertEqual(self.fill([*day, "演出阵容", "预售 19:00 开抢"], start="19:00"), {})
+        self.assertEqual(self.fill([*day, "入场时间 18:30 演出 19:00"], open="17:30", start="18:00"), {})
+        self.assertEqual(self.fill([*day, "入场时间 18:30 演出 19:00"], open="18:30", start="19:00"), {"open": "18:30", "start": "19:00"})
+
+    def test_a_photo_ticket_is_not_admission(self):
+        day = ["冬日公演", "2026.12.26"]
+        self.assertEqual(self.fill([*day, "特典券", "无签 60R", "有签 80R"], prices=[60, 80]), {})
+        self.assertEqual(self.fill([*day, "预售票 ¥68", "单人有签 ¥80"], prices=[68, 80]), {})
+        self.assertEqual(self.fill([*day, "预售 ¥68", "特典券", "¥60"], prices=[68, 60]), {})
+        self.assertEqual(self.fill([*day, "特典会", "预售票 ¥68"], prices=[68]), {"prices": [{"name": "预售票", "price": 68}]})
+        self.assertEqual(self.fill([*day, "无料入场", "票价", "60R"], prices=[60]), {})
+
+    def test_another_show_on_the_same_day(self):
+        """一条帖子两张图，说的是同一天的两场：只有日子对得上的那张，场地、票价、阵容都不用。"""
+        lines, said = ["星光偶像祭", "2026.12.26", "START 13:00", "聚一场5号馆", "预售 ¥68", "候鸟航线", "晨昏境"], dict(start="13:00", venue="聚一场5号馆", prices=[68], lineup=["候鸟航线", "晨昏境"])
+        both = {"title": "月影拼盘", "sources": [{"kind": "主催", "author": "甲社", "url": "u1", "pics": [P.format(1), P.format(2)]}]}
+        self.assertEqual(self.fill(lines, e=both, **said), {"start": "13:00"})
+        self.assertEqual(set(self.fill(lines, e={"title": "月影拼盘"}, **said)), {"start", "venue", "prices", "lineup"})  # 只有一张图，名字是花体字认不出来
+
+    def test_the_night_part_has_its_own_time(self):
+        lines = ["冬日公演", "2026.12.26", "昼公演 OPEN 12:30 START 13:00", "夜公演 OPEN 17:30 START 18:00"]
+        self.assertEqual(self.fill(lines, e={"day": "晚场"}, open="12:30", start="13:00"), {})
+        self.assertEqual(self.fill(lines[:2] + ["OPEN 17:30 START 18:00"], e={"day": "晚场"}, open="17:30", start="18:00"), {"open": "17:30", "start": "18:00"})
+
+    def test_a_hall_has_a_name(self):
+        day = ["冬日公演", "2026.12.26"]
+        for x in ("LIVE HOUSE", "文化中心", "Studio", "演出空间"):
+            self.assertEqual(self.fill([*day, f"星光 {x} 2F"], venue=x), {}, x)
+        self.assertEqual(self.fill([*day, "聚一场5号馆 西藏中路268号8楼"], venue="聚一场5号馆(上海市黄浦区西藏中路269号8楼)"), {"venue": "聚一场5号馆"})
+
+    def test_a_new_cover_keeps_what_the_old_one_said(self):
+        lines = ["冬日公演", "2026.12.26", "OPEN 17:30", "START 18:00"]
+        self.assertEqual(self.fill(lines, open="17:30", start="18:00"), {"open": "17:30", "start": "18:00"})
+        e = show(pic=P.format(2), sources=[{"kind": "主催", "author": "甲社", "url": "u2", "pics": [P.format(2)]}, {"kind": "团体", "author": "晨昏境", "url": "u1", "pics": [P.format(1)]}])
+        self.assertEqual(posters.fill(e, self.store, self.pool, True), {"open": "17:30", "start": "18:00"})  # 新封面还没读
+        self.store.meta(f"look:{P.format(1)}", json.dumps({"w": posters.WAY - 1, "a": {**A, "open": "17:30", "start": "18:00"}}))
+        self.assertEqual(posters.fill(e, self.store, self.pool, True), {"open": "17:30", "start": "18:00"})  # 换了问法，还没重读
+
     def test_the_page_shows_it(self):
         self.fill(["冬日公演", "2026.12.26", "START 18:00", "候鸟航线", "晨昏境"], start="18:00", lineup=["候鸟航线", "晨昏境"])
         e = show()
@@ -128,6 +182,47 @@ class Posters(unittest.TestCase):
         self.assertEqual(posters.answer(self.store, P.format(2)), {})
         self.assertEqual(len(self.store.meta_keys("look:")), 2)
 
+    def test_a_failed_second_reading_keeps_the_first(self):
+        f = self.dir / "a.json"
+        for x in ({"w": posters.WAY, "a": A}, {"w": posters.WAY, "n": 1}, {"w": posters.WAY, "n": 2}):
+            f.write_text(json.dumps({P.format(1): x}), "utf-8")
+            posters.learn(self.store, f)
+            self.assertEqual(posters.answer(self.store, P.format(1)), A)
+        self.assertEqual(json.loads(self.store.meta(f"look:{P.format(1)}"))["n"], 2)
+
+    def test_when_it_is_not_the_pictures_fault(self):
+        """图床连不上：不记在图的头上，下回再读。模型的程序退出了：只记那一张，后面的留到下回。"""
+        rows, end = [show(id=i, pic=P.format(i), date=f"2099-01-0{i}") for i in range(1, 7)], subprocess.TimeoutExpired("x", 5)
+        with mock.patch.object(posters, "shrink", lambda b: b), self.assertLogs("radar", "WARNING"):
+            seen = {P.format(1): {"w": posters.WAY, "n": 1}}
+            self.assertEqual(posters.work(rows, seen, mock.Mock(), lambda b: None, 1e12, mock.Mock(side_effect=TimeoutError)), 0)
+            self.assertEqual(seen, {P.format(1): {"w": posters.WAY, "n": 1}})
+            for wait, want in ((mock.Mock(return_value=134), [1, 2]), (mock.Mock(side_effect=end), [1, 2, 3, 4, 5, 6])):
+                seen, reader = {}, mock.Mock(ask=lambda p: (_ for _ in ()).throw(ConnectionError()) if p == P.format(2) else A)
+                reader.run.wait = wait
+                posters.work(rows, seen, reader, lambda b: None, 1e12, lambda p: p)
+                self.assertEqual(sorted(seen), [P.format(i) for i in want])
+                self.assertEqual([p for p, x in seen.items() if "n" in x], [P.format(2)])
+
+    def test_half_a_letter_is_not_an_answer(self):
+        body = json.dumps({"choices": [{"message": {"content": '{"lineup": ["\\ud800"]}'}}]}).encode()
+        reader = posters.Reader.__new__(posters.Reader)
+        reader.at = "http://127.0.0.1:1"
+        with mock.patch("urllib.request.urlopen", lambda *a, **k: io.BytesIO(body)), self.assertRaises(ValueError):
+            reader.ask("x")
+
+    def test_a_broken_line_is_tried_again(self):
+        ok = (mock.Mock(headers={"Content-Type": "image/jpeg"}), b"x" * 600)
+        page = (mock.Mock(headers={"Content-Type": "text/html"}), b"x" * 600)
+        lost = urllib.error.HTTPError("u", 404, "", {}, None)
+        with mock.patch("radar.sources.http", side_effect=[TimeoutError(), page, ok]) as http:
+            self.assertEqual((posters.poster("p", (0, 0, 0)), http.call_count), (ok[1], 3))
+        with mock.patch("radar.sources.http", side_effect=lost) as http, self.assertRaises(urllib.error.HTTPError):
+            posters.poster("p", (0, 0, 0))
+        self.assertEqual(http.call_count, 1)  # 图没了，不用再试
+        with mock.patch("radar.sources.http", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            posters.poster("p", (0, 0))
+
     def test_it_is_called_now_and_then(self):
         page = self.dir / "state.json"
         page.write_text(json.dumps({"events": [show(date="2099-01-01")]}), "utf-8")
@@ -164,6 +259,8 @@ class Posters(unittest.TestCase):
         big = subprocess.run([sys.executable, "-c", "import sys;from PIL import Image;Image.new('RGBA',(3000,4000)).save(sys.stdout.buffer,'PNG')"], capture_output=True, check=True).stdout
         with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}):
             self.assertTrue(posters.shrink(big).startswith("data:image/jpeg;base64,/9j/"))
+        from radar.shrink import size
+        self.assertEqual([size(*x) for x in ((2000, 2829), (800, 1000), (474, 3858), (1000, 9000))], [(1080, 1528), (800, 1000), (474, 3858), (509, 4582)])  # 长条的不缩得太窄
 
 
 if __name__ == "__main__":

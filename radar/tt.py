@@ -594,7 +594,8 @@ def whose(name: str) -> str:
 
 _ACT = r"(?:出席|参加|出演|参演|登场|登台|到场|参与)"
 _QUIT = re.compile(rf"(?:无法|不能|未能|没法|没办法|不再|不克|暂不)(?:如期|正常|继续|按时|按原计划|前来|前往|到现场|现场|进行|完成|跟大家见面|和大家见面){{0,2}}{_ACT}(?!(?:本次|本场|今[天日晚]|明[天日晚]|当[天日晚])?的?(?:特典|抽奖|合影|直播|物贩))|(?:取消|退出|放弃|辞退)了?(?:在|于)?(?:本次|本场|此次|该场|今[天日晚]|明[天日晚]|当[天日晚]|原定|\d+[./月]\d+日?)?的?(?:(?:活动|演出)?的?{_ACT}|活动|演出)|{_ACT}(?:一?事)?取消|缺席|退演|辞演|缺演")
-_GAP = re.compile(r"(?i:[_\-]*(?:official|公式|官方)[_\-]*)?\s*(?:女子|地下)?(?:偶像)?(?:女团|团体|组合)?(?:全员|全体|整团|方面?|内部)?[\s,:」』】)]*(?=因|由于|将|已|遗憾|很|临时|突发|突然|个人|行程|档期|身体|本次|本场|此次|该场|原定|也|都|均|成员(?:们|个人|行程|身体|整体|集体|全员|全体|档期|安排|的?原因|突发)|[今明后当][天日晚]|\d|$)")
+_GAP = re.compile(r"(?i:[_\-]*(?:official|公式|官方)[_\-]*)?\s*(?:女子|地下)?(?:偶像)?(?:女团|团体|组合)?(?:全员|全体|整团|方面?|内部)?[\s,:!」』】)]*(?=因|由于|将|已|遗憾|很|临时|突发|突然|个人|行程|档期|身体|本次|本场|此次|该场|原定|也|都|均|成员(?:们|个人|行程|身体|整体|集体|全员|全体|档期|安排|的?原因|突发)|[今明后当][天日晚]|\d|$)")
+_STOP = re.compile(r"[\n。;；…]|(?<![A-Za-z\d])[!！]|[!！](?![^\W\d_a-zA-Z])")  # 一句话到哪儿为止；「PON!将遗憾缺席」的感叹号是团名里的
 _ONE_OF = re.compile(r"成员(?!们|个人|行程|身体|整体|集体|全员|全体|档期|安排|的?原因|突发)|的(?!活动|演出|原因|缘故|身体|行程|个人|本次|本场|此次|出[席演])|队长|团长|粉丝|观众|大家|各位|嘉宾|除|以外|之外|其[他它]|其余|专场|如有|如果|若|可能|或许|万一")
 
 
@@ -609,7 +610,7 @@ def all_of_us(text: str) -> bool:
 
 def quitting(text: str) -> str:
     """说有人来不了的那几句。"""
-    return "\n".join(x for x in re.split(r"[\n。!！;；…]", text) if _QUIT.search(unicodedata.normalize("NFKC", x)))
+    return "\n".join(x for x in _STOP.split(text) if _QUIT.search(unicodedata.normalize("NFKC", x)))
 
 
 _NOTE = re.compile(r"\s*\(([^()]*)\)\s*$")
@@ -701,7 +702,7 @@ def quitters(text: str, names: list[str], me: str | None = None) -> list[str]:
             s = s[: m.start()]
         return more
     ours = {_key(f) for f in forms}
-    for line in re.split(r"[\n。!;…]", text):
+    for line in _STOP.split(text):
         hers = [m.span() for m in re.finditer(r"@([\w\-·.]+)", line) if _key(re.sub(r"(?i)[_\-]*(?:official|公式|官方)?[_\-]*$", "", m[1])) not in ours]  # 「@冰冰_某团」说的是一位成员
         for q in _QUIT.finditer(line):
             near = [m for m in find.finditer(line[: q.start()]) if not any(a <= m.start() < b for a, b in hers)]

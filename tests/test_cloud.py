@@ -851,6 +851,15 @@ class Cloud(unittest.TestCase):
                 e.locate(); e.locate()
             self.assertEqual(len(asked), 3)
 
+    def test_which_day_it_is(self):
+        """一条帖子公布的连着两天、名字一样：标上第几天。漫展里的、只是占位的、隔着一周的不数；帖子自己写了的照旧。"""
+        run = lambda title, *days, city="上海", kind="主催", **kw: [{"id": int(d.replace("-", "")), "title": title, "city": city, "date": d, "sources": [{"kind": kind, "url": "u1"}], **kw} for d in days]
+        self.assertEqual(cloud.nth(run("甲乙 POP Vol.11", "2027-01-02", "2027-01-03")), {20270102: "DAY1", 20270103: "DAY2"})
+        self.assertEqual(cloud.nth(run("甲乙 POP Vol.11", "2026-12-31", "2027-01-01", "2027-01-02")), {20261231: "DAY1", 20270101: "DAY2", 20270102: "DAY3"})
+        for same in (run("甲乙 POP", "2027-01-02", "2027-01-09"), run("甲乙 POP", "2027-01-02"), run("某某动漫游戏嘉年华 地下偶像", "2027-01-02", "2027-01-03"), run("上海 拼盘演出（名字待公布）", "2027-01-02", "2027-01-03"),
+                     run("甲乙 POP DAY1", "2027-01-02", "2027-01-03"), run("甲乙 POP", "2027-01-02", "2027-01-03", day="DAY1"), run("甲乙 POP", "2027-01-02", "2027-01-03", kind="团体"), run("甲乙 POP", "2027-01-02") + run("甲乙 POP", "2027-01-03", city="北京")):
+            self.assertEqual(cloud.nth(same), {}, same[0]["title"])
+
     def test_two_days_named_in_one_list(self):
         """主催一条帖子写了两天、名单合在一起：两天的时间表都有了，只在第二天上台的，第一天不列。"""
         ev = lambda i, day, on, names: {"id": i, "date": f"2027-01-0{day}", "lineup": [*names], "tt": [{"rows": [{"n": n, "a": k, "b": k + 1} for k, n in enumerate(on)]}] if on else [], "sources": [{"kind": "微博", "url": "https://weibo.com/1/R"}]}

@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: eyes
-          key: eyes-0.3.38-1e8db192
+          key: eyes-2-0.3.38-1e8db192
       - name: 模型程序
         if: steps.brain.outputs.cache-hit != 'true'
         run: |
@@ -45,9 +45,17 @@ jobs:
           tar xzf a.tar.gz
           cd llama_cpp_python-0.3.38/vendor/llama.cpp
           # 机器每次不一定一样：不照着这一台的处理器编，只用都有的指令
-          cmake -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF > /dev/null
+          cmake -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF > /dev/null
           cmake --build out -j 4 --target llama-server > /dev/null
           cp out/bin/llama-server "$GITHUB_WORKSPACE/eyes/"
+      - name: 模型
+        run: python3 -m radar.posters eyes
+      - if: steps.brain.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: eyes
+          key: eyes-2-0.3.38-1e8db192
       - name: 装上读图片的库
         run: |
           awk '/^[a-z]/{p=/^pillow==/} p' radar/eye.txt > pillow.txt
@@ -56,9 +64,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m radar.posters state.json posters.json eyes
-      - if: ${{ !cancelled() && steps.brain.outputs.cache-hit != 'true' && hashFiles('eyes/Qwen3VL-2B-Instruct-Q8_0.gguf') != '' }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: eyes
-          key: eyes-0.3.38-1e8db192

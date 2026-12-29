@@ -1093,6 +1093,28 @@ _HERS = re.compile(r"生日|生[诞誕]|birthday|b-?day|毕业|畢業|卒業|出
 _OWN = re.compile(r"周年|週年|anniv|最终|最終|专场|one ?man|\bom\b|om$|off会|解散|毕业", re.I)
 
 
+_COUNTED = re.compile(r"(?:day|d|night)\W?\d(?!\d)|第[一二三四1-4][天日夜]|[初两二三]日目|[初首]日", re.I)
+
+
+def nth(events: list[dict]) -> dict[int, str]:
+    """同一条帖子公布的连着几天、名字一样的场次，是第几天：{场次: "DAY1"}。漫展里地偶不一定天天有，数不准，不数。"""
+    runs, out = {}, {}
+    for e in events:
+        if e.get("act") or e.get("base") or not e.get("title") or is_fair(e["title"]) or _COUNTED.search(e["title"]) or e["title"].endswith(("拼盘演出", "（名字待公布）")):
+            continue
+        for u in {s["url"] for s in e["sources"] if s.get("url") and s["kind"] != "团体"}:
+            runs.setdefault((norm_name(e["title"]), e.get("city"), u), {}).setdefault(e["date"], {})[e["id"]] = e
+    for days in sorted(runs.values(), key=len):
+        run = []
+        for d in [*sorted(days), None]:
+            if run and (d is None or dt.date.fromisoformat(d) - dt.date.fromisoformat(run[-1]) != dt.timedelta(days=1)):
+                if len(run) > 1 and not any(e.get("day") for x in run for e in days[x].values()):
+                    out.update({i: f"DAY{n}" for n, x in enumerate(run, 1) for i in days[x]})
+                run = []
+            run.append(d)
+    return out
+
+
 def by_day(events: list[dict], team=norm_name) -> None:
     """主催一条帖子写了连着两天，出演名单合在一起：两天的时间表都出来了，只在另一天上台的，这一天就不列。"""
     on = lambda e: {team(r["n"]) for t in e.get("tt") or () for r in t["rows"] if not r.get("rest")}
@@ -1272,6 +1294,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
             e["venue"] = hall_name(e["venue"], e.get("city")) + (f"（{road}）" if road else "")  # 「喜邻里」：商场里的那家场馆叫什么
     events.sort(key=lambda e: e["date"])
     own = alone([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])
+    days = nth([*{e["id"]: e for e in [*events, *engine.store.events("")]}.values()])
+    events = [{**e, "day": days[e["id"]]} if e["id"] in days and "day" not in hand.fixed(e) else e for e in events]
     events = [{**e, "own": 1} if e["id"] in own else e for e in events]
     lengths(engine.store, events)
     for name in {n for e in events for n in (f"{e.get('pic')}.jpg", f"{e.get('pic')}.webp", *(f"{a}{t['pic']}{b}" for t in e.get("tt", []) if t["pic"] for a, b in (("", ".webp"), ("o_", ".jpg"))))} if shelf else ():
@@ -1406,7 +1430,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("stall"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted(engine.store.meta_keys("look:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("stall"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, v) for k in engine.store.meta_keys("look:") if '"a"' in (v := engine.store.meta(k))), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

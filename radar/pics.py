@@ -100,7 +100,7 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
     out = set()
     for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
-        s = re.sub(r"(?<![\d./])\d{1,2}[./]\d{1,2}(?=\s*(?:个?小时|分钟|次元?|号线|倍|折|万|米))", " ", s)  # 「4.5小时」「2.5次元」「5/6号线」
+        s = re.sub(r"(?<![\d./])\d{1,2}[./]\d{1,2}(?=\s*(?:个?小时|分钟|号线|倍|折|米|万(?![代达象科国])))|(?<![\d./])2[./]5(?=\s*次)", " ", s)  # 「4.5小时」「2.5次元」「5/6号线」；「12.27 万代南梦宫」「12.26 次元站」是日期
         s = re.sub(r"^\W*([67])([/.])(1[0-2]|0?[1-9])\2(3[01]|[12]\d|0?[1-9])(?!\d)", r"202\1/\3/\4", _BLUR.sub(_unblur, s))  # 「2026/12/31」前面几个字被装饰盖住了
         for m in _DAY.finditer(s):
             a, b = int(m[1]), int(m[2])
@@ -574,6 +574,8 @@ def place(ev: dict, store) -> str | None:
         name = venue or (next(iter(said or halls)) if len(said or halls) == 1 and not fit[-1] else None)
         if not name or not venue and ev.get("city") and find_city(name) not in (None, city):
             continue
+        if not venue and (at := [i for i, y in enumerate(w) if plain_key(name) in plain_key(y)]) and all((d := next((d for x in w[:i + 1][::-1] if (d := find_days([x]))), None)) and tuple(map(int, ev["date"][5:].split("-"))) not in d for i in at):
+            continue  # 「12.26 聚一场5号馆」「12.27 某某小剧场」：写在另一天底下的
         near = {x for i, y in enumerate(w) if (k := plain_key(name)) and k in plain_key(y) for x in w[max(0, i - 1):i + 4]}
         if len(roads) == 1 and roads <= near and not re.search("[)）]$", name) and find_city(*roads) in (None, city) and not (venue and _mapped(ev, store)):
             road = re.sub(rf"^(?:[\u4e00-\u9fff]{{2,8}}?(?:省|自治区))?(?:{city}市)?", "", roads.pop()).replace(name, "")

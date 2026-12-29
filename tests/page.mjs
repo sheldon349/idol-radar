@@ -137,7 +137,7 @@ assert.match(say,/前往购票：\|微信小程序\|/);
   assert.match(F(at('2027-01-01')),/^元旦.*2027 年/);assert.match(els.wear.innerHTML,/2027/);
   assert.match(F(at('2027-12-31')),/2028/);assert.match(F(at('2028-01-01')),/2028 年/);assert.match(els.wear.innerHTML,/2028/);  // 年份跟着日期走
   assert.equal(F(at('2027-01-04')),'');assert.equal(els.wear.innerHTML,'');assert.equal(els.feteCss.textContent,'');assert.match(els.tip.innerHTML,/#heart/);assert.deepEqual(metas.map(m=>m.content),['#ffd0e4','#53295f']);
-  // 横条有贴纸、丝带和挂饰，详细页有探头的小猫和挂饰；平日都没有
+  // 横条有贴纸和挂饰，详细页有探头的小猫和挂饰；平日都没有
   F(at('2026-12-31'));for(const x of ['.rod::before{','.rod::after{','#ticket>div::before{','#peek{display:block'])assert.ok(els.feteCss.textContent.includes(x),x);
   // 春节按生肖换装，十二年一轮；除夕还是旧的一年，照除夕的来
   const zoo=new Set();for(const [d,n] of [['2027-02-06','羊'],['2028-01-26','猴'],['2029-02-13','鸡'],['2030-02-03','狗'],['2031-01-23','猪'],['2032-02-11','鼠'],['2033-01-31','牛'],['2034-02-19','虎'],['2035-02-08','兔'],['2036-01-28','龙'],['2037-02-15','蛇'],['2038-02-04','马'],['2039-01-24','羊']]){

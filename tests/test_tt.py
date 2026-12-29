@@ -51,6 +51,9 @@ class Quit(unittest.TestCase):
                      "观众如无法到场可转让门票。Aunova 18:30登场", "Astral因故无法出席", "Aunova因行程原因无法参加本次特典会", "由于@冰冰koori_Aunova 突发高烧，需缺席周六演出与特典会", "【通知】@兔兔Poppy-Aunova 因身体不适将缺席今日活动", "出演阵容：Astra、Aunova\n部分粉丝无法到场"):
             self.assertEqual(tt.quitters(text, self.L), [], text)
         self.assertEqual(tt.quitters("我们因成员身体原因无法参加12.26的演出", self.L, "Astra"), ["Astra"])
+        sick = "【病休通知】\n因成员身体不适,Vow!将遗憾缺席12.31跨年活动。\n2027.1.1 将正常演出。"  # 团名自己带着感叹号
+        self.assertEqual(tt.quitters(tt.quitting(sick), [*self.L, "Vow!"], "Vow!"), ["Vow!"])
+        self.assertEqual(tt.quitters("期待Aunova!Astra因故缺席", self.L), ["Astra"])
         self.assertEqual(tt.quitters("我们的小A因身体不适无法参加12.26的演出", self.L, "Astra"), [])
 
     def test_who_is_on_tonight(self):
@@ -670,6 +673,7 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "2026.12.26", *ev["lineup"], "地点:甲剧场", "地点:乙剧场"); self.assertIsNone(place())
         self.says(self.a, "2026.12.26", *ev["lineup"], "地点:上海某某剧场"); self.assertIsNone(place())
         self.says(self.a, "2026.12.26", *ev["lineup"], "甲剧场", "和平区甲街14号广场", "乙剧场", "和平区乙街15号广场"); self.assertIsNone(place(venue="乙剧场"))
+        self.says(self.a, "2026.12.25", "地点:某某岛吧", "2026.12.26", *ev["lineup"], "另一处"); self.assertIsNone(place())  # 写在另一天底下的
         self.says(self.a, "2026.12.26", *ev["lineup"], "某某岛吧", "观众席A区3楼5号"); self.assertIsNone(place(venue="某某岛吧(二店)")); self.store.drop_meta(["spot:1"]); self.assertIsNone(place(venue="某某岛吧"))
         self.says(self.a, "2026.12.26", *ev["lineup"], "南方2区4楼萌萌厂"); self.assertEqual(place(city="上海", venue="萌萌厂"), "萌萌厂(南方2区4楼)")
         self.says(self.a, "2026.12.26", *ev["lineup"], "随机舞蹈", "扩列")  # 图钉旁边单独写着常去的场地

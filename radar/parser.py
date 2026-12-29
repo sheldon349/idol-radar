@@ -1553,6 +1553,9 @@ def bad_title(t: str) -> bool:
     return bool(_NOISE.search(t) or _is_heading(t) or _FRILLS.search(t))
 
 
+_NOTICE = re.compile(r"[^\n]{0,16}(?:通知|公告|声明|说明|告示|启事|致歉信?|道歉信?)\W*")  # 「病休通知」「临时维护通知」：标题只说这是一则通知
+
+
 _FAIR_ROW = re.compile(r"^\W*\S[^\n]{1,24}(?:嘉年华|动漫展|漫展|动漫节|音乐节)\s*(?:sp)?\W{0,3}(?:\w{2,4}站)?(?:\s*(?:\d{1,3}(?:st|nd|rd|th)|第\d{1,3}届))?\W*$", re.I)
 
 
@@ -3146,6 +3149,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         title = f"{clean_group(who[1])} {title}"  # 「@甲团 4周年特别公演」
     if _LEAVING.search(text) and (not _SHOW_WORD.search(title) or re.search("结束后|正式从", title)):
         return []  # 「某某将在1月17日生日SP专场演出结束后,正式从某团毕业」：那天的生日场由 feasts 去读
+    if _NOTICE.fullmatch(title) and not _SHOW_WORD.search(title) and _signals(text) < 2:
+        return []  # 「【病休通知】…遗憾缺席12.31跨年活动。1.1、1.2 将正常演出」：说的是人，不是新的场次
     if _GOODS.search(title) or re.search(r"摄影(?:活动|大赛|比赛|征集)|作品征集|征稿", title):
         return []
     if not keep_schedule and len(distinct) == 1 and any(re.search(r"[ \t][平终終]特(?:会)?\W*$", l[d.end():]) for l in text.split("\n") if (d := _DATE.search(l))) and not find_prices(text):

@@ -914,6 +914,15 @@ class Details(unittest.TestCase):
         for more, want in (("演出已取消", "cancelled"), ("很遗憾,演出不得不取消", "cancelled"), ("由于成员小红受伤,取消本次演出", "cancelled"), ("演出取消,特典会也一并取消", "cancelled"), ("本场演出取消预售票全额退款", "cancelled"), ("演出推迟举办", "postponed"), ("本场演出将推迟,新的时间另行通知", "postponed"), ("演出无法如期举行,将延期", "postponed"), ("原定的演出取消,改期举办", "postponed")):
             self.assertEqual(self.one(base + more)["status"], want, more)
 
+    def test_a_notice_is_not_a_show(self):
+        """「【病休通知】…缺席跨年活动。1.1、1.2 将正常演出」：说的是人；通知里写齐了时间、票价的才是演出。"""
+        at = dt.datetime(2026, 12, 29, 18)
+        for head in ("病休通知", "关于成员小月暂休的说明", "临时维护公告", "致歉声明"):
+            text = f"【{head}】\n\n因成员身体不适,甲团将遗憾缺席12.31跨年活动。\n\n2027.1.1、2027.1.2 将正常演出。\n此次临时调整给大家带来不便,我们深表歉意。\n\n也请大家全力应援1.1 小月生日SP及团队三周年活动,感谢您的支持!"
+            for kw in ({"own": True}, {}, {"own": True, "keep_schedule": True}):
+                self.assertEqual(parser.parse_post(text, at, **kw), [], head)
+        self.assertEqual([e["date"] for e in parser.parse_post("【演出通知】\n2027.1.2\n上海 新世界树剧场\nOPEN 13:00 START 13:30\n预售票 98 全价票 118\n出演团体:甲团Alpha、乙团Beta、丙团Gamma", at, own=True)], ["2027-01-02"])
+
     def test_a_farewell_notice_is_not_a_show(self):
         at = dt.datetime(2026, 12, 26, 16)
         note = "公告\n致各位粉丝:\n感谢大家一直以来对某团及成员小月@小月 的喜爱与支持。\n因其个人规划原因,经双方友好协商,她将于2026.12.27场次后正式从某团毕业。\n%s\n● 时间:2026.12.27 13:05\n● 地点:辽宁沈阳\n● 🎫🔗:网页链接\n毕业不是终点,而是新的起点。"

@@ -153,7 +153,8 @@ jobs:
         if: steps.scan.outputs.look == 'true'
         continue-on-error: true
         run: |
-          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/posters.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          # 正在跑的不重叫；连着三次都出错的，隔六小时再试
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/posters.yml/runs?per_page=5" --jq '.workflow_runs | ([.[] | select(.status != "completed")] | length) + (if ([.[0:3][] | select(.conclusion == "failure")] | length) == 3 and (now - (.[0].updated_at | fromdateiso8601)) < 21600 then 1 else 0 end)')
           if [ "$n" = 0 ]; then gh workflow run posters.yml --ref main; fi
       - name: 接着看完
         if: steps.scan.outputs.again == 'true'

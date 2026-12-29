@@ -17,10 +17,11 @@ import sys
 import tempfile
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .parser import born, clean_group, clean_venue, find_city, is_other, split_names, stages
+from .parser import _half_of, born, clean_group, clean_venue, fete, find_city, for_him, is_other, norm_name, split_names, stages
 from .pool import _JUNK, key
 from .store import now
 
@@ -67,8 +68,12 @@ def learn(store, path: Path) -> None:
     """读好的记下来。取不到的时候，以前记下的照用。"""
     with contextlib.suppress(OSError, ValueError):
         for p, x in json.loads(path.read_text("utf-8")).items():
-            if PID.fullmatch(p) and isinstance(x, dict) and store.meta(f"look:{p}") != (new := json.dumps(x, ensure_ascii=False, sort_keys=True)):
-                store.meta(f"look:{p}", new)
+            if PID.fullmatch(p) and isinstance(x, dict):
+                was = store.meta(f"look:{p}")
+                if "a" not in x and (a := _read(was)):  # 重读没读成的，上回读好的留着
+                    x = {**x, "old": a}
+                if was != (new := json.dumps(x, ensure_ascii=False, sort_keys=True)):
+                    store.meta(f"look:{p}", new)
 
 
 def due(store, page: Path) -> bool:
@@ -80,9 +85,14 @@ def due(store, page: Path) -> bool:
     return True
 
 
+def _read(said: str | None) -> dict:
+    x = json.loads(said or "{}")
+    return a if isinstance(a := x.get("a") or x.get("old"), dict) else {}
+
+
 def answer(store, pid: str) -> dict:
-    x = json.loads(store.meta(f"look:{pid}") or "{}")
-    return x["a"] if x.get("w") == WAY and isinstance(x.get("a"), dict) else {}
+    """模型读出来的。换了问法、还没轮到重读的，先用上回的。"""
+    return _read(store.meta(f"look:{pid}"))
 
 
 _TIME = re.compile(r"(?<!\d)(?<!\d[:.])([01]?\d|2[0-3])[:：.]([0-5]\d)(?![\d:])")
@@ -91,7 +101,8 @@ _DOT = re.compile(r"((?:open|start|入场|开场|开演)\W{0,4})([01]?\d|2[0-3])
 _DOORS = re.compile(r"[o0]pen|start|入场|开演|开场|检票|演出时间", re.I)
 _LATER = re.compile(r"特典|[平终]特|物贩|物販|售卖|贩售|见面会|签售|(?<!\w)after|结束|散场|截止|\bend\b", re.I)
 _COST = re.compile(r"(?:[¥￥]\s*|(?<!\d)(?<!\d[.:/-]))([1-9]\d{1,3})(?![\d:]|[./-]\d)(?:\s*(?:元|[Rr](?:mb)?(?![a-z])))?")
-_ASIDE = re.compile(r"特典|(?:兑换|优惠|抽奖|代金)券|拍立得|切奇|切|合[影照]|周边|物[贩販]|签名|应援|抽|满|赠|送|电话|群|微信|QQ|平米|路|号|楼|层|栋|室", re.I)
+_ASIDE = re.compile(r"特典|(?:兑换|优惠|抽奖|代金)券|拍立得|切奇|切|合[影照]|周边|物[贩販]|[有无]签|签[名绘]|团拍|录[像音]|宿题|应援|抽|满|赠|送|电话|群|微信|QQ|平米|路|号|楼|层|栋|室", re.I)
+_STALL = re.compile(r"特典|物[贩販]|周边|拍立得|切奇")
 _KIND = re.compile(r"(预售|现场|普通|优先|早鸟|单人|双人|双日|单日|学生|尊享|[SV]*VIP|普票|当日)票?", re.I)
 
 
@@ -109,12 +120,14 @@ def times(a: dict, lines: list[str], day: tuple[int, int]) -> tuple[str | None, 
     seen = {f"{int(m[1]):02d}:{m[2]}" for x in lines if not _LATER.search(x) for m in _TIME.finditer(x) if (int(m[1]), int(m[2])) != day}
     ends = {f"{int(m[3]):02d}:{m[4]}": f"{int(m[1]):02d}:{m[2]}" for x in lines for m in _SPAN.finditer(x)}
     o, s = _hm(a.get("open")), _hm(a.get("start"))
-    if o and s and 5 <= _mins(s) - _mins(o) <= 60 and s not in ends and not any(t < s for t in seen if t != o) and ({o, s} & seen or _DOORS.search(" ".join(lines))):  # 两个都写了、前后也说得通，图上也认得出一个，或者认得出 OPEN、START：花体字的时间，图片识字常常认不全
+    if o and s and 5 <= _mins(s) - _mins(o) <= 60 and s not in ends and not any(t < s for t in seen if t != o) and ({o, s} & seen or not seen and _DOORS.search(" ".join(lines))):  # 两个都写了、前后也说得通，图上也认得出一个，或者一个时间都没认出来、只认得出 OPEN、START：花体字的时间，图片识字常常认不全
         return o, s
     o = o if o in seen and o != s else None
     if s in ends and ends[s] in seen and ends[s] > (o or ""):  # 「18:00-21:00」填了后一个
         s = ends[s]
-    if s not in seen or o and not 0 < _mins(s) - _mins(o) <= 150 or any(t < s for t in seen if t != o) or not o and not re.search(r"start|开演|开场|演出", " ".join(lines), re.I):
+    if s not in seen or o and not 0 < _mins(s) - _mins(o) <= 150 or any(t < s for t in seen if t != o) or not o and not re.search(r"start|开演|开场|演出(?!地点|场地|团体|阵容|名单|嘉宾)", " ".join(lines), re.I):
+        return None, None
+    if not o and (at := [x for x in lines if any(f"{int(m[1]):02d}:{m[2]}" == s for m in _TIME.finditer(x))]) and all(re.search(r"入[场場]|检票|[o0]pen|预售|开票|开抢", x, re.I) and not re.search(r"start|开演|开场", x, re.I) for x in at):  # 「入场 18:00」「预售 19:00 开抢」：不是开演
         return None, None
     return o if o and all(t >= o for t in seen) else None, s
 
@@ -124,7 +137,7 @@ def cost(a: dict, lines: list[str]) -> list[dict]:
     out: list[dict] = []
     for want in dict.fromkeys(x for x in a.get("prices") or () if isinstance(x, int)):
         at = [i for i, x in enumerate(lines) if any(int(m[1]) == want for m in _COST.finditer(x))]
-        at = [i for i in at if not _ASIDE.search(lines[i]) and (re.search(r"[¥￥元]|\d\s*[Rr](?:mb)?(?![a-z])", lines[i]) or _KIND.search(lines[i]) or re.search(r"票价|ticket", " ".join(lines[max(0, i - 2):i]), re.I))]
+        at = [i for i in at if not _ASIDE.search(lines[i]) and (_KIND.search(lines[i]) or not _STALL.search(next((x for x in lines[:i][::-1] if not re.search(r"\d", x)), ""))) and (re.search(r"[¥￥元]|\d\s*[Rr](?:mb)?(?![a-z])", lines[i]) or _KIND.search(lines[i]) or re.search(r"票价|ticket", " ".join(lines[max(0, i - 2):i]), re.I))]
         if not 20 <= want <= 3000 or not at:
             return []
         kind = next((m[0] for i in at if (m := _KIND.search(lines[i]))), "")
@@ -133,6 +146,9 @@ def cost(a: dict, lines: list[str]) -> list[dict]:
     if "" in names or len(set(names)) < len(names):  # 对不上是什么票的，只写价钱
         out = [{"name": "" if i else "票价", "price": x["price"]} for i, x in enumerate(sorted(out, key=lambda x: x["price"]))]
     return out
+
+
+_ANY_HALL = re.compile(r"(?i)live|house|剧场|劇場|剧院|文化|演出|音乐|空间|space|中心|广场|酒吧|\bbar\b|俱乐部|club|studio|mini")  # 光写着这些，没说是哪一家
 
 
 def place(ev: dict, a: dict, lines: list[str]) -> str | None:
@@ -144,36 +160,45 @@ def place(ev: dict, a: dict, lines: list[str]) -> str | None:
     if ev.get("city") and find_city(v) not in (None, ev["city"]):
         return None
     if halls := stages(v):
+        v = re.sub(r"\s*[(].*$", "", v)  # 小字的门牌号模型会抄错，地址照图上认出来的写（见 pics.place）
         return v if ev.get("city") and {*halls.values()} <= {ev["city"], None} and ev["city"] in halls.values() else None
-    return v if re.search(r"(?i)live\s*house|livehouse|剧场|劇場|剧院|馆|空间|space|中心|广场|酒吧|\bbar\b|俱乐部|club|studio|\blive\b", v) and any(k in key(x) for x in lines) else None
+    return v if re.search(r"(?i)live\s*house|livehouse|剧场|劇場|剧院|馆|空间|space|中心|广场|酒吧|\bbar\b|俱乐部|club|studio|\blive\b", v) and len(key(_ANY_HALL.sub("", v))) > 1 and any(k in key(x) for x in lines) else None
 
 
 _NOT_ONE = re.compile(r"^(?:dj|mc|vj|pa|主持|摄影|嘉宾|待公布|and\s*more|coming\s*soon|特典会|换气时间|休息|\W*)$|偶像节|事务所|制作委员会|特典会|拼盘|票价|(?:圣诞|新年|跨年|元旦|春节)\\s*(?:sp|特别|live)|个人势$|初远征|入[场場]|开演|\d:\d|小红书|微博|扫码|二维码", re.I)
 
 
 def acts(ev: dict, a: dict, lines: list[str], groups) -> list[str]:
-    """阵容：认得的团写成池子里的写法；没见过的，图上得有这几个字。认下来的不到一大半，就当这张不是阵容。"""
-    if not hasattr(groups, "near") or alone(ev["title"], ev["lineup"]):
+    """阵容：只收认得的团，写成池子里的写法。认下来的不到一大半，就当这张不是阵容。"""
+    if not hasattr(groups, "near") or alone(ev["title"], ev["lineup"]) or for_him("\n".join(lines)):
         return []
-    hosts, title, spot, whole = {key(clean_group(s["author"])) for s in ev["sources"] if s.get("author") and s["kind"] != "团体"}, key(ev["title"]), key(ev.get("venue") or ""), key("".join(lines))
+    hosts, title, spot = {key(clean_group(s["author"])) for s in ev["sources"] if s.get("author") and s["kind"] != "团体"}, key(ev["title"]), key(ev.get("venue") or "")
+    star = fete(ev["title"]).get(True, set())  # 寿星是一位成员，不是团
     out, said = [], [x.strip(" -—_*★☆♡.:：") for x in a.get("lineup") or () if isinstance(x, str)]
-    said = [x for x in dict.fromkeys(said) if not (_NOT_ONE.search(x) or _JUNK.search(x) or (k := key(x)) in hosts or len(k) > 3 and (k in title or k in spot))]
+    said = [x for x in dict.fromkeys(said) if not (_NOT_ONE.search(x) or _JUNK.search(x) or (k := key(x)) in hosts or norm_name(x) in star or len(k) > 3 and (k in spot or k in title and not groups.exact(x)))]
     for x in said:
         if is_other(x, names=[x]):  # 另一个圈子的，整张不用
             return []
         if hit := groups.near(x):
             out.append(hit)
-        elif len(key(x)) > 2 and len(x) <= 30 and key(x) in whole:
-            out.append(x)
     out = [x for x in dict.fromkeys(out) if key(x) not in hosts]
-    return split_names("\n".join(out)) if len(out) > 1 and sum(bool(groups.near(x)) for x in out) > 1 and 5 * len(out) >= 3 * len(said) else []
+    return split_names("\n".join(out)) if len(out) > 1 and 5 * len(out) >= 3 * len(said) else []
 
 
 def fill(ev: dict, store, groups, few: bool) -> dict:
-    """这一场空着的，拿模型读的来补：图是这一场的、日子也对，才往下看。few：阵容还没有，或者只知道一两个。"""
-    from .pics import find_days, notes, proof
-    p = ev.get("pic") if isinstance(ev.get("pic"), str) else None
-    if not p or not (a := answer(store, p)) or not (n := notes(store, p)) or not (fit := proof(ev, n)) or any(fit[:3]):
+    """这一场空着的，拿模型读的来补：先看封面，再看别的图。封面换成了新的，旧海报上读到的照用。few：阵容还没有，或者只知道一两个。"""
+    from .pics import of
+    out: dict = {}
+    for p in dict.fromkeys([ev.get("pic"), *of(ev)]):
+        if isinstance(p, str) and (a := answer(store, p)):
+            out |= {k: v for k, v in _fill({**ev, **out}, store, groups, few and "lineup" not in out, p, a).items() if k not in out}
+    return out
+
+
+def _fill(ev: dict, store, groups, few: bool, p: str, a: dict) -> dict:
+    """照一张图补：图是这一场的、日子也对，才往下看。"""
+    from .pics import find_days, gratis, notes, proof
+    if not (n := notes(store, p)) or not (fit := proof(ev, n)) or any(fit[:3]):
         return {}
     lines, day = [_DOT.sub(r"\1\2:\3", unicodedata.normalize("NFKC", x)) for x in _lines(n)], tuple(map(int, ev["date"][5:].split("-")))
     days, m = find_days(lines), re.fullmatch(r"\D*(\d{1,2})\D+(\d{1,2})\D*", str(a.get("date") or ""))
@@ -182,13 +207,18 @@ def fill(ev: dict, store, groups, few: bool) -> dict:
         return {}
     out: dict = {}
     o, s = times(a, lines, day)
+    whole = " ".join(lines)
+    if _half_of(ev.get("day")) == "夜" and re.search(r"昼|午场|日场", whole) and re.search(r"夜|晚场", whole):  # 两场写在一张图上，模型说的是前一场
+        o = s = None
     if s and not ev.get("start") and (not ev.get("open") or ev["open"] in (o, s)):
         out.update(start=s, **({"open": o} if o else {"open": None} if ev.get("open") == s else {}))
     elif s and o and s == ev.get("start") and not ev.get("open"):
         out["open"] = o
+    if fit[-1] and any(p in (s.get("pics") or ()) and (len(s["pics"]) > 1 or store.told_by(s["url"]) > 1) for s in ev["sources"]):  # 只有日子对得上，帖子里又不止一张图：可能是同一天另一场的
+        return out
     if not ev.get("venue") and (v := place(ev, a, lines)):
         out["venue"] = v
-    if not ev.get("prices") and "免费" not in (ev.get("tags") or ()) and (c := cost(a, lines)):
+    if not ev.get("prices") and "免费" not in (ev.get("tags") or ()) and not gratis(ev, store) and (c := cost(a, lines)):
         out["prices"] = c
     if few and len(who := acts(ev, a, lines, groups)) > len(ev["lineup"]):
         from .tt import match
@@ -252,7 +282,9 @@ class Reader:
         body = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": ASK}]}], "temperature": 0, "max_tokens": 700, "repeat_penalty": 1.05,
                 "response_format": {"type": "json_schema", "json_schema": {"name": "p", "schema": FORM}}}
         with urllib.request.urlopen(urllib.request.Request(f"{self.at}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900) as r:
-            return json.loads(json.load(r)["choices"][0]["message"]["content"])
+            a = json.loads(json.load(r)["choices"][0]["message"]["content"])
+        json.dumps(a, ensure_ascii=False).encode()  # 半个字符存不下来，算没读成
+        return a
 
     def close(self) -> None:
         self.run.terminate()
@@ -260,24 +292,64 @@ class Reader:
             self.run.wait(20)
 
 
-def poster(pid: str) -> bytes:
+def poster(pid: str, waits=(0, 4, 15)) -> bytes:
+    """取原图。隔着大半个地球，断线是常事，多试两次；图已经没了的不试。"""
     from .pics import CDN, REFERER
     from .sources import http
-    return http(f"{CDN}/mw2000/{pid}.jpg", REFERER, timeout=40)[1]
+    why = None
+    for w in waits:
+        time.sleep(w)
+        try:
+            r, body = http(f"{CDN}/mw2000/{pid}.jpg", REFERER, timeout=40)
+            if len(body) > 500 and (r.headers.get("Content-Type") or "").startswith("image/"):
+                return body
+            why = ValueError("不是图片")
+        except urllib.error.HTTPError as ex:
+            if ex.code in (404, 410):
+                raise
+            why = ex
+        except Exception as ex:
+            why = ex
+    raise why
+
+
+def _died(reader) -> bool:
+    """模型的程序自己退出了没有。"""
+    try:
+        return bool(run := getattr(reader, "run", None)) and run.wait(5) is not None
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def work(events: list[dict], seen: dict[str, dict], reader, save, stop: float, get=poster) -> int:
-    """一张一张读，读完一张存一次。读不成的记一笔，下回再试。"""
-    done, today = 0, now().date().isoformat()
+    """一张一张读，读完一张存一次。读不成的记一笔，下回再试。图床连着三张都连不上、模型的程序退出了，这一回就到这里。"""
+    done, today, lost = 0, now().date().isoformat(), []
     for p in wanted(events, seen, today):
         if time.time() > stop:
             break
+        at, was, body = time.time(), seen.get(p), None
         try:
-            seen[p] = {"w": WAY, "a": reader.ask(shrink(get(p)))}
+            body = get(p)
+            lost = []
+            seen[p] = {"w": WAY, "a": reader.ask(shrink(body))}
             done += 1
+            log.info("读好一张，用了 %d 秒", time.time() - at)
         except Exception as ex:
-            log.warning("这张没读成：%s", type(ex).__name__)
-            seen[p] = {"w": WAY, "n": (seen.get(p) or {}).get("n", 0) + 1}
+            log.warning("这张没读成，用了 %d 秒：%s %s", time.time() - at, type(ex).__name__, str(ex)[:120])
+            seen[p] = {"w": WAY, "n": ((was or {}).get("n", 0) if (was or {}).get("w") == WAY else 0) + 1}
+            if body is None and not isinstance(ex, (urllib.error.HTTPError, ValueError)):
+                lost.append((p, was))
+            if len(lost) > 2:
+                for q, x in lost:  # 不是图的问题，不记在它们头上
+                    seen.pop(q)
+                    seen.update({q: x} if x else {})
+                save(seen)
+                log.warning("图床连不上，下回再读")
+                break
+            if body is not None and isinstance(ex, OSError) and _died(reader):
+                save(seen)
+                log.warning("模型的程序退出了，下回接着读")
+                break
         save(seen)
     return done
 
@@ -297,8 +369,11 @@ def push(file: Path, to: str) -> bool:
 
 
 def main() -> None:
-    """用法：python -m radar.posters 网页数据 答案 模型文件夹。边读边把答案推上去。"""
+    """用法：python -m radar.posters 网页数据 答案 模型文件夹。边读边把答案推上去。只写模型文件夹的，先把模型下载好。"""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if len(sys.argv) == 2:
+        fetch(Path(sys.argv[1]))
+        return
     data, out, folder = map(Path, sys.argv[1:4])
     events = json.loads(data.read_text("utf-8"))["events"]
     seen = json.loads(out.read_text("utf-8")) if out.exists() else {}

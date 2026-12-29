@@ -72,6 +72,8 @@ class Pipeline(unittest.TestCase):
         a, b = "某市某区某路2-68号某城12F 聚一场8号馆", "上海 · 聚一场8号馆(某路某城12F)"  # 同一家场馆换个写法
         self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b}, src), [])
         self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b.replace("8", "5")}, src), [f"场地：{a} → " + b.replace("8", "5")])
+        a, b = "上海 · 聚一场5号馆(又又中心) (长宁区某某路823号 又又中心B1)", "上海 · 聚一场5号馆(长宁区某某路823号又又中心B1)"  # 括号里是商场
+        self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b}, src), [])
 
     def test_end_time_is_filled_in_quietly(self):
         blank = {"title": "x", "lineup": [], "prices": []}

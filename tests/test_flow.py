@@ -790,6 +790,21 @@ class Flow(unittest.TestCase):
         self.assertTrue(engine._solo(x := {"act": "9", "plan": ["甲团"], "title": "甲团 最终场"}))
         self.assertFalse(engine._solo({**x, "title": "甲团 1st巡演 最终场"}))  # 自己的巡演，别的团不会在这里
 
+    def test_a_full_bill_in_town_already(self):
+        """那天城里已经有一场阵容齐的拼盘：还有三家只写了「12.31 杭州」，多半也是去那里，不再另占一个位。"""
+        def told(city, full):
+            e = eng(); d = D(9)
+            if full:
+                e.store.upsert({**BLANK, "title": "某某文化年会", "date": d.isoformat(), "city": city, "start": "17:30", "venue": "某某会议室", "lineup": [f"{x}团" for x in "戊己庚辛壬癸"]}, src("主催"))
+            for i, n in enumerate(("甲团", "乙团", "丙团")):
+                e.homes.known[n] = f"90000000{i}"
+                e.cast.route(post(text=f"行程预告:\n{d.month}.{d.day} {city}\n{D(12).month}.{D(12).day} 南京", author=n, uid=f"90000000{i}", id=f"wb:6{i}:0", url=f"https://weibo.com/90000000{i}/Y{i}"))
+            e.settle_plans()
+            return sorted(x["title"] for x in e.store.events(d.isoformat()) if x["date"] == d.isoformat())
+        self.assertEqual(told("杭州", True), ["某某文化年会"])
+        self.assertEqual(told("杭州", False), ["杭州 拼盘演出（名字待公布）"])
+        self.assertEqual(len(told("成都", True)), 2)  # 一天常有好几场的城市照旧
+
     def test_whose_day_it_is_from_the_line_itself(self):
         """「1.10 上海 新世界树 生日sp」：她自己没有另发预告，行程那一行就写着；照行程占的位用她的名字，标上生诞。"""
         def told(*rows):

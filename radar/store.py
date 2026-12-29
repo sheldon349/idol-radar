@@ -40,6 +40,8 @@ def hall(v: str) -> str:
 def one_hall(a: str, b: str) -> bool:
     """两边都认得出是同一家场馆，几号馆、哪个馆、哪家店也没有写得不一样：「某路2-68号某城12F 聚一场8号馆」「聚一场8号馆(某城12F)」。"""
     x, y = (set(stages(v)) for v in (a, b))
+    if x != y or len(x) != 1:  # 「某某 5号馆(又又中心) (某路823号)」：括号里是商场和地址
+        x, y = (set(stages(re.sub(r"\([^()]*\)|（[^（）]*）", " ", v))) for v in (a, b))
     m, n = ({*re.findall(r"\d+\s*号馆|[东南西北]\s*(?=场?馆|厅|区(?!域))|[\u4e00-\u9fff]{2}店", norm_name(v))} for v in (a, b))
     return len(x) == 1 and x == y and m == n
 

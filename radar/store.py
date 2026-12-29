@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from . import hand
-from .parser import _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
+from .parser import KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -36,6 +36,9 @@ WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "入场�
 def hall(v: str) -> str:
     """场地名里去掉城市和「Livehouse、号馆、店」，好对上不同写法。"""
     return re.sub(r"livehouse|live|广州市?|号?馆|店", "", norm_name(v))
+
+
+_TOWN = re.compile(rf"^(?:{'|'.join(sorted(KNOWN, key=len, reverse=True))})市?(?=.{{3}})")  # 「西安某某购物广场」「某某购物广场(某某路168号 五楼)」：前面的城市名写不写都是一处
 
 
 def one_hall(a: str, b: str) -> bool:
@@ -156,6 +159,8 @@ def mend(e: dict) -> dict:
         e["lineup"] = [*e["lineup"], *(n for n in e["came"] if norm_name(n) not in {*off, *map(norm_name, e["lineup"])})]
     if (b := e.get("block")) and e.get("venue"):  # 来演的团都说换到了另一号楼（见 engine._rehoused），原帖没改
         e["venue"] = e["venue"].replace(*b)
+    if e.get("open") and e.get("start") and e["open"] > e["start"] >= "06:00":  # 「17:45入场|16:00正式开演」：入场不会比开演晚，写错了的不摆出来
+        e["open"] = None
     if born(e.get("title")) and "生诞" not in (e.get("tags") or []):
         e["tags"] = [*(e.get("tags") or []), "生诞"]
     return whole(e)
@@ -220,7 +225,7 @@ class Store:
                     if l["date"] < today:
                         late.append(l)
                         continue
-                    i = self.db.execute("INSERT INTO events(date,data,first_seen,updated) VALUES(?,?,?,?)", (l["date"], "{}", now().isoformat(), now().isoformat())).lastrowid
+                    i = self.db.execute("INSERT INTO events(id,date,data,first_seen,updated) VALUES(?,?,?,?,?)", (self._next(), l["date"], "{}", now().isoformat(), now().isoformat())).lastrowid
                     rows[i] = (mend(e), {})
                 rows[i][1][l["key"]] = None
             by, odd = hand.settle(rows, stale)
@@ -367,8 +372,8 @@ class Store:
                     state = "same" if new.get("hide") else "new" if shown_.get("hide") and not new.get("told") else "updated" if changes else "same"
                     return state, changes if state == "updated" else [], dict(new, id=r["id"], first_seen=r["first_seen"])
             data = hand.wear(dict(e, sources=[src], starred=False), {})
-            cur = self.db.execute("INSERT INTO events(date,data,first_seen,updated) VALUES(?,?,?,?)",
-                                  (e["date"], json.dumps(data, ensure_ascii=False), stamp, stamp))
+            cur = self.db.execute("INSERT INTO events(id,date,data,first_seen,updated) VALUES(?,?,?,?,?)",
+                                  (self._next(), e["date"], json.dumps(data, ensure_ascii=False), stamp, stamp))
             if hand.near(data):
                 self.by_hand()
                 data = json.loads(self.db.execute("SELECT data FROM events WHERE id=?", (cur.lastrowid,)).fetchone()["data"])
@@ -414,7 +419,7 @@ class Store:
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
                 continue
-            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b))) or one_hall(a, b) or (_PLATFORM.sub("", a).strip() == b.strip() or _PLATFORM.sub("", b).strip() == a.strip())):
+            if a is not None and k == "venue" and (x := _TOWN.sub("", hall(a))) and (y := _TOWN.sub("", hall(b))) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b))) or one_hall(a, b) or (_PLATFORM.sub("", a).strip() == b.strip() or _PLATFORM.sub("", b).strip() == a.strip())):
                 old[k] = max(a, b, key=lambda v: (len(wing(v)), len(v)))  # 一个地方的两种写法，不算变更，留写得细的（「某某会展中心 互动舞台」）；新写明是哪家店的照报
                 continue
             if k == "sale_at" and b <= now().isoformat():
@@ -568,10 +573,16 @@ class Store:
             self.db.execute("UPDATE events SET data=?, date=? WHERE id=?", (json.dumps(e, ensure_ascii=False), e["date"], eid))  # 日期也可能改过
             return True
 
+    def _next(self) -> int:
+        """新场次的编号。删掉、并走的那几个不再给别的场次用：发出去的推送链接、网页记着的曾用编号（was）都按它找。"""
+        used = self.db.execute("SELECT v FROM meta WHERE k='last-id'").fetchone()
+        return max(self.db.execute("SELECT coalesce(max(id),0) m FROM events").fetchone()["m"], int(used["v"]) if used else 0) + 1
+
     def delete(self, eid: int) -> None:
         with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES('last-id',?)", (str(max(eid, self._next() - 1)),))
             self.db.execute("DELETE FROM events WHERE id=?", (eid,))
-            self.db.execute("DELETE FROM meta WHERE k IN (?,?,?)", (f"tt:{eid}", f"bill:{eid}", f"mall:{eid}"))  # 编号会给后来的场次接着用
+            self.db.execute("DELETE FROM meta WHERE k IN (?,?,?)", (f"tt:{eid}", f"bill:{eid}", f"mall:{eid}"))
         self.moved(eid, None, False)
 
     # ---- 团体名册与候选主催：从看到的阵容、转发、@ 里自动积累

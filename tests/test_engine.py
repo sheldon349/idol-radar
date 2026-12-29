@@ -14,7 +14,7 @@ from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_con
 from radar.parser import find_city, own_bill
 from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
-from radar.store import Store, now
+from radar.store import Store, now, mend
 from tests.test_parser import NEMULESS
 
 DAY = (now() + dt.timedelta(days=6)).date()
@@ -65,6 +65,8 @@ class Pipeline(unittest.TestCase):
             return len(Store._merge(old, {**old, "venue": b}, src)), old["venue"]
         for a, b in (("某某剧场", "某某剧场(黄浦区某某路2-68号 某某城12楼6号馆)"), ("某某LIVE武汉店", "某某LIVE武汉店(洪山区某某广场5号门旁3F)"), ("广州琶洲某某世贸博览馆", "广州琶洲某某世贸博览馆 互动舞台")):  # 漫展里的哪个舞台，也是同一处
             self.assertEqual((told(a, b), told(b, a)), ((0, b), (0, b)))
+        a, b = "某某购物广场(未央区某某路168号 五楼)", "西安某某购物广场"  # 前面多写了城市名，还是那一处，留写得细的
+        self.assertEqual((told(a, b), told(b, a)), ((0, a), (0, a)))
         self.assertEqual([told("某某LIVE", b)[0] for b in ("某某LIVE(二号馆)", "某某LIVE(中山路店)")], [1, 1])
         self.assertEqual(told("某某剧场(甲区某某路1号)", "某某剧场(乙区某某街9号)")[0], 1)
         self.assertEqual(told("某某博览馆 主舞台", "某某博览馆 副舞台"), (1, "某某博览馆 副舞台"))  # 换了个舞台要说
@@ -75,6 +77,21 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b.replace("8", "5")}, src), [f"场地：{a} → " + b.replace("8", "5")])
         a, b = "上海 · 聚一场5号馆(又又中心) (长宁区某某路823号 又又中心B1)", "上海 · 聚一场5号馆(长宁区某某路823号又又中心B1)"  # 括号里是商场
         self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b}, src), [])
+
+    def test_doors_after_the_start(self):
+        """「17:45入场|16:00正式开演」：写错了的入场时间不摆出来；23:30 入场、零点开演的照旧。"""
+        for (o, s), want in ((("17:45", "16:00"), None), (("15:45", "16:00"), "15:45"), (("23:30", "00:00"), "23:30"), (("18:00", None), "18:00")):
+            self.assertEqual(mend({"title": "x", "date": "2027-01-03", "open": o, "start": s, "lineup": [], "sources": []})["open"], want)
+
+    def test_a_number_is_not_used_twice(self):
+        """占位的那条并走、删掉以后，它的编号不给后来的场次：旧链接会点到别的场次上。"""
+        s, src = Store(":memory:"), {"kind": "主催", "author": "甲", "url": "a"}
+        self.addCleanup(s.db.close)
+        add = lambda t, d: s.upsert({"title": t, "date": d, "city": "上海", "lineup": [], "prices": [], "tags": []}, {**src, "url": t})[2]["id"]
+        a, b = add("某某公演", "2099-01-01"), add("另一场专场", "2099-02-01")
+        s.delete(b)
+        s.delete(a)
+        self.assertEqual([add("第三场生诞祭", "2099-03-01"), add("第四场拼盘", "2099-04-01")], [b + 1, b + 2])
 
     def test_the_same_hall_written_another_way(self):
         """「广州中大店（二号馆）」和「中大二号馆」是同一个馆，不报场地变更；后来写明了哪个馆的记下来；换到太古仓才是改了场地。"""

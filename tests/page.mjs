@@ -10,7 +10,7 @@ function page(state,cast,{now,hash='',ls={}}={}){
   const document={documentElement:Object.assign(Object.create(null),{dataset:{cloud:'https://github.com/x/y',ver:'v'},classList:{contains:()=>false,toggle(){},add(){},remove(){}},style:{setProperty(){}}}),hidden:false,getElementById:id=>els[id]??=chain(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>chain(),fonts:{}};
   const localStorage={getItem:k=>ls[k]??null,setItem:(k,v)=>ls[k]=v},sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
   const RealDate=Date;class D extends RealDate{constructor(...a){a.length?super(...a):super(D.t)}static now(){return D.t}}D.t=now?RealDate.parse(now+'+08:00'):RealDate.now();
-  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
+  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
   return G(state,cast,{document,location:{hash,hostname:'x',protocol:'https:',href:'https://x/',pathname:'/',search:''},localStorage,sessionStorage,navigator:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari',maxTouchPoints:5},matchMedia:()=>({matches:false}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},IntersectionObserver:class{observe(){}disconnect(){}},Date:D,performance:{now:()=>5000},history:{pushState(){},replaceState(){}},CSS:{escape:x=>x},fetch:async()=>({}),scrollTo(){},scrollY:0,innerHeight:800,innerWidth:400});
 }
 
@@ -23,6 +23,11 @@ const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:
   for(const o of [{},{old:{}},{old:{start:'13:00'},status:'cancelled'}])assert.doesNotMatch(c(o),/已调整/);assert.match(c({old:{start:'13:00'},status:'cancelled'}),/已取消/);
   for(const x of [c({old:{start:'13:00'},new:['甲团']}),c({tt_at:'2027-01-22T10:00:00',new:['甲团']})]){assert.match(x,/初披露.*已调整/);assert.doesNotMatch(x,/\|新\|/)}assert.match(c({new:['甲团']}),/\|初披露\|/);assert.match(c({new:['甲团'],old:{start:'13:00'},status:'cancelled'}),/初披露.*已取消/);
   assert.doesNotMatch(c({old:{start:'13:00'}},'2027-01-23T21:00:00'),/已调整/)}
+
+// 编号先认现在的那一场，再认并进来的那几条原来的
+{const P=page(state(show({id:8,was:['678|2026-12-28T17:35:14','12|2026-12-20T00:00:00']}),show({id:678,title:'最终场',date:'2027-02-17'})),{m:{}},{now:'2027-01-22T15:00:00',hash:'#new=678,12'});
+  assert.deepEqual([678,12,8,5].map(i=>P.byId(i)?.id),[678,8,8,undefined]);assert.deepEqual(P.S.events.map(P.told),[true,true])}
+{const P=page(state(show({id:8,was:['678|2026-12-28T17:35:14']}),show({id:678,title:'最终场',date:'2027-02-17'})),{m:{}},{now:'2027-01-22T15:00:00',hash:'#new=678'});assert.deepEqual(P.S.events.map(P.told),[false,true])}
 
 // 成员页：点头像出来的按钮写清楚去哪；详情页的按钮写的是动作
 {const P=page(state(show({})),{m:{}},{now:'2027-01-22T15:00:00'}),[a,b]=['7','https://www.instagram.com/abc/'].map(u=>P.way({u,n:'甲一'}));

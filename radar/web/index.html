@@ -352,7 +352,7 @@ const only=e=>e.sources.every(s=>s.kind==='获批');
 const unsold=e=>!!e.sale_at&&T(e.sale_at)>nowMs(),batch=e=>{const n=unsold(e)&&(e.tix||[]).find(x=>x[0]===e.sale_at);return n?n[1].length>2?`${n[1][0]} 等 ${n[1].length} 种`:n[1].join('、'):''};
 const onSale=e=>!!e.ing||(e.sale_at?T(e.sale_at)<=nowMs():!!e.on_sale||T(e.date+'T00:00')<=nowMs());
 // 推送链接带着场次编号：#new=12,45。这几场不管哪天发现、在哪个城市，都摆出来
-const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split(',').filter(Boolean).map(Number)),told=e=>asked.has(e.id)||(e.was||[]).some(k=>asked.has(parseInt(k)));
+const asked=new Set(((location.hash.match(/^#new=([\d,]+)/)||[])[1]||'').split(',').filter(Boolean).map(Number)),told=e=>asked.has(e.id)||(e.was||[]).some(k=>asked.has(parseInt(k))&&!S.events.some(x=>x.id===parseInt(k)));
 // 第一轮扫描一口气收进来的，不算新发现
 const fresh1=e=>nowMs()-T(e.first_seen)<864e5&&T(e.first_seen)-S.born>36e5;
 // 没有时间的分两种：有海报或单独发过帖子的是「解禁中」，照常排在列表里；只在几场合并的预告里提到的才是「待公布」
@@ -361,7 +361,8 @@ const inStage=(e,k)=>k==='tba'?tba(e):k==='star'?e.starred:!(tuck&&tba(e)&&!told
 // 编号比网页里最大的还大，才是还没发布的；小的是演完或撤掉了
 let wanted=+(/^#e=(\d+)/.exec(location.hash)||[])[1]||0;const hot={},heat=h=>{const m=/^#?e=(\d+)&t=(\d+)$/.exec(h);if(m)hot[m[1]]=m[2]};heat(location.hash);  // 推送说上架了、网页数据还没更新到的，先把购票页带上
 const listed=d=>{for(const e of d?.events||[])if(hot[e.id]&&!buyOf(e).sid){e.ticket_url='https://www.showstart.com/event/'+hot[e.id];e.on_sale=true}return d};
-const seek=()=>{const e=wanted&&S.events.find(e=>e.id===wanted||(e.was||[]).some(k=>parseInt(k)===wanted));if(!e)return;wanted=0;if(aiming())leave();if(zooming())leave();if(casting())leave();if(!pick)enter();ask='';pick=e.id;drawSheet();shade(true);$('ticket').scrollTop=0};
+const byId=i=>S.events.find(e=>e.id===i)||S.events.find(e=>(e.was||[]).some(k=>parseInt(k)===i));  // 先认现在的编号，再认并进来的那几条原来的
+const seek=()=>{const e=wanted&&byId(wanted);if(!e)return;wanted=0;if(aiming())leave();if(zooming())leave();if(casting())leave();if(!pick)enter();ask='';pick=e.id;drawSheet();shade(true);$('ticket').scrollTop=0};
 const kin=i=>i<8e5?0:i/5e4|0,ahead=i=>i>Math.max(0,...S.events.map(e=>e.id).filter(x=>kin(x)===kin(i)))&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)),due=()=>performance.now()<6e5&&[...asked,...wanted?[wanted]:[]].some(ahead);
 const goTo=h=>{const m=/^#?e=(\d+)/.exec(h);if(!m)return;wanted=+m[1];heat(h);if(S){listed(S);seek()}load()};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
@@ -711,7 +712,7 @@ function turnTab(v,h=room){const k=$('ticket'),s=$('sheet'),e=S.events.find(e=>e
   if(at){const l=[...k.querySelectorAll('.tb [data-b]')],x=l.find(x=>+x.dataset.b>+at)||l[l.length-1];if(x)k.scrollTop+=box(x).top-line}
   if(n&&r)play(n,[{transform:`translateX(${r.left-box(n).left}px) scaleX(${r.width/box(n).width})`},{transform:'none'}],420);for(const x of rest())play(x,[{opacity:0,transform:`translateX(${dir*22}px)`},{opacity:1,transform:'none'}],380,{delay:50});
   if(!old.length)return;const g=document.createElement('div');g.className='past';g.inert=true;g.style.clipPath=`inset(${low}px ${innerWidth-K.right}px ${Math.max(0,innerHeight-K.bottom)}px ${K.left}px round 0 0 28px 28px)`;g.append(...old.map(([x,b])=>stay(x,b)));s.append(g);then(play(g,[{opacity:1},{opacity:0}],150,{easing:'ease-out',fill:'forwards'}),()=>g.remove())}
-function drawSheet(){const e=S.events.find(e=>e.id===pick||(e.was||[]).some(k=>parseInt(k)===pick));if(!e){for(let i=4;pick&&i--;)leave();return}const f=document.activeElement,key=$('ticket').contains(f)&&[...f.attributes].find(a=>/^(data-|href$)/.test(a.name));
+function drawSheet(){const e=byId(pick);if(!e){for(let i=4;pick&&i--;)leave();return}const f=document.activeElement,key=$('ticket').contains(f)&&[...f.attributes].find(a=>/^(data-|href$)/.test(a.name));
   put('ticket',`<h2 class="date" id="shDay">${dayName(e.date)}<button data-shut>收起</button></h2>${detail(e)}`);for(const s of document.querySelectorAll('[data-maps]'))s.selectedIndex=-1;if(key&&!f.isConnected)$('ticket').querySelector(`[${key.name}="${CSS.escape(key.value)}"]`)?.focus({preventScroll:true});$('ticket').style.setProperty('--hd',$('shDay').offsetHeight+'px');tick(e);glow(e,true)}
 // 时间表里现在轮到谁，就亮谁
 function glow(e=S.events.find(e=>e.id===pick),fresh){if(!e)return;for(const x of document.querySelectorAll('#ticket [data-p]'))x.classList.toggle('now',e.status!=='cancelled'&&clock(e)>=+x.dataset.p&&clock(e)<+x.dataset.q);

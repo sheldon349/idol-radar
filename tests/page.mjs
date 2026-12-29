@@ -42,6 +42,10 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
   const P=page(state(e),m,{now:'2027-01-22T15:00:00'}),h=P.detail(P.S.events[0]);assert.match(h,/<button class="to[^>]*data-n="甲团"[^>]*查看成员/);assert.match(h,/<button class="to[^>]*data-n="乙团"[^>]*查看主页/);assert.equal(P.facesOf(P.S.events[0],'乙团')[0].u,'8')}
 
 // 写明的结束时间已经包括终演后特典：不再往后加两小时
+// 写明演过零点的照写的显示
+{const P=page(state(),{m:{}},{now:'2027-01-23T12:00:00'}),f=(start,end)=>P.span(show({open:null,start,end}));
+  assert.deepEqual([f('21:00','24:30'),f('21:00','00:30'),f('14:00','18:00')],[[1260,1470,1],[1260,1470,1],[840,1080,1]]);
+  assert.match(P.detail(show({start:'21:00',end:'24:30'})).replace(/<[^>]*>/g,''),/结束 次日 0:30/)}
 {const P=page(state(),{m:{}},{now:'2027-01-23T20:00:00'}),f=o=>P.span(show({start:'19:00',last:1160,...o}));
   assert.deepEqual(f({end:'21:00',aft:[1170,1260]}),[1140,1160,1]);assert.deepEqual(f({end:'20:00'}),[1140,1200,1])}
 

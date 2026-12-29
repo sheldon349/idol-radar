@@ -549,7 +549,7 @@ const dayName=d=>{const t=utc(d),[m,n]=md(t),k=(t-today())/DAY;return `${m}月${
 // 演到几点：帖子写了就用写的，再看票务页预计几点散场；都没有就一组算 20 分钟，人少或阵容还不全的，白天算 3 小时、晚上算 2 小时。同一个场地后面还有一场，那场开门前就散场了
 const at=e=>e.start||e.open||'',mins=s=>+s.slice(0,2)*60+ +s.slice(3);
 const town=e=>S.events.filter(x=>x===e||x.date===e.date&&townOf(e)&&townOf(x)===townOf(e)).sort((a,b)=>(at(a)||'99').localeCompare(at(b)||'99'));
-function span(e){if(!at(e))return;const a=mins(at(e)),n=sureOf(e).length,said=e.end?mins(e.end):0;if(e.last>a)return [a,said>e.last&&said<=e.last+150&&!((e.aft||[])[0]<said)?said:e.last,1];if(said>a+30)return [a,Math.min(said,Math.max(1440,a+60)),1];
+function span(e){if(!at(e))return;const a=mins(at(e)),n=sureOf(e).length,said=e.end?mins(e.end)+(mins(e.end)<a?1440:0):0;if(e.last>a)return [a,said>e.last&&said<=e.last+150&&!((e.aft||[])[0]<said)?said:e.last,1];if(said>a+30)return [a,Math.min(said,1800),1];
   let z=e.est>a+30?e.est:e.fin>a+30?e.fin:Math.min(Math.round((a+(n>4?Math.max(120,n*20):a<1080?180:120))/30)*30,Math.max(1440,a+60));
   if(e.venue)for(const o of town(e)){const b=at(o)&&o.status!=='cancelled'&&norm(o.venue||'')===norm(e.venue)?mins(o.open||o.start):0;if(b>a&&b<z)z=b}
   return [a,z]}

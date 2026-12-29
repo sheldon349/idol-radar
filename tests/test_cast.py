@@ -315,6 +315,16 @@ class Attendance(unittest.TestCase):
         self.assertEqual([*seats("【12.25-12.27日情报公开】\n2026.12.25\n出席成员:莫莫\n2026.12.26\n演出地点:某某", AT, CREW, ["甲团"])], ["2026-12-25"])
         self.assertEqual([*seats("12.30-12.31福利\n12.30图1\n出席成员:莫莫\n12.31图2", AT, CREW, ["甲团"])], ["2026-12-30"])
 
+    def test_her_own_word_for_the_line_up(self):
+        """「沙龙成员」「振翼成员」是团里自己的叫法：后面全是自己人就是出席名单，不去抄后面那天的；「🐦‍🔥」少了连接符还是一个图标。"""
+        text = "12.31 跨年音乐分享沙龙\n沙龙成员:❤️💙🩷\n当日衣装:毛绒\n1.3 待更新\n演出成员:❤️💙"
+        hers = {d: x["h"] for d, x in who(text).items()}
+        self.assertEqual([hers["2026-12-31"], hers["2027-01-03"]], [who(f"12.31\n出席成员:{x}")["2026-12-31"]["h"] for x in ("❤️💙🩷", "❤️💙")])
+        self.assertEqual(who("12.31 某某剧场\n振翼成员:莫莫 琉璃 云羽"), who("12.31 某某剧场\n出席成员:莫莫 琉璃 云羽"))
+        self.assertEqual(who("12.31 某某剧场\n默契成员:莫莫 路人甲"), {})
+        bird = [{**m, "s": "🐦"} if m["n"] == "莫莫" else m for m in CREW]
+        self.assertEqual(who("12.31\n出演:🐦🔥💙", bird), {"2026-12-31": {"h": who("12.31\n出席成员:莫莫 琉璃")["2026-12-31"]["h"]}})
+
     def test_the_last_day_of_the_year(self):
         text = "2026年的最后一天也和我们一起度过吧\n🏝️舞台时间:15:00-15:20\n🏝️特典时间:15:40-17:00\n出席成员:全员"
         self.assertEqual(stands(text, AT), {"2026-12-31": [[940, 1020, "", "", 900]]})
@@ -1664,6 +1674,35 @@ class Keeping(unittest.TestCase):
         from radar.cast import half
         crew = [her(i, n, a=a) for i, (n, a) in enumerate((("甲", "甲-知更Robin"), ("乙", "乙-知更Robin"), ("丙", "丙-知更Robin"), ("丁", "ROBIN-丁")), 1)]
         self.assertEqual((half(crew, sides("知更Robin")), half(crew[1:], sides("知更Robin"))), ({"4"}, set()))
+        crew = [her(i, "甲", a=a) for i, a in enumerate(("甲Yuri_虚影Shadow", "乙_虚影Shadow", "丙_虚影Shadow", "丁_ShadowLover", "Shadow7night-戊", "己_Shadow", "庚_Shadow1227备战", "辛_NeoShadow"), 1)]
+        self.assertEqual(half(crew, sides("虚影Shadow")), {"4", "5", "6"})
+
+    def test_the_guest_brings_her_own_icon(self):
+        """「出席成员：🩹🪶🕷@某某」：自己的团员都登记了图标，没见过的「🕷」是来飞行的那位，不算成剩下的团员。"""
+        from radar.cast import finish
+        crew = [{**her(i, n), "s": s} for i, (n, s) in enumerate((("甲", "🕯"), ("乙", "🩹"), ("丙", "🪶"), ("丁", "👁")), 1)]
+        crew[0]["c"] = "蓝"
+        self.assertEqual(finish({"dots": ["🩹", "🪶", "🕷"], "guest": ["蛛蛛"]}, crew)["h"], ["2", "3"])
+        self.assertEqual(finish({"dots": ["🩹", "🪶", "🕷"]}, [{k: v for k, v in m.items() if k != "s" or m["n"] != "丁"} for m in crew])["h"], ["2", "3", "4"])
+
+    def test_a_namesake_who_got_in_earlier(self):
+        """「虚影Shadow」里以前混进来的「某某_ShadowLover」，认证写着「ShadowLover偶像团体成员」：不提虚影的，拿掉。"""
+        self.cast.homes.of = lambda n: {"虚影Shadow": "8"}.get(n)
+        self.cast.soon["8"] = {**self.cast.soon["8"], "names": ["虚影Shadow"]}
+        ours = [user(i, f"{n}_虚影Shadow", why="虚影Shadow偶像团体成员") for i, n in ((51, "甲子"), (52, "乙丑"), (53, "丙寅"))]
+        self.cast.keep("8", [*(her(u["uid"], u["name"][:2], a=u["name"]) for u in ours), her(54, "锤锤", a="锤锤_ShadowLover")]); wb = mock.Mock()
+        wb.search.return_value, wb.users.return_value = [], [*ours, user(54, "锤锤_ShadowLover", why="ShadowLover偶像团体成员")]
+        wb.timeline.return_value = [self.post("今天也在台上 @乙_ShadowLover", uid="54")]
+        self.cast.do(wb, "crew", "8")
+        self.assertEqual(sorted(m["u"] for m in self.cast.crew("8")), ["51", "52", "53"])
+
+    def test_sworn_to_a_group_we_have_never_met(self):
+        """认证写着「甲乙丙丁戊少女成员」，账号名、简介都没提这个团：她是那边的，哪怕那个团还没有主页记录。"""
+        self.cast.homes.of = lambda n: None
+        she = user(60, "小离喵", why="中国偶像团体PowerGirls成员")
+        self.assertTrue(self.cast._sworn(she, "7", sides("甲团Alpha")))
+        self.assertFalse(self.cast._sworn({**she, "bio": "甲团Alpha兼任"}, "7", sides("甲团Alpha")))
+        self.assertFalse(self.cast._sworn(user(61, "小离喵", why="女子偶像团体成员"), "7", sides("甲团Alpha")))
 
     def test_a_member_of_the_group_with_a_similar_name(self):
         """搜「ETERNAL」搜到「某某_永昼」，认证写着「永昼Eternal女子偶像团体成员」：是那个团的；以前混进来的也拿掉，核对过的留着。"""

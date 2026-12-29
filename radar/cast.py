@@ -80,7 +80,9 @@ def half(crew: list[dict], mine: set[str]) -> set[str]:
     """「知更Robin」的成员都写「某某-知更Robin」，账号写着「ROBIN-某某」的，多半是另一个同名的团。"""
     tags = {m["u"]: _key(split(unicodedata.normalize("NFKC", m["a"]), mine)[1]) for m in crew}
     top, n = Counter(t for t in tags.values() if t).most_common(1)[0] if any(tags.values()) else ("", 0)
-    return {u for u, t in tags.items() if t and t != top and len(t) < len(top) and t in top} if n > 2 else set()
+    zh, en = (lambda s: re.findall(r"[^\x00-\x7f]+", s)), [s for s in mine if s.isascii() and len(s) > 3 and s in top]
+    lone = lambda t: top not in t and zh(top) and not any(w in t for w in zh(top)) and any(re.search(rf"(?<![a-z]){re.escape(s)}\d*[a-z]{{3,}}", t) for s in en)  # 「虚影Shadow」搜出来的「某某_ShadowLover」
+    return {u for u, t in tags.items() if t and t != top and (len(t) < len(top) and t in top or lone(t))} if n > 2 else set()
 
 
 def briefs(names: list[str]) -> list[str]:
@@ -465,7 +467,7 @@ _NOT_NICK = re.compile(r"成[员員]|嘉宾|研[究修]|感谢|欢迎|担当|联
 def _list(s: str, crew: list[dict], mine: set[str], got: dict, guest: bool = False) -> None:
     """一行名单：名字、@账号、应援色爱心混着写。"""
     s = re.sub(r"\[(?!飞行|兼任|支援|研修)[\u4e00-\u9fff]{1,8}\]", " ", s.replace("\ufe0f", ""))  # 微博表情「[猪头]」「[给你小心心]」
-    s = re.sub(r"(\S)(?:\u200d\S)+|🐦⬛", lambda m: m[1] or "🐦", s)  # 「🐦‍⬛」「🐻‍❄️」是一个图标
+    s = re.sub(r"(\S)(?:\u200d\S)+|(🐦)[⬛🔥]|(🐈)⬛|(🐻)❄|(❤)[🔥🩹]", lambda m: next(filter(None, m.groups())), s)  # 「🐦‍⬛」「🐻‍❄️」是一个图标，微博常把中间的连接符去掉
     s = re.sub(r"[^\W\d_]", lambda m: m[0] if re.match(r"[A-Za-z\u00c0-\u024f\u0370-\u04ff\u3005-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U0003ffff]", m[0]) else " ", s)  # 花边「ʚɞ」「ৎ」「𐙚」
     s = re.sub(r"[^\w\s@(),、，+＋\ufe0f]\s*(?=\(@[\w·\-]+\s*(?:飞行|支援)[^)]*\))", "", s)  # 「🍐🥬🍊+🍬(@某某 飞行)」：🍬 说的是后面这位
     for part, fly in _flights(s, guest):
@@ -753,6 +755,9 @@ def _these(s: str, crew: list[dict], mine: set[str]) -> list[str]:
     return out
 
 
+_OWN_LABEL = re.compile(r"(?m)^\W*(?!出席|出勤|出行|出演|参演|登场|出场|演出|到场|参加|参与|飞行|客演|助演|兼任|支援|常驻|特邀|邀请|外派|缺席|请假|休演|暂休|毕业|离团|退[出团]|前成员|研[修究]|练习|预备|候补|正式|现役|在籍|公开|新增|新|原|旧|团队|全体|其他|其余|剩余|未|不|限定|[平终前后]特|特典|电切|宿题|作业|主题|合影|默契|生日|生诞|寿星|记录|出镜|[中获开]奖|工作|演职)[\u4e00-\u9fff]{1,4}成员\s*[::|]\s*(\S.*)$")  # 「沙龙成员:🩷🤍」「振翼成员:甲 乙」：团里自己的叫法，后面全是自己人才算
+
+
 def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dict[str, dict]:
     """官号的演出情报：哪一天谁出席、谁缺席、请了哪位飞行嘉宾、穿什么。"""
     mine, out, day, more, gap, full = sides(*names), {}, None, None, False, {_key(n) for n in names} - {""}
@@ -763,6 +768,7 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     text = re.sub(r"(?m)^(\W*?)[\[【]\s*((?:出席|出勤|出演|参演|登场|参加|参与|缺席)(?:成员|人员|メンバー))\s*[】\]]\s*?[:|]?|^(\W*(?:出席|出勤|出演|参演|登场|参加|参与)(?:成员|人员|メンバー))[ \t]*\n(?=[ \t]*(?:" + _HEART + r"|@))",
                   lambda m: f"{m[1] or ''}{m[2] or m[3]}:", text)  # 「【出席成员】甲、乙」「⌖ 出演成员」下一行才是名单：补上冒号
     text = re.sub(rf"(?m)^(\W*(?:本[场日次周])?(?:出席|出勤)(?:阵容|名单))[ \t]*(?=\n[ \t]*(?:{_HEART}|@))", r"\1:", text)  # 「🎤本次出席阵容」下面一行一位
+    text = _OWN_LABEL.sub(lambda m: f"出席成员:{m[1]}" if len(ws := re.sub(rf"{_ICON}|\ufe0f", " ", m[1]).split()) > 1 and all(_find(w, crew) for w in ws) or not ws and len(re.findall(_HEART, m[1])) > 1 else m[0], text)
     text = _date_first(_apart(text), lambda m: (x := _date(m, at)) and near(x))
     text = "\n".join(l if _RANGE.match(l) or _SELL.match(l) else _ACROSS.sub(lambda m: _each(m, at), l) for l in text.split("\n")) if (across := _ACROSS.search(text)) else text
     text = _SPAN.sub(lambda m: "&".join(f"{m[1]}{m[2]}{d}" for d in range(int(m[3]), int(m[4]) + 1)) if 0 < int(m[4]) - int(m[3]) < 4 else m[0], text) if (span := bool(across or _SPAN.search(text))) else text
@@ -1647,6 +1653,8 @@ def finish(g: dict, crew: list[dict], now_in: set[str] = frozenset()) -> dict:
         if len(kin := [m["u"] for m in crew if m["c"] in ("蓝", "水", "青") and m["u"] not in here and m["u"] not in away]) == 1:
             here += kin
             left.remove(h)
+    if signs and all(m.get("s") for m in crew if m["u"] not in here and m["u"] not in away):  # 剩下的人都有自己的图标，那「🕷」是来飞行的
+        left = [h for h in left if h in HEARTS]
     blank = [m["u"] for m in crew if not m["c"] and m["u"] not in here and m["u"] not in away]
     if len(left) == len(blank) == 1:  # 只剩一个人、一颗心
         here += blank
@@ -3079,7 +3087,8 @@ class Cast:
             if u in no or not (her := self._still(wb, u, full, rest)):  # 「采梦计划」「myuto_order」只沾了半个团名：微博里提过全名的才算
                 got.pop(u)
                 no += [u] * (u not in no and her == "")
-        badge = {u["uid"] for u in users if "成员" in u["why"] and any(_has(s, u["why"]) for s in mine)}
+        wide = full | {s for s in mine if not s.isascii()}  # 同名团的，提到全名或者中文那半才算
+        badge = {u["uid"] for u in users if "成员" in u["why"] and any(_has(s, u["why"]) for s in (wide if u["uid"] in namesake else mine))}
         for u in [u for u in got if u not in known | vouched and got[u]["a"] not in self.near.get(home, ())] if len(known) > 2 else ():  # 人已经差不多齐了，又冒出来一个：账号两个月没动静的，是以前的
             if u in no or not self._awake(wb, u, rest):
                 got.pop(u)
@@ -3087,7 +3096,7 @@ class Cast:
         for u in [u for u, m in got.items() if u not in vouched and not (u in known and u in badge) and (u in namesake or not split(unicodedata.normalize("NFKC", m["a"]), mine)[1])]:  # 名字里没写团名的，看看最近还提不提这个团
             if got[u]["a"] in self.near.get(home, ()) and (got[u]["a"] in self.often or u in sure) or u not in namesake and u in sure and any(s in _key(got[u]["a"]) for s in mine):  # 「阿飯KuMo-1227ReRaom」也写了团名
                 continue
-            her = "" if u in no or len(no) > 40 else self._still(wb, u, mine, rest, next((x for x in users if x["uid"] == u), None))
+            her = "" if u in no or len(no) > 40 else self._still(wb, u, wide if u in namesake else mine, rest, next((x for x in users if x["uid"] == u), None))
             if her is None and u in known:  # 主页锁着看不到的老成员，先留着
                 continue
             if not her:
@@ -3216,7 +3225,9 @@ class Cast:
         if split(unicodedata.normalize("NFKC", u["name"]), mine)[1] or u["uid"] in self.on(home) | set(self.part(home)) | {x[0] for x in self.book.get(home, ())}:
             return False
         m = re.match(r"\W*(.{2,30}?)[\s·]*(?:(?:女子|地下|偶像|女团|团体|组合|官方|现役)[\s·]*)*(?<!前)成员", unicodedata.normalize("NFKC", u["why"]))
-        return bool(m) and self.homes.of(m[1]) not in (None, home)
+        if not m or (there := self.homes.of(m[1])) == home:
+            return False
+        return bool(there) or len(_key(m[1])) > 4 and not any(_has(s, f"{u['why']} {u.get('bio')}") for s in mine)  # 那个团还没有主页记录，可是认证、简介都没提这个团的，也是那边的
 
     def _kin(self, home: str, names: list[str], users: list[dict], got: dict) -> list[str]:
         """「一骑当千OneKiss」「一骑当千HiSpark」的成员账号都写「一骑当千-某某」：简介里写着另一个团，或者已经在那边的，不算这边的。"""

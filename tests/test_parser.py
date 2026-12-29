@@ -1412,6 +1412,11 @@ class GroupsOwnParty(unittest.TestCase):
         self.assertEqual([hosted("信号灯Joyful", x) for x in (e["title"], "某某 POP Vol.3", "别人家的派对")], [True, False, False])
         self.assertTrue(hosted("GWIDOL团", "GW idoldoll 珠江跨年航班"))
 
+    def test_everyone_comes_is_not_the_name(self):
+        """「参与成员:…【全员出席!】」不是演出名，第一行才是；名字中间的烟花只是隔开。"""
+        text = "🎆初空花火,岁末夜明🎆轰趴OFF会\n\n📆时间:2026年12月31日\n⏰Open:18:30\n Start:19:00-??:??\n📍地点:福州市某某别墅区A606\n\n参与成员:🩷🩵❤️💜🤍【全员出席!】"
+        self.assertEqual(find_title(normalize(text)), "初空花火,岁末夜明 轰趴OFF会")
+
     def test_acts_line_by_line_under_her_own_name(self):
         """自己主办的小场：没写「阵容」，参演的一行一个，自己那行是「@自己」。"""
         text = "「次元计划」vol.2\n主催@甲团Alpha\n\n演出时间:2026.12.31\nstart:15:00\n 无料入场\n\n详细地址:徐州市云龙区某某路58号(某某门口)\n@甲团Alpha\n乙团Beta(乐队)"

@@ -1437,7 +1437,7 @@ def _same_name(a: str, b: str) -> bool:
 
 _HEADING = re.compile(
     r"^(?:新|最新|重磅|重要|官宣|事[务務]所|活動|速報|情報|紧急|本次|主办|主催|自主|day\d*|活动|演出|公演|出演|参演|登场|团体|团队|阵容|嘉宾|票务|票价|购票|门票|开票|售票|时间|地点|"
-    r"场地|特典会?|注意|事项?|福利|抽奖|关抽|live|event|info|new|mc|off会|协力|入场|流程|timetable|lineup|act|dj|周边|及|和|与|单独|顺序|按|"
+    r"场地|特典会?|注意|事项?|福利|抽奖|关抽|live|event|info|new|mc|off会|全[员体]|协力|入场|流程|timetable|lineup|act|dj|周边|及|和|与|单独|顺序|按|"
     r"参与|参加|出席|成员|人员|衣装|服装|地址|[电留团]切|内容|方式|策划|执行|名单|行程|日程|揭晓|首批|特别嘉宾|免票|[初一二三四五六]宣|最?[终終]宣|"
     r"地偶|独家|平台|早鸟|速递|快讯|上线啦?|统宣|歌单|大?披露|お知らせ|情报|信息|解禁|告知|预告|公开|通知|公告|详情|官博|链接|票务信息|一览|介绍|决定|更新|速报|宣传|延期|取消|变更|须知|说明|安排|速览|公布)+$", re.I)
 
@@ -1559,7 +1559,7 @@ def find_title(text: str) -> str:
     if re.fullmatch(r"(?:one|two|three|\d)\s*-?\s*man(?:\s*live)?(?:\s+in\s+[\w ]{2,14})?", t, re.I):  # 「2Man Live in 某市」只是形式：单独一行的「☁️ 某某馆 🐬」，下文又写「在「某某馆」等你」，才是名字
         own = [x for l in text.split("\n")[:8] if 2 < len(x := re.sub(r"^\W+|\W+$", "", l)) < 24 and not re.search(r"[@#,，。:]", x) and re.search(rf"[「『《]\W*{re.escape(x)}\W*[」』》]", text)]
         t = f"{own[0]} {t}" if len(own) == 1 else t
-    if (m := re.search(r"[\U0001F300-\U0001FAFF]", t)) and t.count(m[0]) == 1 and m.start() and f"{t}{m[0]}" in text:
+    if (m := re.search(r"[\U0001F300-\U0001FAFF]", t)) and t.count(m[0]) == 1 and m.start() and (f"{t}{m[0]}" in text or f"{m[0]}{t}" in text):
         t = re.sub(r"\s+", " ", t.replace(m[0], " ")).strip()  # 「某某vol.19 💥跨年回💥」：后面那个去掉了，前面那个也不留
     if t.count("~") == 1 and re.search(r"vol\.?\s*[\d.]+~$", t, re.I):
         return t[:-1]  # 「某某 idol live Vol.1~」

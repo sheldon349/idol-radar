@@ -2282,7 +2282,7 @@ class Camera(unittest.TestCase):
         self.assertEqual(parser.find_times(parser.normalize("演出时间:20.00-21.30")), (None, "20:00"))
         self.assertEqual([parser.clean_title(t) for t in ("Moe&More协办|某某 Festival Vol 03上海", "我们将会作为BandSet助阵某某六周年演出", "合流Live 拼盘公演如约而至")], ["某某 Festival Vol 03上海", "某某六周年演出", "合流Live 拼盘公演"])
         self.assertEqual(parser.find_title("某某 长春 idol live Vol.1~\n7月28日\n地点:GOIN LIVE"), "某某 长春 idol live Vol.1")
-        self.assertEqual([parser.venue_city(v) for v in ("小寨银泰百货2F", "THE BOX 朝外", "上滨生活广场B2上滨荟")], ["西安", "北京", "上海"])
+        self.assertEqual([parser.venue_city(v) for v in ("小寨银泰百货2F", "THE BOX 朝外", "上滨生活广场B2上滨荟", "琶洲保利世贸博览馆")], ["西安", "北京", "上海", "广州"])
         e = read("还有五天来看某某!\n让我们来线下见面吧~\n沈阳·某某幻想偶像拼盘 2026.09.17 13:00 - 09.17 19:00 沈阳市 原料库\n#bilibili#网页链接")[0]  # 从 B 站分享的
         self.assertEqual([e[k] for k in ("title", "date", "start", "end", "city", "venue")], ["沈阳·某某幻想偶像拼盘", "2026-09-17", "13:00", "19:00", "沈阳", "沈阳市 原料库"])
         both = read("🌄9月28日/29日活动资讯\n「2026年9月28日」\n◆场次:神京 x 某某企划 · 南京 x 合肥 · 地下偶像音乐节\n◆地点:南京1701 Livehouse\n◆演出时间:11:45-12:05\n「2026年9月29日」\n◆场次:神京 x 某某企划 · 南京 x 合肥 · 地下偶像音乐节\n◆地点:南京1701 Livehouse\n◆演出时间:12:45-13:05")

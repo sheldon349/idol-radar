@@ -630,7 +630,7 @@ class Engine:
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 full = city not in ("上海", "北京", "广州", "成都") and any(x.get("city") == city and x.get("status") != "cancelled" and len({*x["lineup"]}) >= 5 for x in here)  # 那天城里已经有一场阵容齐的拼盘：多出来一两家只写了城市的，多半也是去那里
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场）
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or not bill[x["id"]] or any(on(u, x) for u in who))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处）
                     want[day, city, None] = [*free.values(), *lost.values()]
             for (day, city, at), who in want.items():
                 spot, part = (stage_at(at) or (None,))[0], wing(at)  # 「MAO Livehouse 中大二号馆」：场馆、哪个馆分开记
@@ -1475,6 +1475,8 @@ class Engine:
         if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or not there and (not had or self.store.meta(f"dated:{url.rpartition('/')[2]}")):  # 核对过有这一场、或是头一次专门来看，库里却没有：当新帖读
             self.store.forget(p["id"])
         met = self.store.met(p["id"])
+        if p.get("echo"):  # 要看的是她转发时自己写的那句：「非常抱歉因故无法出席演出」
+            self.heed([{**p, "said": p["echo"]}])
         self._take_posts(wb, [p], "visit", lambda _: kind)
         if met and kind == "团体":  # 早就看过的不会再当新帖读，出席成员和特典时间照新的读法再听一遍
             self.soft("重听", self.cast.hear, p)

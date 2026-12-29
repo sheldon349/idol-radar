@@ -496,6 +496,10 @@ class Pipeline(unittest.TestCase):
         orig = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), bid="HOST", url="https://weibo.com/1/HOST", via="眠梦莉丝IDOLworks")
         e.heed([{**orig, "said": {"author": f"{a}_official", "at": now(), "text": "非常抱歉因故无法出席演出，希望明年能有更多的机会更好的状态见到大家！", "url": "https://weibo.com/9/SAY"}}])
         self.assertEqual(e.store.events()[0].get("out"), {a: "https://weibo.com/9/SAY"})
+        e = engine(); ev, day = self.show(e); wb = mock.Mock()  # 专门去看那条转发，读到的是原帖加她们自己的那句
+        wb.original.return_value = {**orig, "echo": {"author": f"{a}_official", "uid": "9", "at": now(), "text": "非常抱歉因故无法出席演出，希望明年能有更多的机会见到大家！", "url": "https://weibo.com/9/SAY"}}
+        e.visit(wb, "https://weibo.com/9/SAY", "团体")
+        self.assertEqual(e.store.events()[0].get("out"), {a: "https://weibo.com/9/SAY"})
 
     def test_the_day_they_will_be_back(self):
         """「无法出席本场活动，只能3号再跟大家见面了」：来不了的是转发的这一场，3 号那场照样来；以前记反了的改回来。"""

@@ -120,7 +120,16 @@ _FACES = re.compile(r"\[(?:打call|泪奔?|給?给?你小心心|老师好|期待
 _BARE_SLOT = r"(?m)^[ \t]*([01]\d|2[0-3])([0-5]\d)[ \t]*[-~–—][ \t]*([01]\d|2[0-3])([0-5]\d)[ \t]+(?=\S)"
 
 
+_SHORT_DAY = re.compile(rf"(?m)^([^\w\n]*)2([6-9])([1-9])([0-2]\d|3[01])(?=[ \t]*(?:{'|'.join(CITIES)}|[【\[「]))")
+
+
+def short_day(s: str) -> str:
+    """「261231广州【…】」下面接着「27101广州【…】」：一月写成一位的 2027.1.01。"""
+    return _SHORT_DAY.sub(r"\g<1>202\2.\3.\4 ", s)
+
+
 def normalize(s: str) -> str:
+    s = short_day(s)
     if len(re.findall("[點會時開場進價門當優劵參團體辦賣預舉賓陣於為與]", s)) > 3:  # 有几个繁体字才算，别去动日文名
         s = re.sub(r"(开场|开演)\s*/\s*(?=\d{1,2}:\d{2})", r"\1 ", _OLD_WORD.sub(lambda m: _OLD[m[0]], s))  # 「上半部开场 / 11:45」
     s = s.replace("\u200b", "").replace("\ufeff", "").replace("\xa0", " ").replace("\u3000", " ")
@@ -2254,7 +2263,7 @@ def mall_only(text: str | None) -> bool:
 
 
 def stage_at(text: str | None) -> tuple[str, str | None] | None:
-    hit = stages(text)
+    hit = stages(re.sub(r"(?i)新世界城?\s*1[12]\s*(?:F(?![a-z])|[楼层])(?=[^\n]*聚[^\n]{0,4}[58五八])", " ", text or ""))  # 「新世界12楼🐈聚一场8号馆」：前面是大楼
     if hit.keys() == {"又又中心", "聚一场5号馆"} and not re.search(r"[+➕&/、→➡⇒\n]", text):
         del hit["又又中心"]  # 「又又中心B1楼104聚一场5号馆」：写了大楼，又写了里面的馆
     return next(iter(hit.items())) if len(hit) == 1 else None

@@ -2219,6 +2219,11 @@ class Camera(unittest.TestCase):
         self.assertIsNone(parser.find_city("龙之梦城市生活中心 某某 in 中山公园龙之梦"))
         self.assertEqual(parser.find_city("中山 某某广场"), "中山")
 
+    def test_the_floor_of_the_mall_and_the_hall(self):
+        """「新世界12楼🐈聚一场8号馆」：前面是大楼。"""
+        self.assertEqual(trips("12月31日晚🐈新世界12楼🐈聚一场8号馆", dt.date(2026, 12, 29)), [("2026-12-31", "上海", "聚一场8号馆")])
+        self.assertEqual(trips("📅261231广州【某某之夜】\n📍活动地点:MAO Livehouse(中大二号馆)\n📅27101广州【某某之夜】\n📍活动地点:MAO Livehouse(中大二号馆)", dt.date(2026, 12, 29)), [("2026-12-31", "广州", "MAO Livehouse"), ("2027-01-01", "广州", "MAO Livehouse")])
+
     def test_a_city_and_stage_under_the_day(self):
         """日期下面单独一行「图标 城市· 场地」，演出名很长、后面还跟着链接。"""
         t = "#某团# 本周活动情报!♪\n\n2026/12/31(四) Nemuless IDOL World~暮れ明けDay&Night~ 网页链接\nℹ️ 广州· MAO Livehouse(中大二号馆)\n\n2027/01/02(六) MOMENTIA LAND 网页链接\nℹ️ 广州· MAO Livehouse(中大一号馆)\n\n2027/01/03(日)???\nℹ️ 广州· SD Livehouse(南馆)\n\n一起来见面吧♪"
@@ -2288,7 +2293,7 @@ class Camera(unittest.TestCase):
         for t in ("1.9 上海 MAO+聚8场", "1.9 MAO➡️聚8场", "1.9 上海 MAO → 聚8场", "1.9 上海(MAO/聚8)", "1.9 上海 MAO\n1.9 上海 聚8场"):
             with self.subTest(t):
                 self.assertEqual(go(t), two)
-        self.assertEqual(go("1.9 上海 新世界12楼 聚一场8号馆"), [("2027-01-09", "上海", None)])
+        self.assertEqual(go("1.9 上海 新世界12楼 聚一场8号馆"), [("2027-01-09", "上海", "聚一场8号馆")])
         self.assertEqual(go("1.9 上海 MAO"), [("2027-01-09", "上海", "MAO Livehouse")])
         self.assertEqual([x[:2] for x in go("1.9 上海 MAO+某某广场")], [("2027-01-09", "上海")])
         self.assertEqual(go("1.9 粤发LIVE+聚8场"), [("2027-01-09", "广州", None)])
@@ -2323,8 +2328,10 @@ class Camera(unittest.TestCase):
         """「又又中心B1楼104聚一场5号馆」：写了大楼又写了里面的馆，是那个馆；用「➕」「/」隔开的是两个地方。只写大楼的还是大楼。"""
         for t in ("上海市某某路823号又又中心B1楼104聚一场5号馆", "上海市某某路823号又又中心B1楼104 聚一场5号馆", "上海 · 聚一场5号馆 (又又中心)"):
             self.assertEqual(stage_at(t), ("聚一场5号馆", "上海"), t)
-        for t in ("又又中心➕聚一场5号馆", "又又中心/聚一场5号馆", "又又中心\n聚一场5号馆", "新世界12楼 聚一场8号馆", "又又中心 聚一场8号馆"):
+        for t in ("又又中心➕聚一场5号馆", "又又中心/聚一场5号馆", "又又中心\n聚一场5号馆", "新世界➕聚一场8号馆", "又又中心 聚一场8号馆"):
             self.assertIsNone(stage_at(t), t)
+        for t in ("新世界12楼 聚一场8号馆", "黄浦区南京西路2-68号新世界城12F 聚一场8号馆"):
+            self.assertEqual(stage_at(t), ("聚一场8号馆", "上海"), t)
         self.assertEqual(stage_at("又又中心B3层平特A桌"), ("又又中心", "上海"))
 
     def test_the_mall_is_not_the_tree(self):

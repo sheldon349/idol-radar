@@ -186,7 +186,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 52  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 53  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -2009,6 +2009,8 @@ class Engine:
         yield from each(details, self.fill_detail)
         yield from each(leads, self.visit)
         yield from each(homes, self.find_home)
+        soon = (now() + dt.timedelta(days=10)).date().isoformat()
+        yield from each(lambda: [(e,) for e in self.to_reread() if e.get("date", "") <= soon][:8], self.reread)  # 规则刚改进过：快要演的先重读，别跟着后面几样慢慢轮
         turns = [each(self.cast_due, self.find_cast), each(lambda: [(u,) for u in self.rota()[:12]], self.glance), each(lambda: [(e,) for e in self.to_reread()[:5]], self.reread), each(pics, self.ask_pics),
                  each(lambda: [(u,) for u in self.baseless()[:2]], self.find_base), each(lambda: list(self.gateless().items())[:2], self.find_gate)]
         yield from (job for row in itertools.zip_longest(*turns) for job in row if job)

@@ -54,6 +54,16 @@ def member(who: str, teams: list[str], users: list[dict]) -> str | None:
     return next(iter(best)) if len(best) == 1 else None
 
 
+_PAIR = re.compile(r"(?m)^[^\w\n@]*(?:\d{1,2}:\d{2}\s*[-~–—]+\s*\d{1,2}:\d{2}\s*[】:|]?[ \t]*)?([^\s@:|][^\n@:|]{1,40}?)[ \t]*@([^\s@()]{2,40})[^\w\n@]*$")  # 「14:00-14:20 甲团(初披露)@甲团Alpha」
+
+
+def paired(name: str, account: str) -> bool:
+    """名单里紧跟在团名后面 @ 的，是不是这个团自己的号：「甲团Alpha@Alpha甲团」「小夜@橘猫小夜」。「甲团@莫莫_甲团」是团员。"""
+    x, y = norm_name(clean_group(_bare(name))), norm_name(clean_group(account))
+    runs = lambda s: sorted(re.findall(r"[a-z0-9]+|[^a-z0-9]+", s))
+    return bool(x) and (x == y or runs(x) == runs(y) or len(x) > 2 and x in y and not re.search(r"[_\-·]", account))
+
+
 def _bare(name: str) -> str:
     """「蝴蝶空鏡(仅27)」「某团 (1.2日)」去掉括号里的备注。"""
     return re.sub(r"\s*[(（][^()（）]*[)）]\s*", "", name) or name
@@ -168,6 +178,8 @@ class Homes:
     def tagged(self, p: dict) -> None:
         """这条帖子的阵容是一个个 @ 出来的：账号名里没写「官方」，也就是这个团。"""
         at = {k: a for a in p.get("mentions") or () if (k := norm_name(clean_group(a)))}
+        pairs = _PAIR.findall(unicodedata.normalize("NFKC", p.get("text") or ""))
+        at |= {norm_name(clean_group(_bare(n))): a for n, a in pairs if a in (p.get("mentions") or ()) and paired(n, a)} if len(pairs) > 2 else {}  # 一行一个「甲团@甲团的号」
         for e in self.store.events() if len(at) > 2 else ():
             if any(s["url"] == p["url"] for s in e["sources"]):
                 for k in {norm_name(_bare(n)) for n in e.get("lineup") or () if not self.of(n)} & at.keys():

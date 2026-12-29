@@ -79,6 +79,18 @@ class Find(unittest.TestCase):
         self.homes.tagged(p)
         self.assertEqual([self.homes._note(k) for k in ("甲团", "nova", "远期团")], [{"as": "甲团"}, {"as": "-Nova-"}, {}])
 
+    def test_the_account_right_after_the_name(self):
+        """排期里一行一个「团名@账号」：主催写明了哪个号是这个团的。「@莫莫_甲团」是团员。"""
+        from radar.who import paired
+        for name, a, want in (("甲团Alpha", "Alpha甲团", True), ("小夜猫(初披露)", "橘猫小夜猫", True), ("甲团fluffy", "甲团Flu_ffy", True), ("甲团Alpha", "莫莫_甲团Alpha", False), ("甲团", "乙团", False)):
+            with self.subTest(a):
+                self.assertEqual(paired(name, a), want)
+        text = "14:00-14:20 甲团(初披露)@大甲团\n14:20-14:35 Nova@Nova_Star \n14:35-14:55 远期团Alpha@Alpha远期团\n14:55-15:15 别的@别的"
+        self.homes.tagged({"author": "某主催", "uid": "9", "url": "u1", "text": text, "mentions": ["大甲团", "Nova_Star", "Alpha远期团", "别的"]})
+        self.assertEqual([self.homes._note(k) for k in ("甲团", "nova")], [{}, {}])  # 两个字的名字、带下划线的，拿不准
+        self.homes.tagged({"author": "某主催", "uid": "9", "url": "u0", "text": text.replace("远期团Alpha@", "远期团@"), "mentions": ["大甲团", "Nova_Star", "Alpha远期团", "别的"]})
+        self.assertEqual(self.homes._note("远期团"), {"as": "Alpha远期团"})
+
     def test_a_passing_post_is_enough(self):
         self.homes.learn({"author": "甲团_Official", "uid": "5", "bio": "地下偶像团体", "mentions": ["Nova_Official", "某成员-Nova"]})
         self.assertEqual(self.homes.of("甲团"), "5")

@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
+from radar.cast import EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -1697,6 +1697,27 @@ class Keeping(unittest.TestCase):
         with mock.patch("radar.cast.now", return_value=late):
             self.assertIsNone(self.cast.who("莫莫Momo_甲团Alpha"))
             self.assertEqual([m[1] for m in self.cast.tell({"甲团Alpha": "7"})["7"]["m"]], ["琉璃", "云羽", "可可"])
+
+    def test_the_many_ways_to_announce_a_break(self):
+        """「暂停全部演出」「回归时间暂定为12月下旬」「为期两个月」「将从8月起」：都是暂休，什么时候回来也写着。"""
+        crew, p = [her(1, "莫莫", "Momo", "红"), her(2, "琉璃", "Ruri", "蓝")], lambda t: {"text": t, "at": dt.datetime(2026, 10, 20, 11)}
+        for t, want in (("【暂休公告】\n感谢大家对甲团的支持。\n成员@莫莫Momo_甲团 因学业原因,难以平衡时间。经商议,Momo从即日起暂停全部演出及团体相关活动。", {"1": ["2026-10-20", ""]}),
+                        ("感谢大家的喜爱与支持。成员@莫莫Momo-甲团 因学业原因,决定自2026年11月1日起进行暂休,暂休期间将不再参与团体常规演出。", {"1": ["2026-11-01", ""]}),
+                        ("因伤,@莫莫Momo-甲团 将于2026年10月25日演出结束后开始暂休,暂休期间将暂停团体所有演出及相关活动,回归时间暂定为2026年12月下旬。", {"1": ["2026-10-26", "2026-12-20"]}),
+                        ("成员莫莫 将于10.28日演出后开始暂休,专注完成学业安排,预计将于1月份回归。", {"1": ["2026-10-29", "2026-12-31"]}),
+                        ("成员莫莫 因外出实习,将于11月起暂休,预计12月中旬后回归。", {"1": ["2026-11-01", "2026-12-15"]}),
+                        ("成员莫莫 决定自11月01日活动结束后进行短暂休息,12月20日起恢复正常活动。\n暂休期间仍会参加11.15、12.5、12.6日的活动", {"1": ["2026-11-02", "2026-12-19"]}),
+                        ("成员@莫莫Momo_甲团 因个人原因将会进行为期两个月的暂休。\n自10月25日生日SP演出后,莫莫将暂时停止活动,进入暂休阶段。", {"1": ["2026-10-26", "2026-12-25"]}),
+                        ("成员莫莫 因学业繁忙,从这周开始暂休至2027年1月份回归。", {"1": ["2026-10-20", "2026-12-31"]}),
+                        ("医生建议静养,@莫莫Momo_甲团 自【11月6日】起,将暂停参与团体演出,并进行休养。", {"1": ["2026-11-06", ""]}),
+                        ("成员@莫莫Momo_甲团 受伤,将从10月28日起暂停所有演出及相关活动。", {"1": ["2026-10-28", ""]}),
+                        ("成员莫莫 将于12月26日生日SP结束后,暂时停止偶像活动,预计暂休至2027年3月底。\n暂休期间,莫莫将以休养为重,暂休期间仅参加1月9-10日远征及1月16日专场", {"1": ["2026-12-27", "2027-03-31"]}),
+                        ("成员莫莫 将于10月31日演出结束后,开始正式暂休。\n暂休周期为2026年11月至2027年2月,具体回归日期将另行通知。", {"1": ["2026-11-01", "2027-02-28"]}),
+                        ("【暂休公告】\n成员@天天Amai_甲团 因学业繁忙将在10月28日之后进行无期限暂休\n10.25 小聚生日SP 10.28 莫莫生日SP", {})):
+            self.assertEqual(resting(p(t), crew), want, t)
+        self.assertEqual(anyway(p("暂休期间,莫莫将以休养为重,暂休期间仅参加1月9-10日长沙远征及1月16日专场")), ["2027-01-09", "2027-01-10", "2027-01-16"])
+        self.assertEqual(anyway(p("暂休期间仍会参加11.15、12.5、12.6日的活动")), ["2026-11-15", "2026-12-05", "2026-12-06"])
+        self.assertEqual(anyway(p("暂休期间将不参加团体活动,11月20日再见")), [])
 
     def test_two_breaks_in_one_sentence_on_a_picture(self):
         """正文只有「关于@甲 @乙 的暂休公告」，两个人哪天起、到几月都写在图上的同一句里。"""

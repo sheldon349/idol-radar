@@ -1,0 +1,64 @@
+name: 看海报
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: posters
+  cancel-in-progress: false
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 取回网页数据和读过的
+        run: |
+          at="https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch -q --depth 1 "$at" page
+          git show FETCH_HEAD:state.json > state.json
+          code=0
+          git ls-remote --exit-code --heads "$at" posters >/dev/null || code=$?
+          if [ "$code" = 0 ]; then
+            git fetch -q --depth 1 "$at" posters
+            git show FETCH_HEAD:posters.json > posters.json
+          elif [ "$code" != 2 ]; then
+            exit 1  # 网络问题。不能当成一张都没读过
+          fi
+      - id: brain
+        uses: actions/cache/restore@v6
+        with:
+          path: eyes
+          key: eyes-0.3.38-1e8db192
+      - name: 模型程序
+        if: steps.brain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p eyes build && cd build
+          curl -sSfL --retry 3 -o a.tar.gz https://files.pythonhosted.org/packages/6c/50/e3eba8a25c3927659da15d80bdc3f5ce8692f4f7cda16eeabde5185e1164/llama_cpp_python-0.3.38.tar.gz
+          echo "0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f  a.tar.gz" | sha256sum -c --quiet
+          tar xzf a.tar.gz
+          cd llama_cpp_python-0.3.38/vendor/llama.cpp
+          # 机器每次不一定一样：不照着这一台的处理器编，只用都有的指令
+          cmake -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF > /dev/null
+          cmake --build out -j 4 --target llama-server > /dev/null
+          cp out/bin/llama-server "$GITHUB_WORKSPACE/eyes/"
+      - name: 装上读图片的库
+        run: |
+          awk '/^[a-z]/{p=/^pillow==/} p' radar/eye.txt > pillow.txt
+          python3 -m pip install -q --no-deps --only-binary :all: --require-hashes -r pillow.txt
+      - name: 看海报
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m radar.posters state.json posters.json eyes
+      - if: ${{ !cancelled() && steps.brain.outputs.cache-hit != 'true' && hashFiles('eyes/Qwen3VL-2B-Instruct-Q8_0.gguf') != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: eyes
+          key: eyes-0.3.38-1e8db192

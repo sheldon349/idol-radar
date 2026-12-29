@@ -1,0 +1,323 @@
+"""看海报的程序：缺时间、场地、票价或者阵容的场次，让看图模型把海报再读一遍。
+
+单独运行，由扫描程序叫起来：python3 -m radar.posters。读完放在仓库的 posters 分支，扫描程序取回去。
+模型偶尔会写海报上没有的东西，所以只补空着的，而且跟图上认出来的字、认得的场地、团名库对得上才用（见 fill）。"""
+from __future__ import annotations
+
+import base64
+import contextlib
+import datetime as dt
+import hashlib
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+import urllib.request
+from pathlib import Path
+
+from .parser import born, clean_group, clean_venue, find_city, is_other, split_names, stages
+from .pool import _JUNK, key
+from .store import now
+
+log = logging.getLogger("radar")
+WAY = 1  # 问法、模型换了就加一，全部重读
+LONGEST = 320 * 60  # 一次最多跑多久，GitHub 六小时会强制结束
+TRIES = 3  # 同一张最多试几回
+HOME = "https://www.modelscope.cn/models/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/master/"
+MODEL = {"Qwen3VL-2B-Instruct-Q8_0.gguf": "1e8db19207c8ce0733ddd78c2eff8a9e22c27c82f4443df94c25792ed8fe04f2",
+         "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"}
+ASK = """这是一张中国偶像演出的海报。只根据图上看得见的字，填写下面的 JSON。图上没有写的填空字符串或空列表，不要猜。
+date：演出日期，写成 月-日，例如 12-31
+city：城市
+venue：演出场地名称
+open：入场（OPEN）时间，24 小时制，例如 18:00
+start：开演（START）时间
+prices：每种票的价格数字
+lineup：出演的团体名称，照图上的写法，一个不漏"""
+_WORD, _SOME = {"type": "string"}, lambda x, n: {"type": "array", "items": {"type": x}, "maxItems": n}
+FORM = {"type": "object", "properties": {**dict.fromkeys(("date", "city", "venue", "open", "start"), _WORD), "prices": _SOME("integer", 12), "lineup": _SOME("string", 40)},
+        "required": ["date", "city", "venue", "open", "start", "prices", "lineup"]}
+PID = re.compile(r"[0-9A-Za-z]{20,40}")
+
+
+def lacks(e: dict) -> bool:
+    """网页上这一场还缺东西。"""
+    return not (e.get("start") and e.get("venue") and (e.get("prices") or "免费" in (e.get("tags") or ())) and (e.get("tt") or len(e.get("lineup") or ()) > 1))
+
+
+def wanted(events: list[dict], seen: dict[str, dict], today: str) -> list[str]:
+    """还要读哪几张：日子近的在前。seen：读过的。"""
+    todo = [e["pic"] for e in sorted(events, key=lambda e: e["date"]) if e["date"] >= today and e["id"] < 800000 and isinstance(e.get("pic"), str) and PID.fullmatch(e["pic"]) and not e["pic"].startswith("t_") and lacks(e)]
+    return [p for p in dict.fromkeys(todo) if (x := seen.get(p) or {}).get("w") != WAY or "a" not in x and x.get("n", 0) < TRIES]
+
+
+# —— 扫描这一边：取回来、对过了再用 ——
+
+def learn(store, path: Path) -> None:
+    """读好的记下来。取不到的时候，以前记下的照用。"""
+    with contextlib.suppress(OSError, ValueError):
+        for p, x in json.loads(path.read_text("utf-8")).items():
+            if PID.fullmatch(p) and isinstance(x, dict) and store.meta(f"look:{p}") != (new := json.dumps(x, ensure_ascii=False, sort_keys=True)):
+                store.meta(f"look:{p}", new)
+
+
+def due(store, page: Path) -> bool:
+    """该不该把看海报的程序叫起来：有没读过的，而且半小时内没叫过。"""
+    seen = {k[5:]: json.loads(store.meta(k)) for k in store.meta_keys("look:")}
+    if not wanted(json.loads(page.read_text("utf-8"))["events"], seen, now().date().isoformat()) or time.time() - float(store.meta("look-at") or 0) < 1800:
+        return False
+    store.meta("look-at", str(time.time()))
+    return True
+
+
+def answer(store, pid: str) -> dict:
+    x = json.loads(store.meta(f"look:{pid}") or "{}")
+    return x["a"] if x.get("w") == WAY and isinstance(x.get("a"), dict) else {}
+
+
+_TIME = re.compile(r"(?<!\d)(?<!\d[:.])([01]?\d|2[0-3])[:：.]([0-5]\d)(?![\d:])")
+_SPAN = re.compile(r"(?<![\d:])([01]?\d|2[0-3])[:：]([0-5]\d)\s*[-~–—至到]\s*([01]?\d|2[0-3])[:：]([0-5]\d)")
+_DOT = re.compile(r"((?:open|start|入场|开场|开演)\W{0,4})([01]?\d|2[0-3])[.．]([0-5]\d)(?!\d)", re.I)  # 「Open 12.30」是十二点半，不是 12 月 30 日
+_DOORS = re.compile(r"[o0]pen|start|入场|开演|开场|检票|演出时间", re.I)
+_LATER = re.compile(r"特典|[平终]特|物贩|物販|售卖|贩售|见面会|签售|(?<!\w)after|结束|散场|截止|\bend\b", re.I)
+_COST = re.compile(r"(?:[¥￥]\s*|(?<!\d)(?<!\d[.:/-]))([1-9]\d{1,3})(?![\d:]|[./-]\d)(?:\s*(?:元|[Rr](?:mb)?(?![a-z])))?")
+_ASIDE = re.compile(r"特典|(?:兑换|优惠|抽奖|代金)券|拍立得|切奇|切|合[影照]|周边|物[贩販]|签名|应援|抽|满|赠|送|电话|群|微信|QQ|平米|路|号|楼|层|栋|室", re.I)
+_KIND = re.compile(r"(预售|现场|普通|优先|早鸟|单人|双人|双日|单日|学生|尊享|[SV]*VIP|普票|当日)票?", re.I)
+
+
+def _hm(s) -> str | None:
+    m = _TIME.search(str(s or ""))
+    return f"{int(m[1]):02d}:{m[2]}" if m else None
+
+
+def _mins(t: str) -> int:
+    return int(t[:2]) * 60 + int(t[3:])
+
+
+def times(a: dict, lines: list[str], day: tuple[int, int]) -> tuple[str | None, str | None]:
+    """(入场, 开演)：图上得认得出这两个时间，而且是除了特典以外最早的那两个。模型会把结束时间当成开演。"""
+    seen = {f"{int(m[1]):02d}:{m[2]}" for x in lines if not _LATER.search(x) for m in _TIME.finditer(x) if (int(m[1]), int(m[2])) != day}
+    ends = {f"{int(m[3]):02d}:{m[4]}": f"{int(m[1]):02d}:{m[2]}" for x in lines for m in _SPAN.finditer(x)}
+    o, s = _hm(a.get("open")), _hm(a.get("start"))
+    if o and s and 5 <= _mins(s) - _mins(o) <= 60 and s not in ends and not any(t < s for t in seen if t != o) and ({o, s} & seen or _DOORS.search(" ".join(lines))):  # 两个都写了、前后也说得通，图上也认得出一个，或者认得出 OPEN、START：花体字的时间，图片识字常常认不全
+        return o, s
+    o = o if o in seen and o != s else None
+    if s in ends and ends[s] in seen and ends[s] > (o or ""):  # 「18:00-21:00」填了后一个
+        s = ends[s]
+    if s not in seen or o and not 0 < _mins(s) - _mins(o) <= 150 or any(t < s for t in seen if t != o) or not o and not re.search(r"start|开演|开场|演出", " ".join(lines), re.I):
+        return None, None
+    return o if o and all(t >= o for t in seen) else None, s
+
+
+def cost(a: dict, lines: list[str]) -> list[dict]:
+    """票价：每一个数都要在图上认得出，而且那一行说的不是特典券、周边。"""
+    out: list[dict] = []
+    for want in dict.fromkeys(x for x in a.get("prices") or () if isinstance(x, int)):
+        at = [i for i, x in enumerate(lines) if any(int(m[1]) == want for m in _COST.finditer(x))]
+        at = [i for i in at if not _ASIDE.search(lines[i]) and (re.search(r"[¥￥元]|\d\s*[Rr](?:mb)?(?![a-z])", lines[i]) or _KIND.search(lines[i]) or re.search(r"票价|ticket", " ".join(lines[max(0, i - 2):i]), re.I))]
+        if not 20 <= want <= 3000 or not at:
+            return []
+        kind = next((m[0] for i in at if (m := _KIND.search(lines[i]))), "")
+        out.append({"name": f"{kind}票" if kind and not re.search(r"票$|VIP$", kind, re.I) else kind, "price": want})
+    names = [x["name"] for x in out]
+    if "" in names or len(set(names)) < len(names):  # 对不上是什么票的，只写价钱
+        out = [{"name": "" if i else "票价", "price": x["price"]} for i, x in enumerate(sorted(out, key=lambda x: x["price"]))]
+    return out
+
+
+def place(ev: dict, a: dict, lines: list[str]) -> str | None:
+    """场地：认得、又在这座城市的；不认得的，图上得一字不差地写着。"""
+    v = clean_venue(unicodedata.normalize("NFKC", a.get("venue") or ""))
+    hosts = {key(clean_group(s["author"])) for s in ev["sources"] if s.get("author")}
+    if not v or not 2 <= len(v) <= 40 or (k := key(v)) in hosts or k in key(ev["title"]) or key(ev["title"]) in k:
+        return None
+    if ev.get("city") and find_city(v) not in (None, ev["city"]):
+        return None
+    if halls := stages(v):
+        return v if ev.get("city") and {*halls.values()} <= {ev["city"], None} and ev["city"] in halls.values() else None
+    return v if re.search(r"(?i)live\s*house|livehouse|剧场|劇場|剧院|馆|空间|space|中心|广场|酒吧|\bbar\b|俱乐部|club|studio|\blive\b", v) and any(k in key(x) for x in lines) else None
+
+
+_NOT_ONE = re.compile(r"^(?:dj|mc|vj|pa|主持|摄影|嘉宾|待公布|and\s*more|coming\s*soon|特典会|换气时间|休息|\W*)$|偶像节|事务所|制作委员会|特典会|拼盘|票价|(?:圣诞|新年|跨年|元旦|春节)\\s*(?:sp|特别|live)|个人势$|初远征|入[场場]|开演|\d:\d|小红书|微博|扫码|二维码", re.I)
+
+
+def acts(ev: dict, a: dict, lines: list[str], groups) -> list[str]:
+    """阵容：认得的团写成池子里的写法；没见过的，图上得有这几个字。认下来的不到一大半，就当这张不是阵容。"""
+    if not hasattr(groups, "near") or len(ev["lineup"]) == 1 and (born(ev["title"]) or re.search(r"one[\s-]?man|ワンマン|专场|周年|anniversary", ev["title"], re.I)):
+        return []
+    hosts, title, spot, whole = {key(clean_group(s["author"])) for s in ev["sources"] if s.get("author") and s["kind"] != "团体"}, key(ev["title"]), key(ev.get("venue") or ""), key("".join(lines))
+    out, said = [], [x.strip(" -—_*★☆♡.:：") for x in a.get("lineup") or () if isinstance(x, str)]
+    said = [x for x in dict.fromkeys(said) if not (_NOT_ONE.search(x) or _JUNK.search(x) or (k := key(x)) in hosts or len(k) > 3 and (k in title or k in spot))]
+    for x in said:
+        if is_other(x, names=[x]):  # 另一个圈子的，整张不用
+            return []
+        if hit := groups.near(x):
+            out.append(hit)
+        elif len(key(x)) > 2 and len(x) <= 30 and key(x) in whole:
+            out.append(x)
+    out = [x for x in dict.fromkeys(out) if key(x) not in hosts]
+    return split_names("\n".join(out)) if len(out) > 1 and sum(bool(groups.near(x)) for x in out) > 1 and 5 * len(out) >= 3 * len(said) else []
+
+
+def fill(ev: dict, store, groups, few: bool) -> dict:
+    """这一场空着的，拿模型读的来补：图是这一场的、日子也对，才往下看。few：阵容还没有，或者只知道一两个。"""
+    from .pics import find_days, notes, proof
+    p = ev.get("pic") if isinstance(ev.get("pic"), str) else None
+    if not p or not (a := answer(store, p)) or not (n := notes(store, p)) or not (fit := proof(ev, n)) or any(fit[:3]):
+        return {}
+    lines, day = [_DOT.sub(r"\1\2:\3", unicodedata.normalize("NFKC", x)) for x in _lines(n)], tuple(map(int, ev["date"][5:].split("-")))
+    days, m = find_days(lines), re.fullmatch(r"\D*(\d{1,2})\D+(\d{1,2})\D*", str(a.get("date") or ""))
+    said = (int(m[1]), int(m[2])) if m else None
+    if said not in (None, day) or len(days) > 1 or not said and days != {day}:  # 几天写在一张图上的，分不清哪天几点
+        return {}
+    out: dict = {}
+    o, s = times(a, lines, day)
+    if s and not ev.get("start") and (not ev.get("open") or ev["open"] in (o, s)):
+        out.update(start=s, **({"open": o} if o else {"open": None} if ev.get("open") == s else {}))
+    elif s and o and s == ev.get("start") and not ev.get("open"):
+        out["open"] = o
+    if not ev.get("venue") and (v := place(ev, a, lines)):
+        out["venue"] = v
+    if not ev.get("prices") and "免费" not in (ev.get("tags") or ()) and (c := cost(a, lines)):
+        out["prices"] = c
+    if few and len(who := acts(ev, a, lines, groups)) > len(ev["lineup"]):
+        from .tt import match
+        if all(match(x, who) for x in ev["lineup"]):
+            out["lineup"] = who
+    return out
+
+
+def _lines(n: dict) -> list[str]:
+    from .pics import words
+    return words(n) or []
+
+
+# —— 看海报这一边 ——
+
+def fetch(folder: Path, seconds: float = 1500) -> list[Path]:
+    """模型的两个文件。没有就下载，内容对得上才用。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, sha in MODEL.items():
+        if (f := folder / name).exists():
+            continue
+        part, seen, stop = f.with_suffix(".part"), hashlib.sha256(), time.time() + seconds
+        with urllib.request.urlopen(urllib.request.Request(HOME + name, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r, open(part, "wb") as out:
+            while chunk := r.read(1 << 20):
+                seen.update(chunk)
+                out.write(chunk)
+                if time.time() > stop:
+                    raise TimeoutError(name)
+        if seen.hexdigest() != sha:
+            part.unlink()
+            raise ValueError(f"{name} 内容不对")
+        part.rename(f)
+    return [folder / name for name in MODEL]
+
+
+def shrink(body: bytes) -> str:
+    """缩小，写成网址的样子交给模型。拆图在单独的程序里做，不带钥匙。"""
+    r = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("shrink.py"))], input=body, capture_output=True, check=True, timeout=60, env={"PATH": os.environ.get("PATH", ""), "HOME": tempfile.gettempdir()})
+    return "data:image/jpeg;base64," + base64.b64encode(r.stdout).decode()
+
+
+class Reader:
+    """看图模型：在本机开一个小服务，只有自己连得上。"""
+
+    def __init__(self, folder: Path, port: int = 8765):
+        self.at = f"http://127.0.0.1:{port}"
+        model, eye = fetch(folder)
+        self.run = subprocess.Popen([str(folder / "llama-server"), "-m", str(model), "--mmproj", str(eye), "-t", str(os.cpu_count() or 4), "-c", "8192", "-np", "1", "--cache-ram", "0", "--host", "127.0.0.1", "--port", str(port)],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={"PATH": os.environ.get("PATH", ""), "HOME": tempfile.gettempdir()})
+        for _ in range(150):
+            with contextlib.suppress(OSError):
+                urllib.request.urlopen(f"{self.at}/health", timeout=5).close()
+                return
+            if self.run.poll() is not None:
+                break
+            time.sleep(2)
+        self.close()
+        raise RuntimeError("模型没开起来")
+
+    def ask(self, image: str) -> dict:
+        body = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": ASK}]}], "temperature": 0, "max_tokens": 700, "repeat_penalty": 1.05,
+                "response_format": {"type": "json_schema", "json_schema": {"name": "p", "schema": FORM}}}
+        with urllib.request.urlopen(urllib.request.Request(f"{self.at}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900) as r:
+            return json.loads(json.load(r)["choices"][0]["message"]["content"])
+
+    def close(self) -> None:
+        self.run.terminate()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.run.wait(20)
+
+
+def poster(pid: str) -> bytes:
+    from .pics import CDN, REFERER
+    from .sources import http
+    return http(f"{CDN}/mw2000/{pid}.jpg", REFERER, timeout=40)[1]
+
+
+def work(events: list[dict], seen: dict[str, dict], reader, save, stop: float, get=poster) -> int:
+    """一张一张读，读完一张存一次。读不成的记一笔，下回再试。"""
+    done, today = 0, now().date().isoformat()
+    for p in wanted(events, seen, today):
+        if time.time() > stop:
+            break
+        try:
+            seen[p] = {"w": WAY, "a": reader.ask(shrink(get(p)))}
+            done += 1
+        except Exception as ex:
+            log.warning("这张没读成：%s", type(ex).__name__)
+            seen[p] = {"w": WAY, "n": (seen.get(p) or {}).get("n", 0) + 1}
+        save(seen)
+    return done
+
+
+def push(file: Path, to: str) -> bool:
+    """答案单独放一个分支，每次整个换掉。推不上去的，下一次一起推。"""
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / file.name).write_bytes(file.read_bytes())
+        who = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
+        try:
+            for a in (["init", "-q", "-b", "posters"], ["add", "-A"], [*who, "commit", "-qm", "更新"], ["push", "-qf", to, "posters"]):
+                subprocess.run(["git", *a], cwd=d, check=True, capture_output=True, timeout=120)
+            return True
+        except (OSError, subprocess.SubprocessError) as ex:
+            log.warning("答案没推上去：%s", type(ex).__name__)  # 命令里带着钥匙，不写出来
+            return False
+
+
+def main() -> None:
+    """用法：python -m radar.posters 网页数据 答案 模型文件夹。边读边把答案推上去。"""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    data, out, folder = map(Path, sys.argv[1:4])
+    events = json.loads(data.read_text("utf-8"))["events"]
+    seen = json.loads(out.read_text("utf-8")) if out.exists() else {}
+    keep = {e.get("pic") for e in events if isinstance(e.get("pic"), str)}
+    seen = {p: x for p, x in seen.items() if p in keep}  # 演完的不留
+    if not (todo := wanted(events, seen, now().date().isoformat())):
+        return log.info("都读过了")
+    log.info("要读 %d 张", len(todo))
+
+    token, repo, last = os.environ.pop("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""), 0.0
+
+    def save(book: dict, end: bool = False) -> None:
+        nonlocal last
+        out.write_text(json.dumps(book, ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
+        if token and (end or time.time() - last > 240):
+            last = time.time()
+            push(out, f"https://x-access-token:{token}@github.com/{repo}.git")
+    reader = Reader(folder)
+    try:
+        log.info("读好 %d 张", work(events, seen, reader, save, time.time() + LONGEST))
+    finally:
+        reader.close()
+        save(seen, True)
+
+
+if __name__ == "__main__":
+    main()

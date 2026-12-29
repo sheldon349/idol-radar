@@ -41,6 +41,13 @@ jobs:
           elif [ "$code" != 2 ]; then
             exit 1  # 网络问题。不能当成第一次运行，否则会把存档覆盖掉
           fi
+      - name: 取回读好的海报
+        continue-on-error: true
+        run: |
+          if git ls-remote --exit-code --heads origin posters >/dev/null; then
+            git fetch -q --depth 1 origin posters
+            git show FETCH_HEAD:posters.json > posters.json
+          fi
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -142,6 +149,12 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "更新"
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" page
           for f in state.json cast.json index.html; do curl -s -m 10 -o /dev/null "https://purge.jsdelivr.net/gh/$GITHUB_REPOSITORY@page/$f" || true; done
+      - name: 看海报
+        if: steps.scan.outputs.look == 'true'
+        continue-on-error: true
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/posters.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$n" = 0 ]; then gh workflow run posters.yml --ref main; fi
       - name: 接着看完
         if: steps.scan.outputs.again == 'true'
         continue-on-error: true

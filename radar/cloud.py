@@ -26,7 +26,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import alarm, hand, mall, sources
+from . import alarm, hand, mall, posters, sources
 from .check import decode, read_cities
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
@@ -1406,7 +1406,7 @@ def running(e: dict, at: dt.datetime) -> bool:
 def fingerprint(engine: CloudEngine, shelf: Pics | None = None) -> str:
     rows = [{k: v for k, v in e.items() if k != "updated"} for e in engine.store.events()]
     if shelf:
-        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("stall"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
+        rows += [getattr(engine, "rang", None), engine.store.meta("hub"), engine.store.meta("hk"), engine.store.meta("stall"), engine.store.meta("hub-who"), sorted(f.name for f in shelf.dir.iterdir() if not f.name.startswith("a_")), sorted(engine.store.meta_keys("pic:")), sorted(engine.store.meta_keys("look:")), sorted((k, engine.store.meta(k)) for x in ("seat:", "her:", "stand:") for k in engine.store.meta_keys(x)), sorted(k for k in engine.store.meta_keys("who:") if '"uid"' in engine.store.meta(k))]
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -1454,6 +1454,7 @@ def main() -> None:
     ap.add_argument("--cities", default="cities.txt")
     ap.add_argument("--groups", default="groups.txt")
     ap.add_argument("--pics", default="pics")
+    ap.add_argument("--looked", default="posters.json")  # 看海报的程序读好的
     ap.add_argument("--test", action="store_true")  # 只发一条测试推送
     ap.add_argument("--shell", default="")  # 只生成网页本身，放到自己的域名上
     ap.add_argument("--say", action="store_true")  # 网页里能直接填写反馈
@@ -1500,6 +1501,7 @@ def main() -> None:
         shelf, eye = Pics(store, Path(a.pics), near), Path(env.get("RUNNER_TEMP") or tempfile.gettempdir()) / "eye"
         shelf.pool, shelf.models, shelf.enough = engine.pool, Path("models"), engine.late
         had = {f.name for f in shelf.dir.iterdir()}
+        soft("读好的海报", posters.learn, store, Path(a.looked))
         shelf.begin(eye, a.minutes * 60 - 10)
         soft("微博", engine.scan_weibo, time.time() + a.minutes * 60)
         side.join(300)
@@ -1537,9 +1539,10 @@ def main() -> None:
         if go:
             saved.update(print=print_, ver=ver, live=at, published=time.time())
         engine.own_up()
+        more = soft("还要看的海报", posters.due, store, Path(a.out) / "state.json")
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
-                f.write(f"publish={'true' if go else 'false'}\nbells={'true' if bells else 'false'}\nagain={'true' if again else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
+                f.write(f"publish={'true' if go else 'false'}\nbells={'true' if bells else 'false'}\nagain={'true' if again else 'false'}\nlook={'true' if more else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
     except Exception as ex:
         log.error("扫描中断\n%s", traceback.format_exc())
         alarm.blame(ex)

@@ -100,6 +100,7 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
     out = set()
     for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
+        s = re.sub(r"(?<![\d./])\d{1,2}[./]\d{1,2}(?=\s*(?:个?小时|分钟|次元?|号线|倍|折|万|米))", " ", s)  # 「4.5小时」「2.5次元」「5/6号线」
         s = re.sub(r"^\W*([67])([/.])(1[0-2]|0?[1-9])\2(3[01]|[12]\d|0?[1-9])(?!\d)", r"202\1/\3/\4", _BLUR.sub(_unblur, s))  # 「2026/12/31」前面几个字被装饰盖住了
         for m in _DAY.finditer(s):
             a, b = int(m[1]), int(m[2])
@@ -1059,6 +1060,7 @@ class Pics:
     def dress(self, e: dict, events: list[dict], groups: list[str], own: list = ()) -> dict:
         """网页上这一场要用的：封面、有没有大图、时间表、最后一组几点下台。"""
         said, e = e["lineup"], {**spelled(e, groups), "front": self.front(e)}
+        from . import posters
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
         for t, r in ((t, r) for t in tt for r in t["rows"] if not r.get("rest") and not r.get("b")):  # 表上写着「21:15-end」，那个团自己写了「演出时间:21:15-21:35」；跟下一组撞上的不算
             if off := next((x[6] for x in own if x[4] == r["a"] and x[6:] and 5 <= (x[6] or 0) - r["a"] <= 60 and x[6] <= min((o["a"] for o in t["rows"] if o["a"] > r["a"]), default=1e9) and match(whose(r["n"]), [x[0]])), None):
@@ -1092,6 +1094,9 @@ class Pics:
             more["lineup"] = [*seen, *rest]
             if json.dumps(seen) != self.store.meta(f"bill:{e['id']}"):
                 self.store.meta(f"bill:{e['id']}", json.dumps(seen))  # 找成员、取头像时也要用
+        more.update(posters.fill({**e, **more, "pic": cover(e, self.store)}, self.store, groups, few and not acts and "lineup" not in more))
+        if few and not acts and more.get("lineup") and not self.store.meta(f"bill:{e['id']}"):
+            self.store.meta(f"bill:{e['id']}", json.dumps(more["lineup"]))
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
         if not e.get("prices") and "免费" not in (tags := e.get("tags") or []):
@@ -1116,6 +1121,7 @@ class Pics:
         for f in self.dir.iterdir():
             if f.stem.removeprefix("o_") not in show and not f.stem.startswith(("a_", "t_")):
                 f.unlink()
+        self.store.drop_meta([k for k in self.store.meta_keys("look:") if k[5:] not in keep])
         self.store.drop_meta([k for k in self.store.meta_keys("pic") if (p := k.partition(":")[2]) not in keep and not (p.startswith("t_") and k.startswith("pic-tint:"))])
 
 

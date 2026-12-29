@@ -2616,20 +2616,24 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
     return [(*x, wings.get((k, x[2]), "")) for k in (sorted(out) if bare else out) for x in out[k]]
 
 
-def outings(text: str) -> dict[tuple[int, int], str]:
+def outings(text: str, ref: dt.date | None = None) -> dict[tuple[int, int], str]:
     """行程里每一天写的是什么活动：{(月, 日): 「杭州 波浪线文化年会 参与年会汇报成员」}。认得出是哪一场，就不用另外占位。"""
-    out, also_on, lines = {}, {}, _rows(text)
+    out, also_on, past, lines, year = {}, {}, {}, _rows(text), None
     for i, line in enumerate(lines):
+        year = x[1] if (x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?\W*", line)) else year  # 「✔2025」单独一行，下面几行都是那一年的
         line, more = _days_on(line)
         if m := _TRIP.match(line):
             g, below = m.groupdict(), lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
             what = "\n".join([line[m.end():], *(l for l in below if len(l) < 60 and not re.search(r"服[装饰]|衣装|规则|微店|抽奖|客服|@.*@", l))])
-            if (k := (int(g["m"] or g["m2"]), int(g["d"] or g["d2"]))) not in out:
+            k, y = (int(g["m"] or g["m2"]), int(g["d"] or g["d2"])), g["y"] or g["y2"] or year
+            if ref and y and (int(y) % 100 + 2000, *k) < (ref.year, ref.month, ref.day):  # 置顶第一行「2025.12.31日初披露」，后面又列着今年的「12.31 成都」：说的是后一行
+                past.setdefault(k, re.sub(r"网页链接|https?://\S+", " ", what)[:160])
+            elif k not in out:
                 out[k] = re.sub(r"网页链接|https?://\S+", " ", what)[:160]
                 also_on |= {(k[0], d): out[k] for d in more if not re.search(r"[🎂🥚]|生[日诞誕]", line)}  # 「1.9/10 长沙 某某节」：后一天自己另有一行的，听那一行；过生日的是哪一天说不准
             elif also := stages(line[m.end():]):  # 「12.6 新世界树」下面又一行「12.6 又又中心」：一天两场，另一处记在制表符后面
                 out[k] += "\t" + " ".join(also)
-    return {**also_on, **out}
+    return {**past, **also_on, **out}
 
 
 def vowed(text: str, ref: dt.date) -> dict[str, str]:

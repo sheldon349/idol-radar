@@ -1346,6 +1346,9 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual((got("1.9/16/23 上海"), got("1.16/18 上海"), got("1.9、10、11日 上海"), got("1/9/27 上海"), got("1.9/10:30 上海")), (["01-09", "01-16", "01-23"], ["01-16", "01-18"], ["01-09", "01-10", "01-11"], ["01-09"], ["01-09"]))
         self.assertEqual(got("后续活动:\n12.27沈阳\n往期活动:\n1.4 沈阳\n1.7/20/27 沈阳剧场拯救计划！\n1.24/25/31 沈阳"), ["12-27"])  # 往期的，连着写几天也不算
         self.assertEqual([*parser.outings("1.1-2in 昆明🎂")], [(1, 1)])
+        long = "2025.12.31日初披露!一起迎接2026年吧!\n可公开行程\n✔2025\n12.31 in成都 初披露\n2026\n✔01.03 in成都\n✔12.26in成都\n12.31in 成都 二周年\n2027.1.3 in 北京"
+        self.assertEqual({k: v.split("\n")[0].strip() for k, v in parser.outings(long, dt.date(2026, 12, 28)).items()}, {(12, 31): "in 成都 二周年", (1, 3): "in 北京", (12, 26): "in成都"})  # 去年的同一天不算
+        self.assertEqual(parser.outings("2026年1月1日 上海 某某节", dt.date(2026, 12, 28))[1, 1].strip(), "上海 某某节")  # 年份写错的照样算
         self.assertEqual({k: v.strip() for k, v in parser.outings("12.26/27 杭州 某某文化年会\n1.9、1.10 长沙\n1.10 长沙 某某动漫节").items()}, {(12, 26): "杭州 某某文化年会", (12, 27): "杭州 某某文化年会", (1, 9): "长沙", (1, 10): "长沙 某某动漫节"})
 
     def test_a_city_with_one_question_mark(self):

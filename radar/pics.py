@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, born, clean_group, clean_venue, find_cam, find_city, find_end, find_perk, norm_name, relight, split_names, stages
+from .parser import CITIES, born, clean_group, clean_venue, find_cam, find_city, find_end, find_perk, find_times, norm_name, relight, split_names, stages
 from .store import MEND, now
 from .pool import gap, key as plain_key
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -148,6 +148,8 @@ _PAID = re.compile(r"(?<!VIP)(?:普通票?|普票|单人票|预售票?|现场票
 def gratis(ev: dict, store) -> bool:
     """帖子里没写票价，海报上写着「无料入场」或者「TICKET FREE」。只有日子对得上的不算：同一天还有别的场。"""
     some = [_wrote(n) for p in of(ev) if (n := notes(store, p)) and (fit := proof(ev, n)) and not fit[0] and not fit[-1]]
+    here = {*stages(ev.get("venue") or "")}  # 日子对得上，场馆也写着是这里的，算数
+    some += [w for p in of(ev) if here and (n := notes(store, p)) and (fit := proof(ev, n)) and not fit[0] and fit[-1] and here & {*stages("\n".join(w := _wrote(n)))}]
     return any(_GRATIS.fullmatch(x) or _FREE.fullmatch(x) and any(map(_TICKET.fullmatch, w)) for w in some for x in w) and not any(_PAID.search(x) for w in some for x in w)
 
 
@@ -255,6 +257,29 @@ _WHOLE_SHOW = re.compile(rf"(?:{_START}|live\s*时间)\W{{0,4}}{_CLOCK}\s*[-~–
 _FORE = re.compile(rf"(?m)(?:^|[)\]】日号])\W{{0,3}}{_CLOCK}[ \t]*(?:入场|进场|检票)(?!结束|截止|完毕|顺序|口)")  # 「10:35 入场」：时间写在前面，后面跟着的是别的时间
 
 
+_SHIFT = re.compile(rf"\W*第?([一二三四1-4])部\W{{0,6}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}\W*")
+
+
+def _shifts(lines: list[str]) -> tuple[str, str] | None:
+    """「1部|17:00-18:30」「2部|19:00-21:00」：一场分几部，从第一部开始到最后一部结束。"""
+    got = [m for x in lines if (m := _SHIFT.fullmatch(x))]
+    ok = len(got) > 1 and ["一二三四1234".index(m[1]) % 4 for m in got] == [*range(len(got))] and all(a[3].zfill(5) <= b[2].zfill(5) for a, b in zip(got, got[1:]))
+    return (got[0][2].zfill(5), got[-1][3].zfill(5)) if ok else None
+
+
+def _that_day(w: list[str], m: int, d: int) -> tuple | None:
+    """「12.31-1.1」的图上，「Day1:」「Day2:」底下各写各的：这一天那几行里写的 (入场, 开演, 结束)。"""
+    days, at = find_days(w), [i for i, x in enumerate(w) if re.match(r"\W*day\s*[1-9](?!\d)", x, re.I)]
+    days = sorted(days, key=lambda x: (x[0] < 6 and max(days)[0] > 6, x))  # 跨年的：12 月在 1 月前面
+    if len(at) != len(days) or len(at) < 2 or (m, d) not in days:
+        return None
+    i = days.index((m, d))
+    text = "\n".join(w[at[i]:[*at, None][i + 1]])
+    spans = _SPAN.findall(text)
+    o, s = find_times(text)
+    return (o, s, None) if s else (None, *(t.zfill(5) for t in spans[0])) if len(spans) == 1 else None
+
+
 def _door(m: re.Match) -> str:
     """「DPEN」「SIARI」是 OPEN、START 读走样了。"""
     x = m[0].lower()
@@ -270,6 +295,9 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
         w = [re.sub(r"(?<![\d.])(\d{1,2})\.([0-5]\d)(?![\d.])", lambda x: x[0] if (int(x[1]), int(x[2])) == (m, d) or int(x[2]) % 5 else f"{x[1]}:{x[2]}", unicodedata.normalize("NFKC", x)) for x in words(n) or []]
         if not w or not (fit := proof(ev, n)):
             continue
+        if one := _that_day(w, m, d):
+            got.setdefault(fit[-1], set()).add(one[:2])
+            continue
         if find_days(w) != {(m, d)}:  # 几天写在一张图上：「【1月1日】演出13:00~13:30」
             got.setdefault(fit[-1], set()).update((None, x[1].zfill(5)) for l in w if find_days([l]) == {(m, d)} and (x := re.search(rf"演出\W{{0,3}}{_CLOCK}", l)))
             continue
@@ -278,7 +306,7 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
         if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)):
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
-            here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)}
+            here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)} or ({(None, both[0])} if (both := _shifts(w)) else set())
             text = re.sub(r"(?im)^.*(?:VIP|优先|提前|再入|二次|特典).*$", "", text)
             lone |= set() if here or fit[-1] else {x[1].zfill(5) for x in [*_FORE.finditer(text), *_DOOR.finditer(_FORE.sub(" ", text))]}
         got.setdefault(fit[-1], set()).update(here)
@@ -310,13 +338,14 @@ def closes(ev: dict, store) -> tuple[str | None, str | None]:
         if not (w := words(n)) or not (fit := proof(ev, n)) or fit[1] or fit[2]:
             continue
         if find_days(w) != {(m, d)}:
+            ends |= {one[2]} if (one := _that_day(_wrote(n), m, d)) and one[2] and one[1] == start else set()
             ends |= {x[2].zfill(5) for l in _today(ev, n) if (x := _SHOW.search(l))[1].zfill(5) == start}
             continue
         lines = _wrote(n)
         lines = [f"{lines[i - 1]} {x}" if i and _SPANS.fullmatch(x.strip()) and not _SPANS.search(lines[i - 1]) else x for i, x in enumerate(lines)]  # 「终演后特典」「16:00-18:00」分成了两行
         lines = [re.sub(r"^\D*(?:20\d\d\W)?1?\d[月./-][0-3]?\d日?(?=\d\d:)", "", x) for x in lines]  # 「2027年1月1日18:00~21:30」
         text = "\n".join(lines)
-        if e := find_end(text, start, len(ev["lineup"]) <= 3):
+        if e := both[1] if (both := _shifts(_wrote(n))) and both[0] == start else find_end(text, start, len(ev["lineup"]) <= 3):
             ends.add(e)
         if k := find_perk(text, start, e):
             perks.add(k)

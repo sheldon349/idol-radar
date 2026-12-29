@@ -2549,7 +2549,7 @@ class Cast:
                 new.setdefault(d, {})[h] = w  # 哪家店、哪个馆：「中大二号馆」
         whole = not re.search(r"全文\W*$", p["text"])
         days = {d: x for d, x in had.items() if d >= today and (d in got or x[2] != p["url"] or not whole)}  # 改过的行程里没有这一天了
-        names, said = book.get("what", {}), outings(p["text"]) if got else {}
+        names, said = book.get("what", {}), outings(p["text"], p["at"].date()) if got else {}
         bare = set(book.get("bare", [d for d, x in had.items() if x[1] in (None, "新世界树剧场") and mall_only(names.get(d))]))  # 这几天只写了商场「新世界」
         only = {d for d in got if mall_only(said.get((int(d[5:7]), int(d[8:]))))}
         vague = bare | only

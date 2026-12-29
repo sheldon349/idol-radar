@@ -602,6 +602,25 @@ class Shelf(unittest.TestCase):
         for lines in (("无料入场",), ("TICKET", "39R")):  # 只有日子对得上：同一条帖子里同一天的另一场
             self.says(self.a, "2026.12.26", "另一场", *lines)
             self.assertFalse({"prices", "tags"} & {*self.shelf.dress(ev, self.events, [])}, lines)
+        for hall, free in (("又又中心 聚一场", True), ("MAO Livehouse上海", False)):  # 名字是花体认不出来，日子和场馆都写着是这里
+            self.says(self.a, "2026.12.26", hall, "免费入场")
+            self.assertEqual("免费" in self.shelf.dress({**ev, "title": "Starry SH 冬日大特典会", "lineup": [], "venue": "又又中心(长宁路823号)"}, [], []).get("tags", []), free, hall)
+
+    def test_each_day_on_its_own_lines(self):
+        """「12.31-1.1」一张图，Day1、Day2 底下各写各的时间：跨年的也按先后对。"""
+        lines = "12.31-1.1双日偶活!!", "Day1:", "跨年晚会18:50-19:00", "Day2:", "路演大赛13:00开场", "神秘人"
+        for date, want in (("2026-12-31", ("18:50", "19:00")), ("2027-01-01", ("13:00", None))):
+            ev = {**self.events[0], "start": None, "open": None, "end": None, "date": date}
+            self.learn(self.a, [cell(10, 10 + 60 * i, x) for i, x in enumerate((ev["title"], *lines))]); got = self.shelf.dress(ev, [ev], [])
+            self.assertEqual((got.get("start"), got.get("end")), want, date)
+
+    def test_an_event_in_parts(self):
+        """「1部 17:00-18:30」「2部 19:00-21:00」：从第一部开始，到最后一部结束。"""
+        ev = {**self.events[0], "start": None, "open": None, "end": None}
+        for lines, want in ((("1部|17:00-18:30", "2部|19:00-21:00"), ("17:00", "21:00")), (("第一部 17:00～18:30", "第二部 19:00～21:00"), ("17:00", "21:00")),
+                            (("1部|17:00-18:30",), (None, None)), (("2部|17:00-18:30", "1部|19:00-21:00"), (None, None)), (("1部|17:00-18:30", "2部|18:00-21:00"), (None, None))):
+            self.says(self.a, "2026.12.26", ev["title"], *lines); got = self.shelf.dress(ev, [ev], [])
+            self.assertEqual((got.get("start"), got.get("end")), want, lines)
 
     def test_one_line_on_her_own_poster(self):
         """单团专场的海报只写着「甲团 15:00-15:50」：也是上台的时间，底下的终演后特典照样认。"""

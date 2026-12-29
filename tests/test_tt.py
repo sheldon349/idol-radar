@@ -510,6 +510,13 @@ class Shelf(unittest.TestCase):
             self.says(self.a, *lines)
             self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, lines)
 
+    def test_another_citys_poster_from_the_comments(self):
+        """主办在评论里贴了同一天另一座城市那场的海报：只有日子一样，场馆在别的城市，上面的时间不能用。自己这场还没写场地，也认得出来。"""
+        ev = {**self.events[0], "title": "7.in 跨年特别活动", "lineup": [], "venue": None, "start": None, "open": None, "city": "上海"}
+        for hall, ok in (("MAOLivehouse广州中大店（二号馆）", False), ("MAO Livehouse 上海", True), ("MAO Livehouse", True)):
+            self.says(self.a, "NEMULESS IDOL WORLD", "2026.12.26", "OPEN 15:45 | START 16:00", hall)
+            self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, hall)
+
     def test_a_birthday_greeting_is_not_the_poster(self):
         """当天的贺图写着「1224」，正文顺带说生日 SP 定在哪天：不是那一场的海报。"""
         ev = {**self.events[0], "title": "初恋教室 黑猫neko生日SP", "lineup": ["初恋教室"]}

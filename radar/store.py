@@ -9,7 +9,7 @@ import threading
 import zlib
 from pathlib import Path
 
-from .parser import bare_venue, born, is_other, norm_name, same_event, shop_url, showstart_id
+from .parser import bare_venue, born, is_other, norm_name, same_event, shop_url, showstart_id, stages
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -35,6 +35,13 @@ WATCHED = {"sale_at": "开票时间", "start": "开演时间", "open": "入场�
 def hall(v: str) -> str:
     """场地名里去掉城市和「Livehouse、号馆、店」，好对上不同写法。"""
     return re.sub(r"livehouse|live|广州市?|号?馆|店", "", norm_name(v))
+
+
+def one_hall(a: str, b: str) -> bool:
+    """两边都认得出是同一家场馆，几号馆、哪个馆、哪家店也没有写得不一样：「某路2-68号某城12F 聚一场8号馆」「聚一场8号馆(某城12F)」。"""
+    x, y = (set(stages(v)) for v in (a, b))
+    m, n = ({*re.findall(r"\d+\s*号馆|[东南西北]\s*(?=场?馆|厅|区(?!域))|[\u4e00-\u9fff]{2}店", norm_name(v))} for v in (a, b))
+    return len(x) == 1 and x == y and m == n
 
 
 def finer(a: str, b: str) -> bool:
@@ -266,7 +273,7 @@ class Store:
             # 各家对同一场地、时间写法不同。只有原作者自己改了才算变更，否则会误报
             if a is not None and not same_author and k in ("start", "open", "venue", "sale_at"):
                 continue
-            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b)))):
+            if a is not None and k == "venue" and (x := hall(a)) and (y := hall(b)) and (y in x or x in y and (not re.search("店|馆", b) or norm_name(bare_venue(a)) == norm_name(bare_venue(b))) or one_hall(a, b)):
                 old[k] = max(a, b, key=len)  # 一个地方的两种写法，不算变更，留写得细的；新写明是哪家店、哪个馆的照报
                 continue
             if k == "sale_at" and b <= now().isoformat():

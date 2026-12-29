@@ -69,6 +69,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(told("某某剧场(甲区某某路1号)", "某某剧场(乙区某某街9号)")[0], 1)
         old = {"title": "x", "lineup": [], "prices": [], "sources": [src], "venue": "ThreeLive", "sale_at": "2099-01-01T20:00"}
         self.assertEqual(Store._merge(old, {**old, "venue": "NEXTLIVE", "sale_at": "2099-01-02T20:00"}, src), ["开票时间：2099-01-01 20:00 → 2099-01-02 20:00", "场地：ThreeLive → NEXTLIVE"])
+        a, b = "某市某区某路2-68号某城12F 聚一场8号馆", "上海 · 聚一场8号馆(某路某城12F)"  # 同一家场馆换个写法
+        self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b}, src), [])
+        self.assertEqual(Store._merge({**old, "venue": a}, {**old, "venue": b.replace("8", "5")}, src), [f"场地：{a} → " + b.replace("8", "5")])
 
     def test_end_time_is_filled_in_quietly(self):
         blank = {"title": "x", "lineup": [], "prices": []}

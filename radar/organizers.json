@@ -1,4 +1,4 @@
-{"version": 11, "checked": "2026-12-28", "accounts": [
+{"version": 12, "checked": "2026-12-29", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -75,6 +75,8 @@
 {"name": "PowerX偶像事务所", "uid": "7919800127", "role": "主催", "city": "济南"},
 {"name": "Umidol-", "uid": "9002535946", "role": "团体", "city": "海口"},
 {"name": "九序音乐", "uid": "8294652809", "role": "主催", "city": "深圳"},
+{"name": "初光共振Vol", "uid": "2793789111", "role": "主催", "city": "深圳"},
+{"name": "星遇企划", "uid": "1884214700", "role": "主催", "city": "北京"},
 {"name": "跃动青空_AzuraJump_Official", "uid": "4050449755", "role": "团体", "city": "深圳"},
 {"name": "CrossingX克珞星", "uid": "7874285646", "role": "主催", "city": "温州"},
 {"name": "FZI_福吉偶像事务所", "uid": "9162866514", "role": "主催", "city": "福州"},

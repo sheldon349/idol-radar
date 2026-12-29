@@ -186,7 +186,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 50  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 51  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -359,7 +359,7 @@ class Engine:
                 continue
             book = json.loads(self.store.meta(k) or "{}")
             book["name"] = self.cast.soon.get(k[5:], {}).get("names", [known.get(k[5:]) or book.get("name")])[0]  # 官号没了、由成员代发的，写团名
-            if book.get("name") and not is_other(book["name"]) and not self._band(book["name"]):
+            if book.get("name") and split_names(clean_group(book["name"])) and not is_other(book["name"]) and not self._band(book["name"]):  # 「某某偶像事务所」不是上台的团
                 for day, (city, spot, url, at, *more) in book["days"].items():
                     if day >= today:
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at, *more)  # more：一天跑两处的，另一个场地
@@ -375,7 +375,7 @@ class Engine:
         with self.store.lock:
             live = self.store.events()
             for x in live:  # 以前把主催自己当成一个团补进去的
-                if off := {m for m in x.get("met") or () if norm_name(m) in host.values()}:
+                if off := {m for m in x.get("met") or () if norm_name(m) in host.values() or not split_names(m)}:
                     x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]
                     self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
                     n += 1

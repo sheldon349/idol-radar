@@ -698,6 +698,17 @@ class Flow(unittest.TestCase):
                 [y] = e.store.events()
                 self.assertEqual((y["lineup"], y["met"]), (["乙团Beta", "甲团Alpha"], ["甲团Alpha"]))
 
+    def test_an_agency_does_not_go_on_stage(self):
+        """事务所自己的帖子也写着那天的演出：她办演出、不上台，不补进阵容；以前补进去的拿掉，再跑几遍都不变。"""
+        e, day = eng(), D(9)
+        e.homes.known |= {"某某偶像事务所": "900000001"}
+        e.store.upsert({**BLANK, "title": "某某LIVE新年首演", "date": day.isoformat(), "city": "沈阳", "venue": "某某live", "start": "14:00", "lineup": ["甲团", "乙团", "丙团"]}, src("主催"))
+        [x] = e.store.events(); e.store.patch(x["id"], met=["某某偶像事务所"] * 3)
+        e.store.meta("trip:900000001", json.dumps({"name": "某某偶像事务所", "days": {day.isoformat(): ["沈阳", None, "https://weibo.com/900000001/P1", "2026-12-28T18:32:41"]}, "what": {day.isoformat(): "某某LIVE新年首演"}}))
+        self.assertEqual((e.converge(), e.converge()), (1, 0))
+        [x] = e.store.events()
+        self.assertEqual((x["lineup"], x["met"]), (["甲团", "乙团", "丙团"], []))
+
     def test_the_city_from_the_groups_own_schedule(self):
         """官宣写着「活动地址待公开」，来的团行程里写了那天在哪座城市：城市就是那里；几个团说得不一样的不算。"""
         e, day = eng(), D(9)

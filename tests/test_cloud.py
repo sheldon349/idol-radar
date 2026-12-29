@@ -1100,7 +1100,7 @@ class Cloud(unittest.TestCase):
         e.prefer, e.batch = {u for u, c in e.uid_city.items() if c == "广州"}, 30  # 跟正式运行时一样
         wb, seen = mock.Mock(logged_in=False), []
         for name, _ in e.weibo_jobs(wb):
-            if e.round_no >= 20:
+            if e.round_no >= 22:
                 break
             if name and name.startswith("微博·"):
                 seen.append(name[3:])

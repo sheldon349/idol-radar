@@ -224,7 +224,7 @@ def proof(ev: dict, n: dict) -> tuple | None:
         said = {(int(a), int(b)) for a, b in re.findall(r"(?<!\d)(0?[1-9]|1[0-2])[./月]?([0-2]\d|3[01])(?!\d)", " ".join(lines))}
         if said and (m, d) not in said:
             return None
-    if ev.get("venue") and not named and not many and (halls := stages(" ".join(lines))) and not halls.keys() & stages(ev["venue"]).keys():  # 同一条里别的场次的海报：写着别处的场馆
+    if not named and not many and (halls := stages(" ".join(lines))) and (not halls.keys() & stages(ev["venue"]).keys() if ev.get("venue") else ev.get("city") and (at := {c or find_city(" ".join(lines)) for c in halls.values()} - {None}) and ev["city"] not in at):  # 同一条里别的场次的海报：写着别处的场馆
         return None
     if ev.get("plan") and (m, d) not in days and not moved:  # 行程表里拆出来的场次，配的多半是成员介绍、行程的图
         return None

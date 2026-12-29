@@ -24,6 +24,18 @@ const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:
   for(const x of [c({old:{start:'13:00'},new:['甲团']}),c({tt_at:'2027-01-22T10:00:00',new:['甲团']})]){assert.match(x,/初披露.*已调整/);assert.doesNotMatch(x,/\|新\|/)}assert.match(c({new:['甲团']}),/\|初披露\|/);assert.match(c({new:['甲团'],old:{start:'13:00'},status:'cancelled'}),/初披露.*已取消/);
   assert.doesNotMatch(c({old:{start:'13:00'}},'2027-01-23T21:00:00'),/已调整/)}
 
+// 各团演完了，时间表后面还排着跨年SP、倒计时：这时候不是终特；中间换气的照旧写下一组几点登台
+{const tt=[{rows:[{a:1380,b:1400,n:'甲团'},{a:1400,b:1410,n:'换气',rest:1},{a:1410,b:1415,n:'乙团'},{a:1415,b:1445,n:'跨年SP环节',rest:1},{a:1460,b:1550,n:'特典会',rest:1}]}],at=t=>{const P=page(state(show({date:'2026-12-31',open:null,start:'23:00',end:'00:05',tt,aft:[1460,1550],last:1445})),{m:{}},{now:t});return P.card(P.S.events[0]).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
+  assert.match(at('2026-12-31T23:10:00'),/正在演出\|甲团/);assert.match(at('2026-12-31T23:25:00'),/23:30 登台\|乙团/);
+  for(const t of ['2026-12-31T23:50:00','2027-01-01T00:03:00']){assert.match(at(t),/正在进行\|跨年SP环节/);assert.doesNotMatch(at(t),/终特/)}
+  tt[0].rows.splice(4,0,{a:1448,b:1455,n:'随机舞蹈',rest:1});const late=t=>{const P=page(state(show({date:'2026-12-31',open:null,start:'23:00',end:'00:15',tt,aft:[1460,1550],last:1455})),{m:{}},{now:t});return P.card(P.S.events[0]).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
+  assert.match(late('2027-01-01T00:06:00'),/0:08 开始\|随机舞蹈/);assert.match(late('2027-01-01T00:10:00'),/正在进行\|随机舞蹈/);tt[0].rows.splice(4,1);
+  assert.match(at('2027-01-01T00:07:00'),/终特 0:20 开始/);assert.match(at('2027-01-01T00:30:00'),/终特中 至 1:50/)}
+
+// 卡片上只写场馆叫什么：省名、整段括号、括号里的门牌都不带
+{const h=(city,venue)=>{const P=page(state(show({city,venue})),{m:{}},{now:'2027-01-22T15:00:00'});return P.hall(P.S.events[0])};
+  for(const [c,v,w] of [['乌鲁木齐','新疆乌鲁木齐某某小镇-1层','某某小镇-1层'],['大连','辽宁大连 · 某某空间','某某空间'],['广州','广州市荔湾区某某路333号某某广场3号楼(某某唐人馆)','某某唐人馆'],['徐州','徐州市云龙区某某大道58号(某某荣耀门口)','某某荣耀门口'],['香港','某某 Livehouse（某某道368号某某中心1楼A室）','某某 Livehouse'],['广州','MAO Livehouse广州中大店（二号馆）','MAO Livehouse广州中大店（二号馆）']])assert.equal(h(c,v),w)}
+
 // 编号先认现在的那一场，再认并进来的那几条原来的
 {const P=page(state(show({id:8,was:['678|2026-12-28T17:35:14','12|2026-12-20T00:00:00']}),show({id:678,title:'最终场',date:'2027-02-17'})),{m:{}},{now:'2027-01-22T15:00:00',hash:'#new=678,12'});
   assert.deepEqual([678,12,8,5].map(i=>P.byId(i)?.id),[678,8,8,undefined]);assert.deepEqual(P.S.events.map(P.told),[true,true])}

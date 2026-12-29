@@ -407,18 +407,20 @@ const onDay=t=>`${esc(t.slice(5,10).replace('-','.'))} ${esc(t.slice(11,16))}`;
 const sureOf=e=>e.near?e.lineup.filter(n=>!e.near.includes(n)):e.lineup;
 const townOf=e=>e.city||e.home,spot=e=>e.city?String(e.venue||'').replace(new RegExp(`^${e.city}(市|[·・\\s-]+)+`),''):e.venue;
 // 列表里只写场馆叫什么，门牌号点开再看
-const hall=e=>{const F=/^(?:负|地下|[A-Za-z]?\d)?\S{0,2}[层楼F]$/;let v=String(spot(e)||'').trim(),m;if(e.city)v=v.replace(new RegExp(`^[^（(\\/·]{0,4}?${e.city}市\\s*|^${e.city}\\s*(?=\\S{3})`),'')||v;
+const hall=e=>{const F=/^(?:负|地下|[A-Za-z]?\d)?\S{0,2}[层楼F]$/;let v=String(spot(e)||'').trim(),m;if(e.city)v=v.replace(new RegExp(`^[^（(\\/·]{0,4}?${e.city}市\\s*|^(?:新疆|西藏|宁夏|内蒙古|[黑吉辽河山江浙安福湖广海四贵云陕甘青][\u4e00-\u9fff]{1,2})?${e.city}[\\s·・]*(?=\\S{3})`),'')||v;
+  v=v.replace(/^(.{2,}?)\s*[（(][^（）()]*(?:路|街|道|巷)\s?\d[^（）()]*[号號][^（）()]*[)）]$/,'$1');
   if(m=v.match(/【(.+?)】/)||v.match(/^(.{2,}?[)）]|.{2,}?(?=[\s（(\/·]))[\s（(\/·]*(?:[^\s（(\/·]{2,3}市)?[^\s（(\/·]{1,6}[区县][^)）]*?(?:路|街|道|巷|广场|\d)/))return m[1];
   v=v.replace(/^[^\s\d]{1,6}?[区县]\s*(?=.{2})/,'');const w=v.replace(/^\S*?[路街道巷]\s?[\d一二三四五六七八九十-]+\s?号(?!馆)\s*/,'');if(w&&!F.test(w))v=w;
-  m=v.match(/(?:[层楼F]|^[bB]\d)(?:\d+\s+|\s*)(\S.*?(?:剧场|[Ll][Ii][Vv][Ee]|馆|空间|俱乐部|公园|小镇|厂|现场).*)$/);return m?m[1]:v};
+  m=v.match(/(?:[层楼F]|^[bB]\d)(?:\d+\s+|\s*)(\S.*?(?:剧场|[Ll][Ii][Vv][Ee]|馆|空间|俱乐部|公园|小镇|厂|现场).*)$/);return (m?m[1]:v).replace(/^[（(]([^（）()]+)[)）]$/,'$1')};
 const token=p=>p.price<1,isFree=e=>((e.tags||[]).includes('免费')||e.prices.some(token))&&e.prices.every(p=>token(p)||/VIP|优先/i.test(p.name))&&(!!e.prices[0]||!e.sale_at),full=e=>e.title+(e.day?' '+e.day:'');
 const mark1=e=>BAD[e.status]?`<span class="tag bad">${BAD[e.status]}</span>`:fresh1(e)?'<span class="tag">新</span>':'';const tags=e=>mark1(e)+(e.tags||[]).map(t=>`<span class="tag t">${esc(t)}</span>`).join('');
 const clock=e=>(nowMs()+(e.city==='日本'?324e5:288e5)-utc(e.date))/6e4;  // 日本比北京早一小时，写的是当地时间
 // 台上演完接着是终特：写明到几点的照写的，没写的算两小时；终特也过了才是已结束。[几点开始, 几点结束, 结束时间是不是写明的]
 const tail=(e,s=span(e))=>{if(!s)return;const a=Math.max(s[1],(e.aft||[])[0]||0),z=perkOf(e,s);return z>a?[a,z,1]:[a,a+120]};
 const over=e=>clock(e)>0&&clock(e)>=(tail(e)||[0,1/0])[1];
-const ebb=e=>{const m=clock(e),s=m>0&&span(e);if(!s||m<s[1]||over(e)||/^(cancelled|postponed)$/.test(e.status))return '';const t=tail(e,s);return m<t[0]-10?`终特 ${hm(t[0])} 开始`:`终特中${t[2]?` 至 ${hm(t[1])}`:''}`};
-const onNow=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.off&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))],next1=e=>(e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.off&&r.a>clock(e)).slice(0,1)).sort((a,b)=>a.a-b.a)[0],stage1=e=>onNow(e).join('、')||next1(e)?.a,phase=e=>[stage1(e),ebb(e),over(e)];
+const ebb=e=>{const m=clock(e),s=m>0&&span(e);if(!s||m<s[1]||over(e)||/^(cancelled|postponed)$/.test(e.status))return '';const t=tail(e,s);return m<t[0]?`终特 ${hm(t[0])} 开始`:`终特中${t[2]?` 至 ${hm(t[1])}`:''}`};
+const onNow=e=>[...new Set((e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.off&&clock(e)>=r.a&&clock(e)<(r.b||r.a+20)).slice(-1).map(r=>r.n)))],next1=e=>(e.tt||[]).flatMap(t=>t.rows.filter(r=>!r.rest&&!r.off&&r.a>clock(e)).slice(0,1)).sort((a,b)=>a.a-b.a)[0],stage1=e=>onNow(e).join('、')||next1(e)?.a||part1(e)?.n,phase=e=>[stage1(e),ebb(e),over(e)];
+function part1(e){const m=clock(e),z=(span(e)||[])[1];return (e.tt||[]).flatMap(t=>t.rows).find(r=>r.rest&&!/特典|[平前后後终]特|物[贩販]/.test(r.n)&&m<(r.b||z))}  // 各团都演完了，时间表后面还排着的「跨年SP环节」「倒计时」「随机舞蹈」
 // 台上是谁：名单和头像在 cast.json 里，这一天谁出席、谁缺席、哪位是飞行嘉宾，照官方微博写的
 let W={};const GLOW={红:'#ee5566',橙:'#ff9a4d',黄:'#ffd147',绿:'#6fcf86',蓝:'#4c78e8',水:'#62cfe6',紫:'#a67be0',粉:'#f78fbf',白:'#f4f2f7',黑:'#4a4450',灰:'#a9a7b3',棕:'#a9785a',银:'#c9ced8',金:'#e6bd4f',青:'#3fbfb0'};
 const homeOf=(e,n)=>(e.who||S.homes||{})[n],siteOf=u=>!/^http/.test(u)?'微博':['Instagram','Facebook','Threads','YouTube'].find(n=>u.includes(n.toLowerCase()+'.com'))||(/(twitter|\/x)\.com/.test(u)?'X':'主页');
@@ -448,7 +450,7 @@ function card(e){
   const liked=favs(e),love=e.lineup.filter(liked),on=s&&m>=s[0]&&m<s[1]&&!/^(cancelled|postponed)$/.test(e.status),p=[...e.prices].sort((a,b)=>a.price-b.price).find((p,i,l)=>p.price||!l.some(x=>x.price)),place=[city?'':townOf(e),hall(e)].filter(Boolean).join(' ');
   const cost=isFree(e)?'<i>免费</i>':p?`<i>${esc(/VIP|优先/i.test(p.name)?`${p.name} ${cash(p)}`:`${cash(p,' 元')}${e.prices[1]||/起/.test(p.name)?'起':''}`)}</i>`:'';
   // 下面接着的一行：台上是谁；换场时写下一组；没有时间表的，写今天都有谁
-  const up=on?e.tt||e.lineup[1]?onNow(e):e.lineup:[],nx=on&&!up[0]&&next1(e),all=on&&!e.tt?sureOf(e):[],live=nx?[[`${hm(nx.a)} 登台`,nx.n]]:up[0]||!all[0]?up.map(n=>['正在演出',n]):[['正在演出',all.join('、'),all]],bare=on&&!live[0],end=bare&&e.tt?'终特中':ebb(e);
+  const up=on?e.tt||e.lineup[1]?onNow(e):e.lineup:[],nx=on&&!up[0]&&next1(e),sp=on&&!up[0]&&!nx&&part1(e),all=on&&!e.tt?sureOf(e):[],live=nx?[[`${hm(nx.a)} 登台`,nx.n]]:sp?[[m<sp.a?`${hm(sp.a)} 开始`:'正在进行',sp.n,[]]]:up[0]||!all[0]?up.map(n=>['正在演出',n]):[['正在演出',all.join('、'),all]],bare=on&&!live[0],end=bare&&e.tt?(e.aft||[])[0]>m?`终特 ${hm(e.aft[0])} 开始`:'终特中':ebb(e);
   return `<div class="duo"><article class="rod ${e.status==='cancelled'?'off':''}" style="${tint(e)}">${ph(e)}<div class="tx"><div class="hh">${!s&&e.status==='cancelled'?'':`<time ${s?'':'class="q"'}>${s?hm(s[0]):tba(e)?'待公布':'解禁中'}</time>`}${end?`<span class="aft">${end}</span>`:bare?`<span class="on one">正在演出</span>`:love.length?`<span class="tag fav one">${esc(love.join('、'))}</span>`:''}${e.day?`<span class="tag d">${esc(e.day)}</span>`:''}${e.new&&!bare&&!end?'<span class="tag">初披露</span>':''}${bare||end?'':!BAD[e.status]&&(e.tt_at||Object.keys(e.old||{})[0])?'<span class="tag">已调整</span>':mark1(e)}</div>
   <h2><button data-pick="${e.id}" aria-label="${esc(full(e))}"><span>${esc(e.title)}</span></button></h2>${place||cost?`<p>${place?`<span class="one">${esc(place)}</span>`:''}${cost}</p>`:''}</div>${star(e)}</article>${live[0]||bad||!unsold(e)?'':ticket(e)}${live.map(([t,n,all])=>{const l=all?all.map(n=>facesOf(e,n)[0]):facesOf(e,n);return `<button class="lit" ${!all&&castOf(e,n)?`data-cast="${e.id}" data-n="${esc(n)}"`:`data-pick="${e.id}"`}><span>${l.slice(0,6).map((m,i)=>dot(m,i,l)).join('')}</span><span><small>${t}</small><b class="one">${esc(n)}</b></span></button>`}).join('')}</div>`}
 // 还没开票的，卡片下面接一条：几点开票、还有多久，右边直接去平台

@@ -123,6 +123,9 @@ def _lit(rows: list[dict]) -> list[dict]:
     return [x for x in rows if not x.get("hide")] or rows
 
 
+_ONCE = re.compile(r"(?:vol|(?<![a-z])no|#|第)\W*\d+|\d+(?:st|nd|rd|th|周年)(?![a-z])|第[一二三四五六七八九十百]+[期回弹届场]", re.I)  # 写着第几期、几周年：同一个名字只有这一场
+
+
 def _solo(x: dict) -> bool:
     """团体自己预告的「某某生日SP」「某某毕业SP」，时间没定：多半是当天那场拼盘里的一段。写了在咖啡厅之类的，是自己办的。"""
     return bool(str(x.get("act") or "").isdigit() and x.get("plan") and (born(x["title"]) or _BYE.search(x["title"]) and not re.search(r"巡[演回]|tour", x["title"], re.I)) and (not x.get("venue") or stages(x["venue"]) and not re.search(r"冰室|咖啡|餐厅|酒馆|女仆|茶", x["venue"]))) and not (x.get("start") or x.get("open") or x.get("ticket_url") or x.get("status") == "cancelled" or _ALONE.search(x["title"]))
@@ -529,7 +532,7 @@ class Engine:
                     n += 1
             for (day, u), (who, say) in vows.items():  # 「12.31 夏至×宫灯百合联合主办🌿出道场」：点了主催的名字，那天这家主催正好排着一场
                 at = find_city(say)
-                if len(there := [x for x in live if x["date"] == day and x.get("plan") and not x.get("act") and x.get("status") != "cancelled" and len(x["plan"][0]) > 1 and x["plan"][0] in norm_name(say) and x["plan"][0] != norm_name(clean_group(who)) and (not at or x.get("base") or x["city"] == at)]) == 1:
+                if len(there := _lit([x for x in live if x["date"] == day and x.get("plan") and not x.get("act") and x.get("status") != "cancelled" and len(x["plan"][0]) > 1 and x["plan"][0] in norm_name(say) and x["plan"][0] != norm_name(clean_group(who)) and (not at or x.get("base") or x["city"] == at)])) == 1:
                     x, name = there[0], re.match(r".*?主[办催]", billed(say)[0])
                     if name and "名字待公布" in x["title"] and not re.search("联合|共同|×", x["title"]) and re.search("联合|共同|×", name[0]):
                         x["title"] = re.sub(r"\s*((?:联合|共同)主)", r" \1", name[0]) + "（名字待公布）"
@@ -586,7 +589,8 @@ class Engine:
                 for spot, us in spots.items():
                     if not (us := [u for u in dict.fromkeys(us) if u in free]):
                         continue
-                    if there := _lit([x for x in here if at_hall(spot, place(x))]):
+                    there = _lit([x for x in here if at_hall(spot, place(x))])
+                    if there := [x for x in there if x["date"] == day] or there:  # 更正.txt 里搬走的那场，跟留在那天的比，先算留下的
                         x = there[0]
                         if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))) and self._open(x, bill[x["id"]]):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
                             join(x, [clean_group(free[u][0]) for u in us])
@@ -685,7 +689,7 @@ class Engine:
         day = [x for x in self.store.events(e["date"]) if x["date"] == e["date"]]
         mine = [x for x in day if x.get("plan") and x.get("act") != MET and x["sources"][0]["author"] == post["author"]]
         mine = sorted((x for x in mine if x["city"] == e["city"] or x.get("base")), key=lambda x: x["city"] != e["city"]) if e["city"] else mine if len(mine) == 1 else []
-        if not mine or any(same_event(x, e) for x in day):
+        if not mine or any(same_event(x, e) for x in day) or any(x.get("hide") and any(s["url"] == post["url"] for s in x["sources"]) and same_event(hand.undo(x)[0], e) for x in self.store.events(e["date"], hidden=True)):  # 更正.txt 里删掉的那条就是这条帖子写的，再读到也还是它
             return None
         e = {**e, "sources": [{"kind": "主催", "author": post["author"]}]}
         mine = [x for x in mine if called(e, x) is not False and (e["city"] in (None, x["city"]) or covers(e, x))]
@@ -752,7 +756,30 @@ class Engine:
             return []  # 已经有更新的日程了
         whole = not re.search(r"全文\s*$", post["text"])
         first, last, cities = min(e["date"] for e in lines), max(e["date"] for e in lines), {e["city"] for e in lines}
-        new = [e for e in lines if e["date"] >= today and not told_by(e, [x for x in live if x["date"] == e["date"]])]
+        apart = lambda x, e: abs((dt.date.fromisoformat(x["date"]) - dt.date.fromisoformat(e["date"])).days)
+        same = lambda x, e: norm_name(x.get("venue")) == norm_name(e.get("venue"))
+        name = lambda x: norm_name(x["title"])
+        vague = lambda x, e: x["date"] == e["date"] and any("名字待公布" in y["title"] for y in (x, e))
+        town = lambda x: hand.before(x, "city")  # 更正.txt 里改过城市的，跟原来写的那座对
+        near = lambda x, e: town(x) == e["city"] or bool(x.get("base") or e["base"]) and (name(x) == name(e) or vague(x, e) or feted(x["title"], e["title"]) is True)  # 有一回没写城市（存的是常驻的那座）：名字对得上的还是那一场，不另起一条
+        away = lambda x, e: "名字待公布" not in x["title"] and name(x) != name(e) and any(y is not e and name(y) == name(x) for y in lines)  # 它自己那一行写在别处：这一行说的是另一场
+        kept = lambda e: any(not x.get("hide") and x["date"] == e["date"] and near(x, e) and not away(x, e) and ((e.get("of") or 1) == 1 or e.get("venue") and same(x, e)) for x in old)  # 占着位的这条还在网页上：重复的两条，删掉的是另一条
+        new = [e for e in lines if e["date"] >= today and not told_by(e, [x for x in live if x["date"] == e["date"] and not (x.get("hide") and kept(e))])]
+        dropped = lambda x: first <= x["date"] <= last and town(x) in cities or whole and x["sources"][0]["url"] == src["url"]  # 新的日程里没有这一行了
+
+        def moved(x: dict, e: dict) -> bool:
+            """新的日程里换了日子的，是不是这一场。藏着的要认得准才跟着搬：名字一样、只有这一行对得上。认错了，新的一场就没人看得到。"""
+            if not same(x, e) or apart(x, e) > 14:
+                return False
+            if not x.get("hide"):
+                return True
+            alike = lambda y: norm_name(hand.before(x, "title")) == norm_name(y["title"]) and same(x, y) and near(x, y) and apart(x, y) <= 14
+            low, high = sorted((x["date"], e["date"]))  # 原来那天还写着、中间还夹着同名的一场，那是每周都有的，去掉过了的、添上新的一期
+            soon = apart(x, e) < 7  # 前后不到一周的，不会是下一周的那一期
+            ours = any(s["url"] == src["url"] for s in x["sources"])  # 编辑的就是写过它的那条帖子
+            named = "名字待公布" not in e["title"]
+            once = named and bool(_ONCE.search(normalize(e["title"])) or born(e["title"]))  # 写着第几期、谁的生诞：只有这一场
+            return alike(e) and (soon or once or (dropped(x) or whole and ours) and (named or ours)) and sum(map(alike, new)) == 1 and not any(y is not e and alike(y) and low <= y["date"] <= high for y in lines)
 
         def put(e: dict, x: dict | None = None) -> None:
             state, changes, ev = self.store.upsert(e, src, x and x["id"])
@@ -763,15 +790,14 @@ class Engine:
             if state != "same" and not silent:
                 self.notify_event(state, changes, ev, src)
 
-        apart = lambda x, e: abs((dt.date.fromisoformat(x["date"]) - dt.date.fromisoformat(e["date"])).days)
-        same = lambda x, e: norm_name(x.get("venue")) == norm_name(e.get("venue"))
-        name = lambda x: norm_name(x["title"])
-        vague = lambda x, e: x["date"] == e["date"] and any("名字待公布" in y["title"] for y in (x, e))
-        town = lambda x: hand.before(x, "city")  # 更正.txt 里改过城市的，跟原来写的那座对
-        near = lambda x, e: town(x) == e["city"] or bool(x.get("base") or e["base"]) and (name(x) == name(e) or vague(x, e) or feted(x["title"], e["title"]) is True)  # 有一回没写城市（存的是常驻的那座）：名字对得上的还是那一场，不另起一条
-        for fit in (lambda x, e: x["date"] == e["date"] and same(x, e), lambda x, e: x["date"] == e["date"], lambda x, e: same(x, e) and apart(x, e) <= 14):
+        def rank(x: dict, e: dict) -> int:
+            """同一天有显示着的、有藏着的：先给显示着的。写明了是藏着的那场的名字，才给藏着的。"""
+            called = lambda y: norm_name(hand.before(y, "title")) == name(e)
+            return 1 if not x.get("hide") else 0 if called(x) and not any(called(y) and not y.get("hide") for y in old if y["date"] == x["date"]) else 2
+
+        for fit in (lambda x, e: x["date"] == e["date"] and same(x, e), lambda x, e: x["date"] == e["date"], moved):
             for e in list(new):
-                if x := min((x for x in old if near(x, e) and fit(x, e)), key=lambda x: (apart(x, e), name(x) != name(e), town(x) != e["city"]), default=None):
+                if x := min((x for x in old if near(x, e) and fit(x, e)), key=lambda x: (apart(x, e), rank(x, e), name(x) != name(e), town(x) != e["city"]), default=None):
                     if e["base"] and not x.get("base") and town(x) != e["city"]:
                         e["city"], e["base"] = town(x), None  # 上一回写明过在别处
                     if x["date"] != e["date"]:
@@ -781,8 +807,8 @@ class Engine:
                     old.remove(x)
         for e in new:
             put(e)
-        for x in old:  # 新的日程里没有这一行了
-            if first <= x["date"] <= last and town(x) in cities or whole and x["sources"][0]["url"] == src["url"]:
+        for x in old:
+            if dropped(x):
                 self.store.delete(x["id"])
         return out
 
@@ -800,8 +826,10 @@ class Engine:
         knows = lambda x, e: {"city": e["city"], "base": None} if e["city"] and not e["base"] and (x.get("base") or all(s["author"] == src["author"] for s in x["sources"])) else {}  # 早先没写城市、照常驻的算的，或者全是她们自己写的：听这回写明的
         if any(s["url"] != src["url"] and s["author"] == src["author"] and (s.get("at") or "") > src["at"] for x in old.values() for s in x["sources"]):
             return []  # 已经有更新的行程了
+        free = Counter((e["title"], e["city"]) for e in rows if e["date"] not in old)
         for e in rows:
-            if e["date"] not in old and (was := next((d for d, x in old.items() if x.get("hide") and hand.before(x, "title") == e["title"] and all(d != r["date"] for r in rows)), None)):
+            if free[e["title"], e["city"]] == 1 and e["date"] not in old and (was := next((d for d, x in old.items() if x.get("hide") and hand.before(x, "title") == e["title"] and (None in (at := (None if x.get("base") else hand.before(x, "city"), e["city"])) or at[0] == at[1])
+                    and (not e.get("slot") or any(s["url"] == src["url"] for s in x["sources"])) and all(d != r["date"] and not (r["title"] == e["title"] and min(d, e["date"]) < r["date"] < max(d, e["date"])) for r in rows)), None)):  # 「某团 某某剧场演出」每周都这么写，编辑原来那条帖子换的日子、中间没有夹着同名的，才算改期
                 self.store.redate(old[was]["id"], e["date"])
                 old[e["date"]] = old.pop(was)
             x = old.pop(e["date"], None)
@@ -811,7 +839,7 @@ class Engine:
             y = next((y for y in live if not slot and y.get("plan") and str(y.get("act") or "").isdigit() and y["act"] != post.get("uid") and y["date"] == e["date"] and (None in (y.get("city"), e["city"]) or y.get("base") or e["base"] or y["city"] == e["city"])
                       and feted(y["title"], e["title"]) and (guest or norm_name(clean_group(y["lineup"][0])) not in norm_name(y["title"]))), None)
             if y:  # 几个团的行程里写着同一位别家成员的生诞（名字前面没写团名）：是同一场，几个团都去，名字用写得全的
-                x = self.store.absorb(y, x) if x else y
+                x = self.store.absorb(y, x) if x and not x.get("hide") else y  # 自己那条在更正.txt 里删掉了的，只看留着的这条
                 e["lineup"] = [*x["lineup"], *(n for n in e["lineup"] if norm_name(n) not in {*map(norm_name, x["lineup"])})]
                 e["title"] = max(*((x["title"], e["title"]) if guest else (e["title"], x["title"])), key=lambda t: len(norm_name(t)))
                 if guest:
@@ -1541,10 +1569,10 @@ class Engine:
                 host = _lit([x for x in day if x.get("start") and x["start"] < e["start"] and same_event({**x, "start": None}, {**e, "start": None})])
                 e["start"] = None if len(host) == 1 else e["start"]
             edited = re.fullmatch(r"wb:\w+:[1-9]\d*", post.get("id") or "")
-            was = _lit([x for x in day if x["title"] != e["title"] and not x.get("plan") and (edited and [s["url"] for s in x["sources"]] == [post["url"]] or {s["author"] for s in x["sources"]} == {post["author"]}
+            was = _lit([x for x in day if x["title"] != e["title"] and not x.get("plan") and (edited and [s["url"] for s in x["sources"]] == [post["url"]] or not x.get("hide") and {s["author"] for s in x["sources"]} == {post["author"]}
                    and not (x.get("start") or x.get("open")) and e["start"] and x.get("venue") and e["venue"] and (hall(x["venue"]) in hall(e["venue"]) or hall(e["venue"]) in hall(x["venue"])))])
             same = _lit([x for x in day if same_event(x, e)])  # 这一场早就收过，那预告过的就是同一天的另一场
-            other = bool(was) and any(post["author"] in {s["author"] for s in x["sources"]} or post["url"] not in {s["url"] for s in was[0]["sources"]} for x in same)
+            other = bool(was) and (was[0].get("hide") and any(not x.get("hide") for x in same) or any(post["author"] in {s["author"] for s in x["sources"]} or post["url"] not in {s["url"] for s in was[0]["sources"]} for x in same))
             if alone and len(was) == 1 and was[0] not in same and not other:  # 编辑原帖、或后来的详情帖里才定下演出名，还是预告过的那一场
                 self.store.patch(was[0]["id"], True, title=e["title"])
                 _, changes, ev = self.store.upsert(e, heard, was[0]["id"])
@@ -1893,6 +1921,8 @@ class Engine:
         for i in items:
             i = {**i, "date": self.store.day_of(i)}
             have = _lit(linked.get(i["id"][3:], []))
+            if have and have[0].get("hide") and self._matches_known(i):  # 重复的两条删掉了这一条：购票页给留着的那条
+                have = []
             e = next((x for x in have if x["date"] == i["date"]), None)
             if have and not e:
                 if len(have) == 1 and have[0]["alone"]:  # 资料只来自秀动这一页的，它改期就跟着改

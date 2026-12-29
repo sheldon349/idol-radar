@@ -1030,6 +1030,13 @@ class Details(unittest.TestCase):
         self.assertEqual([read(x) for x in ("※票务:🔍STARRY", "购票方式:🔍「某某FES」")], [("秀动", "秀动搜「STARRY」"), ("秀动", "秀动搜「某某FES」")])
         self.assertEqual([read(x) for x in ("※票务:微店🔍STARRY", "🎫票务:🔍某某小程序", "🎫票务:🔍见评论区", "※VD:🔍STARRY-WEST")], [("微店", None), (None, None), (None, None), (None, None)])
 
+    def test_a_new_song_is_not_a_show(self):
+        """「原创07「ONE」先行预览公开」下面写着作词作曲、歌词，再写「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE📍中大Mao(1号馆)首演」：演出是那场专场，歌名不是演出名，「首演」不是场地。"""
+        text = "☆🌙|原创07「ONE」先行预览公开!!|\n《 ONE 》\n作词/作曲/编曲/混音/母带:某某\n编舞:松冈某某(HIDE&SEEK)\nきっと何万回間違えたって\n夢だって 君と見たんだ\n\n2027年1月2日🌌甲团 2ND ANNIVERSARY ONEMANLIVE📍中大Mao(1号馆)首演\n\n转+关抽102💰*1,全员签名纪念版歌词海报*1"
+        [e] = parse_post(text, dt.datetime(2026, 12, 29, 15, 55), own=True)
+        self.assertEqual((e["title"], e["date"], e["city"], e["venue"]), ("甲团 2ND ANNIVERSARY ONEMANLIVE", "2027-01-02", "广州", "中大Mao(1号馆)"))
+        self.assertTrue(parser.same_event(e, {**e, "title": "月に誓う、二人の歌 甲团 2ND ANNIVERSARY ONEMANLIVE", "venue": "中大Mao LiveHouse(1号馆)", "start": "19:00", "open": "18:40", "lineup": ["甲团"]}))
+
     def test_the_songs_of_last_time(self):
         """「RERA12/27 OM歌单」下面一首一行，最后顺带说跨年来哪里：歌单不是演出名，「苏州河」不是苏州；链接跟正式那场是同一张票，就是那一场。"""
         text = "🧱+关 抽三个🧧\n某某12/27 OM歌单\npart1\n01/ゾクゾク-ファントムシータ\n02/苏州河+裹着心的光\n\npart2\n01/红嫁衣\n\n感谢大家一年来的支持!\n所以一周年对我们来说,不是“终于熬过来了”\n\n12/31 晚一起来跨年吧!\n⚠限定活动|共赴跨年倒计时\n活动地点:世界树剧场\n购票通道:\n上海·2026偶像之夜 in 上海"

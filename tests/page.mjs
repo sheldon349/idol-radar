@@ -79,6 +79,9 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   assert.match(see({act:'拼',venue:null}),/团体 2\|.*当天行程在上海的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天行程在某某剧场的团体/);
   assert.match(see({near:['甲团','乙团']}),/团体 2\|.*当天行程在上海的团体\|甲团\|乙团\|/s);
   assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
+// 地址：点文字就是复制，旁边的地图按钮照旧；改过场地的，划掉的旧地址不在复制的内容里
+{const D=o=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'});return P.detail(P.S.events[0])},h=D({city:'广州',venue:'某某剧场(某路1号)',old:{venue:'旧剧场'},site:'某某广场1F'});
+  assert.match(h,/data-copy="[^"]*某某剧场\(某路1号\)" data-m="已复制地址"/);assert.match(h,/data-copy="某某广场1F" data-m="已复制地址"/);assert.doesNotMatch(h,/data-copy="[^"]*旧剧场/);assert.match(h,/<div class="maps/)}
 // 地图：内地和港澳台各记各的默认。港澳台没选过的列出全部，Google 在最前面；有门牌号按门牌号找，画面缩得很远、坐标不准的也一样
 {const see=(o,ls={})=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00',ls});return P.detail(P.S.events[0]).match(/<div class="maps.*?<\/div>/s)[0]},order=h=>[...h.matchAll(/<option value="(\w+)"/g)].map(m=>m[1]).join();
   const tw={city:'台湾',venue:'台北 某音樂',spot:[25.1,121.5,'某音樂','100臺北市某區某路一段94號B1']},cn={spot:[31.2,121.4,'某某剧场','某路1号']},far={map:'"amap"'};

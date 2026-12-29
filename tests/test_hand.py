@@ -448,6 +448,22 @@ class Block(unittest.TestCase):
         s.upsert({**show("Idol Echo Live Vol.42"), "date": LATER}, src("ECHO_official", "主催", "https://weibo.com/2222222222/a"))  # 它自己办的
         self.assertNotIn("Idol Echo Live Vol.42", [e["title"] for e in s.events()])
 
+    def test_two_on_the_bill(self):
+        """只有它自己在说的双人专场，演出名里跟别家并排写着，也是它自己的；只是来演的、别家也在说的，留着。"""
+        us, them = src("被屏蔽团_official", "团体", "https://weibo.com/2222222222/a"), src(url="https://weibo.com/1111111111/b")
+        rows = [("下次见 被屏蔽团&甲团 跨年twoman live", us, False), ("冬夜 甲团 × 被屏蔽团", us, False), ("甲团×乙团 冬日祭", us, True), ("下次见 被屏蔽团&甲团 白昼场", them, True)]
+        s = self.store("屏蔽 被屏蔽团")
+        for n, (title, who, _) in enumerate(rows):
+            s.upsert({**show(title, lineup=["甲团", "被屏蔽团"]), "date": (DAY + dt.timedelta(days=n)).isoformat()}, {**who, "url": f"{who['url']}{n}"})
+        self.assertEqual([e["title"] for e in s.events()], [t for t, _, stay in rows if stay])
+        s = self.store("屏蔽 被屏蔽团")  # 只是去当嘉宾、去参加的拼盘，整场留着，去掉它的名字
+        for n, (title, lineup, hosts) in enumerate((("莉莉生诞祭 嘉宾 被屏蔽团&甲团", ["乙团", "被屏蔽团", "甲团"], []), ("霜降之夜 Vol.3 被屏蔽团 & more", ["被屏蔽团", "甲团", "乙团", "丙团"], []), ("霜降之夜 被屏蔽团×甲团", ["被屏蔽团", "甲团"], ["丁事务所"]))):
+            s.upsert({**show(title, lineup=lineup), "hosts": hosts, "date": (DAY + dt.timedelta(days=n)).isoformat()}, {**us, "url": f"{us['url']}{n}"})
+        self.assertEqual([hand.bare(e)["lineup"] for e in s.events()], [["乙团", "甲团"], ["甲团", "乙团", "丙团"], ["甲团"]])
+        s = self.store("屏蔽 ECHO")
+        s.upsert(show("偶像回响 Idol Echo Live × 冬日祭", lineup=["甲团", "ECHO"]), src("ECHO_official", "团体", "https://weibo.com/2222222222/a"))
+        self.assertEqual(len(s.events()), 1)
+
     def test_the_way_it_is_written(self):
         hand.load("屏蔽 夢見Band-X".encode())
         for n in ("梦见band x", "夢見BAND·X", "夢見Band-X_official", "小明_梦见BandX"):
@@ -500,8 +516,8 @@ class Block(unittest.TestCase):
         self.assertEqual(hand.strange(s.faces()), [])
 
 
-class Later(unittest.TestCase):
-    """写好以后，原帖又有变化。"""
+class Posts(unittest.TestCase):
+    """读几条帖子，写一行更正，再接着读。"""
 
     def setUp(self):
         self.addCleanup(hand.load)
@@ -510,6 +526,7 @@ class Later(unittest.TestCase):
         hand.load(b"")
         self.e: Engine = engine()
         self.e.store.learn_groups(["KiraNeko", "StarFairy", "Lunaria"] * 3)
+        self.e.homes.known["甲团alpha"], self.e.home = "900000001", {"甲主催": "广州"}
         for p in posts:
             self.read(p)
         self.e.sent.clear()
@@ -543,6 +560,10 @@ class Later(unittest.TestCase):
         notice = poster(WEEK, "19:00", "乙剧场", "c", head=f"【延期公告】\n「霜降之夜」原定{m(D)}的演出延期至{m(WEEK)}")
         said = {"另发公告": [notice], "编辑原帖": [poster(WEEK, "19:00", "乙剧场", "a", 1)], "先说延期，再定日子": [post(f"「霜降之夜」{m(D)}的演出因故延期，新日期另行通知", "甲主催", 30, url="https://weibo.com/1/d", id="wb:d:0", mentions=[]), poster(WEEK, "19:00", "乙剧场", "c") | {"at": now()}]}
         return {k: [{**p, "at": p["at"] + dt.timedelta(seconds=20)} if "at" in p else p for p in posts] for k, posts in said.items()}  # 都是官宣以后才发的
+
+
+class Later(Posts):
+    """写好以后，原帖又有变化。"""
 
     def test_only_the_one_named(self):
         """同一天有两场同名的，只搬写了的那一场；另一场再读到、编辑过、别家转发、秀动上架，都还在原来那天。"""
@@ -581,6 +602,17 @@ class Later(unittest.TestCase):
                 self.assertTrue(any(s[0].startswith("日期｜") for s in self.e.sent), how)  # 访客照样收到改期
                 self.write()
                 self.assertEqual([(e["date"], e["start"], e["venue"], e["title"]) for e in self.e.store.events()], [(WEEK, "19:00", "广州 乙剧场", "霜降之夜")])
+
+    def test_an_added_show_moves_for_good(self):
+        """补的那一场，原帖后来写了新的日子：跟着原帖走，也提醒站长一次。"""
+        self.begin()
+        self.write(f"补 {D} 名字=霜降之夜 城市=广州 场地=丙剧场 时间=14:00")
+        self.read(poster(start=None))
+        self.assertEqual((self.got(), self.heard()), ([(D, "14:00")], []))
+        for p in self.moves()["另发公告"]:
+            self.read(p)
+        (_, body, _, _), = self.heard()
+        self.assertEqual((self.got(), "日期、时间、场地已经停用" in body, self.heard()), ([(WEEK, "19:00")], True, []))
 
     def test_a_listing_moves_for_good(self):
         for line in (f"改 {D} 霜降之夜 日期={NEXT}", f"改 {D} 霜降之夜 时间=14:00"):
@@ -662,6 +694,215 @@ class Later(unittest.TestCase):
         self.assertEqual((self.got(), self.e.sent), ([], []))
         self.write()
         self.assertEqual([e["title"] for e in self.e.store.events()], ["白昼公演"])
+
+
+class Neighbours(Posts):
+    """删掉的只是那一场：留着的那条、后来的别的场次，照常显示，照常更新。"""
+
+    def md(self, n):
+        d = DAY + dt.timedelta(days=n)
+        return f"{d.month}.{d.day}"
+
+    def plan(self, *rows, n=1, edit=0):
+        """主催的日程，一行一场。"""
+        return post("\n".join(f"{self.md(k)} {what}" for k, what in rows), "甲主催", 9000 - n * 100, id=f"wb:p{n}:{edit}", url=f"https://weibo.com/9/P{n}", mentions=[])
+
+    def bill(self, *rows, n=1, edit=0):
+        """写了演出名的日程。"""
+        return self.plan(n=n, edit=edit) | {"text": "【近期活动预告】\n" + "\n".join(f"{DAY + dt.timedelta(days=k):%m月%d日} {what}" for k, what in rows)}
+
+    def trip(self, *rows, n=1, edit=0):
+        """团体自己的行程。"""
+        return post("近期行程\n出演成员:全员\n\n" + "\n\n".join(f"🗓{(DAY + dt.timedelta(days=k)).month}月{(DAY + dt.timedelta(days=k)).day}日\n📍{hall}\n🕔演出时间:{at}" for k, hall, at in rows), "甲团Alpha", 9000 - n * 100, uid="900000001", id=f"wb:t{n}:{edit}", url=f"https://weibo.com/900000001/T{n}", mentions=[])
+
+    def feast(self, *rows, n=1):
+        return self.trip(n=n) | {"text": "近期行程\n" + "\n".join(f"{self.md(k)} {what}" for k, what in rows)}
+
+    def seen(self, k="venue"):
+        return [((dt.date.fromisoformat(e["date"]) - DAY).days, e[k]) for e in self.e.store.events()]
+
+    def test_next_week_is_another_show(self):
+        """删掉团体的一场，下一份行程里下一周的、别的城市的，都是新的场次。编辑原来那条换的日子，才是改期。"""
+        first = self.trip((1, "广州市聚一场", "18:00-18:20"))
+        name = "甲团Alpha 聚一场演出"
+        for later in ([(8, "广州市聚一场", "18:30-18:50")], [(8, "广州市聚一场", "18:30-18:50"), (15, "广州市聚一场", "18:30-18:50")]):
+            self.begin(first, line=f"删 {NEXT} {name}")
+            self.read(self.trip(*later, n=2))
+            self.assertEqual(self.seen("title"), [(k, name) for k, *_ in later])
+        self.begin(first, line=f"删 {NEXT} {name}")
+        self.read(self.trip((3, "广州市聚一场", "18:00-18:20"), edit=1))
+        self.assertEqual((self.got(), self.e.sent), ([], []))
+        self.begin(self.feast((1, "广州 莉莉生日SP"), (3, "深圳")), line=f"删 {NEXT} 莉莉生日SP")
+        self.read(self.feast((3, "深圳"), (7, "长沙 莉莉生日SP"), n=2))
+        self.assertEqual(self.seen("city"), [(7, "长沙")])
+        self.begin(self.feast((1, "广州 莉莉生日SP"), (3, "深圳")), line=f"删 {NEXT} 莉莉生日SP")
+        self.read(self.feast((3, "深圳"), (7, "广州 莉莉生日SP"), n=2))  # 同一位、同一座城市的生日，只是换了日子
+        self.assertEqual((self.seen("city"), self.e.sent), ([], []))
+
+    def test_the_plan_rolls_on(self):
+        """每周都有的，删掉一期：编辑原来那条，去掉这一期、添上最新的一期，中间那期还在，最新的照常显示，照常推送。"""
+        x, y, a, b = "广州·喜邻里", "广州·唐人馆", "霜降定期公演", "白露偶像祭 特别篇"
+        hall, at = "广州市聚一场", "18:00-18:20"
+        for first, later, name in ((self.plan((1, x), (8, x), (22, y)), self.plan((8, x), (15, x), (22, y), edit=1), "喜邻里 演出"),
+                                   (self.bill((1, a), (2, b), (8, a)), self.bill((2, b), (8, a), (15, a), edit=1), a),
+                                   (self.trip((1, hall, at), (8, hall, at)), self.trip((8, hall, at), (15, hall, at), edit=1), "甲团Alpha 聚一场演出")):
+            self.begin(first, line=f"删 {NEXT} {name}")
+            self.read(later)
+            self.assertLessEqual({8, 15}, {k for k, _ in self.seen()}, name)
+            self.assertEqual([s[0][:3] for s in self.e.sent], ["新场次"], name)
+
+    def test_a_few_days_off_is_the_same_show(self):
+        """另发一份日程，名字、场地都一样，只差几天，原来那天没了：是改期，还藏着。长文先读到前半截的也一样。"""
+        x, y, a = "广州·喜邻里", "广州·唐人馆", "霜降祭 Vol.40 优莉生诞"
+        self.begin(self.plan((1, x), (15, y), (22, y)), line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((2, x), (15, y), (22, y), n=2))
+        self.assertEqual((self.seen(), self.e.sent), ([(15, "唐人馆"), (22, "唐人馆")], []))
+        self.begin(self.bill((1, "白露偶像祭 特别篇"), (2, "立冬偶像祭 特别篇"), (8, a)), line=f"删 {(DAY + dt.timedelta(days=8)).isoformat()} {a}")
+        self.read(self.bill((1, "白露偶像祭 特别篇"), (2, "立冬偶像祭 特别篇"), (6, a), n=2))  # 挪到前面去了，成了最后一行
+        self.assertEqual(([k for k, _ in self.seen()], self.e.sent), ([1, 2], []))
+        self.begin(self.plan((0, y), (1, x), (4, y), (9, x)), line=f"删 {NEXT} 喜邻里 演出")
+        half, full = self.plan((0, y), (2, x), (4, y), edit=1), self.plan((0, y), (2, x), (4, y), (9, x), edit=2)
+        for p in (half | {"text": half["text"] + "\n...全文"}, full):
+            self.read(p)
+            self.assertEqual((self.seen(), self.e.sent), ([(0, "唐人馆"), (4, "唐人馆"), (9, "喜邻里")], []))
+        self.begin(self.bill((1, "广州 霜降巡演"), (2, "深圳 霜降巡演"), (15, "长沙 霜降巡演")), line=f"删 {NEXT} 霜降巡演")
+        self.read(self.bill((2, "深圳 霜降巡演"), (3, "广州 霜降巡演"), (15, "长沙 霜降巡演"), edit=1))  # 一个名字去好几座城市的，各算各的
+        self.assertEqual((self.seen("city"), self.e.sent), ([(2, "深圳"), (15, "长沙")], []))
+        self.begin(self.feast((1, "广州 莉莉生日SP"), (4, "武汉")), line=f"删 {NEXT} 莉莉生日SP")
+        self.read(self.feast((3, "广州 莉莉生日SP"), (4, "武汉"), (6, "深圳 莉莉生日SP"), n=2))
+        self.assertEqual(self.seen("city"), [(6, "深圳")])
+        self.begin(self.plan((1, x), (4, y), (9, x)), line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((4, y), (8, x), (20, y), edit=1))  # 留着的那期提前了一天：离它近，是它
+        self.assertEqual((self.seen(), [s[0][:2] for s in self.e.sent]), ([(4, "唐人馆"), (8, "喜邻里"), (20, "唐人馆")], ["日期", "新场"]))
+        b, c = "白露偶像祭 特别篇", "立冬偶像祭 特别篇"
+        for title, want in ((a, [2, 3]), ("霜降祭 ZhengZhouVol.13", [2, 3]), ("霜降偶像祭 2周年", [2, 3]), ("2027 霜降定期公演", [2, 3, 12]), ("霜降祭 Piano 2027", [2, 3, 12])):  # 写着第几期、几周年的只有一场，隔得远也是它
+            self.begin(self.bill((1, title), (2, b), (3, c)), line=f"删 {NEXT} {title}")
+            self.read(self.bill((2, b), (3, c), (12, title), n=2))
+            self.assertEqual([k for k, _ in self.seen()], want, title)
+        first = self.plan((1, x), (15, y), (22, y)), self.plan((1, x), (15, y), (22, y), n=2)  # 两份都写过它，编辑的是后一份
+        self.begin(*first, line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((11, x), (15, y), (22, y), n=2, edit=1))
+        self.assertEqual((self.seen(), self.e.sent), ([(15, "唐人馆"), (22, "唐人馆")], []))
+        hall, at = "广州市聚一场", "18:00-18:20"
+        self.begin(self.trip((1, hall, at)), self.trip((1, hall, at), n=2), line=f"删 {NEXT} 甲团Alpha 聚一场演出")
+        self.read(self.trip((3, hall, at), n=2, edit=1))
+        self.assertEqual((self.seen(), self.e.sent), ([], []))
+        self.begin(self.plan((1, x), (7, x), (15, x)), line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((1, x), (3, x), (7, x), (15, x), n=2))  # 原来那天还写着：多出来的是新的一场
+        self.assertEqual(self.seen(), [(3, "喜邻里"), (7, "喜邻里"), (15, "喜邻里")])
+
+    def test_only_the_one_that_fits_is_hidden(self):
+        """认得准才跟着藏：同一天排了两处的，看场地；没写名字的，看是不是编辑同一条帖子；同名的有两期，都是新的。"""
+        x, y, a = "广州·喜邻里", "广州·唐人馆", "霜降定期公演"
+        self.begin(self.plan((1, y), (8, x), (15, x)))
+        self.e.store.upsert(show("霜降之夜", venue="喜邻里", start="14:00", lineup=["甲团", "乙团"]) | {"date": NEXT}, src(url="https://weibo.com/9/O1"))
+        self.write(f"删 {NEXT} 霜降之夜")
+        self.read(self.plan((1, x), (1, y), (8, x), (15, x), n=2))
+        self.assertEqual(self.seen(), [(1, "唐人馆"), (8, "喜邻里"), (15, "喜邻里")])
+        self.begin(self.plan((0, y), (1, x), (15, y), (22, y)), line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((0, y), (8, x), (15, y), (22, y), n=2))
+        self.assertEqual(self.seen(), [(0, "唐人馆"), (8, "喜邻里"), (15, "唐人馆"), (22, "唐人馆")])
+        self.begin(self.bill((1, a), (2, "白露祭"), (3, "立冬祭")), line=f"删 {NEXT} {a}")
+        self.read(self.bill((2, "白露祭"), (3, "立冬祭"), (8, a), (15, a), edit=1))
+        self.assertLessEqual({8, 15}, {k for k, _ in self.seen()})
+        hall, at = "广州市聚一场", "18:00-18:20"
+        self.begin(self.trip((1, hall, at)), line=f"删 {NEXT} 甲团Alpha 聚一场演出")
+        self.read(self.trip((8, hall, at), (15, hall, at), edit=1))
+        self.assertEqual([k for k, _ in self.seen()], [8, 15])
+
+    def test_the_line_in_the_plan_stays(self):
+        """一场有两条，删掉正式的那条，留着日程里的：日程再读到、又发一份，留着的都在；只剩正式的那条，删了就一直藏着。"""
+        rows = [(1, "广州·喜邻里"), (8, "广州·喜邻里"), (15, "广州·喜邻里")]
+        for again in (self.plan(*rows, (22, "广州·喜邻里"), edit=1), self.plan(*rows, (22, "广州·喜邻里"), n=2)):
+            for placed in (True, False):
+                self.begin(*([self.plan(*rows)] if placed else []))
+                self.e.store.upsert(show("霜降之夜", venue="喜邻里", start="14:00", lineup=["甲团", "乙团"]) | {"date": NEXT}, src(url="https://weibo.com/9/O1"))
+                self.write(f"删 {NEXT} 霜降之夜")
+                self.read(again)
+                self.assertEqual(self.seen(), [(k, "喜邻里") for k in ((1,) if placed else ()) + (8, 15, 22)])
+        self.begin(self.plan((1, "广州·喜邻里"), (1, "广州·唐人馆"), (15, "广州·喜邻里")), line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((1, "广州·聚八场"), (15, "广州·喜邻里"), (22, "广州·喜邻里"), n=2))
+        self.assertEqual(self.seen(), [(1, "聚八场"), (15, "喜邻里"), (22, "喜邻里")])
+
+    def test_another_name_in_the_plan_is_another_show(self):
+        """日程里删掉的那场，名字一样的一行换了日子才跟着搬。"""
+        a, b, c = (1, "霜降祭 Vol.39 林林生诞"), (2, "霜降祭 Vol.40 优莉生诞"), (15, "霜降祭 Vol.41 莉莉生诞")
+        line = f"删 {(DAY + dt.timedelta(days=2)).isoformat()} 优莉生诞"
+        for row, want in (((8, "春日偶像祭 特别篇"), [1, 8, 15]), ((8, b[1]), [1, 15])):
+            self.begin(self.bill(a, b, c), line=line)
+            self.read(self.bill(a, row, c, n=2))
+            self.assertEqual(([k for k, _ in self.seen()], any("优莉" in t for _, t in self.seen("title"))), (want, False), row)
+        d = (8, "春日偶像祭 特别篇")
+        self.begin(self.bill(a, b, (2, d[1]), c), line=line)  # 同一天两场，删掉一场，另一场后来挪走了
+        self.read(self.bill(a, b, d, c, edit=1))
+        self.assertEqual((self.seen("title"), [s[0][:2] for s in self.e.sent]), ([(1, a[1]), d, (15, c[1])], ["日期"]))
+        self.begin(self.bill(a, b, (2, "主催演出"), c), line=line)  # 另一场还没写名字
+        self.read(self.bill(a, b, (6, "主催演出"), c, edit=1))
+        self.assertEqual(([k for k, _ in self.seen()], any("优莉" in t for _, t in self.seen("title"))), ([1, 6, 15], False))
+        self.begin(self.bill(a, b, c))  # 同一场占了两条，名字一样，删掉一条
+        twin = self.e.store.upsert(show("新春特别企划", start="14:00", lineup=["甲主催"]) | {"date": line.split()[1]}, src(url="https://weibo.com/9/P1"))[2]
+        self.e.store.patch(twin["id"], title=b[1], plan=self.e.store.events()[0]["plan"], of=1)
+        self.write(line + " 14:00")
+        self.read(self.bill(a, b, c, d, edit=1))
+        self.assertEqual(self.seen("title"), [a, b, d, c])
+        self.begin(self.bill(a, (2, d[1]), c))  # 删掉的那场是另发的公告，日程后来才写上它
+        self.e.store.upsert(show(b[1], start="14:00", lineup=["甲团", "乙团"]) | {"date": (DAY + dt.timedelta(days=2)).isoformat()}, src(url="https://weibo.com/9/O1"))
+        self.write(line)
+        self.read(self.bill(a, b, d, c, edit=1))
+        self.assertEqual((self.seen("title"), [s[0][:2] for s in self.e.sent]), ([(1, a[1]), d, (15, c[1])], ["日期"]))
+        weekly = "霜降定期公演"
+        self.begin(self.bill((1, weekly), (2, "白露祭"), (3, "立冬祭")), line=f"删 {NEXT} {weekly}")
+        self.read(self.bill((8, weekly), (9, "白露祭"), (10, "立冬祭"), n=2))  # 下一周的日程，每周同名的
+        self.assertIn(8, [k for k, _ in self.seen()])
+        self.begin(self.plan((1, "广州·喜邻里"), (15, "广州·唐人馆"), (22, "广州·唐人馆")), line=f"删 {NEXT} 喜邻里 演出")
+        self.read(self.plan((3, "广州·喜邻里"), (15, "广州·唐人馆"), (22, "广州·唐人馆"), edit=1))  # 编辑原来那条日程，只有这一行换了日子
+        self.assertEqual((self.seen(), self.e.sent), ([(15, "唐人馆"), (22, "唐人馆")], []))
+
+    def test_the_one_left_gets_the_news(self):
+        """两条其实是一场，删掉名字认错的：主催把原帖改对了，时间和来源记到留着的那条上。另发一条别的演出，是新的一场。"""
+        self.begin(poster(title="新春特别企划", start="19:00", lineup=("Moonlit", "AquaBell")), poster(start=None, n="k", author="KiraNeko", lineup=("KiraNeko", "StarFairy")), line=f"删 {D} 新春特别企划")
+        self.read(poster(start="19:00", edit=1, lineup=("KiraNeko", "StarFairy", "Lunaria", "Moonlit", "AquaBell")))
+        e, = self.e.store.events()
+        self.assertEqual((e["title"], e["start"], {s["author"] for s in e["sources"]}), ("霜降之夜", "19:00", {"KiraNeko", "甲主催"}))
+        self.begin(poster(title="新年祭", start=None, lineup=()), line=f"删 {D} 新年祭")
+        self.read(poster(start="19:00", n="z"))
+        self.assertEqual(([e["title"] for e in self.e.store.events()], [s[0][:3] for s in self.e.sent]), (["霜降之夜"], ["新场次"]))
+
+    def test_the_ticket_page_goes_to_the_one_left(self):
+        """删掉秀动收来的那条，留着的那条后来有了名字：购票页配给它。网站上没有对得上的，就一直藏着。"""
+        i = listing(NEXT, hall="喜邻里")
+        self.begin(self.plan((1, "广州·喜邻里"), (8, "广州·喜邻里"), (15, "广州·喜邻里")), i, line=f"删 {NEXT} 霜降之夜")
+        self.read(i)
+        self.assertEqual([e["ticket_url"] for e in self.e.store.events()], [None] * 3)
+        self.read(poster(NEXT, "19:00", "喜邻里", "o"))
+        self.read(i)
+        self.assertEqual([(e["title"], e["ticket_url"]) for e in self.e.store.events()][0], ("霜降之夜", i["url"]))
+        self.begin(i, line=f"删 {NEXT} 霜降之夜")
+        for x in (i, listing(LATER, hall="喜邻里")):
+            self.read(x)
+            self.assertEqual((self.got(), self.e.sent), ([], []))
+
+    def test_the_deleted_post_read_again(self):
+        """删掉的那条帖子又编辑过：说的还是删掉的那场，日程里占着的那条照旧。"""
+        self.begin(self.plan((1, "广州·喜邻里"), (8, "广州·喜邻里"), (15, "广州·喜邻里")))
+        old = poster(NEXT, "14:00", "聚八场", "o")
+        self.e.store.upsert(show("霜降之夜", venue="聚八场", start="14:00", lineup=["KiraNeko", "StarFairy", "Lunaria"]) | {"date": NEXT}, src(url=old["url"]))
+        self.write(f"删 {NEXT} 霜降之夜")
+        self.read(poster(NEXT, "14:30", "聚八场", "o", 1))
+        self.assertEqual(self.seen(), [(1, "喜邻里"), (8, "喜邻里"), (15, "喜邻里")])
+        self.assertTrue(all("名字待公布" in e["title"] for e in self.e.store.events()))
+
+    def test_the_one_that_stays_gets_its_lineup(self):
+        """同一天同一场地有两场，写错日期的那场搬走了：行程里写着那天在那儿的团，去的是留下的那场。"""
+        self.begin()
+        hall = {"venue": "广州·音乐唐人馆"}
+        self.e.store.upsert(show("某某冬日祭", **hall), src(url="https://weibo.com/9/1"))
+        self.e.store.upsert(show("跨年夜", start="19:00", lineup=["乙团Beta", "丙团Gam", "庚团Eps"], **hall), src(url="https://weibo.com/9/2"))
+        self.write(f"改 {D} 跨年夜 日期={LATER}")
+        self.e.homes.known["丁团delta"] = "900000004"
+        self.e.cast.route(post(f"NEXT:\n{self.md(0)}🏷唐人馆", "丁团Delta", uid="900000004", id="wb:d4:0", url="https://weibo.com/900000004/Y4"))
+        self.e.converge()
+        self.assertEqual([(e["title"], e["lineup"]) for e in self.e.store.events()], [("某某冬日祭", ["丁团Delta"]), ("跨年夜", ["乙团Beta", "丙团Gam", "庚团Eps"])])
 
 
 class Rounds(unittest.TestCase):

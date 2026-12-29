@@ -77,6 +77,12 @@ class Colour(unittest.TestCase):
             with self.subTest(s):
                 self.assertEqual(shades({"text": f"请多指教。\n{s}\n喜欢:跳舞", "uid": "3", "mentions": []}, crew, "7"), [("南秋Minami_甲团Alpha", "白", 3)])
         self.assertEqual(shades({"text": "请多指教。\n应援色:🤍", "uid": "9", "mentions": []}, crew, "7"), [])
+        for s, c in (("来自@甲团Alpha_Official 的黑色🖤担当", "黑"), ("降臨日:12.16\n-應援色:緑💚\n·本體是綠色外星人", "绿"), ("🐟年年 丸丸 三个字随意组合!\n🎂8.6\n🎨🐥🐣💛\n❤️二棒舞台控", "黄")):
+            with self.subTest(s):
+                self.assertEqual({x[1] for x in shades({"text": s, "uid": "3", "mentions": []}, crew, "7") if x[2] == 3}, {c})
+        for s, c in (("🕯️秘聞✝️解禁\n\n@南秋Minami_甲团Alpha\n\n秘聞等級色:🤍\n誕生日期:⚪️", "白"), ("檔案(1/4)\nName:@南秋Minami_甲团Alpha\nDate:4.30\n𝐂𝐨𝐥𝐨𝐫:❤️朱殷#B93A26\n转+关 抽成员cheki*2", "红")):  # 官号一条介绍一位
+            with self.subTest(s):
+                self.assertEqual([x for x in shades({"text": s, "uid": "7", "mentions": []}, crew, "7") if x[2] == 3], [("南秋Minami_甲团Alpha", c, 3)])
 
     def test_her_own_ways_of_saying_it(self):
         crew = [her(1, "TOTO"), her(2, "火山火山"), her(3, "南秋", "Minami")]
@@ -236,7 +242,7 @@ class Leaving(unittest.TestCase):
         self.assertEqual([cast._look(wb, x, lambda: None) for x in ("Rin_星屑Hoshi", "Kari_星屑Hoshi")], [[], []])  # 名字只是碰巧含在队友的名字里
 
     def test_a_former_member_leaves_the_page(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             book = Path(d) / "cast.json"
             book.write_text(json.dumps({"7": [list(m.values()) for m in CREW]}, ensure_ascii=False), "utf-8")
             store = Store(str(Path(d) / "a.db"))
@@ -249,7 +255,7 @@ class Leaving(unittest.TestCase):
 
     def test_the_host_names_only_the_group(self):
         """主办写「特别环节：甲团Alpha 莫莫毕业SP」，只 @ 了六个团：团名、人名、毕业在同一行，算。"""
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             book = Path(d) / "cast.json"
             book.write_text(json.dumps({"7": [list(m.values()) for m in CREW]}, ensure_ascii=False), "utf-8")
             cast = Cast(Store(str(Path(d) / "a.db")), mock.Mock(of=lambda n: "7" if n.startswith("甲团Alpha") else "8"), book)
@@ -260,7 +266,7 @@ class Leaving(unittest.TestCase):
 
     def test_the_groups_own_word_wins(self):
         """毕业 SP 之后还有最后一场：粉丝写的早一天，不让她提前离开。"""
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             book = Path(d) / "cast.json"
             book.write_text(json.dumps({"7": [list(m.values()) for m in CREW], "bye": {"7|3": "2026-06-26"}}, ensure_ascii=False), "utf-8")
             cast = Cast(Store(str(Path(d) / "a.db")), mock.Mock(), book)
@@ -666,6 +672,12 @@ class Attendance(unittest.TestCase):
         for t in ("*莫莫、琉璃仅参与「乙团」特典会", "*莫莫和琉璃仅参与「乙团」特典会", "成员莫莫/琉璃 只参加「乙团」特典会", "@莫莫Momo @琉璃Ruri 仅参与「乙团」特典会", "*莫莫&琉璃仅参与「乙团」特典会"):  # 写在一起的都算
             self.assertEqual(who(f"12月26日\n出席成员:全员\n{t}")["2026-12-26"]["o"], {"1": "乙团", "2": "乙团"}, t)
         self.assertEqual(who("12月26日\n出席成员:全员\n云羽生日快乐,莫莫因身体不适当日不参与特典\n琉璃、可可照常,路人仅参与「乙团」特典会")["2026-12-26"]["o"], {"1": ""})
+
+    def test_a_members_own_act_on_the_same_day(self):
+        """「甲团演出时间:15:50-16:10」「莫莫sp演出时间:19:50-20:10」：团几点上台听自己那一行；「平特时间」下面隔了三个多小时的「特典时间」是终特。"""
+        text = "特殊项目启动:莫莫生日sp\n\n日期:2027.01.03\n地址:某市某某购物中心负一层\n出席成员:❤️🩵🤍💛💚🩷\n甲团演出时间:15:50-16:10\n莫莫sp演出时间:19:50-20:10\n\n平特时间:16:20-17:30\n特典时间:20:50-22:50\n(❤️🩵🤍🩷参与特典"
+        self.assertEqual(stands(text, AT, ["甲团", "Alpha"]), {"2027-01-03": [[980, 1050, "平", "", 950], [1250, 1370, "终", "", 950]]})
+        self.assertEqual(stands("1.3 某地\n莫莫sp演出时间:19:50-20:10\n特典时间:20:50-22:50", AT, ["甲团"]), {"2027-01-03": [[1250, 1370, "", "", 1190]]})  # 只写了她的 SP
 
     def test_a_birthday_booth_in_rounds(self):
         """生日特典一轮一行，日期在小标题里：「⏰20:30–03:00|小红终轮特典会」过了零点还算那天；「转场舞房」以后的在新地方；下面另一天的不混进来。"""
@@ -1586,7 +1598,7 @@ class Keeping(unittest.TestCase):
 
     def test_a_new_book_fills_the_gaps(self):
         """名单换了新的：缺的人补上，名字照新的写，自己找到的人和颜色留着。"""
-        dir = tempfile.TemporaryDirectory()
+        dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(dir.cleanup)
         book, store = Path(dir.name) / "b.json", Store(":memory:")
         store.meta("crew:7", json.dumps([her(1, "花与心事", c="红"), her(9, "新人")]))
@@ -1599,7 +1611,7 @@ class Keeping(unittest.TestCase):
 
     def test_a_new_book_corrects_the_old_store(self):
         """改正过的应援色盖掉库里的旧颜色，官号两个月内的成员表上读到的不动；表上去掉的人，再读几遍、换了名单也不回来；核对过的颜色不听简介的，自己找到的人听；账号后半截改了，名字不变。"""
-        dir = tempfile.TemporaryDirectory()
+        dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(dir.cleanup)
         book, store = Path(dir.name) / "b.json", Store(":memory:")
         store.meta("crew:7", json.dumps([her(1, "莫莫", c="黄"), her(2, "琉璃", c="蓝")]))

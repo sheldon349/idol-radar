@@ -1449,6 +1449,8 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
                 last = None
             if len(times) == 1 and last and _DAY.search(rest):
                 keep = last, same[1] if same else _sorts(before)
+            if last == "show" and on is not None and re.search(r"(?<![a-z])sp(?![a-z])", before, re.I) and not any(len(x) > 1 and x in _key(before) for x in sides(*names)):
+                continue  # 「某团演出时间:15:50-16:10」下面「莫莫sp演出时间:19:50-20:10」：自己还是 15:50 上台
             if last == "show":
                 on = a
                 for d in (rows if len(rows) > 1 and not inside else [day]) if ends is not None and b and b - a <= 240 else ():
@@ -1509,6 +1511,9 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
         for m in re.finditer(rf"({_SORTED})\s*\(([^()\n]{{2,12}})\)", text):
             for v in (v for x in out.values() for v in x if v[4] is None and v[2] == _sorts(m[1]) and _key(m[2]) in halls):
                 v[4] = halls[_key(m[2])]
+    for v in out.values():
+        if len(v) == 2 and v[0][2] == "平" and not v[1][2] and v[0][1] and v[1][0] and v[1][4] is not None and v[1][0] - v[0][1] >= 60:  # 「平特时间:16:20-17:30」下面又写「特典时间:20:50-22:50」：隔了很久的那一段是终特
+            v[1][2] = "终"
     return {d: v[:4] for d, v in out.items() if v}
 
 
@@ -1608,7 +1613,8 @@ _TAG = re.compile(rf"({_HEART})(?:\s*[(（]?[\u4e00-\u9fff]{{1,2}}色?[)）]?)?[
 
 
 _LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|推し|メンバー)\s*(?:代表|应援|担当)?(?:色|颜色|花色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
-_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕桃銀紅綠黃藍]|薄荷|珊瑚珠?)(?:色?系?|色[^\w\s]{{1,3}}[\u4e00-\u9fff]{{1,4}})担(?:当|成员|研修|(?=\W|$))")
+_ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕桃銀紅綠黃藍]|薄荷|珊瑚珠?)(?:色?系?|色[^\w\s]{{1,3}}[\u4e00-\u9fff]{{0,4}})担(?:当|成员|研修|(?=\W|$))")
+_HER_ROW = re.compile(rf"^\W*(?:[\u4e00-\u9fff]{{0,6}}色|colou?r|颜色)\s*:\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,5}}))", re.I)  # 官号一条介绍一位：「秘聞等級色:🤍」「Color:❤️朱殷#B93A26」
 _NOT_ME = re.compile(r"想[当做成]|一[天日]|今[天日]的|不是|曾|[前原]|毕业|喜欢|推|如果|假如|变成|临时|代班|哪|什么|双|恭喜|生日快乐|应该|适合")
 
 
@@ -1624,6 +1630,9 @@ def self_shade(p: dict, me: dict, crew: list[dict]) -> str:
     for line in text.split("\n"):
         if any(x in _key(line) for x in others) or re.match(r"\W*[元前原旧曾]\S{0,2}\W*@|.*飞行", line):  # 以前那个团、客串那个团的颜色
             continue
+        line = line.translate(_FAN_TI)  # 「應援色:緑💚」
+        if re.fullmatch(r"\W*🎨\W*", line) and len(hearts := set(re.findall(_HEART, line))) == 1:  # 「🎨🐥🐣💛」
+            got.add(HEARTS[hearts.pop()])
         for m in _LABEL.finditer(line):
             word = m[2] or ""
             got.add(HEARTS[m[1]] if m[1] else next((c for n in range(len(word), 0, -1) if (c := hue(word[:n]))), ""))
@@ -1754,6 +1763,9 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
             out.append((who[0], c, 3))
     if str(p["uid"]) == home and not p.get("via") and (one := introduced(p["text"])) and one[1]:  # 官号一条介绍一位，写了「担当色:紫色」
         out = [*((a, c, 1) for a, c, _ in out if _key(a) != _key(one[0])), (by.get(_key(one[0]), one[0]), one[1], 3)]
+    ats = {by.get(_key(a)) for a in re.findall(r"@([\w·\-]+)", text) if not _OFFICIAL.search(a) and not _STAFF.search(a)}
+    if str(p["uid"]) == home and not p.get("via") and len(ats) == 1 and None not in ats and len(rows := [m for l in text.split("\n") if (m := _HER_ROW.match(l))]) == 1 and (c := HEARTS[rows[0][1]] if rows[0][1] else tint(rows[0][2])):
+        out.append((ats.pop(), c, 3))
     if n < 3 and not p.get("via") and not _OFFICIAL.search(p.get("author") or "") and len(hers := {by[k] for a in re.findall(r"@([\w·\-]+)", text) if (k := _key(a)) in by}) == 1 and sum(bool(re.search(k, text, re.I)) for k in ("生日|诞生日", "星座|mbti", "家乡|身高|昵称|姓名|名字|粉丝名")) > 1 \
             and len(tints := {HEARTS[h] if h else tint(w) for h, w in _LABEL.findall(text)}) == 1 and "" not in tints:  # 应援会写的成员资料卡：「生日… 星座… 微博:@某团-甲 应援色:粉色」
         out.append((hers.pop(), tints.pop(), 3))

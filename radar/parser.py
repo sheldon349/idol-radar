@@ -939,6 +939,7 @@ def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"^(?:[\u4e00-\u9fff]{0,4}(?:地点|场地|会场|场馆|地址)\s*:|(?:venue|address)\s*:|(?:20)?(?:\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:\([^)]*\))?(?=\s*[\u4e00-\u9fffA-Za-z]))\s*", "", (v or "").strip(" :·・-"), flags=re.I)
     v = re.sub(r"^地点\W+|^in[ \t]*(?=[\u4e00-\u9fff])", "", v)
     v = re.sub(r"(?<=\w{3})\s+(?:(?:正式|盛大)?开[催演]|见)\W*$", "", v)  # 「日不落剧场 开催」
+    v = re.sub(r"(?<=[\w)])\s*(?:首次?(?:演出|披露|演)|初披露)\W*$", "", v)  # 「中大Mao(1号馆)首演」：新歌在那天首演
     v = re.sub(r"(?<=\S)\s*•\s*(?=\S)", "·", v)  # 「广州 •音乐唐人馆」
     v = re.sub(r"^[@•·\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
     v = m[1] if (m := re.fullmatch(r"【([^【】]+)】", v)) else v
@@ -1501,6 +1502,8 @@ def _even(t: str) -> str:
 
 
 def find_title(text: str) -> str:
+    if len({m[1] for m in _CREDIT.finditer(text)}) > 1 and (rows := [l for l in text.split("\n") if _SHOW_WORD.search(re.sub(r"[《「『【][^》」』】\n]*[》」』】]", "", l)) and not _CREDIT.search(l) and not _SPOKEN.match(l)]):
+        text = "\n".join(re.split("[📍📌🏠]", l)[0] for l in rows)  # 新歌预览、MV：「《ONE》作词:… 作曲:…」是歌名，下面「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE 首演」才是演出名
     if re.search(r"(?mi)^.*(?:歌单|set\s?list)\W*$", text):  # 「某某 OM歌单」下面一首一行的，不是演出名
         text = re.sub(r"(?mi)^\W*(?:part\W{0,2}\d+|(?!\d+/\d)\d{1,2}[/.、].*)$", "", text)
     t = clean_title(_raw_title(text))
@@ -1637,6 +1640,7 @@ def hosted(me: str, title: str) -> bool:
 _NUMBERED = re.compile(r"(?:live|fes|festival|party|拼盘|偶像日|祭)[^\n《]{0,12}(?<![A-Za-z])vol\.?\s*\d", re.I)
 
 
+_CREDIT = re.compile(r"(作[词詞]|作曲|[编編]曲|[编編]舞|混音|母[带帶])(?=[^\n]{0,24}?[:@])", re.I)  # 新歌的制作名单
 _SPOKEN = re.compile(r"\W*(?:所以|因为|因此|但是|虽然|如果|谢谢|感谢)[\u4e00-\u9fff,，]")  # 正文里的一句话，不是演出名
 
 

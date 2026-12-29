@@ -330,7 +330,7 @@ def news(raw: dict, by: dict) -> list[tuple[int, str, str]]:
     say = lambda k, v: f"{_CALL[k]}=" + ("、".join(v[:6]) + f" 等 {len(v)} 组" * (len(v) > 6) if k == "lineup" else str(v)[:40])
     for l in use:
         old, new = was[l["key"]], l["new"]
-        if (late := _late(raw, old, use)) and (off := [_CALL[k] for k in _PLACED if k in new and (l["do"] == "改" or not raw.get(k))]):
+        if (late := _late(raw, old, use)) and (off := [_CALL[k] for k in _PLACED if k in new or k == "date" and l["do"] == "补"]):
             out.append((l["n"], f"「{e['title'][:24]}」改期到 {raw['date']} 了。这一行写的{'、'.join(off)}已经停用，网站跟着原帖走，文件不用改", "\t".join([l["key"], "date", raw["date"], l["raw"]])))
         for k in new if l["do"] == "改" else ():
             if k == "date" or late and k in _PLACED or not (v := raw.get(k)) or _alike(k, v, old[k]) or _alike(k, v, e.get(k)):
@@ -425,6 +425,12 @@ def _about(title: str, name: str) -> bool:
     return _says(title, name) and (t.startswith(me) or bool(re.search(re.escape(me) + _HERS, t)))
 
 
+def _shared(title: str, name: str) -> bool:
+    """双人专场，演出名里跟别家并排写着：「下次见 ReNus&云梦」。"""
+    t = unicodedata.normalize("NFKC", title)
+    return any(plain(x) == plain(name) for part in re.split(r"[\s:|「」『』【】《》()\[\]]+(?![&×+])", re.sub(r"\s*([&×+])\s*", r"\1", t)) if re.search("[&×+]", part) for x in re.split("[&×+]", part))
+
+
 def own(e: dict) -> bool:
     """是不是屏蔽的账号或团自己的演出：台上只有它（或占了一半以上）、它主办的、它的专场和周年。只是来演、只是帮忙转发的不算。"""
     if not BLOCK:
@@ -444,6 +450,8 @@ def own(e: dict) -> bool:
         return True
     if not mine or len(mine) < len(said):  # 别家也在说
         return False
+    if len(line) <= 2 and not hosts and any(_shared(e["title"], n) for n in us):  # 只有它自己在说，名字又跟别家并排写在演出名里
+        return True
     return not rest or len(rest) == len(line) and not hosts and any(s["kind"] == "主催" for s in mine)
 
 

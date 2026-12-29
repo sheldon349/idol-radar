@@ -167,6 +167,8 @@ def normalize(s: str) -> str:
     s = re.sub(r"(?<=[开演场束始止]:)[ \t]*【[ \t]*(\d{1,2}:\d{2})[ \t]*】", r"\1", s)  # 「开场:【12:00】|结束:【16:00】」
     s = re.sub(r"(?m)^[ \t]*[-–][ \t]*(?=(?:20)?\d\d[./年-]\d{1,2}[./月-]\d|\d{1,2}(?:[./]|月)\d)", "", s)  # 「-2027/1/1」：行首的短横线是项目符号
     s = re.sub(r"[,，;；、 \t]*报名(?:出演|参演|演出)?(?:请|可|方式|咨询)?[ \t:]*(?:私信|私聊|私我|联系|扫码|dm(?![a-z]))[^\s,，。!！]*", "", s, flags=re.I)  # 「1.1主催某某商场地偶拼,报名私信」：前面是演出的日子
+    if len(re.findall(rf"(?m)[^\W_][ \t|]+{_FROM_TO}[ \t]*$", s)) > 2:  # 一行一个「某某团|16:00-16:20」，里面漏了竖线的「某某团19:40-20:00」
+        s = re.sub(rf"(?m)(?<=[^\W\d_])(?<![间时時])(?={_FROM_TO}[ \t]*$)", " ", s)
     if len(re.findall(_BARE_SLOT, s)) > 2:  # 「1400-1415 某某团」一行一个
         s = re.sub(_BARE_SLOT, r"\1:\2-\3:\4 ", s)
     s = re.sub(r"地偶拼(?=[\s,，。!！]|$)", "地偶拼盘", s)
@@ -1364,7 +1366,7 @@ def clean_group(name: str) -> str:
     n = re.sub(r"[\s」』】]+$", "", n) if not re.search("[「『【]", n) else n
     n = re.sub(r"(?:\s抽奖详情|[\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f])+$", "", n)
     n = re.sub(r"\s*\(\s*(?:%s|[双两三全]日(?:[出参]演|出席|都来)?|(?:初披露|初次?登场|首次登场|首演|首秀|初)\W*|[^()]{0,8}(?:偶像|地偶)(?:团体?|团队|组合|企划)|新体制|[^()]{0,8}(?:生日|生诞|毕业|卒业|解散)[^()]{0,4})\s*\)\s*$|:.*(?:SP|生诞|毕业|卒业).*$|\s[^\s:]*(?:生诞|生日|周年|毕业|卒业)(?:SP|祭)?$" % _FROM, "", n, flags=re.I)
-    n = re.sub(r"(?<=\w)\s*[+&]\s*[^\s+&]{0,8}(?:解散|毕业|卒业|生日|生诞|初披露)(?:sp|祭|公演|环节)*$", "", n, flags=re.I)  # 「某团+解散sp」
+    n = re.sub(r"(?<=\w)\s*[+&]\s*[^\s+&]{0,8}(?:解散|毕业|卒业|生日|生诞|初披露|出道(?:第?\d{1,2}|第?[一二三四五六七八九十两]{1,3})周年)(?:sp|祭|公演|环节)*$", "", n, flags=re.I)  # 「某团+解散sp」「某团+莫莫出道一周年SP」
     n = re.sub(r"(?<=.)[\s_\-一]*(?:official|offical|offcial|info|project|online)[_\-]*$", "", n, flags=re.I)
     n = n if norm_name(n) in _twins() else _SUFFIX.sub("", n)
     n = re.sub(r"(?<=\w\w)但\S{1,8}版$|(?<=\w\w)-[\u4e00-\u9fff]{2,10}中[zZ]*$", "", n)  # 「某团_偶像团体」「某某但流浪小鼠版」
@@ -2048,10 +2050,12 @@ def ticket_hint(text: str) -> str | None:
     if not re.search(r"秀动|showstart", text, re.I) and (mini := find_mini(text)):
         return f"微信小程序搜「{mini}」"
     m = re.search(r"秀动\s*(?:app|网)?[^\w\n]{0,4}(?:搜索?|检索|[🔍🔎]\ufe0f?)[ \t]*:?[ \t]*[“「\"'【]?([^\s“”「」\"'【】，。,;；]{2,30})", text, re.I)
-    return f"秀动搜「{m[1] if m else word}」" if m or (word := _seek(text)) else by_points(text)[1] or (CODED if _CODE_ON.search(normalize(text)) else None)
+    return f"秀动搜「{m[1] if m else word}」" if m or (word := _seek(text)) else by_points(text)[1] or (CODED if _CODE_ON.search(t := normalize(text)) else TALK if _TALK_ON.search(t) and not find_shop(text) else None)
 
 
 CODED = "购票码见海报"
+TALK = "购票方式见原帖评论"
+_TALK_ON = re.compile(r"(?m)🎫\W{0,3}[见看在]\W{0,2}评论|^[^\w\n]*(?:[购买售订]票|购买|票务|门票)(?:方式|渠道|链接|入口|通道|信息|地址|平台)?\W{0,3}(?:(?!网页链接)[^\n。]){0,14}?[见看在至]\W{0,2}(?:下方)?评论")  # 「购买渠道:NexPro 微商城,见评论区」「票务见评论区」
 _CODE_ON = re.compile(r"(?m)^[^\w\n]*(?:[购买售订]票|票务|门票)(?:方式|渠道|链接|入口|通道|信息)?\W{0,4}(?:[请详]*[见看]|扫描?|识别|长按)\W{0,3}(?:下方|上方)?(?:海报|图片?|[pP]\d)[^\n。]{0,6}(?:二维码|小程序码|码)")
 
 

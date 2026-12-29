@@ -1028,7 +1028,7 @@ class Details(unittest.TestCase):
         """「※票务:🔍STARRY」：没写平台，说的是在秀动里搜；写了微店、小程序、预约的听它的。"""
         read = lambda line: (lambda e: (e["shop"], e["ticket_hint"]))(parse_post(f"【情报解禁】某某 Fes In GZ\n日期:2027.01.03\nOPEN 12:00/START 12:30\n🎒票务情报\n{line}\n※优先票:150(优先进场)\n※普通票:50\n🎒活动地点\nSD Livehouse(南馆)", dt.datetime(2026, 12, 29, 15))[0])
         self.assertEqual([read(x) for x in ("※票务:🔍STARRY", "购票方式:🔍「某某FES」")], [("秀动", "秀动搜「STARRY」"), ("秀动", "秀动搜「某某FES」")])
-        self.assertEqual([read(x) for x in ("※票务:微店🔍STARRY", "🎫票务:🔍某某小程序", "🎫票务:🔍见评论区", "※VD:🔍STARRY-WEST")], [("微店", None), ("微信小程序", "微信小程序搜「某某」"), (None, None), (None, None)])
+        self.assertEqual([read(x) for x in ("※票务:微店🔍STARRY", "🎫票务:🔍某某小程序", "🎫票务:🔍见评论区", "※VD:🔍STARRY-WEST")], [("微店", None), ("微信小程序", "微信小程序搜「某某」"), (None, "购票方式见原帖评论"), (None, None)])
 
     def test_a_new_song_is_not_a_show(self):
         """「原创07「ONE」先行预览公开」下面写着作词作曲、歌词，再写「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE📍中大Mao(1号馆)首演」：演出是那场专场，歌名不是演出名，「首演」不是场地。"""
@@ -1442,6 +1442,12 @@ class GroupsOwnParty(unittest.TestCase):
         self.assertEqual(beside(text, "甲团Alpha"), ["甲团Alpha", "乙团Beta"])
         self.assertEqual(beside(text.replace("主催@甲团Alpha", "主催@某某偶像日"), "甲团Alpha"), [])
         self.assertEqual(beside(text.replace("\n@甲团Alpha\n乙团Beta(乐队)", ""), "甲团Alpha"), [])
+        got = parse_post("某某偶像日 Vol.229\n日期:2027年1月3日\n时间:15:45入场|16:00正式开演\n地址:上海市某某路823号 聚一场5号馆\n演出排期:\n甲团Alpha|16:00-16:20\n乙团Beta|16:20-16:40\n丙团Gamma|16:40-17:00\nDELTA+莫莫出道一周年SP17:00-17:20", dt.datetime(2026, 12, 29, 19))[0]
+        self.assertEqual((got["lineup"], got["end"]), (["甲团Alpha", "乙团Beta", "丙团Gamma", "DELTA"], "17:20"))  # 最后一行漏了竖线
+        for t in ("🛒 购买渠道:NexPro 微商城,见评论区", "票务见评论区~", "🎫票务(见评论):", "【门票信息🎫】见评论区二维码", "🎫购票信息稍后更新在评论区", "票务信息已更新至评论区", "open 19:30 start 20:00\n\n🎫🔗见评论"):  # 没写明在哪个平台
+            self.assertEqual(ticket_hint(t), "购票方式见原帖评论", t)
+        for t in ("🔗购票链接:平台秀动,见评论区", "VD购买见评论🔗", "购票方式:网页链接 福利见评论区", "本次票务由主办方负责"):
+            self.assertNotEqual(ticket_hint(t), "购票方式见原帖评论", t)
         self.assertEqual([ticket_hint(x) for x in ("🎫 购票方式:详见海报二维码", "票务:扫描海报二维码", "购票方式:网页链接 特典详情见海报")], ["购票码见海报", "购票码见海报", None])
         self.assertEqual(find_city("活动地点:珠江翡翠号\n登船地点:珠江夜游大沙头码头"), "广州")
 

@@ -24,7 +24,7 @@ from pathlib import Path
 from . import hand, sources
 from .cast import Cast
 from .debut import marked
-from .parser import MINI, PARTLY, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
@@ -1478,7 +1478,7 @@ class Engine:
                 if c["pics"] and not ticket_links(c["text"], c["links"]) and (asks or re.search(r"[门购买]票|🎫|🎟", c["text"]) or len(c["text"]) < 40 and _POSTED.fullmatch(c["text"])) and not only_goods(c["text"]):
                     days = {d.isoformat() for d in days_said(re.sub(r"[今明][天日晚]", "", c["text"]), now().date())}  # 「今晚十点开」说的是开票
                     for e in self.store.events():
-                        if any(s["url"] == url for s in e["sources"]) and (e["date"] in days or not days and len(rows) == 1) and "免费" not in (e.get("tags") or []) and not e.get("ticket_url") and not e.get("ticket_hint") and not e.get("plan"):
+                        if any(s["url"] == url for s in e["sources"]) and (e["date"] in days or not days and len(rows) == 1) and "免费" not in (e.get("tags") or []) and not e.get("ticket_url") and e.get("ticket_hint") in (None, "", TALK) and not e.get("plan"):
                             self.store.patch(e["id"], ticket_hint=SCAN)
         if kind == "团体":
             self.cast.route(p)  # 还不知道成员的团，行程也要记
@@ -1496,7 +1496,7 @@ class Engine:
                 continue
             url = next((u for u in links if e["date"] in days[u]), None) or (plain[0] if len(plain) == 1 or plain and len(rows) == 1 else plain[i] if len(plain) == len(rows) else None)
             if url:
-                self.store.patch(e["id"], ticket_url=url, shop=shop_url(url), **({"ticket_hint": None} if e.get("ticket_hint") == SCAN else {}))
+                self.store.patch(e["id"], ticket_url=url, shop=shop_url(url), **({"ticket_hint": None} if e.get("ticket_hint") in (SCAN, TALK) else {}))
                 if url in new:
                     self.notify_event("updated", [f"购票链接：{shop_url(url)}"], {**e, "ticket_url": url, "shop": shop_url(url)}, src)
 

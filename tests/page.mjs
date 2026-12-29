@@ -86,7 +86,7 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 2\|.*甲团\|乙团\|当天也在某某剧场演出的团体\|丙团\|/s);
   assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团'],venue:null,start:null,open:null}),/阵容 2\|.*甲团\|乙团\|当天也在上海演出的团体\|丙团\|/s);
   assert.match(see({}),/阵容 2\|.*甲团\|乙团\|(?!.*当天)/s);
-  assert.match(see({act:'拼',venue:null,start:null,open:null}),/团体 2\|.*当天在上海演出的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天在某某剧场演出的团体/);
+  assert.match(see({act:'拼',venue:null,start:null,open:null}),/团体 2\|.*当天在上海演出的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天在某某剧场演出的团体/);assert.match(see({act:'拼',venue:'某某俱乐部（上海市某区某某路39号地下一层）'}),/当天在某某俱乐部演出的团体/);
   assert.match(see({near:['甲团','乙团']}),/团体 2\|.*当天在某某剧场演出的团体\|甲团\|乙团\|/s);
   assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
 // 上部免费、下部另外卖票：下部几点写出来，免费的写「免费」；在微信小程序里买票的，按钮点一下就复制

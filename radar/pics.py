@@ -32,6 +32,7 @@ CDN = "https://wx1.sinaimg.cn"
 REFERER = {"Referer": "https://weibo.com/"}  # 图床只认从微博打开的
 RANK = {"主催": 0, "团体": 1, "微博": 2, "场地": 3}
 READER = 1  # 读图的办法变了就加一，全部重读
+TABLE = 1  # 认时间表的办法变了就加一：写着好几段时间、却没认出表的，重读一次
 EYE = 3  # 换了更准的模型就加一：以前读的先用着，有空再一张张重读
 PLAIN = 2  # 只用小模型读的。不是时间表的图，到这一级就够了
 TINT = 4  # 取色规则改了就加一，已有的海报重新取一次
@@ -66,7 +67,7 @@ def notes(store, pid: str) -> dict | None:
         n = json.loads(store.meta(f"pic:{pid}") or "null")
     except ValueError:
         return None
-    return n if n and n.get("v") == READER else None
+    return n if n and n.get("v") == READER and not (n.get("t", 0) < TABLE and not n.get("rows") and many(n.get("text") or [])) else None
 
 
 def words(n: dict | None) -> list[str] | None:
@@ -120,7 +121,7 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
 def digest(rows: list, size: list, eye: int = PLAIN) -> dict:
     """有时间表的留下整张图的字和位置，别的只留字。"""
     tables, text = read_tables(rows, size), [r[1] for r in rows]
-    return {"v": READER, "eye": eye, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150], **({"meet": rows if read_perks(rows, size) else []} if many(text) else {})})}
+    return {"v": READER, "eye": eye, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150], **({"t": TABLE, "meet": rows if read_perks(rows, size) else []} if many(text) else {})})}
 
 
 def tables(n: dict | None) -> list[dict]:

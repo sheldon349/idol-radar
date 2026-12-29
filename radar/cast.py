@@ -2376,7 +2376,7 @@ class Cast:
         self.route(p)
         ends: dict[str, dict] = {}
         stood = self._load(f"stand:{home}")
-        cut = bool(re.search(r"全文\W*$", p["text"]))
+        cut = bool(re.search(r"全文\W*$", p["text"]) or _IN_TALK.search(p["text"]))  # 特典时间写在评论里的：这回没看到评论，上回听到的留着
         if (new := {d: {"at": p["at"].isoformat(), "v": v, "k": p["url"], **({"z": z} if (z := {str(x[4]): ends[d][str(x[4])] for x in v if str(x[4]) in ends.get(d, ())}) else {})} for d, v in stands(p["text"], p["at"], [p["author"], *self.soon.get(home, {}).get("names", ())], ends).items()}) or not cut and any(x.get("k") == p["url"] for x in stood.values()):
             old = {d: x for d, x in stood.items() if d in new or x.get("k") != p["url"] or cut}  # 同一条重读，已经不说这一天了的，去掉；整条改成「特典时间:待更新」的也是
             for d, x in new.items():
@@ -2564,7 +2564,7 @@ class Cast:
                 out += mine("出演成员")
         return out
 
-    def _talk(self, wb, p: dict, rest) -> dict:
+    def below(self, wb, p: dict, rest) -> dict:
         """「特典时间:以此帖评论区公告为准」：快演的时候去评论区看官号补的那句，接在原处。"""
         text = unicodedata.normalize("NFKC", p["text"])
         if p.get("said") or p.get("via") or p.get("long") or not (m := _IN_TALK.search(text)) or (self.store.meta("talk_rest") or "") > now().isoformat() or not any((d := _date(x, p["at"])) and 0 <= (d - now().date()).days <= 1 for x in _DAY.finditer(text)):
@@ -2618,7 +2618,7 @@ class Cast:
             else:
                 self.learn(p)
         for p in sorted(hers, key=lambda p: own_words(p)["at"]):  # 从早到晚听，后面补充的才对得上前面的名单
-            n += self.hear(p := self._talk(wb, p, rest))
+            n += self.hear(p := self.below(wb, p, rest))
             self.learn(p)
             if not p.get("said") and not p.get("via"):
                 self.sort(p)
@@ -2646,7 +2646,7 @@ class Cast:
             if p and p["uid"] != home:
                 n += self.hear(x) if (x := self._echo(p, home)) else 0
             elif p:
-                n += self.hear(p := self._talk(wb, {**p, "url": url, "long": False}, rest))
+                n += self.hear(p := self.below(wb, {**p, "url": url, "long": False}, rest))
                 self.learn(p)
                 self.sort(p)
                 self.also(p)

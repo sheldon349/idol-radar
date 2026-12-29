@@ -238,6 +238,31 @@ class Pipeline(unittest.TestCase):
         e.store.meta("glance:75", (now() - dt.timedelta(hours=2)).isoformat())
         self.assertEqual((e.pressing(), e.rota()[0]), (["76"], "76"))  # 两个小时前刚翻过
 
+    def test_one_search_hears_many_groups(self):
+        """这两天要演的团多的时候，按情报里常用的词搜：认识的团发的都听一遍，同一条只听一次；演出少的日子不搜。"""
+        e, d = engine(), now().date() + dt.timedelta(days=1)
+        e.homes.known = {f"团{i}": str(70 + i) for i in range(1, 13)}
+        e.cast.soon = {str(70 + i): {"names": [f"团{i}"], "days": [d.isoformat()]} for i in range(1, 5)}
+        self.assertEqual(e.nearby(), [])
+        e.cast.soon = {str(70 + i): {"names": [f"团{i}"], "days": [d.isoformat()]} for i in range(1, 13)}
+        words = [w for _ in range(8) for w in e.nearby()]
+        self.assertIn(f"{d.month}.{d.day} 特典时间", words); self.assertIn("平特时间", words); self.assertFalse([w for w in words if "{" in w])
+        says = lambda i: post(text=f"{d.month}.{d.day} 某某公演\n演出时间:18:0{i}-18:20\n平特时间:19:00-20:00", author=f"团{i}", uid=str(70 + i) if i < 9 else "999", id=f"wb:{i}:0", bid=f"P{i}", url=f"https://weibo.com/{70 + i}/P{i}")
+        wb = mock.Mock(); wb.search.return_value = [says(1), says(2), says(9)]
+        with mock.patch("radar.engine.time.sleep"):
+            self.assertEqual([e.overhear(wb, "平特时间"), e.overhear(wb, "平特时间")], [2, 0])
+        self.assertEqual([bool(json.loads(e.store.meta(f"stand:{u}") or "{}").get(d.isoformat())) for u in ("71", "72", "999")], [True, True, False])
+
+    def test_the_hours_are_in_the_comments(self):
+        """「特典时间:以此帖评论区公告为准」：她们在自己那条下面补了几点，放回那一行再听；下回没看到评论也不会丢。"""
+        e, d = engine(), now().date() + dt.timedelta(days=1); e.homes.known = {"甲团": "71"}; e.cast.soon = {"71": {"names": ["甲团"], "days": [d.isoformat()]}}
+        p = post(text=f"📅 {d:%Y年%m月%d日}\n某某公演\n出席成员:小红\n演出时间 :18:45-19:05\n特典时间 :以此帖评论区公告为准 \n演出服装 :黑系私服", author="甲团", uid="71", id="wb:1:0", url="https://weibo.com/71/P1", talk=2)
+        wb = mock.Mock(); wb.timeline.return_value = [p]; wb.comments.return_value = [{"text": "特典时间:19:40-21:10(A区)", "at": now(), "links": [], "pics": []}, {"text": "票在这里", "at": now(), "links": [], "pics": []}]
+        told = lambda: json.loads(e.store.meta("stand:71") or "{}").get(d.isoformat(), {}).get("v")
+        with mock.patch("radar.engine.time.sleep"):
+            e.glance(wb, "71"); self.assertEqual(told(), [[1180, 1270, "", "A区", 1125]])
+            wb.comments.return_value = []; e.glance(wb, "71"); self.assertEqual(told(), [[1180, 1270, "", "A区", 1125]])
+
     def test_a_group_repeats_the_camera_rule(self):
         """团体转发自己那条官宣，补一句「本番最后一首歌&sp环节可以摄影」：记到那一场上，后说的盖过先说的；别人转的、说不准哪一场的不算。"""
         e, tomorrow = engine(), now().date() + dt.timedelta(days=1)

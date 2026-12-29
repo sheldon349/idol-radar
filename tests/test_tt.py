@@ -716,6 +716,12 @@ class Shelf(unittest.TestCase):
             self.shelf.read("python", 20)
         self.assertEqual(list(dict.fromkeys(seen)), [self.c, self.b, stray, self.a])  # 没读过的、要放大看的，再是散图，最后才重读
 
+    def test_a_table_missed_by_the_old_rules_is_read_again(self):
+        """写着好几段时间、以前没认出是时间表的：认表的办法改进了就重读一次，读过还不是的不再重读。"""
+        text = ["12.26", "甲团", "17:30-19:30", "乙团", "18:00-20:00", "丙团", "18:30-20:30"]; new = pics.digest([[[10, 40 * i, 90, 40 * i + 30], t, 1.0] for i, t in enumerate(text)], [1000, 1500])
+        old = {k: v for k, v in new.items() if k != "t"}; self.assertNotIn("rows", new); seen = lambda n: (self.store.meta(f"pic:{self.a}", json.dumps(n)), pics.notes(self.store, self.a) is not None)[1]
+        self.assertEqual([seen(old), self.a in self.shelf.unread(), seen(new), seen({**old, "text": ["12.26", "某某公演"]})], [False, True, True, True])
+
     def test_odd_picture_names_are_ignored(self):
         self.assertEqual(pics.of(event(sources=[{"kind": "主催", "pics": ["../../etc/passwd", "a b", self.a]}])), [self.a])
 

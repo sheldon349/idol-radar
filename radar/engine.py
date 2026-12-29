@@ -40,6 +40,7 @@ ROLES = ("主催", "揭示板", "团体", "场地")
 MAX_ACCOUNTS = 500
 
 # 专门用来发现新主催的搜索词，每轮换一个。前几个是实测最容易搜出新账号的
+NEARBY = ("平特时间", "{} 特典时间", "出席成员 特典", "{} 平特", "衣装 平特", "{} 演出时间", "演出时间 特典时间 衣装", "终特时间")  # 团体演出前一两天发的情报里都有的词，搜一次能搜到好几个团刚发的
 DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料", "PIKA Festival 偶像", "主催 报名私信 地偶"] + [
     f"{c} 地下偶像 拼盘" for c in "上海 北京 广州 深圳 成都 重庆 武汉 长沙 杭州 南京 西安 郑州 天津 沈阳 长春 哈尔滨 大连 "
     "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
@@ -1749,6 +1750,44 @@ class Engine:
             posts = self._home_posts(wb, u, mark)
             if not any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
                 mark(days=1)
+        except Exception as ex:
+            return self._unheard(u, ex)
+        return self._listen(wb, u, posts)
+
+    def _unheard(self, what: str, ex: Exception) -> int:
+        ours = isinstance(ex, (LookupError, TypeError, AttributeError))
+        log.log(logging.WARNING if ours else logging.INFO, "团体主页下次再翻：%s %s", what, repr(ex), exc_info=ours)
+        if not ours:
+            self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
+        return 0
+
+    def nearby(self) -> list[str]:
+        """这两天演出多的时候，每次扫描换着说法搜几回：一个个翻主页，几百个团要大半天才轮一遍。日子挑演出最多的那两天。"""
+        t = now().date()
+        days = Counter(d for x in self.cast.soon.values() for d in x.get("days", ()) if t.isoformat() <= d <= (t + dt.timedelta(days=2)).isoformat())
+        if sum(days.values()) < 10:
+            return []
+        turn, n, top = int(self.store.meta("near-turn") or 0), 3 if now().hour in range(8, 24) else 1, [d for d, _ in days.most_common(2)]
+        self.store.meta("near-turn", str(turn + n))
+        return [NEARBY[i % len(NEARBY)].format("{0[1]}.{0[2]}".format([int(x) for x in top[i // len(NEARBY) % len(top)].split("-")])) for i in range(turn, turn + n)]
+
+    def overhear(self, wb: sources.Weibo, word: str) -> int:
+        """按情报里常用的词搜，是认识的团发的就跟翻主页一样听。"""
+        if (self.store.meta("home_rest") or "") > now().isoformat():
+            return 0
+        self._rest(0.4, 1)
+        teams, new = set(self.homes.known.values()) - _SINGERS - hand.BLOCK, {}
+        try:
+            for p in wb.search(word):
+                if p["uid"] in teams and not p.get("said") and self.store.is_new(f"near:{p['id']}"):
+                    new.setdefault(p["uid"], []).append(p)
+        except Exception as ex:
+            return self._unheard(word, ex)
+        return sum(self._listen(wb, u, posts) for u, posts in new.items())
+
+    def _listen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> int:
+        """一个团自己发的几条帖：长的取全文，出席成员、特典时间、行程都听一遍，自己办的大场收进来。"""
+        try:
             left = 3  # 读法改进以后长帖要重取一遍，分几回取完
             for i, p in enumerate(posts):
                 key = f"glance:{p['id']}#{PARSER}"
@@ -1760,16 +1799,12 @@ class Engine:
                     elif self.store.spare(f"glance:{p['id']}:x", 4):  # 没拿到全文：下回再取
                         self.store.forget(key)
         except Exception as ex:
-            ours = isinstance(ex, (LookupError, TypeError, AttributeError))
-            log.log(logging.WARNING if ours else logging.INFO, "团体主页下次再翻：%s %s", u, repr(ex), exc_info=ours)
-            if not ours:
-                self.store.meta("home_rest", (now() + dt.timedelta(hours=1)).isoformat())
-            return 0
+            return self._unheard(u, ex)
         for p in posts:  # 谁出席、几点特典、谁毕业，也常常只在这里说
             self.cast.learn(p)
             self.cast.route(p)
             if not p["long"]:
-                self.cast.hear(p)
+                self.cast.hear(self.cast.below(wb, p, lambda: self._rest(0.4, 1)) if p.get("talk") else p)
                 self._rehoused(p)
                 self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                 p.get("via") or p.get("said") or self.cast.sort(p)
@@ -2407,6 +2442,7 @@ class Engine:
 
         yield from each(details, self.fill_detail)
         yield from each(leads, self.visit)
+        yield from each(lambda: [(w,) for w in self.nearby()], self.overhear)
         yield from each(lambda: [(u,) for u in self.pressing()], self.glance)
         yield from each(homes, self.find_home)
         soon = (now() + dt.timedelta(days=10)).date().isoformat()

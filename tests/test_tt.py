@@ -294,7 +294,7 @@ class Reader(unittest.TestCase):
         self.assertIsNone(tt.match("Wandora", ["PANDORA"], True))
         self.assertIsNone(tt.match("Wandora", ["And"]))
         self.assertIsNone(tt.match("箱箱Hako生日SP", ["Hako"]))
-        self.assertTrue(tt.is_rest("换气&再入场") and tt.is_rest("大合影") and not tt.is_rest("终焉蓝星"))
+        self.assertTrue(tt.is_rest("换气&再入场") and tt.is_rest("大合影") and tt.is_rest("现金红包大掉落❤小知识问答") and not tt.is_rest("终焉蓝星"))
 
 
 class Shelf(unittest.TestCase):

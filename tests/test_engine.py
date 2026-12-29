@@ -10,7 +10,7 @@ from unittest import mock
 
 from radar import sources
 from radar.__main__ import lan_ips
-from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org
+from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org, _half
 from radar.parser import find_city, own_bill
 from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
@@ -234,6 +234,9 @@ class Pipeline(unittest.TestCase):
             e.store.meta(f"glance:{70 + i}", (now() - dt.timedelta(hours=20 - i)).isoformat())
         e.cast.soon = {u: {"names": ["x"], "days": [(now().date() + dt.timedelta(days=d)).isoformat()]} for u, d in (("75", 1), ("76", 0), ("71", 9))}
         self.assertEqual(e.rota(), ["75", "71", "76", "72", "73", "74"])
+        self.assertEqual(e.pressing(), ["75", "76"])
+        e.store.meta("glance:75", (now() - dt.timedelta(hours=2)).isoformat())
+        self.assertEqual((e.pressing(), e.rota()[0]), (["76"], "76"))  # 两个小时前刚翻过
 
     def test_a_group_repeats_the_camera_rule(self):
         """团体转发自己那条官宣，补一句「本番最后一首歌&sp环节可以摄影」：记到那一场上，后说的盖过先说的；别人转的、说不准哪一场的不算。"""
@@ -284,7 +287,7 @@ class Pipeline(unittest.TestCase):
             self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 2, []))
             with mock.patch("radar.engine.now", return_value=now() + dt.timedelta(hours=4)):
                 self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 2))
-        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团mou 行程", "某团mou 特典", "某团_Official", "某团mou 解禁"])  # 每回再换一个说法
+        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团 特典时间", "某团mou 特典", "某团_Official", "某团 出席成员"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_a_locked_page_under_another_spelling(self):
@@ -500,6 +503,15 @@ class Pipeline(unittest.TestCase):
         for _ in range(12):
             e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
         self.assertEqual((asked[0], asked.count("甲团") >= 2, {"甲团 解禁", "甲团 远征", "甲团 门票", "甲团 行程"} <= set(asked)), ("甲团", True, True))
+
+    def test_half_of_the_name(self):
+        """「时隙TIMESLOT」：正文里只写「时隙」，搜全名找不到那条「特殊项目启动」。只有一种文字的名字不拆。"""
+        self.assertEqual(_half("时隙TIMESLOT"), ["时隙 特典时间", "时隙 出席成员"])
+        self.assertEqual([_half(n) for n in ("幻夢", "Aunova", "星JQ", "Re:Comi!")], [[]] * 4)
+        e, asked = engine(), []
+        for _ in range(4):
+            e._other_words([], "77", "时隙TIMESLOT", {"时隙TIMESLOT 特典"}, lambda w: asked.append(w) or [])
+        self.assertEqual(asked[:3], ["时隙 特典时间", "时隙 出席成员", "时隙TIMESLOT"])
 
     def test_the_time_everybody_shares(self):
         """「特典时间:16:30-18:00 统一后特」跟着那条原帖存，场次本身不多一个字段；原帖改掉了就跟着没有。"""

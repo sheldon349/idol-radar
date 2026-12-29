@@ -565,8 +565,12 @@ _DAY_HEAD = re.compile(r"[^\w【《「『]*(?:day\s*\d\W*)?(?:[\u4e00-\u9fff]{0,
 _NOT_SHOW = re.compile(r"截止|预约|预售|上线|上架|下架|售|兑换|有效|生日快乐|🎂|电切|宿题|暂休|毕业|往期|过往|领取|(?:信息|情报|行程|预告|安排|详情)\W*$")
 
 
+_BEFORE = re.compile(r"(?:([在于为]\s*)|(?<![\d./]))(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月/.]\s*(?:3[01]|[12]\d|0?[1-9])(?![\d./])日?\s*(?:\([^)\n]{1,4}\))?\s*(?:(?:晚上?|早上?|下午|中午)?\s*\d{1,2}(?::\d\d|[点时]半?)\s*|(?(1)|(?!)))之?前(?![特场后往夜排半段])")
+
+
 def _till(text: str) -> str:
-    """「开放留切预约至」下一行「12.29 23:59」：说的是截止，不是哪天演出。"""
+    """「开放留切预约至」下一行「12.29 23:59」：说的是截止，不是哪天演出。「请在12.30 18:00前dm」也是。"""
+    text = _BEFORE.sub(lambda m: m[1] or "", text)
     text = re.sub(r"(?m)^([^\n]*(?:预约|留切|电切|报名|购买)[^\n]*?(?:至|截止|截至)\W{0,3})(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月/.]\s*(?:3[01]|[12]\d|0?[1-9])日?\s*(?:\([^)\n]{1,4}\))?\s*\d{1,2}:\d\d[ \t]*$", r"\1", text)
     return re.sub(rf"(?m)^([^\n]*(?:至|截止|截至)\W*\n\W*)(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月/.]\s*(?:3[01]|[12]\d|0?[1-9])日?\s*(?:\([^)\n]{{1,4}}\))?\s*\d{{1,2}}:\d\d[ \t]*$", r"\1", text)
 
@@ -1293,13 +1297,16 @@ def _which(mine: list, kind: str) -> list | None:
     return next((v for v in mine[::-1] if not kind or v[2] in ("", kind)), None)
 
 
+_THEN = r"[\s,，、|/;；]*(\d{1,2}:[0-5]\d\s*[-~–—至到]+\s*\d{1,2}:[0-5]\d)\s*\(?(?:([平终后前])特(?!调|别)|特调)(?:会|典)?\)?"
+
+
 def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, dict] | None = None) -> dict[str, list]:
     """官号的演出情报里，自己哪天几点到几点特典：[开始, 结束, 平/终/前, 在哪, 几点上台]，没写的留空；只写了「终特」的，开始也是空的。names 是这个团的名字。ends：给一个空的，记下哪天几点上台的、几点下台。"""
     out: dict[str, list] = {}
     day = on = said = None  # said：上一行只写了「特典时间：」，时间在这一行
     ahead, place = False, ""  # ahead：先写特典、后写上台的写法；place：先写了特典地点
     keep = None  # 上一行「终特 1.1 20:00-22:00」，这一行只写「1.2 19:40-22:00」：说的是同一件事
-    text = _laps(_till(_even(text, at).replace("\ufe0f", "")))
+    text = re.sub(r"(\d{1,2}[:.]\d\d\s*[-~–—至到]+\s*)(?:次日|翌日|隔日|第二天|凌晨)\s*(?=0?[0-6][:.]\d\d)", r"\1", _laps(_till(_even(text, at).replace("\ufe0f", ""))))  # 「22:35-次日1:00」
     if len(only := {x for m in _DAY.finditer(text) if (x := _date(m, at)) and x >= at.date()}) == 1:  # 「物贩:当日(17:30-18:30)」：全文只说了一天，就是那天
         text = re.sub(r"当[日天](?=\W{0,3}\d{1,2}:\d\d)", f"{min(only).month}.{min(only).day} ", text)
     text = re.sub(rf"(?m)(?:{'|'.join(re.escape(unicodedata.normalize('NFKC', n)) for n in names)})(?:的微博视频)?[ \t]*$", "", text) if any(names) else text  # 写在最后面的自己的名字
@@ -1314,6 +1321,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(r"(?<![\d.])(?<!\d:)(1[3-9]|2[0-4])\.([0-5]\d)(?=\s*[-~–—]+\s*(?:1[3-9]|2[0-7]):[0-5]\d)", r"\1:\2", text)  # 「18.40-20:10」
     text = re.sub(r"(?<![\d.])((?:1\d|2[0-4]):[0-5]\d\s*[-~–—]+\s*)(1[3-9]|2[0-7])\.([0-5]\d)(?![\d.])", r"\1\2:\3", text)
     text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
+    text = re.sub(rf"(?m)^([^\d\n]*)((?:{_THEN}){{2,}})[ \t]*$", lambda m: m[1] + " ".join(f"{x[2]}特{x[1]}" for x in re.finditer(_THEN, m[2]) if x[2]), text)  # 「22:45-23:00特调 23:05-23:55平特 0:30-2:30终特」：哪一种写在时间后面
     if re.search(r"💃\W*\d", text):  # 「💃 20.00-20.20」下一行「🕒 20.20-22.20」：一行上台，一行特典
         text = text.replace("🕒", "📷")
     today = len(text) < 240 and at.hour > 5 and not re.search(r"明[天日晚]|昨[天日晚]|下周", text) and not any(_date(m, at) for m in _DAY.finditer(text))

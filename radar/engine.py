@@ -14,6 +14,7 @@ import statistics
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter, deque
@@ -146,6 +147,13 @@ _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
 
 _TOWER = {"又又中心", "聚一场5号馆"}  # 5号馆就在又又中心里，说的是一处
+
+
+def _half(name: str) -> list[str]:
+    """「时隙TIMESLOT」：正文里常常只写中文那一半，搜全名漏掉一多半，用这一半再搜。"""
+    n = unicodedata.normalize("NFKC", name)
+    x = max(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]{2,}", n), key=len, default="")
+    return [f"{x} 特典时间", f"{x} 出席成员"] if x and re.search("[A-Za-z]{3}", n) else []
 
 
 def _one_place(spots: dict[str, list], there: list[str] = ()) -> dict[str, list]:
@@ -1704,14 +1712,22 @@ class Engine:
 
     def rota(self) -> list[str]:
         """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""
+        return [u for two in itertools.zip_longest(*self._rota()) for u in two if u]
+
+    def pressing(self) -> list[str]:
+        """这两天就要演、又有三个小时没翻过的团：每次扫描先看几个。出席成员、特典时间多半是演出前一两天才发，跟别的活一起轮，要大半天才轮到一回。"""
+        ago = (now() - dt.timedelta(hours=3)).isoformat()
+        return [u for u in self._rota()[0] if (self.store.meta(f"glance:{u}") or "") < ago][:4 if now().hour in range(8, 24) else 2]
+
+    def _rota(self) -> tuple[list[str], list[str]]:
+        """（这两天就要演的，其余的），都是越久没翻的越前。"""
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=90)).isoformat()
         line = sorted((u for u in set(self.homes.known.values()) - mine - _SINGERS - hand.BLOCK if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
         near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
-        rest = [u for u in line if u not in set(near)]
-        return [u for two in itertools.zip_longest(near, rest) for u in two if u]
+        return near, [u for u in line if u not in set(near)]
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
         """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来。"""
@@ -1769,7 +1785,7 @@ class Engine:
         mark(hours=2)
         name = [*self.cast.soon.get(u, {}).get("names", ()), *sorted((k for k, v in self.homes.known.items() if v == u), key=len, reverse=True)][0]
         tried, best, call = set(), [], name
-        for word in ("{} 特典", self.store.meta(f"word:{u}") or "{}", "{}", None, "{} 特典", "{} 出席成员", "{} 行程", "{} 偶像"):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半
+        for word in ("{} 特典", self.store.meta(f"word:{u}") or "{}", "{}", None, "{} 特典", "{} 出席成员", "{} 行程", "{} 偶像", *_half(name)):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半
             if word is None and tried:  # 名单里的简称搜不到，用账号的全名；往下也照她们自己的写法搜：阵容上写「甲团100%」，账号叫「甲团百分百」
                 self._rest(0.4, 1)
                 word = wb.profile(u)["name"]
@@ -1792,7 +1808,7 @@ class Engine:
         t = now().date()
         due = [f"{name} {int(e['date'][:4])}.{int(e['date'][5:7])}.{int(e['date'][8:])}" for e in self.store.events() if e.get("plan") and e["date"] <= (t + dt.timedelta(days=60)).isoformat()
                and any(f"/{u}/" in (s["url"] or "") for s in e["sources"])]
-        words = [*dict.fromkeys(due), name, *(f"{name} {w}" for w in ("行程", "解禁", "出席成员", "远征")), name, *(f"{name} {w}" for w in ("电切", "时间表", "无料", "门票", "Live行程"))]  # 只搜团名的，新帖最多，一轮搜两次
+        words = [*dict.fromkeys(due), *_half(name), name, *(f"{name} {w}" for w in ("行程", "解禁", "出席成员", "远征")), name, *(f"{name} {w}" for w in ("电切", "时间表", "无料", "门票", "Live行程"))]  # 只搜团名的，新帖最多，一轮搜两次
         turn = int(self.store.meta(f"words:{u}") or 0)
         turn = next((turn + i for i in range(len(words)) if words[(turn + i) % len(words)] not in tried), turn) % len(words)
         self.store.meta(f"words:{u}", str(turn + 1))
@@ -2382,6 +2398,7 @@ class Engine:
 
         yield from each(details, self.fill_detail)
         yield from each(leads, self.visit)
+        yield from each(lambda: [(u,) for u in self.pressing()], self.glance)
         yield from each(homes, self.find_home)
         soon = (now() + dt.timedelta(days=10)).date().isoformat()
         yield from each(lambda: [(e,) for e in self.to_reread() if e.get("date", "") <= soon][:5], self.reread)  # 规则刚改进过：快要演的先重读，别跟着后面几样慢慢轮

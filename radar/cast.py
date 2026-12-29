@@ -552,6 +552,19 @@ _LONE = re.compile(rf"^\W*{_HEART}[\s\ufe0f]*([\w·]{{1,14}})\s*(?:@[\w·\-]+)?[
 _PAIRS = re.compile(rf"\W*?(?:{_HEART}[\s\ufe0f]*[\w·]{{1,10}}[\s、,，/]*){{2,}}\W*")
 _RULE = re.compile(r"[\W_]{4,}")
 _RANGE = re.compile(r"^\W*((?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9]))\s*日?\s*[-~–—&、至到和]\s*((?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9]))\s*日?[^\w]*$")  # 「2027.1.1-1.2」单独一行：下面的名单两天都算
+_ACROSS = re.compile(r"(?<![\d.:/])(1[0-2]|0?[1-9])([./月])(3[01]|[12]\d|0?[1-9])日?\s*[-~–—至到]\s*(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])(?:日|(?![\d.:]))")
+
+
+def _each(m: re.Match, at: dt.datetime) -> str:
+    """「12.31-1.1 in杭州」：两三天都写出来，后面的名单每天都算。隔得久的不是演出，照原样。"""
+    try:
+        a = dt.date(at.year, int(m[1]), int(m[3]))
+        b = dt.date(at.year + (int(m[4]) < int(m[1])), int(m[4]), int(m[5]))
+    except ValueError:
+        return m[0]
+    return "&".join(f"{x.month}{m[2]}{x.day}" for i in range((b - a).days + 1) if (x := a + dt.timedelta(days=i))) if 0 < (b - a).days < 4 else m[0]
+
+
 _TRIP = re.compile(rf"^\W*(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9])(?!\d)日?[^:@🎂]*?((?:{_HEART}[\s\ufe0f]*){{2,}})(?:[+✈🛩\ufe0f\s]+|网页链接\s*)?$")  # 行程表里的一行：「12.31武汉💙🖤🤍」「1.16上海🩷💜✈️」
 _TRIP_ALL = re.compile(r"^\W*(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9])(?!\d)日?[^\S\n]*(?:\([^)\n]{1,4}\)[^\S\n]*)?(?!\d)[^\s:@🎂,，。!！?？][^:@🎂,，。!！?？]{0,15}[^\S\n]全员\s*$")  # 「1.1厦门 全员」
 _MMDD = re.compile(rf"(?m)^([^\w\n]*)(0[1-9]|1[0-2])([0-2]\d|3[01])(?=[ \t]+(?:{'|'.join(CITIES)}))")  # 「0101 温州 某某拼盘」
@@ -612,14 +625,20 @@ def _labels(text: str) -> str:
     return re.sub(rf"(?m)^(\W*{_DRESS})[ \t]*[:|]?[ \t]*\n(?![^\w\n]*\d{{1,2}}\s*[./月]\s*\d)(?=[^:|@\n\[【]{{2,24}}$)", r"\1:", text)  # 「⌖ 演出服装」下一行才写「打歌服」
 
 
+_ROUND = dict(zip("🔴🟠🟡🟢🔵🟣⚫⚪🟤🟥🟧🟨🟩🟦🟪⬛⬜🟫", "红橙黄绿蓝紫黑白棕" * 2))
+
+
 def _dress(raw: str) -> str:
     """当天穿什么：去掉图标；只写了图标的「🎄🎀」原样留着；太长的在括号、空格那里断开。"""
-    raw = re.sub(r"^\s*演出\s*[|/&]\s*特典\s*:\s*|\(\s*(?:p|图)\s*\d*\s*\)|[\[【(]\s*(?:new|新)\W*$", "", raw, flags=re.I)  # 「演出|特典:打歌服」「打歌服(p1)」「运动服(NEW!)」
+    raw = re.sub(r"^\s*演出\s*[|/&]\s*特典\s*:\s*|\(\s*(?:如|见|同|参考|详见?)*\s*(?:p|图|成员|微博)[^()]{0,4}\)|[\[【(]\s*(?:new|新)\W*$", "", raw, flags=re.I)  # 「演出|特典:打歌服」「打歌服(p1)」「运动服(NEW!)」
+    raw = re.sub(r"^\s*演出\s*(?=[^\s:,，/、]{2,}\s*[,，/、]\s*(?:特典\s*\S+|\S+特典)\s*$)|(?<=\S)\s*[,，/、]\s*[^\s,，/、]+特典\s*$", "", raw)  # 「演出黑金打歌服,私服特典」
     w = re.split(r"[|]|(?:演出|特典)(?:服装|衣装)", re.sub(r"^\s*(?:舞台|演出|本番)(?:\s*:\s*|\s+)(?=\w)", "", raw))[0]  # 「舞台:寂静岭jk|特典:私服」「本番 中华风(不特)」
     if re.search(r"\.{3}\s*全文\W*$", w):  # 「焦糖 ...全文」：后半截没取到
         return ""
     if re.fullmatch(rf"(?:{_HEART}|[\s\ufe0f➕+&/、])+", w):  # 「服装关键词:❤️➕🤍」「❤️❤️❤️」：说的是颜色；三种以上的多半是谁来
         return f"{hues[0]}色系" if len(hues := list(dict.fromkeys(HEARTS[h] for h in re.findall(_HEART, w)))) == 1 else "/".join(hues) if len(hues) == 2 else ""
+    if (c := w.replace("\ufe0f", "").strip()) and c[0] in _ROUND and c == c[0] * len(c):  # 「衣装:🔴」
+        return f"{_ROUND[c[0]]}色系"
     icons = re.sub(rf"\s|{_HEART}", "", w)
     w = "/".join(re.findall(r"\w+", w)) if re.fullmatch(r"\s*(?:[^\w\s.&/+·、,~()\[\]【】「」『』《》-]+\s*\w+\s*){2,}", w) else re.sub(r"[^\w\s.&/+·、,~()!:-]|(?<![A-Za-z])[!:]|!(?=[\w!])|:(?![A-Za-z])", "", w).strip()  # 「🧿马卡龙🩸黑白」：一人一身；「IMiN!」「RE:BLUE」的符号是名字里的
     if w in ("", "主题", "特辑", "服装", "衣装") and any(unicodedata.category(c) == "So" for c in icons) and len(icons) < 9 and not re.search("[⬇⬆👇👆⬅➡👉🔗]", icons):
@@ -745,7 +764,8 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
                   lambda m: f"{m[1] or ''}{m[2] or m[3]}:", text)  # 「【出席成员】甲、乙」「⌖ 出演成员」下一行才是名单：补上冒号
     text = re.sub(rf"(?m)^(\W*(?:本[场日次周])?(?:出席|出勤)(?:阵容|名单))[ \t]*(?=\n[ \t]*(?:{_HEART}|@))", r"\1:", text)  # 「🎤本次出席阵容」下面一行一位
     text = _date_first(_apart(text), lambda m: (x := _date(m, at)) and near(x))
-    text = _SPAN.sub(lambda m: "&".join(f"{m[1]}{m[2]}{d}" for d in range(int(m[3]), int(m[4]) + 1)) if 0 < int(m[4]) - int(m[3]) < 4 else m[0], text) if (span := bool(_SPAN.search(text))) else text
+    text = "\n".join(l if _RANGE.match(l) or _SELL.match(l) else _ACROSS.sub(lambda m: _each(m, at), l) for l in text.split("\n")) if (across := _ACROSS.search(text)) else text
+    text = _SPAN.sub(lambda m: "&".join(f"{m[1]}{m[2]}{d}" for d in range(int(m[3]), int(m[4]) + 1)) if 0 < int(m[4]) - int(m[3]) < 4 else m[0], text) if (span := bool(across or _SPAN.search(text))) else text
     if not _DAY.search(text) and (m := re.search(r"本日|今[天日晚]|明[天日晚]", text)):
         day = (at.date() + dt.timedelta(days=m[0][0] == "明")).isoformat()
     elif not day and not _DAY.search(text) and at.hour > 5 and len(text) < 240 and _OPEN.search(text):  # 「特典会开始啦」下面「成员:甲、乙」
@@ -788,6 +808,7 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
                 continue
             day, more, sold = d.isoformat(), None, False
             days[-1] = day
+            pair.pop(day, None) if {x for _, x in dates} == {d} else None  # 「12.24~12.25福利」下面又一天一段：各说各的
             if (_BOTH.match(line) and not re.search(r"(?:信息|情报|行程|预告|安排|详情)\W*$", line) or span and re.search(r"\d&\d", line) and not re.search(r"(?:信息|情报|行程|(?<![衣服]装)预告|安排|详情)\W*$", line)) and len(dates) > 1 and dates[0][1] == d and 0 < (dates[1][1] - d).days < 3:  # 「1.9&1.10长沙某某见」
                 pair[day] = [x.isoformat() for _, x in dates[1:4] if 0 < (x - d).days < 4]
             elif len(dates) > 1 and dates[0][1] == d and all(re.match(r"日?\s*(?:\([^)\n]{1,4}\))?\s*在[^,，;；\n]{1,14}?\d{1,2}:\d\d", line[m.end():]) for m in _DAY.finditer(line)):  # 「1.2在聚8场12:00,1.3在新世界树11:00」下一行「出席成员:全员」：说的是每一天
@@ -1277,13 +1298,13 @@ def _spot_of(s: str) -> str:
     s = re.sub(r"^(?:详情|信息|安排)?\W*演出(?:结束)?之?后\W*", "", s)  # 「特典详情:演出后6号馆19:30-20:50」
     s = re.sub(r"特典区域?\s*(?=[A-Za-z]\d{0,2}$)", "", s)  # 「特典区J」
     s = re.sub(r"平行特典?|[平终終前后後]特(?:典会?)?|终演后|特典会?(?!区)", "", s)
-    s = re.sub(r"区域(?=在|是|为|位于)", "", s).replace("区域", "区").strip(" /+-:~–—")
+    s = re.sub(r"区域?(\d)(?!\d|[楼层F区桌])", r"\1区", re.sub(r"区域(?=在|是|为|位于)", "", s)).replace("区域", "区").strip(" /+-:~–—")
     s = re.sub(r"[^\w)]+$", "", re.sub(r"^(?:全员)?(?:指示|指引)?\W*(?:(?:场地|位置|地点)?(?:就?在|位于|设在|是))?\s*", "", s))  # 「位置在某某门口」
     s = re.sub(r"(?<![A-Za-z])[a-z](?=\d{0,2}(?:区|桌|台)?(?:$|\s))", lambda m: m[0].upper(), s)
     head, _, tail = s.partition(" ")
     if tail and _SPOT.fullmatch(head) and (_wide(s) > 20 or not _SPOT.fullmatch(tail)):  # 「场外C 打歌服1.0」
         s = re.sub(r"[^\w)]+$", "", head)
-    return s if _wide(s) <= 20 and _SPOT.fullmatch(s) and s not in ("区", "特典区") and not re.search(r"成员|全员|结束|开始|待定|小时", s) and not _TRADE.search(s) else ""
+    return s if _wide(s) <= 20 and _SPOT.fullmatch(s) and s not in ("区", "特典区") and not re.search(r"成员|全员|结束|开始|待定|小时|注意|时间", s) and not _TRADE.search(s) else ""
 
 
 _WHY = re.compile(r"(?:因为?|由于)[^,，。;；!！]{0,8}(?:行程|个人|身体|学业|课业|工作|私人|私事|家)[^,，。;；!！]{0,6}[,，]?")
@@ -1516,7 +1537,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
                 if met:
                     continue
                 a, b = None, a
-            if a is not None and b is not None and not 20 <= b - a <= (420 if b > 1500 else 360):  # 「终轮 20:30-03:00」开到后半夜的
+            if a is not None and b is not None and not 20 <= b - a <= (420 if b > 1500 or _sorts(before) == "平" else 360):  # 「终轮 20:30-03:00」开到后半夜的
                 continue
             tail, mid, kind = after if i + 1 == len(times) else note, before[near[0]:] if near else "", _sorts(before)
             if not kind and (x := re.search(rf"({_SORTED})\s*[(\[【]\W*$|[(\[【]\s*({_SORTED})(?:时间)?\W*$", before)):  # 「终演后特&平行特典(14:20-15:40)」「平特➕终特(平特时间16:40-18:00)」
@@ -2415,7 +2436,7 @@ class Cast:
         self.first(p)
         if (deep := first_words(p)) and not p.get("long"):  # 转发自己的行程：原文先听一遍，再听转发时说了什么
             self.hear(deep, names)
-        if not crew and home not in self.soon or (p := own_words(p)) is None or now() - p["at"] > dt.timedelta(days=40):
+        if not crew and home not in self.soon and not self.homes.has(home) or (p := own_words(p)) is None or now() - p["at"] > dt.timedelta(days=40):
             return 0
         p = self.named(p)
         self.route(p)

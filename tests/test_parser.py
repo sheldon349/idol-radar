@@ -3,7 +3,7 @@ import json
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
+from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -1410,6 +1410,17 @@ class GroupsOwnParty(unittest.TestCase):
         [e] = parse_post(text, dt.datetime(2026, 12, 28, 19), own=True)
         self.assertEqual((e["title"], e["date"], e["start"], e["end"], e["city"], e["sale_at"], [p["price"] for p in e["prices"]]), ("JOYFUL动物园跨年派对✨", "2026-12-31", "20:00", "24:00", "长沙", "2026-12-28T22:00", [109]))
         self.assertEqual([hosted("信号灯Joyful", x) for x in (e["title"], "某某 POP Vol.3", "别人家的派对")], [True, False, False])
+        self.assertTrue(hosted("GWIDOL团", "GW idoldoll 珠江跨年航班"))
+
+    def test_acts_line_by_line_under_her_own_name(self):
+        """自己主办的小场：没写「阵容」，参演的一行一个，自己那行是「@自己」。"""
+        text = "「次元计划」vol.2\n主催@甲团Alpha\n\n演出时间:2026.12.31\nstart:15:00\n 无料入场\n\n详细地址:徐州市云龙区某某路58号(某某门口)\n@甲团Alpha\n乙团Beta(乐队)"
+        self.assertEqual(beside(text, "甲团Alpha"), ["甲团Alpha", "乙团Beta"])
+        self.assertEqual(beside(text.replace("主催@甲团Alpha", "主催@某某偶像日"), "甲团Alpha"), [])
+        self.assertEqual(beside(text.replace("\n@甲团Alpha\n乙团Beta(乐队)", ""), "甲团Alpha"), [])
+        self.assertEqual([ticket_hint(x) for x in ("🎫 购票方式:详见海报二维码", "票务:扫描海报二维码", "购票方式:网页链接 特典详情见海报")], ["购票码见海报", "购票码见海报", None])
+        self.assertEqual(find_city("活动地点:珠江翡翠号\n登船地点:珠江夜游大沙头码头"), "广州")
+
         [e] = parse_post("某某粉丝见面\n特典会时间:2027.1.3 14:00\n地点:上海市黄浦区某某路2号 某某剧场\n入场券 50元", dt.datetime(2026, 12, 28, 19), own=True)
         self.assertEqual(e["date"], "2027-01-03")  # 只写了特典会哪天的，就是那天
 

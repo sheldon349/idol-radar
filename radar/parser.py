@@ -28,7 +28,7 @@ _TOWN = re.compile(r"(?:(?<![\u4e00-\u9fff])|%s)(%s)(?=市|站|场|$|[^\u4e00-\u
 # 只写明场地、没写城市时用来反推城市。只收名字里不会跨城市重名的场地。
 VENUE_CITY = {"Chamame": "香港", "育音堂": "上海", "瓦肆": "上海", "十二夜剧场": "上海", "新世界树": "上海", "又又中心": "上海", "聚一场8号馆": "上海", "聚一场5号馆": "上海", "萌趣厂": "上海", "鼎植偶像公园": "上海",
               "梓驿": "北京", "Mask Stage": "北京", "魅现场": "北京", "门空间": "北京", "幸会剧场": "北京", "黄昏黎明": "北京", "梦歌音乐现场": "天津", "首章新所": "杭州", "胜记冰室": "成都", "勝記冰室": "成都", "锡上MONO": "无锡",
-              "SD Livehouse": "广州", "粤发live": "广州", "粤發live": "广州", "粤发剧场": "广州", "喜邻里": "广州", "中大mao": "广州", "中大一号馆": "广州", "中大二号馆": "广州", "中大二店": "广州", "中大店": "广州", "太古仓": "广州", "WHOHOT": "呼和浩特", "音乐唐人馆": "广州", "喜邻里": "广州", "百联南方": "上海", "永庆坊": "广州", "西演SPACE": "西安", "1701Live": "南京",
+              "SD Livehouse": "广州", "粤发live": "广州", "粤發live": "广州", "粤发剧场": "广州", "喜邻里": "广州", "中大mao": "广州", "中大一号馆": "广州", "中大二号馆": "广州", "中大二店": "广州", "中大店": "广州", "太古仓": "广州", "大沙头": "广州", "珠江夜游": "广州", "WHOHOT": "呼和浩特", "音乐唐人馆": "广州", "喜邻里": "广州", "百联南方": "上海", "永庆坊": "广州", "西演SPACE": "西安", "1701Live": "南京",
               "声音共和": "广州", "候朋": "南宁", "侯朋": "南宁", "HOU LIVE": "深圳", "THE BOXX": "上海", "万代南梦宫": "上海", "星在文化中心": "上海", "VAS ear": "上海", "印艺文创园": "北京", "绮星现场": "北京", "悠唐": "北京",
               "东郎": "北京", "东朗": "北京", "正火艺术中心": "成都", "光圈club": "西安", "小寨": "西安", "年轻力中心": "北京", "THE BOX 朝外": "北京", "上滨生活": "上海", "柳巷": "太原", "黄色潜水艇展演中心": "台州"}
 # 各地拼盘常借的场地，从往年的宣传里一处处对出来的
@@ -1670,9 +1670,24 @@ def own_bill(text: str, me: str, title: str, known=lambda n: None) -> tuple[list
 _RUNS = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]+|[A-Za-z][A-Za-z' ]+")
 
 
+def beside(text: str, me: str) -> list[str]:
+    """自己办的场，参演的一行一个、没写「阵容」：「主催@我们」的帖子里单独一行又是「@我们」，挨着的几行就是一起演的。"""
+    lines, own = normalize(text).split("\n"), rf"\W*@{re.escape(normalize(me))}\s*"
+    at = [i for i, l in enumerate(lines) if re.fullmatch(own, l)]
+    if len(at) != 1 or not re.search(rf"主[办辦催](?:方|单位)?\W{{0,4}}@{re.escape(normalize(me))}(?![\w-])", text := "\n".join(lines)):
+        return []
+    a = b = at[0]
+    name = lambda l: re.fullmatch(r"\W*[\w·'& \-]{2,24}(?:\((?:乐队|偶像|团体|嘉宾|飞行)\))?\W*", l) and not re.search(r"\d[:.]\d|免费|入场|开演|地[址点]|时间", l)
+    while a and name(lines[a - 1]):
+        a -= 1
+    while b + 1 < len(lines) and name(lines[b + 1]):
+        b += 1
+    return list(dict.fromkeys(filter(None, (clean_group(re.sub(r"\([^()]*\)", "", l).strip(" @")) for l in lines[a:b + 1]))))
+
+
 def hosted(me: str, title: str) -> bool:
-    """「JOYFUL动物园跨年派对」：演出名里写着她们自己的派对、专场。"""
-    return bool(re.search(r"派对|专场|party(?![a-z])", title, re.I)) and any(norm_name(x) in norm_name(title) for x in _RUNS.findall(clean_group(me)) if len(norm_name(x)) >= 2)
+    """「JOYFUL动物园跨年派对」「GWIDOL 珠江跨年航班」：演出名里写着她们自己的派对、专场。"""
+    return bool(re.search(r"派对|专场|航班|游[轮船]|party(?![a-z])", title, re.I)) and any(norm_name(x) in norm_name(title) for x in _RUNS.findall(clean_group(me)) if len(norm_name(x)) >= 2)
 
 
 _NUMBERED = re.compile(r"(?:live|fes|festival|party|拼盘|偶像日|祭)[^\n《]{0,12}(?<![A-Za-z])vol\.?\s*\d", re.I)
@@ -2026,7 +2041,11 @@ def ticket_hint(text: str) -> str | None:
     if not re.search(r"秀动|showstart", text, re.I) and (mini := find_mini(text)):
         return f"微信小程序搜「{mini}」"
     m = re.search(r"秀动\s*(?:app|网)?[^\w\n]{0,4}(?:搜索?|检索|[🔍🔎]\ufe0f?)[ \t]*:?[ \t]*[“「\"'【]?([^\s“”「」\"'【】，。,;；]{2,30})", text, re.I)
-    return f"秀动搜「{m[1] if m else word}」" if m or (word := _seek(text)) else by_points(text)[1]
+    return f"秀动搜「{m[1] if m else word}」" if m or (word := _seek(text)) else by_points(text)[1] or (CODED if _CODE_ON.search(normalize(text)) else None)
+
+
+CODED = "购票码见海报"
+_CODE_ON = re.compile(r"(?m)^[^\w\n]*(?:[购买售订]票|票务|门票)(?:方式|渠道|链接|入口|通道|信息)?\W{0,4}(?:[请详]*[见看]|扫描?|识别|长按)\W{0,3}(?:下方|上方)?(?:海报|图片?|[pP]\d)[^\n。]{0,6}(?:二维码|小程序码|码)")
 
 
 # 购票平台：叫什么、帖子里怎么写、链接是哪个网站的

@@ -24,7 +24,7 @@ from pathlib import Path
 from . import hand, sources
 from .cast import Cast
 from .debut import marked
-from .parser import MINI, PARTLY, _NOT_ACT, _blank, apart, at_hall, bad_title, based, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
@@ -1065,6 +1065,8 @@ class Engine:
                 e["lineup"] = [clean_group(post["author"])]  # 「JADX首次日本远征解禁」：别家办的，她们去
             elif not e["lineup"] and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday", e["title"], re.I) and norm_name(clean_group(post["author"])) in norm_name(e["title"]):
                 e["lineup"] = [clean_group(post["author"])]  # 名字里写着自己团名的专场，写了好几天的也算：至少有自己
+            elif not e["lineup"] and len(found) == 1:
+                e["lineup"] = beside(post["text"], post["author"])
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
@@ -1529,7 +1531,7 @@ class Engine:
             fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料
             mine = big_news(post["text"], post["at"].date())
             kept = fresh and not mine and len(found) == 1 and any(any(s["url"] == post["url"] for s in x["sources"]) and same_event({**x, "date": found[0]["date"], "start": None, "detail_url": None}, found[0]) for x in self.store.events())  # 收过的这一条，改了日期
-            found = [e for e in found if not fresh or mine or kept or self._matches_known(e) or meets(e, post) or (e["prices"] or "免费" in e["tags"]) and e["venue"]]
+            found = [e for e in found if not fresh or mine or kept or self._matches_known(e) or meets(e, post) or hosted(post["author"], e["title"]) or (e["prices"] or "免费" in e["tags"]) and e["venue"]]
             self._own_bill(found, post)
         if kind == "主催" and all(e["date"] < now().date().isoformat() for e in found) and (lines := parse_plan(post["text"], post["at"], post["author"], post.get("mentions", []))):
             with self.store.lock:

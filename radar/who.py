@@ -135,6 +135,10 @@ class Homes:
                 return uid
         return self.of(whose(name)) if whose(name) != name else None
 
+    def has(self, uid: str) -> bool:
+        """核对过的团：还没进哪一场的阵容，她们自己写的特典时间、出席也先记着。"""
+        return uid in self.known.values()
+
     def hers(self, name: str, eid: int) -> str | None:
         """「某某生日SP」的主页。重名的人多，只在这一场里算数。"""
         return self._note(f"{norm_name(name)}@{eid}").get("uid")

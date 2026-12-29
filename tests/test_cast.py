@@ -299,6 +299,21 @@ class Attendance(unittest.TestCase):
             self.assertEqual(wear(f"12.31\n出席成员:全员\n{k}:青花瓷")["2026-12-31"], "青花瓷", k)
         self.assertEqual(wear("出席成员:全员\n12.31👗:圣诞系列🎄\n1.1👗:私服"), {"2026-12-31": "圣诞系列", "2027-01-01": "私服"})
         self.assertEqual([wear(f"12.31\n出席成员:全员\n👗【服装关键词】:{x}")["2026-12-31"] for x in ("❤️➕🤍", "❤️❤️❤️", "🎁", "主题服装", "T")], ["红/白", "红色系", "🎁", None, "T恤"])
+        self.assertEqual([wear(f"12.31\n出席成员:全员\n服装:{x}")["2026-12-31"] for x in ("🔴", "红色系小裙子(如p5)", "cosplay(详见成员微博)", "演出黑金打歌服,私服特典")], ["红色系", "红色系小裙子", "cosplay", "黑金打歌服"])
+
+    def test_a_booth_open_all_day(self):
+        """漫展上和演出同时进行的平特能开一整个下午；「后特区域1」是一区。"""
+        self.assertEqual(stands("1.1\n演出时间:12:00-12:25\n平特时间:13:00-20:00", AT), {"2027-01-01": [[780, 1200, "平", "", 720]]})
+        self.assertEqual(stands("12.31\n终演后特典:0:30-2:30(后特区域1)", AT)["2026-12-31"], [[1470, 1590, "终", "1区", None]])
+
+    def test_two_days_across_the_year(self):
+        """「12.31-1.1 in杭州」一份名单，两天都算；下面每天另起一段的，各说各的。提醒注意的话不是地点。"""
+        text = "『12.31-1.1 in杭州 某某年会』\n出席成员:莫莫 琉璃\n舞台时间:24:40-24:55\n本场特典时间为22:00-2:30,请注意舞台及特典时间"
+        one = who("12.31\n出席成员:莫莫 琉璃")["2026-12-31"]
+        self.assertEqual(who(text), {"2026-12-31": one, "2027-01-01": one})
+        self.assertEqual(stands(text, AT), {"2026-12-31": [[1320, 1590, "", "", 1480]]})
+        self.assertEqual([*seats("【12.25-12.27日情报公开】\n2026.12.25\n出席成员:莫莫\n2026.12.26\n演出地点:某某", AT, CREW, ["甲团"])], ["2026-12-25"])
+        self.assertEqual([*seats("12.30-12.31福利\n12.30图1\n出席成员:莫莫\n12.31图2", AT, CREW, ["甲团"])], ["2026-12-30"])
 
     def test_the_last_day_of_the_year(self):
         text = "2026年的最后一天也和我们一起度过吧\n🏝️舞台时间:15:00-15:20\n🏝️特典时间:15:40-17:00\n出席成员:全员"
@@ -845,6 +860,15 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(say % "待更新" + " ...全文")); self.assertEqual(load(), [[900, 1020]])
         self.cast.hear(self.post(say % "待更新", url="https://weibo.com/7/b")); self.assertEqual(load(), [[900, 1020]])
         self.cast.hear(self.post(say % "待更新")); self.assertEqual(load(), [])
+
+    def test_a_team_we_know_before_she_is_billed(self):
+        """核对过主页的团，还没进哪一场的阵容，也先把特典时间记下来；不认识的号不记。"""
+        d = dt.date.fromisoformat(self.day); say = f"{d.month}.{d.day}\n演出时间:14:30-14:45\n特典时间:15:00-17:00\n出席成员:小明 小红"
+        self.homes.known = {"丙团": "9"}
+        cast = Cast(self.store, self.homes, Path("nowhere"))
+        for u in ("9", "10"):
+            cast.hear(self.post(say, uid=u, author="丙团", url=f"https://weibo.com/{u}/a"))
+        self.assertEqual([[*cast._load(f"stand:{u}")] for u in ("9", "10")], [[self.day], []])
 
     def test_a_named_show_without_a_date(self):
         """通篇没有日期，只写了「【某某偶像之夜】某剧场」：这个团接下来只有一天的演出叫这个名字，说的就是那天。"""

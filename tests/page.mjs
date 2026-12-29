@@ -35,7 +35,11 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
 
 // 有一组当天没有任何在籍成员：照样画得出来
 {const e=show({who:{甲团:'7',乙团:'8'}}),m={7:{m:[['1','甲一','','红','','','2027-01-17']]},8:{m:[['2','乙一','','蓝','']]}};
-  const P=page(state(e),{m},{now:'2027-01-23T15:00:00'});assert.ok(P.facesOf(P.S.events[0],'甲团')[0].u);assert.match(P.card(P.S.events[0]),/甲团|某某公演/)}
+  const P=page(state(e),m,{now:'2027-01-23T15:00:00'});assert.ok(P.facesOf(P.S.events[0],'甲团')[0].u);assert.match(P.card(P.S.events[0]),/甲团|某某公演/)}
+
+// 还没有成员表的团，时间表上一样是箭头，点开是它自己的主页
+{const e=show({who:{甲团:'7',乙团:'8'},lineup:['甲团','乙团']}),m={7:{m:[['1','甲一','','红',''],['2','甲二','','蓝','']]}};
+  const P=page(state(e),m,{now:'2027-01-22T15:00:00'}),h=P.detail(P.S.events[0]);assert.match(h,/<button class="to[^>]*data-n="甲团"[^>]*查看成员/);assert.match(h,/<button class="to[^>]*data-n="乙团"[^>]*查看主页/);assert.equal(P.facesOf(P.S.events[0],'乙团')[0].u,'8')}
 
 // 写明的结束时间已经包括终演后特典：不再往后加两小时
 {const P=page(state(),{m:{}},{now:'2027-01-23T20:00:00'}),f=o=>P.span(show({start:'19:00',last:1160,...o}));
@@ -60,6 +64,14 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   // 倒数第二组：刚下台就开特典，最后一组还在演，写的就是平特
   const late=[{pic:'x',rows:[{n:'甲团',a:1120,b:1140},{n:'乙团',a:1150,b:1200},{n:'终演后特典',a:1205,b:1380,rest:1}]}];
   assert.match(words({end:null,last:1200,aft:[1205,1380],tt:late},[1160,1300,'','',1120]),/甲团正在演出平特 19:20–21:40/)}
+// 主办写了「统一后特 16:30-18:00」：每个团都是这个时间。自己另外写了平特的照旧，只写「终特」没写几点的补上；跟场地一样的那几个字不重复
+{const tt=[{pic:'x',rows:[{n:'甲团',a:1140,b:1160},{n:'乙团',a:1160,b:1180}]}],o={end:null,last:1180,city:'上海',venue:'某某城1F中庭2号厅室内舞台',aft:[1180,1270],uni:[1180,1270,'上海某某城1F中庭2号厅舞台旁'],tt};
+  assert.match(words(o),/甲团正在演出终特 19:40–21:10，舞台旁.*乙团正在演出终特 19:40–21:10，舞台旁/s);
+  assert.match(words(o,[null,null,'终','',null],[1200,1240,'平','A',null]),/甲团正在演出终特 19:40–21:10，舞台旁.*乙团正在演出平特 20:00–20:40，A区/s);
+  assert.doesNotMatch(words({...o,uni:null}),/终特 19:40–21:10，舞台旁/)}
+// 日本场次：票价写日元，时间是当地时间，地图跟港澳台一起记
+{const P=page(state(show({tt:null,city:'日本',venue:'东京 某某SEATA',start:'19:00',prices:[{name:'一般票',price:1000,cur:'日元'}]})),{m:{}},{now:'2027-01-23T17:30:00'}),h=P.detail(P.S.events[0]);
+  assert.match(h,/一般票 1000 日元/);assert.match(h,/当地时间/);assert.match(h,/<option value="google"[^]*<option value="apple"/)}
 // 只知道当天行程在同一座城市的团：跟写明的阵容分开列，数字只数写明的；拼盘占位说清楚这些团是按行程列的
 {const see=(o,...t)=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'}),h=P.detail(P.S.events[0]);return h.replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
   assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 2\|.*甲团\|乙团\|当天行程也在上海\|丙团\|/s);

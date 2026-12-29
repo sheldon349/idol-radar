@@ -338,6 +338,13 @@ class Cloud(unittest.TestCase):
         self.assertTrue((self.dir / "home/p/a_one.jpg").exists())
         self.assertEqual(len(json.loads((self.dir / "home/state.json").read_text("utf-8"))["cast"]), 10)
 
+    def test_the_time_everybody_shares(self):
+        """「特典时间:16:30-18:00 统一后特」：网页上每个团都用得着，跟着场次给出去。"""
+        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True
+        e.store.upsert({**BLANK, "title": "某某祭", "date": (now() + dt.timedelta(days=3)).date().isoformat(), "city": "杭州", "start": "14:00", "lineup": ["甲团"], "uni": [990, 1080, "舞台旁"]}, SRC)
+        cloud.publish(e, self.dir / "home", ""); [x] = json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]
+        self.assertEqual((x["uni"], "uni" in x["sources"][0]), ([990, 1080, "舞台旁"], False))
+
     def test_a_first_show_is_marked_once(self):
         """主办标了、官号也说了，只在最早的那一场标；以前上过台的团不标。海报上读到的字也算。"""
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {}); e.no_app = True

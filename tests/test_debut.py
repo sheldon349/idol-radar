@@ -53,5 +53,13 @@ class Firsts(unittest.TestCase):
         self.assertEqual(self.pick(before=lambda n: n == "丁团"), [])
 
 
+class Song(unittest.TestCase):
+    def test_the_song_comes_out_not_the_group(self):
+        """上面写着作曲、编舞是谁，下面「将于12月31日 某某剧场 初披露」：说的是歌。写了团名的照样算。"""
+        song = "甲团.原创9『 下次见 』\n作曲:某某\n编舞:某某\n将于12月31日 某某剧场"
+        self.assertIsNone(said(f"{song}初披露", AT, {"甲团"}))
+        self.assertEqual(str(said("甲团 初披露公演\n12月31日 某某剧场\n原创1『下次见』 作曲:某某", AT, {"甲团"})), "2026-12-31")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -94,7 +94,7 @@ def alone(events: list[dict]) -> set[int]:
 def own_words(e: dict, src: dict) -> dict:
     """跟着原帖存的：正文里逐行写的时间表；团体写的自己几点到几点（一小时以上，是专场）。"""
     long = src["kind"] == "团体" and e.get("start") and e.get("end") and _mins(e["end"]) - _mins(e["start"]) >= 60
-    return {**({"rows": e["table"]} if e.get("table") else {}), **({"slot": [e["start"], e["end"]]} if long else {}), **({"for": [e["sale_at"], e["sale_for"]]} if e.get("sale_for") and e.get("sale_at") else {})}
+    return {**({"rows": e["table"]} if e.get("table") else {}), **({"uni": e["uni"]} if e.get("uni") and src["kind"] in ("主催", "场地") else {}), **({"slot": [e["start"], e["end"]]} if long else {}), **({"for": [e["sale_at"], e["sale_for"]]} if e.get("sale_for") and e.get("sale_at") else {})}
 
 
 def shown(title: str) -> str:
@@ -140,18 +140,20 @@ def mend(e: dict) -> dict:
             if day != e.get("date") or word not in e["title"]:
                 continue
             fix = {k: v for k, v in fix.items() if k != "title"} if e.get("act") == "拼" or e["title"].endswith("拼盘演出（名字待公布）") else fix  # 名字是写给这个团自己那条预告的
-            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "cam", "tags", "add", "gone")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
+            e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "uni", "cam", "tags", "add", "gone")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if e.get("base") and (at := fix.get("city") or fix.get("fill", {}).get("city")):  # 城市核对过了，不再是照常驻的那座推断的
                 e.update(city=at, base=None)
             if "rows" in fix:
                 s["rows"] = fix["rows"]
-            s.update({k: fix[k] for k in ("spots", "ends") if k in fix})
+            s.update({k: fix[k] for k in ("spots", "ends", "uni") if k in fix})
             e.update({k: None for k, v in fix.get("drop", {}).items() if e.get(k) == v})
             if cut := set(map(norm_name, fix.get("cut", ()))):
                 e["lineup"], off = [n for n in e["lineup"] if norm_name(n) not in cut], off | cut
             e["tags"] = list(dict.fromkeys([*(e.get("tags") or []), *fix.get("tags", ())]))
     if e.get("came") and e.get("lineup"):  # 官号转发原帖说自己要来的（见 engine._comes）：原帖、更正表里都没写，也算在内
         e["lineup"] = [*e["lineup"], *(n for n in e["came"] if norm_name(n) not in {*off, *map(norm_name, e["lineup"])})]
+    if (b := e.get("block")) and e.get("venue"):  # 来演的团都说换到了另一号楼（见 engine._rehoused），原帖没改
+        e["venue"] = e["venue"].replace(*b)
     if born(e.get("title")) and "生诞" not in (e.get("tags") or []):
         e["tags"] = [*(e.get("tags") or []), "生诞"]
     return whole(e)
@@ -330,7 +332,7 @@ class Store:
         """写入或合并。返回 (new|updated|same, 变化说明, 合并后的场次)。into：已知是哪一场的详情，直接并进去。"""
         stamp = now().isoformat()
         src = {**src, **own_words(e, src)}
-        e = {k: v for k, v in mend({**e, "sources": [src]}).items() if k not in ("table", "sources", "sale_for")}
+        e = {k: v for k, v in mend({**e, "sources": [src]}).items() if k not in ("table", "sources", "sale_for", "uni")}
         with self.lock, self.db:
             rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e, src["url"]),)).fetchall()
             if all(r["id"] != into for r in rows):
@@ -352,6 +354,8 @@ class Store:
                 if (r["id"] == into) if into else (edited or same_event(old, e) or bool(by) and any(same_event({**x, "date": e["date"]}, e) for x in (old, shown_)) or hand.added(old) and not e.get("plan") and hand.meant(shown_, e)):
                     if hand.added(old):  # 手写补的，现在读到原帖了
                         old["title"] = e["title"]
+                    if (b := old.get("block")) and e.get("venue"):
+                        e = {**e, "venue": e["venue"].replace(*b)}
                     changes = self._merge(old, e, src, hand.fixed(shown_))
                     new = hand.wear(mend(old), by)
                     if old.get("open") and not new.get("open"):  # 入场跟手写的开演对不上，网页上空着

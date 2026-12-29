@@ -336,6 +336,25 @@ class Attendance(unittest.TestCase):
         self.assertEqual(stands("12.31 世界树\n💠本番时间:14:40-15:00\n特典时间:15:20-17:20 场外C", at), {"2026-12-31": [[920, 1040, "", "场外C", 880]]})
         self.assertEqual(stands("12月31日\n🎤:20:45-21:00\n📸:自由平特➕终特", at), {"2026-12-31": [[None, None, "平", "", 1245], [None, None, "终", "", 1245]]})
 
+    def test_the_end_of_the_year(self):
+        """跨年那几天的写法：两段特典、写明是哪一段的地点、两天一起写的时间、年会的「汇报时间」。"""
+        at = dt.datetime(2026, 12, 28, 12); two = "12.31\n演出时间:19:30-19:45\n特典时间:20:00-21:00【平行特典】\n 24:20-25:20【终演后特典】\n特典衣装:私服\n特典地点:%s"
+        for where, a, b in (("平特D区", "D区", ""), ("终特D区", "", "D区"), ("D区", "", "D区")):
+            self.assertEqual(stands(two % where, at), {"2026-12-31": [[1200, 1260, "平", a, 1170], [1460, 1520, "终", b, 1170]]}, where)
+        self.assertEqual(stands("12.31\n【时间】汇报时间:20:55–21:10\n特典时间:21:20–", at), {"2026-12-31": [[1280, None, "", "", 1255]]})
+        for s in ("1.1/1.2~20:00-23:00", "1.1&1.2 20:00-23:00", "1月1日、1月2日 20:00-23:00"):
+            self.assertEqual(stands(f"出席日期:2027.1.1/2027.1.2\n🕐特典时间:{s}", at), {d: [[1200, 1380, "", "", None]] for d in ("2027-01-01", "2027-01-02")}, s)
+        got = who("1.1&1.2 昆明\n👗出席服装:1.1-应援色制服1.2-团T自搭\n出席成员:❤️💙")
+        self.assertEqual({d: x.get("w") for d, x in got.items()}, {"2027-01-01": "应援色制服", "2027-01-02": "团T自搭"})
+        for label in ("平特时间", "后典时间", "终特时间", "特典时间"):  # 👗 后面写的是几点特典，不是穿什么
+            self.assertEqual([x.get("w") for x in who(f"12.31\n👗{label}:22:30-23:30(平特D区)\n出席成员:❤️💙").values()], [None], label)
+
+    def test_her_account_on_the_next_line(self):
+        """「🤍小葵Aoi」下一行才是账号，小标题下面一位一位都这么写。"""
+        text = "【正式成员】\n💙莫莫Momo\n @莫莫Momo_甲团 「布偶猫」 (兼任)\n🩷琉璃Ruri\n @琉璃Ruri_甲团\n\n【常驻飞行】\n🤍小葵Aoi\n @小葵本人 「奶牛猫」\n❤️可可Koko\n @可可Koko_乙团\n\n%s"
+        self.assertEqual(parts(text % "往期行程\n@别人"), {"莫莫Momo_甲团": "兼任", "小葵本人": "飞行", "可可Koko_乙团": "飞行"})
+        self.assertEqual(parts("【飞行成员】\n@小葵\n【正式成员】\n@莫莫\n🩷琉璃\n@琉璃"), {"小葵": "飞行"})
+
     def test_a_table_of_members(self):
         self.assertEqual(enrolled("粉🐽@心爱_星团 🎂5.20\n黄👑🐰@梦漓_星团 🎂1.2\n紫👾@露子_星团", {"星团"}), [("心爱_星团", "粉", "🐽"), ("梦漓_星团", "黄", "👑"), ("露子_星团", "紫", "👾")])
         self.assertEqual(enrolled("💚银针@银针_星团 🌱\n💙织织@织织_星团 💧\n💜璃梨@璃梨_星团 🎂", {"星团"}), [("银针_星团", "绿", "🌱"), ("织织_星团", "蓝", "💧"), ("璃梨_星团", "紫", "")])
@@ -750,6 +769,15 @@ class Keeping(unittest.TestCase):
     def post(self, text, **o):
         return {"id": "1", "uid": "7", "author": "甲团Alpha_Official", "text": text, "at": now(), "url": "https://weibo.com/7/a", "mentions": [], "long": False, **o}
 
+    def test_the_time_she_took_back(self):
+        """情报先写了特典时间，后来整条改成「待更新」：旧的时间不留着。没显示全的、别的帖子说的，不动。"""
+        d = dt.date.fromisoformat(self.day); say = f"{d.month}.{d.day}\n演出时间:14:30-14:45\n特典时间:%s\n出席成员:全员"
+        load = lambda: [x[:2] for v in self.cast._load("stand:7").values() for x in v["v"]]
+        self.cast.hear(self.post(say % "15:00-17:00")); self.assertEqual(load(), [[900, 1020]])
+        self.cast.hear(self.post(say % "待更新" + " ...全文")); self.assertEqual(load(), [[900, 1020]])
+        self.cast.hear(self.post(say % "待更新", url="https://weibo.com/7/b")); self.assertEqual(load(), [[900, 1020]])
+        self.cast.hear(self.post(say % "待更新")); self.assertEqual(load(), [])
+
     def md(self):
         return f"{int(self.day[5:7])}.{int(self.day[8:])}"
 
@@ -1056,6 +1084,8 @@ class Keeping(unittest.TestCase):
         self.cast.do(wb, "logo", "8")
         self.assertNotIn(("logo", "8"), self.cast.due())
         self.assertIn("p8", self.cast.faces())
+        self.assertEqual(self.cast.tell({"乙团Beta": "8"}), {"8": {"m": [], "l": "p8"}})
+        self.cast._save("crew:8", [{"u": "81", "a": "政-Beta", "n": "政", "r": "", "c": "", "p": "p81"}])  # 只认出其中一位：还是放团自己的
         self.assertEqual(self.cast.tell({"乙团Beta": "8"}), {"8": {"m": [], "l": "p8"}})
         self.assertEqual(self.cast.tell({"乙团Beta": "8"}, lambda p: False), {})
         self.cast.keep("8", [her(51, "甲"), her(52, "乙")])

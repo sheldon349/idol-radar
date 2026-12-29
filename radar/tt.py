@@ -203,7 +203,7 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
     for n, l in enumerate(lines):
         for p in l:
             p["n"] = n
-    dates = [(p, (int(m[1]), int(m[2]))) for p in ({**q, "text": _clean(r[1]), "x": r[0][0], "r": r[0][2]} for r in rows for q in [{"y": (r[0][1] + r[0][3]) / 2}]) for m in _DATE.finditer(p["text"])]
+    dates = [(p, (int(m[1]), int(m[2]))) for p in ({**q, "text": _clean(r[1]), "x": r[0][0], "r": r[0][2]} for r in rows for q in [{"y": (r[0][1] + r[0][3]) / 2}]) for m in _DATE.finditer(re.sub(r"(?i)\bvo[l1i|]\W{0,2}\d+(?:\.\d+)?", " ", p["text"]))]  # 「Vol.02」读成「Vo1.02」的，不是 1 月 2 日
     spans = [p for p in ps if p.get("b") is not None]
     if len(spans) < 3:
         spans = _joined(lines, width)

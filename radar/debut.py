@@ -14,6 +14,7 @@ _MARK = re.compile(r"初\s*披(?:露目?)?|お?披露目|首次?\s*披露|(?:正
 # 去掉以后不影响意思的字：「甲团 初披露公演 决定！」
 _PLAIN = re.compile(r"预计|将于|定于|公演|演出|舞台|live|日期|日程|时间|地点|决定|確定|确定|正式|即将|开催|開催|解禁|团体|組合|组合|女团|地下偶像|偶像|新团|新人|本场|当日|首次|の|day|vol\.?\s*\d+", re.I)
 _OTHER = re.compile(r"衣装|衣裝|新衣|服装|服裝|打歌|原创|原創|单曲|單曲|新曲|歌|曲|cover|翻跳|翻唱|体制|體制|成员|成員|メンバー|训练生|训生|见习|研修|练习生|个人|担当|生日|生诞|生誕|周年|纪念|倒计时|百天|\bmv\b|\bpv\b|视频|照|写真|福利|周边|物贩|特典|后|以来|至今|回顾|从", re.I)
+_CREDITS = re.compile(r"作[曲词詞]|编[曲舞]|編[曲舞]|原创曲?[.\s]*\d")
 _CLOCK = re.compile(r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~–—至到]+\s*\d{1,2}\s*[:：]\s*\d{2})?|(?<!\d)\d{3,4}\s*[-~–—]+\s*\d{3,4}(?!\d)")
 _DATE = re.compile(r"(?<![\d.])(?<!\d:)(?:(?:20)?(2\d)\s*[年/.\-]\s*)?(1[0-2]|0?[1-9])\s*[月/.\-]\s*(3[01]|[12]\d|0?[1-9])\s*[日号]?(?![\d:]|\.\d)")
 
@@ -70,6 +71,8 @@ def said(text: str, at: dt.date, mine: set[str]) -> dt.date | None:
         for m in _MARK.finditer(line):
             before, after = line[:m.start()], line[m.end():]
             if _OTHER.search(before[-9:]) or _OTHER.match(after.lstrip()[:4]) or re.match(r"\s*(?:于|以|完|结束|圆满|顺利|感谢|谢谢)", after):
+                continue
+            if "披" in m[0] and _CREDITS.search(text[:text.find(line)]) and not any(norm_name(x) and norm_name(x) in norm_name(line) for x in mine):  # 上面写着作曲、编舞是谁：初披露的是这首歌
                 continue
             days, rest = _days(line, at), _bare(_DATE.sub(" ", line))
             gap = re.sub(r"^[\s,，、|·:：]+|^\s*[-~–]\s*\d{1,2}(?!\d)", "", _DATE.split(before)[-1]) if _DATE.search(before) else ""  # 日期和「初披露」中间只隔着城市、场地

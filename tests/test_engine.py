@@ -284,7 +284,7 @@ class Pipeline(unittest.TestCase):
             self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 2, []))
             with mock.patch("radar.engine.now", return_value=now() + dt.timedelta(hours=4)):
                 self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 2))
-        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团mou 行程", "某团mou 特典", "某团_Official", "某团mou 出席成员"])  # 每回再换一个说法
+        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团mou 行程", "某团mou 特典", "某团_Official", "某团mou 解禁"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_a_locked_page_under_another_spelling(self):
@@ -476,6 +476,37 @@ class Pipeline(unittest.TestCase):
         e.herald(mock.Mock(), [post(text=text, author="某某团_official", uid="77", id="wb:6:0")])
         [x] = e.store.events()
         self.assertEqual((x["title"], x["lineup"], x["venue"]), ("郑州平行线动漫展", ["某某团"], "郑州·中原国际会展中心"))
+
+    def test_a_free_open_rehearsal(self):
+        """自己办的「公开排练」：不收门票，写明了几点在哪，也是一场。只说了哪天的不收。"""
+        text = f"【公排公告/无料入场】\n某某团公开排练企划 vol.3\n📅 举办日期:{DAY.year}年{DAY.month}月{DAY.day}日%s\n📍 活动地址:朝阳区北投购物公园银塔之约斜对面\n出演成员:@小葵Aoi-某某团\n本场免费,北京地铁北土城站B口出站"
+        for hours, n in (("(11:00-17:20)", 1), ("", 0)):
+            e = engine(); e.homes.known["某某团"] = "77"
+            e.herald(mock.Mock(), [post(text=text % hours, author="某某团", uid="77", id="wb:6:0")])
+            self.assertEqual([(x["title"], x["start"], x["city"]) for x in e.store.events()], [("某某团公开排练企划 vol.3", "11:00", "北京")] * n)
+
+    def test_a_trip_to_japan(self):
+        """「JADX首次日本远征解禁」：别家在东京办的，她们去。以前按团的常驻城市猜过「上海」的，重读时改过来。"""
+        text = f"【甲团首次日本远征解禁】\n「某某 大忘年会」\n🕐 {DAY.year}/{DAY.month}/{DAY.day}\n📍 吉祥寺SEATA\n⏰ OPEN23:30 / START23:45\n🎫 VIP ¥5,000 一般 ¥1,000"
+        e = engine(); e.homes.known["甲团"] = "77"; p = post(text=text, author="甲团", uid="77", id="wb:6:0", url="https://weibo.com/77/JP")
+        e.herald(mock.Mock(), [p]); [x] = e.store.events()
+        self.assertEqual((x["city"], x["venue"], x["lineup"], x["prices"][0]), ("日本", "吉祥寺SEATA", ["甲团"], {"name": "VIP票", "price": 5000, "cur": "日元"}))
+        e.store.patch(x["id"], city=None, prices=[]); x = e.store.events()[0]; e._reread(p, x, x["sources"][0])
+        self.assertEqual([(x["city"], len(x["prices"])) for x in e.store.events()], [("日本", 2)])
+
+    def test_more_ways_to_search(self):
+        """主页锁着的团：每回换一个说法搜，只搜团名的隔几回就有一次。"""
+        e, asked = engine(), []
+        for _ in range(12):
+            e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
+        self.assertEqual((asked[0], asked.count("甲团") >= 2, {"甲团 解禁", "甲团 远征", "甲团 门票", "甲团 行程"} <= set(asked)), ("甲团", True, True))
+
+    def test_the_time_everybody_shares(self):
+        """「特典时间:16:30-18:00 统一后特」跟着那条原帖存，场次本身不多一个字段；原帖改掉了就跟着没有。"""
+        text = f"某某祭\n演出时间:{DAY.year}.{DAY.month}.{DAY.day} 14:00-16:30\n演出地点:杭州某某城1F中庭2号厅\n特典时间:%s\n特典地点:某某城1F中庭2号厅舞台旁\n14:00-14:20 甲团\n14:20-14:35 乙团\n16:05-16:30 丙团"
+        e = engine(); p = post(text=text % "16:30-18:00\n统一后特"); e.ingest_post(p, "主催"); [x] = e.store.events()
+        self.assertEqual((x["sources"][0]["uni"], "uni" in x), ([990, 1080, "某某城1F中庭2号厅舞台旁"], False))
+        e._reread({**p, "text": text % "平特/终特均可"}, x, x["sources"][0]); self.assertNotIn("uni", e.store.events()[0]["sources"][0])
 
     def test_a_groups_own_off_party(self):
         """名单以外的团自己办的 OFF会：有名字、有完整的日子就收，城市场地没写就留空。去别家的、顺口一提的不收。"""

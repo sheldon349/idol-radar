@@ -1207,6 +1207,31 @@ class Flow(unittest.TestCase):
         e.store.upsert({**base, "lineup": ["戊团", "甲团", "乙团"]}, src("主催", 3)); [x] = self.settled(e)
         self.assertEqual((len(x["lineup"]), x.get("near")), (3, None))
 
+    def test_the_name_on_the_second_line(self):
+        """「1.3(SUN.)广州」下一行才写活动名，再下一行写着 OPEN / START：占位的场次叫这个名字，入场、开演也带上。"""
+        e = eng(); line = "(SUN.)广州\nMini Starry Fes In GZ\n🕰 OPEN 12:00/START 12:30\n📍 粤发LIVE"
+        self.going(e, {"甲团": line, "乙团": "广州 粤发LIVE"}); [x] = self.settled(e)
+        self.assertEqual((x["title"], x["open"], x["start"], x["lineup"]), ("Mini Starry Fes", "12:00", "12:30", ["甲团", "乙团"]))
+        self.going(e, {"丙团": line.replace("12:", "13:")}); [x] = self.settled(e)  # 两家写的不一样：说不准
+        self.assertEqual((x["title"], x["open"], x["start"]), ("Mini Starry Fes", None, None))
+
+    def test_moved_to_the_next_building(self):
+        """来演的团各自改了情报，同一个园区写成另一号楼：两个团写的一样才改，主办重发旧地址也不改回去。"""
+        hall = "首章新所%s号楼4楼会议室"; d = D(9); day = f"{d.month}.{d.day}"
+        def told(*says, at=0):
+            e = eng(); e.homes.known.update({"甲团": "900000001", "乙团": "900000002", "丙团": "900000003"})
+            e.store.upsert({**BLANK, "title": "某某文化年会", "date": d.isoformat(), "city": "杭州", "venue": hall % 1 + "(水墩北路1号)", "lineup": ["甲团", "乙团", "丙团"]}, src("主催", 3))
+            for i, n in says:
+                e._rehoused(post(text=f"年会日期:{day}\n⛳️年会地点:杭州市上城区水墩北路1号{hall % n}", author="某团", uid=f"90000000{i}", id=f"wb:8{i}:0", url=f"https://weibo.com/90000000{i}/B{i}"))
+            return e
+        where = lambda e: e.store.events()[0]["venue"]
+        self.assertEqual(where(told((1, 3))), hall % 1 + "(水墩北路1号)")
+        self.assertEqual(where(told((1, 3), (1, 3))), hall % 1 + "(水墩北路1号)")
+        self.assertEqual(where(told((1, 3), (2, 2))), hall % 1 + "(水墩北路1号)")
+        e = told((1, 3), (2, 3)); self.assertEqual((where(e), len(e.out)), (hall % 3 + "(水墩北路1号)", 0))
+        e.store.upsert({**BLANK, "title": "某某文化年会", "date": d.isoformat(), "city": "杭州", "venue": hall % 1 + "(水墩北路1号)", "lineup": ["甲团", "乙团", "丙团"]}, src("主催", 3))
+        self.assertEqual((where(e), len(e.store.events())), (hall % 3 + "(水墩北路1号)", 1))
+
     def test_guests_folded_into_a_birthday(self):
         """占位并进寿星的预告：寿星那几个团以外都是推断的；没有寿星的占位拼盘不另记。"""
         e = eng(); self.going(e, {"甲团": "上海 新世界树 生日sp", "乙团": "上海 新世界树", "丙团": "上海 新世界树"})

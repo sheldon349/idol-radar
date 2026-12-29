@@ -1024,6 +1024,41 @@ class Details(unittest.TestCase):
         self.assertEqual(parser.find_lineup("演出团体\n@甲甲甲_official\n@乙乙乙\n@丙丙丙\n\n主办单位:\n@某某偶像事务所\n\n#地下偶像#"), ["甲甲甲", "乙乙乙", "丙丙丙"])
         self.assertEqual(parser.find_lineup("出演阵容\n甲甲甲\n乙乙乙\nKawa!!um\n🌙Special🌙\n小猫生日SP"), ["甲甲甲", "乙乙乙", "Kawa!!um"])
 
+    def test_searching_without_the_name_of_the_shop(self):
+        """「※票务:🔍STARRY」：没写平台，说的是在秀动里搜；写了微店、小程序、预约的听它的。"""
+        read = lambda line: (lambda e: (e["shop"], e["ticket_hint"]))(parse_post(f"【情报解禁】某某 Fes In GZ\n日期:2027.01.03\nOPEN 12:00/START 12:30\n🎒票务情报\n{line}\n※优先票:150(优先进场)\n※普通票:50\n🎒活动地点\nSD Livehouse(南馆)", dt.datetime(2026, 12, 29, 15))[0])
+        self.assertEqual([read(x) for x in ("※票务:🔍STARRY", "购票方式:🔍「某某FES」")], [("秀动", "秀动搜「STARRY」"), ("秀动", "秀动搜「某某FES」")])
+        self.assertEqual([read(x) for x in ("※票务:微店🔍STARRY", "🎫票务:🔍某某小程序", "🎫票务:🔍见评论区", "※VD:🔍STARRY-WEST")], [("微店", None), (None, None), (None, None), (None, None)])
+
+    def test_the_songs_of_last_time(self):
+        """「RERA12/27 OM歌单」下面一首一行，最后顺带说跨年来哪里：歌单不是演出名，「苏州河」不是苏州；链接跟正式那场是同一张票，就是那一场。"""
+        text = "🧱+关 抽三个🧧\n某某12/27 OM歌单\npart1\n01/ゾクゾク-ファントムシータ\n02/苏州河+裹着心的光\n\npart2\n01/红嫁衣\n\n感谢大家一年来的支持!\n所以一周年对我们来说,不是“终于熬过来了”\n\n12/31 晚一起来跨年吧!\n⚠限定活动|共赴跨年倒计时\n活动地点:世界树剧场\n购票通道:\n上海·2026偶像之夜 in 上海"
+        [e] = parse_post(text, dt.datetime(2026, 12, 29, 15), own=True, links=["http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110079253284210003915359"])
+        self.assertEqual((e["date"], e["city"], [x for x in ("歌单", "part", "/", "所以") if x in e["title"]]), ("2026-12-31", "上海", []))
+        main = {**e, "title": "2026偶像之夜 in 上海", "venue": "上海 · 新世界树剧场 (黄浦区南京西路2-68号新世界城12楼6号馆)", "start": "19:00", "ticket_url": "https://shop.sc.weibo.com/h5/goods/index?iid=110079253284210003915359"}
+        self.assertTrue(parser.same_event({**e, "title": "跨年倒计时"}, main))
+        self.assertFalse(parser.same_event({**e, "title": "跨年倒计时"}, {**main, "ticket_url": "https://shop.sc.weibo.com/h5/goods/index?iid=110064369239510004074270"}))
+        self.assertFalse(parser.same_event({**e, "title": "跨年倒计时", "venue": "聚一场8号馆"}, {**main, "venue": "聚一场5号馆"}))
+
+    def test_one_time_for_everybody(self):
+        """眩晕症「特典时间:2027.1.1周五 16:30-18:00 统一后特」：每个团都是这个时间。提到平特、写了几段的不算。"""
+        at = dt.datetime(2026, 12, 24, 16); text = "某某祭\n\n演出时间:2027.1.1周五 14:00-16:30\n演出地点:西投银泰城1F中庭2号厅\n\n特典时间:%s\n特典地点:杭州西投银泰城1F中庭2号厅舞台旁\n%s\n\n舞台演出时间表:\n14:00-14:20 甲团\n14:20-14:35 乙团\n16:05-16:30 丙团"
+        got = lambda t: [e.get("uni") for e in parse_post(t, at, own=True)]
+        self.assertEqual(got(text % ("2027.1.1周五 16:30-18:00", "统一后特")), [[990, 1080, "杭州西投银泰城1F中庭2号厅舞台旁"]])
+        self.assertEqual(got(text % ("16:30", "")), [[990, None, "杭州西投银泰城1F中庭2号厅舞台旁"]])
+        self.assertEqual(got(text.replace("特典时间:%s", "特典会开始 %s") % ("16:30", ""))[0][:2], [990, None])
+        self.assertEqual([got(text % x) for x in (("16:30-18:00", "平特/终特均可"), ("14:30-15:30", "乙团特典时间:16:30-18:00"), ("各团自行安排", ""))], [[None]] * 3)
+
+    def test_a_trip_to_japan(self):
+        """「JADX首次日本远征」：吉祥寺在东京，票价是日元；自己家特典券写的「80元」不相干。国内的场次照旧。"""
+        at = dt.datetime(2026, 12, 17, 12); text = "【🐲甲团首次日本远征解禁🐲】\n\n🕐 2026/12/30(水)\n「某某 大忘年会 2026」\n📍 %s\n⏰ OPEN23:30 / START23:45\n🎫 VIP ¥5,000(囲み写メ付き&優先入場)\n一般 ¥1,000、女性 ¥0、当日 ¥2,900\n※各1D別\n🔗 网页链接\n\n特典券价格调整\n有签特典券:80元"
+        for hall in ("吉祥寺SEATA", "某某SEATA"):
+            [e] = [e for e in parse_post(text % hall, at, own=True, links=["https://tiget.net/events/1"])]
+            self.assertEqual((e["city"], e["venue"], e["start"], [(p["name"], p["price"], p["cur"]) for p in e["prices"]]), ("日本", hall, "23:45", [("VIP票", 5000, "日元"), ("一般票", 1000, "日元"), ("女性票", 0, "日元"), ("当日票", 2900, "日元")]))
+        [e] = parse_post("某某Fes vol.2\n12月30日\n地点:上海·新宿剧场\nOPEN 13:00 START 13:30\n预售票 80元\n出演:日本远征归来的甲团", at, own=True)
+        self.assertEqual((e["city"], e["prices"]), ("上海", [{"name": "预售票", "price": 80}]))
+        self.assertEqual([find_prices("前売2,000円/当日2,500円"), find_prices("预售票60 女生免费入场")], [[{"name": "预售票", "price": 2000}, {"name": "当日票", "price": 2500}], [{"name": "预售票", "price": 60}, {"name": "女生票", "price": 0}]])
+
     def test_which_platform_sells_the_tickets(self):
         for text, shop in {"🔗 购票:微博购\n⚠️本场为微博独家售票": "微博购", "🎫购票:千岛APP": "千岛", "🎫票务:粗门(🔗稍后见🍎)": "粗门", "🛒 预售平台\n微🏪「某某事务所」": "微店", "🔗购票链接:v.d(二维码见评论区)": "微店",
                            "购票指引 | 秀动【搜索本演出名称即可】": "秀动", "🎫 票务信息\n大麦APP": "大麦", "谨防倒票，请勿在闲鱼购票": None, "关注我们的小红书、b站": None, "预售票98 现场票108": None}.items():
@@ -1042,6 +1077,8 @@ class Details(unittest.TestCase):
         self.assertEqual(read("全日通票:105 CNY\n全日VIP:145 CNY"), [("全日通票", 105), ("全日VIP票", 145)])
         self.assertEqual([read(t) for t in ("入场仍需购买🔗0.01门票", "10.01门票开售", "1.01门票")], [[("普通票", 0.01)], [], []])
         self.assertEqual(parser.find_times(parser.normalize("开场时间:1520\n开演时间:1530")), ("15:20", "15:30"))
+        [e] = parse_post("【1231跨年倒数·某某狂欢节】\n日期 2026年12月31日\n时间 1900~2130\n地点 广州市番禺区某某广场\n观演 ‼️免费‼️\n<演出嘉宾>\n个人势地下偶像 凉平某某 with 17某某@某某 \n乐队主唱 Hana Mafia@某某、星落残响", dt.datetime(2026, 12, 22))
+        self.assertEqual((e["start"], e["end"], e["tags"], e["lineup"]), ("19:00", "21:30", ["免费"], ["凉平某某", "Hana Mafia", "星落残响"]))
         self.assertEqual(parser.normalize("开演时间:2026年1月3日\n开演时间:2026.1.3"), "开演时间:2026年1月3日\n开演时间:2026.1.3")
 
     def test_free_and_members_only(self):

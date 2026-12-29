@@ -142,6 +142,7 @@ class Taiwan(unittest.TestCase):
         """台湾各地合成一处，原来的城市写在场地前面。"""
         self.assertEqual([tw.gather(e) for e in ({"city": "新北", "venue": "某劇場"}, {"city": "台北", "venue": "台北某館"}, {"city": "高雄", "venue": None}, {"city": "广州", "venue": "某处"}, {"city": None, "home": "台北"})],
                          [{"city": "台湾", "venue": "新北 某劇場"}, {"city": "台湾", "venue": "台北某館"}, {"city": "台湾", "venue": "高雄"}, {"city": "广州", "venue": "某处"}, {"city": None, "home": "台湾"}])
+        self.assertEqual([tw.gather({"city": "日本", "venue": v})["venue"] for v in ("吉祥寺SEATA", "某某SEATA")], ["东京 吉祥寺SEATA", "某某SEATA"])
         self.assertEqual([tw.region(c) for c in ("台南", "香港", None)], ["台湾", "香港", None])
 
 

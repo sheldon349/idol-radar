@@ -73,6 +73,12 @@ class Reader(unittest.TestCase):
     def fit(self, rows, ev=None, sole=True, groups=()):
         return tt.fit(tt.read_tables(rows, SIZE), ev or event(), sole, list(groups))
 
+    def test_a_volume_is_not_a_day(self):
+        """「Vol.02」认成「Vo1.02」：不是 1 月 2 日，这张表只算 1 月 3 日那场的。"""
+        cell = lambda x, y, t: [[x, y, x + 20 * len(t), y + 30], t, 0.99]
+        rows = [cell(30, 50, "Vo1.02"), cell(300, 100, "2027.1.3"), *(c for i in range(5) for c in (cell(100, 200 + 60 * i, f"团体{'甲乙丙丁戊'[i]}"), cell(500, 200 + 60 * i, f"13:{10 * i:02d}-13:{10 * i + 10:02d}")))]
+        self.assertEqual({d for t in tt.read_tables(rows, [1000, 1000]) for d in t["dates"]}, {(1, 3)})
+
     def test_a_watermark_over_the_last_digit(self):
         rows = [{"a": 660 + 25 * i, "b": 685 + 25 * i, "n": f"团{i}", "pa": 700 + 25 * i, "pb": 800 + 25 * i} for i in range(6)]
         want = rows[5]["pb"]

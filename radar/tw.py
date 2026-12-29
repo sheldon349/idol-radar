@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import hand, hk
-from .parser import born, is_other, is_overground, norm_name, same_event
+from .parser import born, is_other, is_overground, nippon, norm_name, same_event
 from .pics import cover, last
 from .sources import http, showstart_id
 from .store import Store, now
@@ -82,7 +82,9 @@ def region(city: str | None) -> str | None:
 
 
 def gather(e: dict) -> dict:
-    """合到「台湾」以后，原来是哪个城市写在场地前面。"""
+    """合到「台湾」以后，原来是哪个城市写在场地前面。日本的也写上在哪座城市。"""
+    if e.get("city") == "日本":
+        return {**e, "venue": nippon(e.get("venue")) or None}
     if (c := e.get("city") or e.get("home")) not in _TOWNS:
         return e
     if not e.get("city"):

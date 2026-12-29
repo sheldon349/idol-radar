@@ -10,7 +10,7 @@ function page(state,cast,{now,hash='',ls={}}={}){
   const document={documentElement:Object.assign(Object.create(null),{dataset:{cloud:'https://github.com/x/y',ver:'v'},classList:{contains:()=>false,toggle(){},add(){},remove(){}},style:{setProperty(){}}}),hidden:false,getElementById:id=>els[id]??=chain(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>chain(),fonts:{}};
   const localStorage={getItem:k=>ls[k]??null,setItem:(k,v)=>ls[k]=v},sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
   const RealDate=Date;class D extends RealDate{constructor(...a){a.length?super(...a):super(D.t)}static now(){return D.t}}D.t=now?RealDate.parse(now+'+08:00'):RealDate.now();
-  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
+  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,tower,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
   return G(state,cast,{document,location:{hash,hostname:'x',protocol:'https:',href:'https://x/',pathname:'/',search:''},localStorage,sessionStorage,navigator:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari',maxTouchPoints:5},matchMedia:()=>({matches:false}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},IntersectionObserver:class{observe(){}disconnect(){}},Date:D,performance:{now:()=>5000},history:{pushState(){},replaceState(){}},CSS:{escape:x=>x},fetch:async()=>({}),scrollTo(){},scrollY:0,innerHeight:800,innerWidth:400});
 }
 
@@ -31,6 +31,13 @@ const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:
   tt[0].rows.splice(4,0,{a:1448,b:1455,n:'随机舞蹈',rest:1});const late=t=>{const P=page(state(show({date:'2026-12-31',open:null,start:'23:00',end:'00:15',tt,aft:[1460,1550],last:1455})),{m:{}},{now:t});return P.card(P.S.events[0]).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
   assert.match(late('2027-01-01T00:06:00'),/0:08 开始\|随机舞蹈/);assert.match(late('2027-01-01T00:10:00'),/正在进行\|随机舞蹈/);tt[0].rows.splice(4,1);
   assert.match(at('2027-01-01T00:07:00'),/终特 0:20 开始/);assert.match(at('2027-01-01T00:30:00'),/终特中 至 1:50/)}
+
+// 过节时一天由小猫的尾巴串起来：小猫趴在第一场上，挂饰三样轮着来；演完的留在前面，小猫挪到下一场上；夹在中间演完的退成一行字，连着的几行合起来占尾巴的一弯，后面靠左排。o 是单数排，u 是这一排只有一场，a、b、c 说最后一段从哪来
+{const hm=i=>`${String(10+(i>>2)).padStart(2,'0')}:${String(i%4*15).padStart(2,'0')}`,build=(l,now)=>{const P=page(state(...l),{m:{}},{now});return P.tower(P.S.events)},row=n=>[...Array(n)].map((_,i)=>show({id:i+1,start:hm(i*4),end:hm(i*4+3),open:null})),
+    see=h=>{const [out,end='',inn='']=h.split(/<div class="tw([abc ]*)">/),f=x=>[...x.matchAll(/class="(fin)"|class="(run|duo)" data-f="([^"]*)"/g)].map(m=>m[1]||(m[2]==='run'?'连着演完的 ':'')+m[3]);return [f(out).join('|'),f(inn).join('|')+(end&&' ;'+end)]};
+  assert.deepEqual(see(build(row(1),'2027-01-22T15:00:00')),['','top p r l o u ; a b c']);assert.deepEqual(see(build(row(6),'2027-01-22T15:00:00')),['','top p r l o|k0 p o|k1 p r l|k2 p|k0 p r l o|k1 p o ; b']);
+  const later=[...Array(20)].map((_,i)=>see(build(row(3),`2027-01-23T${hm(i*2)}:00`)).join(' / ')).filter((x,i,l)=>x!==l[i-1]);assert.deepEqual(later,[' / top p r l o|k0 p o|k1 p r l ; a','fin / top p r l o|k0 p o ; b','fin|fin / top p r l o u ; a b c','fin|fin|fin / ']);
+  const l=row(4);l[0].end='22:00';assert.deepEqual(see(build(l,'2027-01-23T15:05:00')),['','top p r l o u|连着演完的 p v w|fin|fin|k0 p r l o u ; a b c'])}
 
 // 卡片上只写场馆叫什么：省名、整段括号、括号里的门牌都不带
 {const h=(city,venue)=>{const P=page(state(show({city,venue})),{m:{}},{now:'2027-01-22T15:00:00'});return P.hall(P.S.events[0])};
@@ -124,7 +131,7 @@ assert.match(say,/前往购票：\|微信小程序\|/);
   assert.match(see(cn),/comgooglemaps:\/\/\?q=31\.2%2C121\.4"/);assert.match(see({...tw,spot:[null,null,...tw.spot.slice(2)]}),/iosamap:\/\/poi\?[^"]*name=100%E8%87%BA/);
   assert.match(see({city:'香港',venue:'某某 Livehouse（观塘道368号某某中心1楼）'}),/comgooglemaps:\/\/\?q=%E9%A6%99%E6%B8%AF%20[^"]*368/)}
 // 过节：祝福、装扮和整页配色同一张日期表，按北京时间，过了换回平常的
-{const src=fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),js=src.split('<script id="fest">')[1].split('</script>')[0],els={wear:{innerHTML:''},tip:{innerHTML:''}},metas=[{content:'#ffd0e4'},{content:'#53295f'}];
+{const src=fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),js=src.split('<script id="fest">')[1].split('</script>')[0],els={wear:{innerHTML:''},tip:{innerHTML:''},lit:{innerHTML:'应援棒'}},metas=[{content:'#ffd0e4'},{content:'#53295f'}];
   const document={querySelectorAll:()=>metas,getElementById:i=>els[i]??null,createElement:()=>({}),head:{append:e=>els[e.id]=e}},w={};new Function('window','document','fete',js)(w,document,()=>{});const F=w.fete,at=(d,h='12:00')=>Date.parse(`${d}T${h}:00+08:00`),days=(...l)=>l.map(d=>F.key(at(d))).join();
   assert.equal(days('2026-12-30','2026-12-31','2027-01-01','2027-01-03','2027-01-04'),',eve,ny,ny,');
   // 农历：浏览器自带的历法在 2027 和 2030 年会差一天，用查好的表
@@ -133,17 +140,17 @@ assert.match(say,/前往购票：\|微信小程序\|/);
   assert.equal(days('2027-02-14','2027-02-22','2027-03-08','2027-03-14','2027-04-01','2027-05-01','2027-05-03','2027-05-04','2027-06-01','2027-10-01','2027-10-04','2027-10-31','2027-12-24','2027-12-25','2027-12-26'),'love,cat,lady,white,fool,work,work,,kids,nation,,hallo,night,xmas,');
   assert.equal(F.key(at('2026-12-30','23:59')),'');assert.equal(F.key(at('2026-12-31','00:00')),'eve');assert.equal(F.key(at('2026-12-31','23:59')),'eve');assert.equal(F.key(at('2027-01-01','00:00')),'ny');
   const heart=els.tip.innerHTML;assert.equal(F(at('2026-12-29')),'');assert.equal(els.wear.innerHTML,'');
-  assert.match(F(at('2026-12-31')),/^跨年夜.*2027/);assert.match(els.wear.innerHTML,/path/);assert.match(els.feteCss.textContent,/--pink:hsl/);assert.notEqual(metas[0].content,'#ffd0e4');
+  assert.match(F(at('2026-12-31')),/^跨年夜.*2027/);assert.match(els.wear.innerHTML,/path/);assert.match(els.feteCss.textContent,/--pink:hsl/);assert.deepEqual([...els.feteCss.textContent.matchAll(/--top:([^;]+)/g)].map(m=>m[1]),metas.map(m=>m.content));  // 状态栏跟页面最上面一个颜色
   assert.match(F(at('2027-01-01')),/^元旦.*2027 年/);assert.match(els.wear.innerHTML,/2027/);
   assert.match(F(at('2027-12-31')),/2028/);assert.match(F(at('2028-01-01')),/2028 年/);assert.match(els.wear.innerHTML,/2028/);  // 年份跟着日期走
-  assert.equal(F(at('2027-01-04')),'');assert.equal(els.wear.innerHTML,'');assert.equal(els.feteCss.textContent,'');assert.match(els.tip.innerHTML,/#heart/);assert.deepEqual(metas.map(m=>m.content),['#ffd0e4','#53295f']);
-  // 横条有贴纸和挂饰，详细页有探头的小猫和挂饰；平日都没有
-  F(at('2026-12-31'));for(const x of ['.rod::before{','.rod::after{','#ticket>div::before{','#peek{display:block'])assert.ok(els.feteCss.textContent.includes(x),x);
+  assert.equal(F(at('2027-01-04')),'');assert.equal(els.wear.innerHTML,'');assert.equal(els.feteCss.textContent,'');assert.match(els.tip.innerHTML,/#heart/);assert.equal(els.lit.innerHTML,'应援棒');assert.deepEqual(metas.map(m=>m.content),['#ffd0e4','#53295f']);
+  // 横条由小猫的尾巴串起来，详细页有探头的小猫和挂饰；平日都没有
+  F(at('2026-12-31'));for(const x of ['.tw{','.tw::before{','.tw::after{','--tl:url(','[data-f~=top]::after{','#ticket>div::before{','#peek{display:block'])assert.ok(els.feteCss.textContent.includes(x),x);
   // 春节按生肖换装，十二年一轮；除夕还是旧的一年，照除夕的来
   const zoo=new Set();for(const [d,n] of [['2027-02-06','羊'],['2028-01-26','猴'],['2029-02-13','鸡'],['2030-02-03','狗'],['2031-01-23','猪'],['2032-02-11','鼠'],['2033-01-31','牛'],['2034-02-19','虎'],['2035-02-08','兔'],['2036-01-28','龙'],['2037-02-15','蛇'],['2038-02-04','马'],['2039-01-24','羊']]){
     assert.match(F(at(d)),new RegExp(`^春节.*${n}年大吉`));const x=els.wear.innerHTML+els.tip.innerHTML;assert.ok(!/undefined|NaN|\[object/.test(x+els.feteCss.textContent),n);assert.equal(zoo.has(x),d>'2039');zoo.add(x)}
   assert.match(F(at('2027-02-05')),/^除夕/);
-  // 每个节日都有一句祝福、一套装扮、一个头顶图案和完整的配色
-  const seen=new Set();for(let t=at('2027-01-01');t<at('2028-01-01');t+=864e5){const k=F.key(t);if(!k||seen.has(k))continue;seen.add(k);assert.match(F(t),/喵！.+～$/,k);for(const x of [els.wear.innerHTML,els.tip.innerHTML,els.feteCss.textContent])assert.ok(x&&!/undefined|NaN/.test(x),k)}
-  assert.deepEqual([...seen].sort(),[...F.all].sort())}
+  // 每个节日都有一句祝福、一套装扮、一个头顶图案、一样手里举着的和完整的配色
+  const seen=new Set(),held=new Set();for(let t=at('2027-01-01');t<at('2028-01-01');t+=864e5){const k=F.key(t);if(!k||seen.has(k))continue;seen.add(k);assert.match(F(t),/喵！.+～$/,k);for(const x of [els.wear.innerHTML,els.tip.innerHTML,els.lit.innerHTML,els.feteCss.textContent])assert.ok(x&&!/undefined|NaN/.test(x),k);held.add(els.lit.innerHTML)}
+  assert.deepEqual([...seen].sort(),[...F.all].sort());assert.equal(held.size,F.all.length)}
 console.log('ok');

@@ -416,6 +416,11 @@ class Variants(unittest.TestCase):
         """行程回顾、摄影征集里的日期不是新场次；写了「待定」的那场不借别场的时间。"""
         at = dt.datetime(2026, 12, 25, 14, 0)
         self.assertEqual(parse_post("偶活行程记录\n2026年\n9.05 杭州 Echo Space 椰椰生日SP\n9.26上海 黄浦剧场 皇冠心初披露\n10.01杭州 无料\n地点:上海MAO LIVE", at), [])
+        fan = "♬• * 未来{}预告•. ¸¸ ♬\n\n2026.12.31 In广州 中大MAO\n\n2026.12.31 In 广州 粤发LIVE\n\n2027.01.01 In广州\n\n2027.01.24 In广州 甲甲生日SP\n\n……. \n\n{}\n\n2026.12.12 【乙乙生日专场·「小岛」】"
+        self.assertEqual(parse_post(fan.format("偶活", "过往偶活记录册📝"), at), [])
+        self.assertTrue(parse_post(fan.format("演出", ""), at))
+        self.assertEqual(parse_post("木木是木鱼偶活出席预告\n2026.12.31 广州 中大MAO 甲祭 Live\nOPEN 16:00", at), [])
+        self.assertTrue(parse_post("【甲祭 Live】\n12月31日 16:00开演\n地点:广州MAO\n预售票:58元\n转关抽一人送偶活基金\n快来看偶活", at))
         self.assertEqual(parse_post("甲团 × 乙社|周年庆摄影活动正式开启!\n拍摄时间:2026年12月24日~12月27日\n- 12.26|致未来的约定\n- 12.27|联合OFF会\n地点:广州MAO\n预售票:58元", at, keep_schedule=True), [])
         two = parse_post("出演情报\n2026.12.26\n【甲祭 Live Vol.2】\n演出地点:福州 宝龙广场\n演出时间:START 19:30\n2026.12.27\n【乙祭 Live Vol.75】\n演出地点:福州 上升气流\n演出时间:待定\n【甲祭 Live Vol.2】\n演出时间:START 19:30", at, keep_schedule=True)
         self.assertEqual([(e["date"][-2:], e["start"]) for e in two], [("26", "19:30"), ("27", None)])

@@ -1957,6 +1957,7 @@ STATUS_WORDS = [
     ("soldout", re.compile(r"售罄|SOLD\s*OUT|完售", re.I)),
 ]
 _REPORT = re.compile(r"返图|圆满(?:结束|收官|落幕)|感谢(?:大家|各位|所有).{0,12}(?:来场|到场|参加)|repo\b|招募|应募|招新|观演(?:年报|总结)|年度(?:观演|偶活|地偶)?(?:总结|报告)|偶活\S{0,4}(?:总结|年报)", re.I)
+_FAN_LOG = re.compile(r"^[^\n:]{0,14}偶活(?:出席)?\s*(?:预告|记录册?|行程|计划|日记|清单|安排)[^\n:]{0,12}$|(?:过往|往期)偶活", re.M)  # 粉丝自己的「未来偶活预告」「过往偶活记录册」：她要去看哪几场，不是谁家的公告
 _DAY_MARK = re.compile(r"(?:^|\n)[^\w\n]{0,8}day\s*\.?\s*([1-9])(?!\d)", re.I)
 
 
@@ -3121,7 +3122,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return []
     if re.search(r"(?m)^[^\w\n]*投放(?:时间|地点|日期)\W*:|(?:易拉宝|花篮|应援物?)[^\n]{0,12}投放", text) and _signals(text) < 3:
         return []  # 粉丝的生日应援：「易拉宝*1、小卡*60 投放时间:4.12」
-    if _REPORT.search(text) and _signals(text) < 3 and not (own and _enlisting(text, distinct)) or not keep_schedule and re.search(r"个人应援|无料领取|行程记录|应援公告", text):
+    if _REPORT.search(text) and _signals(text) < 3 and not (own and _enlisting(text, distinct)) or not keep_schedule and (_FAN_LOG.search(text) or re.search(r"个人应援|无料领取|行程记录|应援公告", text)):
         return []  # 返图、粉丝发的应援帖，里面的时间不是演出时间
 
     if _signals(text) < 3 and _wanted(text, posted_at, "", []):

@@ -167,7 +167,7 @@ class Posters(unittest.TestCase):
         full = {"start": "18:00", "venue": "甲", "prices": [{"name": "普票", "price": 1}], "lineup": ["甲"]}
         self.assertEqual([posters.lacks(show(title=t, **full)) for t in ("甲 一周年 OneMan", "冬日公演")], [False, True])
         self.assertEqual(want({P.format(2): {"w": posters.WAY, "a": A}}), [P.format(1)])
-        self.assertEqual(want({P.format(2): {"w": posters.WAY - 1, "a": A}, P.format(1): {"w": posters.WAY, "n": 3}}), [P.format(2)])  # 换了问法重读；试过三回的不再试
+        self.assertEqual(want({P.format(2): {"w": posters.WAY - 1, "a": A}, P.format(1): {"w": posters.WAY, "n": posters.TRIES}}), [P.format(2)])  # 换了问法重读；试满了的不再试
 
     def test_one_by_one(self):
         rows, seen, kept = [show(pic=P.format(i), date="2099-01-01") for i in (1, 2)], {}, []
@@ -217,6 +217,7 @@ class Posters(unittest.TestCase):
         lost = urllib.error.HTTPError("u", 404, "", {}, None)
         with mock.patch("radar.sources.http", side_effect=[TimeoutError(), page, ok]) as http:
             self.assertEqual((posters.poster("p", (0, 0, 0)), http.call_count), (ok[1], 3))
+        self.assertEqual([c.args[0].split("/")[-2] for c in http.call_args_list], ["mw2000", "mw2000", "orj1080"])  # 大图给不出来，最后取小一号的
         with mock.patch("radar.sources.http", side_effect=lost) as http, self.assertRaises(urllib.error.HTTPError):
             posters.poster("p", (0, 0, 0))
         self.assertEqual(http.call_count, 1)  # 图没了，不用再试

@@ -28,7 +28,7 @@ from .store import now
 log = logging.getLogger("radar")
 WAY = 1  # 问法、模型换了就加一，全部重读
 LONGEST = 320 * 60  # 一次最多跑多久，GitHub 六小时会强制结束
-TRIES = 3  # 同一张最多试几回
+TRIES = 4  # 同一张最多试几回
 HOME = "https://www.modelscope.cn/models/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/master/"
 MODEL = {"Qwen3VL-2B-Instruct-Q8_0.gguf": "1e8db19207c8ce0733ddd78c2eff8a9e22c27c82f4443df94c25792ed8fe04f2",
          "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"}
@@ -293,14 +293,14 @@ class Reader:
 
 
 def poster(pid: str, waits=(0, 4, 15)) -> bytes:
-    """取原图。隔着大半个地球，断线是常事，多试两次；图已经没了的不试。"""
+    """取原图。隔着大半个地球，断线是常事，多试两次；大图一直给不出来的，最后取小一号的；图已经没了的不试。"""
     from .pics import CDN, REFERER
     from .sources import http
     why = None
-    for w in waits:
+    for i, w in enumerate(waits):
         time.sleep(w)
         try:
-            r, body = http(f"{CDN}/mw2000/{pid}.jpg", REFERER, timeout=40)
+            r, body = http(f"{CDN}/{'orj1080' if i and i == len(waits) - 1 else 'mw2000'}/{pid}.jpg", REFERER, timeout=40)
             if len(body) > 500 and (r.headers.get("Content-Type") or "").startswith("image/"):
                 return body
             why = ValueError("不是图片")

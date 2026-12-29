@@ -24,7 +24,7 @@ from pathlib import Path
 from . import hand, sources
 from .cast import Cast
 from .debut import marked
-from .parser import PARTLY, _NOT_ACT, _blank, apart, at_hall, bad_title, based, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, _NOT_ACT, _blank, apart, at_hall, bad_title, based, big_news, billed, born, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
@@ -677,8 +677,10 @@ class Engine:
             for x in live:  # 有名字的场次里，哪几个团只是照着同一天、同一个地方推断的（near）：正文、海报、时间表、她们自己都没说
                 if x.get("act") != MET and (x.get("met") or x.get("near")):
                     low = self._near(x, said.get((x["date"], x.get("city")), {}), lambda u: named.get((x["date"], u), ""))
-                    if low != (x.get("near") or []):
-                        self.store.patch(x["id"], near=low or None)
+                    at = lambda m, day=said.get((x["date"], x.get("city")), {}), hall=place(x): any(at_hall(wings.get((x["date"], u, s), s), hall) for u in (self.homes.of(m),) if u in day for s in (day[u][1], *day[u][4:]) if s)
+                    there = [m for m in low if x.get("venue") and at(m)]  # 连场馆都写的是这里：这一场的时间地点公布了，也还列着
+                    if (low, there) != (x.get("near") or [], x.get("there") or []):
+                        self.store.patch(x["id"], near=low or None, there=there or None)
         return n
 
     def _near(self, x: dict, said: dict, what) -> list[str]:
@@ -895,9 +897,10 @@ class Engine:
         near = [x for x in events if not x.get("plan") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or not at or x["city"] == at)]
         if same := [x for x in near if feted(x["title"], held["title"])]:
             return same[0]
-        if host := next((x for x in events if x.get("plan") and not x.get("act") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or x.get("base") or not at or x["city"] == at) and feted(x["title"], held["title"])), None):
-            return host  # 主办的日程里已经写了同一位的生诞，就是那一场
         ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2)])
+        last = lambda x: "封箱" in x["title"] and "封箱" in held["title"] and ours(x)  # 「过小年包饺子(某某马年封箱)」和她们写的「1.30北京 马年封箱」
+        if host := next((x for x in events if x.get("plan") and not x.get("act") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or x.get("base") or not at or x["city"] == at) and (feted(x["title"], held["title"]) or last(x))), None):
+            return host  # 主办的日程里已经写了同一位的生诞，就是那一场
         them = {norm_name(clean_group(n)) for n in held["lineup"]}
         like = lambda x: norm_name(x["title"]) == norm_name(held["title"]) or len(them & {norm_name(clean_group(n)) for n in x["lineup"]}) > 1  # 照着几家的行程占的位：名字一样，或者有两家在
         there = lambda x: bool(held.get("plan") and held.get("start") and same_spot(x, held) and x.get("start"))  # 她们几点在这里上台，那天这里正好有一场
@@ -1435,7 +1438,11 @@ class Engine:
         there = {d for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) for d in (e["date"], *(e.get("moved") or ()))}
         if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or self.store.meta(f"dated:{url.rpartition('/')[2]}") and not there:  # 核对过有这一场，库里却没有：当新帖读
             self.store.forget(p["id"])
+        met = self.store.met(p["id"])
         self._take_posts(wb, [p], "visit", lambda _: kind)
+        if met and kind == "团体":  # 早就看过的不会再当新帖读，出席成员和特典时间照新的读法再听一遍
+            self.soft("重听", self.cast.hear, p)
+            p.get("via") or p.get("said") or self.soft("重听", self.cast.sort, p)
         self.loose(p, True)
         says = []
         if p.get("talk") and (self.store.meta("talk_rest") or "") < now().isoformat():
@@ -1458,6 +1465,8 @@ class Engine:
             if shop := find_shop("\n".join([p["text"], *(c["text"] for c in says)])):
                 for e in rows:
                     e.get("shop") or self.store.patch(e["id"], shop=shop)
+            if len(rows) == 1 and (code := next((m[0] for t in (p["text"], *(c["text"] for c in says)) for l in t.split("\n") if (m := MINI.search(l)) and not only_goods(l) and (is_sale(t) or len(t) < 60)), None)):
+                self.store.patch(rows[0]["id"], mini=code)
             links = {u: c["text"] for c in says[::-1] if now() - c["at"] < dt.timedelta(days=120) for u in ticket_links(c["text"], c["links"]) if shop_url(u) and not (only_goods(p["text"]) and only_goods(p["text"] + c["text"]))} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
             new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
             self._sell(rows, links, {"kind": kind, "url": url}, new)

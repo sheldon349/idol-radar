@@ -1165,9 +1165,18 @@ def together(names: list[str]) -> str:
     return " × ".join(out)
 
 
+def settled(e: dict) -> dict:
+    """时间、地点都公布了：只是当天也去同一座城市的团，不再往里列。照团体自己的行程占的位（act），阵容本来就靠行程凑，照旧。"""
+    if not e.get("near") or e.get("act") or not e.get("venue") or not (e.get("start") or e.get("open")):
+        return e
+    off = {*e["near"]} - {*(e.get("there") or ())}
+    return {**e, "lineup": [n for n in e["lineup"] if n not in off], "near": [n for n in e["near"] if n not in off] or None}
+
+
 def fold(rows: list[dict]) -> list[dict]:
     """寿星自己的预告和照着各团行程占的位，说的是同一场：合成一条，用预告的名字，阵容、场地两边凑齐。寿星以外的团只是推断的，记在 near。日程没写城市的，城市空着。"""
     rows = [{**e, **({"city": None} if e.get("base") and "city" not in hand.fixed(e) else {}), **({"near": None} if e.get("near") and "lineup" in hand.fixed(e) else {})} for e in rows]  # 更正.txt 里写了城市、阵容的，就不是推断的了
+    rows = [settled(e) for e in rows]
     by, new, gone = {e["id"]: e for e in rows}, {}, set()
     named = lambda x: [] if "名字待公布" in x["title"] or x.get("start") and x["title"].endswith("演出") else [x["title"]]  # 行程里写着活动名的；「某团 某某剧场演出」只是写了几点在哪上台
     for x in rows:
@@ -1222,7 +1231,7 @@ def put_out(engine: CloudEngine, out: Path, *a) -> tuple[str, str]:
         store.aside = set()
 
 
-_INNER = {"met", "block", "pv", "hosts", "detailed", "retried", "redated", "traced", "guests"}  # 自己记事用的，网页上不看，不公开
+_INNER = {"met", "there", "block", "pv", "hosts", "detailed", "retried", "redated", "traced", "guests"}  # 自己记事用的，网页上不看，不公开
 
 
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:

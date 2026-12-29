@@ -911,6 +911,17 @@ class Shelf(unittest.TestCase):
         alone = [r for i in range(6) for r in ([[100, 100 + 40 * i, 180, 130 + 40 * i], hm(720 + 20 * i), 1.0], [[300, 100 + 40 * i, 480, 130 + 40 * i], acts[i][0], 1.0])]
         self.assertEqual([i[:3] for i in tt.read_tables(alone, [1600, 2134])[0]["items"]], [[720 + 20 * i, 740 + 20 * i if i < 5 else None, acts[i][0]] for i in range(6)])  # 只写几点开始、一行一个的，照旧
 
+    def test_only_the_start_and_the_floor(self):
+        """左边一列只写几点上台，右边一列写平特几点到几点、在几楼：左边的是演出，过了零点接着排，楼层跟在特典后面。"""
+        hm = lambda x: f"{x // 60 % 24}:{x % 60:02d}"
+        acts, rows = [("胧月", 1290), ("無理GENOME", 1320), ("光祈Hikiori", 1350), ("Rêver", 1380), ("LAMENTiS", 1410), ("永昼Eternal", 1440), ("薛定谔的喵", 1470)], []
+        for i, (n, x) in enumerate(acts):
+            top = 300 + 80 * i
+            rows += [[[100, top, 190, top + 34], hm(x), 1.0], [[300, top, 560, top + 34], n, 1.0], [[800, top, 870, top + 34], "平特", 1.0], [[900, top, 960, top + 34], "5楼", 1.0], [[1050, top, 1290, top + 34], f"{hm(x + 40)}-{hm(x + 160)}", 1.0]]
+        items = tt.read_tables(rows, [1500, 1000])[0]["items"]
+        self.assertEqual([(i[0], i[2], i[3]) for i in items], [(x, n, [(x + 40) % 1440, (x + 160) % 1440]) for n, x in acts])
+        self.assertEqual({i[4] for i in items}, {"平特 5楼"})
+
     def test_the_last_groups_share_the_hours_below(self):
         """前面的组写着平特几点，后面的只写「场内后特」；表底那一栏写着「演后终特 18:50-20:50」。"""
         hm, rows = lambda x: f"{x // 60}:{x % 60:02d}", [[[629, 1018, 975, 1090], "2027·01.02", 1.0]]

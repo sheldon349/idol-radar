@@ -74,11 +74,17 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   assert.match(h,/一般票 1000 日元/);assert.match(h,/当地时间/);assert.match(h,/<option value="google"[^]*<option value="apple"/)}
 // 只知道当天行程在同一座城市的团：跟写明的阵容分开列，数字只数写明的；拼盘占位说清楚这些团是按行程列的
 {const see=(o,...t)=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'}),h=P.detail(P.S.events[0]);return h.replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
-  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 2\|.*甲团\|乙团\|当天行程也在上海\|丙团\|/s);
-  assert.match(see({}),/阵容 2\|.*甲团\|乙团\|(?!.*当天行程)/s);
-  assert.match(see({act:'拼',venue:null}),/团体 2\|.*当天行程在上海的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天行程在某某剧场的团体/);
-  assert.match(see({near:['甲团','乙团']}),/团体 2\|.*当天行程在上海的团体\|甲团\|乙团\|/s);
+  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 2\|.*甲团\|乙团\|当天也在某某剧场演出的团体\|丙团\|/s);
+  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团'],venue:null,start:null,open:null}),/阵容 2\|.*甲团\|乙团\|当天也在上海演出的团体\|丙团\|/s);
+  assert.match(see({}),/阵容 2\|.*甲团\|乙团\|(?!.*当天)/s);
+  assert.match(see({act:'拼',venue:null,start:null,open:null}),/团体 2\|.*当天在上海演出的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天在某某剧场演出的团体/);
+  assert.match(see({near:['甲团','乙团']}),/团体 2\|.*当天在某某剧场演出的团体\|甲团\|乙团\|/s);
   assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
+// 上部免费、下部另外卖票：下部几点写出来，免费的写「免费」；在微信小程序里买票的，按钮点一下就复制
+{const D=o=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'});return P.detail(P.S.events[0])},e={shop:'微信小程序',ticket_hint:'微信小程序搜「某某计划」',part:['18:50','19:00'],prices:[{name:'上部',price:0},{name:'下部预售票',price:68}]};
+  const say=D(e).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|');assert.match(say,/开演 \|14:00\|下部 入场 18:50\|开演 19:00\|/);assert.match(say,/上部 免费\|下部预售票 68\|/);assert.match(say,/前往购票：\|微信小程序\|/);
+  assert.match(D(e),/data-copy="某某计划" data-m="[^"]*搜索此小程序"/);assert.match(D({...e,mini:'#小程序://某某计划/8fqneIlYQw'}),/data-copy="#小程序:\/\/某某计划\/8fqneIlYQw" data-m="[^"]*聊天中粘贴发送/);
+  assert.match(D({...e,ticket_hint:null}).replace(/<[^>]*>/g,'|'),/购票平台：\|+微信小程序/)}
 // 地址：点文字就是复制，旁边的地图按钮照旧；改过场地的，划掉的旧地址不在复制的内容里
 {const D=o=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'});return P.detail(P.S.events[0])},h=D({city:'广州',venue:'某某剧场(某路1号)',old:{venue:'旧剧场'},site:'某某广场1F'});
   assert.match(h,/data-copy="[^"]*某某剧场\(某路1号\)" data-m="已复制地址"/);assert.match(h,/data-copy="某某广场1F" data-m="已复制地址"/);assert.doesNotMatch(h,/data-copy="[^"]*旧剧场/);assert.doesNotMatch(fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),/label\.to\{position:static/);assert.match(h,/<div class="maps/)}

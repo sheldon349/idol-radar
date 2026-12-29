@@ -1103,6 +1103,7 @@ class Keeping(unittest.TestCase):
         self.assertIn("p8", self.cast.faces())
         self.assertEqual(self.cast.tell({"乙团Beta": "8"}), {"8": {"m": [], "l": "p8"}})
         self.cast._save("crew:8", [{"u": "81", "a": "政-Beta", "n": "政", "r": "", "c": "", "p": "p81"}])  # 只认出其中一位：还是放团自己的
+        self.assertIn("p8", self.cast.faces())
         self.assertEqual(self.cast.tell({"乙团Beta": "8"}), {"8": {"m": [], "l": "p8"}})
         self.assertEqual(self.cast.tell({"乙团Beta": "8"}, lambda p: False), {})
         self.cast.keep("8", [her(51, "甲"), her(52, "乙")])

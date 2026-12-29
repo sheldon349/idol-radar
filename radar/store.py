@@ -140,6 +140,8 @@ def mend(e: dict) -> dict:
             if day != e.get("date") or word not in e["title"]:
                 continue
             fix = {k: v for k, v in fix.items() if k != "title"} if e.get("act") == "拼" or e["title"].endswith("拼盘演出（名字待公布）") else fix  # 名字是写给这个团自己那条预告的
+            if "名字待公布" in fix.get("title", "") and "名字待公布" not in e["title"] and not e.get("plan"):  # 手写的是占位时的叫法，正式的名字已经有了
+                fix = {k: v for k, v in fix.items() if k != "title"}
             e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "uni", "cam", "tags", "add", "gone")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
             if e.get("base") and (at := fix.get("city") or fix.get("fill", {}).get("city")):  # 城市核对过了，不再是照常驻的那座推断的
                 e.update(city=at, base=None)
@@ -387,6 +389,9 @@ class Store:
             changes.append("主催已官宣")
         elif bare and not listed and kinds == {"团体"} and src["kind"] == "主催" and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
             old["title"] = new["title"]  # 团先发的生日预告，现在正式的公布了
+        elif src["kind"] == "主催" and not late and "title" not in fixed and "名字待公布" in old["title"] and "名字待公布" not in new["title"] and not new["title"].endswith("演出"):
+            old["title"] = new["title"]  # 早先当成正式发布收下的，名字这会儿才公布
+            changes.append("主催已官宣")
         for k, label in WATCHED.items():
             a, b = old.get(k), new.get(k)
             if k == "venue" and a and re.search(r"^(?:演出|活动)?(?:地址|地点|场地)$|票务|购票|秀动", a):
@@ -424,7 +429,7 @@ class Store:
             changes.append(f"{label}：{was} → {shown}" if a and k != "status" else f"{label}：" + ({"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else shown))
         if bare and (known := [n for n, ks in (("时间", ("start", "open")), ("地点", ("venue",))) if any(old.get(k) and k not in fixed for k in ks)]):
             changes.append("、".join(known) + "已公布")  # 官宣时两样都还没定的，定下来要说一声
-        for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed"):
+        for k in ("city", "day", "part", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
                 continue  # 秀动的标题里已经带了 Day1
             listing = k == "ticket_url" and bool(new.get("on_sale")) and shop_url(new.get(k)) == "秀动" and shop_url(old.get(k)) == "微店"  # 微店里什么都卖，秀动有了这场的票页就用票页

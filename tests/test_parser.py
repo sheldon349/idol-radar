@@ -1028,7 +1028,7 @@ class Details(unittest.TestCase):
         """「※票务:🔍STARRY」：没写平台，说的是在秀动里搜；写了微店、小程序、预约的听它的。"""
         read = lambda line: (lambda e: (e["shop"], e["ticket_hint"]))(parse_post(f"【情报解禁】某某 Fes In GZ\n日期:2027.01.03\nOPEN 12:00/START 12:30\n🎒票务情报\n{line}\n※优先票:150(优先进场)\n※普通票:50\n🎒活动地点\nSD Livehouse(南馆)", dt.datetime(2026, 12, 29, 15))[0])
         self.assertEqual([read(x) for x in ("※票务:🔍STARRY", "购票方式:🔍「某某FES」")], [("秀动", "秀动搜「STARRY」"), ("秀动", "秀动搜「某某FES」")])
-        self.assertEqual([read(x) for x in ("※票务:微店🔍STARRY", "🎫票务:🔍某某小程序", "🎫票务:🔍见评论区", "※VD:🔍STARRY-WEST")], [("微店", None), (None, None), (None, None), (None, None)])
+        self.assertEqual([read(x) for x in ("※票务:微店🔍STARRY", "🎫票务:🔍某某小程序", "🎫票务:🔍见评论区", "※VD:🔍STARRY-WEST")], [("微店", None), ("微信小程序", "微信小程序搜「某某」"), (None, None), (None, None)])
 
     def test_a_new_song_is_not_a_show(self):
         """「原创07「ONE」先行预览公开」下面写着作词作曲、歌词，再写「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE📍中大Mao(1号馆)首演」：演出是那场专场，歌名不是演出名，「首演」不是场地。"""
@@ -2225,6 +2225,27 @@ class Camera(unittest.TestCase):
         self.assertEqual(trips(t, dt.date(2026, 12, 28), dt.date(2026, 12, 29)), [("2026-12-31", "广州", "MAO Livehouse"), ("2027-01-02", "广州", "MAO Livehouse"), ("2027-01-03", "广州", "SD Livehouse")])
         self.assertEqual(trips("2026年12月26日(周六)\n武汉•Beach No.11\n\n演出时间:16:50-17:10\n出席成员:❤️💚", dt.date(2026, 12, 24)), [("2026-12-26", "武汉", "Beach No.11")])
         self.assertEqual(trips("12月26日(周六)\n武汉 某某商场\n演出时间:16:50", dt.date(2026, 12, 24)), [])  # 不认得的地方不算场地
+
+    def test_the_name_above_two_man_live(self):
+        """「2Man Live in 某市」只说了形式，单独一行、下文又用「」提到的才是名字。"""
+        text = "☆.|2Man Live 情报解禁|\n\n☁️ 恋の某某馆 🐬\n\n@甲团 × @乙团\n2Man Live in Guangzhou\n\n🔹 2027.1.8(五)\n🔹 OPEN:19:10\n🔹 START:19:30\n📍 演出地点\n广州 · MAO Livehouse 太古仓店\n\n1月8日,我们在「恋の某某馆」等你"
+        self.assertEqual(parse_post(text, AT)[0]["title"], "恋の某某馆 2Man Live")
+        self.assertEqual(parse_post(text.replace("「恋の某某馆」", "现场"), AT)[0]["title"], "2Man Live")
+
+    def test_two_parts_with_their_own_tickets(self):
+        """「上部」无料、「下部」另外卖票：票名带上是哪一部，不当成整场免费；下部几点开演另记；在微信小程序里买票的写明搜哪个。"""
+        text = "【甲乙 Fes. 再见2026】情报公开!\n🗓活动日程:12月31日(星期四)\n🏠活动场所:广州·粤发LIVE\n\n🎫TICKET\n「上部」无料\nOPEN 16:00 START 16:15\n\n「下部」\nOPEN 18:50 START 19:00\n预售票:¥68\n现场票:¥88\n摄影票:¥148(限量8张,仅限在后排摄影区进行拍摄)\n\n🔗购票方式:某某小程序商城(VX搜索“某某计划”或见评论区传送门)"
+        [e] = parse_post(text, AT)
+        self.assertEqual((e["start"], e["part"], e["prices"], e["shop"], e["ticket_hint"]), ("16:15", ("18:50", "19:00"), [{"name": "上部", "price": 0}, {"name": "下部预售票", "price": 68}, {"name": "下部现场票", "price": 88}], "微信小程序", "微信小程序搜「某某计划」"))
+        self.assertNotIn("免费", e["tags"]); self.assertEqual(find_cam(normalize(text)), [[1, "摄影票 148，可在后排摄影区拍摄"]])
+        self.assertEqual([p["price"] for p in find_prices("「上部」\n预售票:58\n\n「下部」\n预售票:68")], [58, 68])
+        for t, want in (("🎫vx🔍“某某票务系统”小程序", "微信小程序搜「某某票务系统」"), ("购票渠道:芋圆小程序", "微信小程序搜「芋圆」"), ("💌电切:团切vx搜“某某偶联”小程序", None), ("🎫小程序见评论区", None)):
+            self.assertEqual(ticket_hint(normalize(t)), want, t)
+
+    def test_each_free_day_is_marked(self):
+        """三天写在一条里、「三场无料入场」、门票标 0.01：每一天都是免费的。"""
+        text = "【追加公演‼️三场无料入场‼️】\n甲乙星夜祭\n\n2027.1.1 某某剧场\nOPEN 13:00 START 13:30\n门票:0.01\n\n2027.1.2 某某剧场\nOPEN 13:00 START 13:30\n门票:0.01"
+        got = parse_post(text, AT); self.assertEqual([(e["date"], "免费" in e["tags"]) for e in got], [("2027-01-01", True), ("2027-01-02", True)])
 
     def test_titles_in_odd_places(self):
         """前后一对的表情去掉一个，另一个也不留；招呼语下面单独一行的漫展名；平台名不是演出名；日期、城市开头的见面会；一连两天的日期。"""

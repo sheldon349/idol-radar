@@ -16,6 +16,7 @@ _RANGE = re.compile(_T.replace(r"(?!\d)", "") + r"\s*[-~至到:.]{0,3}\s*([012]?
 _ONE = re.compile(_T)
 _PERK = re.compile(r"平特|终特|終特|前特|后特|後特|特典|特点会|物贩|物販|チェキ|场外|場外|场内|場内|门[内外]|柱后|检票口")
 _ZONE = re.compile(r"[^\W\d_a-zA-Z]{0,6} ?[A-Za-z]\d?(?: ?/ ?[A-Za-z]\d?)* ?(?:区域?|桌|台)")  # 「谷多星A区」「门廊A/B桌」
+_FLOOR = re.compile(r"\W*(?:B?\d{1,2} ?(?:楼|層|层|F)|[一二三四五六七八九十]{1,2}[楼層层])\W*")  # 「平特 | 5楼」
 _REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票(?!口)|休息|换气|拍摄|换场|转场|抽奖|抽獎|红包|问答|互动|互换|混团|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|随舞|宅舞|大合唱|返场|安可|(?<![a-z])encore(?![a-z])|好运|最后的歌声|^[?？][\s?？]*[?？]$", re.I)  # 「？？？」是主办留的神秘环节
 _FAIR = re.compile(r"\W*(?:[终終]?特典[会會]?|[终終]特)(?:时间|時間|环节|環節)?\W*")
 _ROUND = re.compile(r"\W*(?:[终終](?:演[后後]?|场|場|[后後])?|演出?[后後])?的?(?:特典?|物[贩販])[会會]?(?:时间|時間|环节|環節)?\W*")  # 一整行写的是「终演特典时间」「特典会」
@@ -126,7 +127,7 @@ def _name(p: dict) -> bool:
     t = p["text"]
     if re.fullmatch(r"\s*[?？][\s?？]*[?？]\s*", t):
         return True
-    return bool(re.search(r"[^\W\d_]", t)) and not re.fullmatch(r"\W*\w\W*", t) and not _HEAD.search(t.strip()) and not _ZONE.fullmatch(t.strip()) and not (_PERK.search(t) and not _REST.search(t) or re.fullmatch(r"(?:平特|终特|前特|特典)\s*\W*\w{0,3}", t))
+    return bool(re.search(r"[^\W\d_]", t)) and not re.fullmatch(r"\W*\w\W*", t) and not _HEAD.search(t.strip()) and not _ZONE.fullmatch(t.strip()) and not _FLOOR.fullmatch(t) and not (_PERK.search(t) and not _REST.search(t) or re.fullmatch(r"(?:平特|终特|前特|特典)\s*\W*\w{0,3}", t))
 
 
 def _columns(spans: list[dict], width: int) -> list[list[dict]]:
@@ -207,6 +208,8 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
     spans = [p for p in ps if p.get("b") is not None]
     if len(spans) < 3:
         spans = _joined(lines, width)
+    elif len(spans) > 3 and all(60 <= (p["b"] - p["a"]) % 1440 <= 240 for p in spans):
+        spans = _starts(spans, lines, width) or spans
     whole = sorted({d for _, d in dates})
     if ys := [p["y"] for p in spans if p["b"] is None or (p["b"] - p["a"]) % 1440 >= 5]:  # 抬头写着「1月2日」，最底下又写「01.01-01.02 某某会展中心」：听抬头的
         head = {d for q, d in dates if q["y"] < min(ys)}
@@ -270,6 +273,8 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
                     where.append(re.sub("[后後終]特", "终特", q["text"].strip()))
                 elif name and q["text"] not in name and (m := _KIND.fullmatch(q["text"])):
                     where.append({"平": "平特", "前": "前特"}.get(m[1], "终特"))
+                elif where and _FLOOR.fullmatch(q["text"]):
+                    where[-1] = f"{where[-1]} {q['text'].strip()}"
                 elif (_PERK.search(q["text"]) or _ZONE.fullmatch(q["text"].strip())) and not _name(q):
                     where.append(re.sub(r"(?<=[特典]) [12]$", "", q["text"]))  # 「终特 19:20」断开了，多出来一个 1
                 elif _name(q) and q["text"] not in name:
@@ -478,6 +483,21 @@ def _joined(lines: list, width: int) -> list[dict]:
         elif not cols[1:]:
             p["b"] = q["a"] if q else None
     return first
+
+
+def _starts(spans: list[dict], lines: list, width: int) -> list[dict]:
+    """「16:15 甲团 平特 17:30-19:30」：上台只写了几点开始，写成一段的全是特典时间。最左边那一栏才是上台。"""
+    left = min(p["x"] for p in spans)
+    first = _joined([[p for p in l if "a" in p and p["b"] is None and p["r"] < left] for l in lines], width)
+    if len(first) < max(4, 0.7 * len(spans)) or sum(any(q["n"] == p["n"] for q in first) for p in spans) < 0.7 * len(spans):
+        return []
+    for l in lines:  # 「0:05」「- 2:05」断成两截的
+        for p, q in zip(l[:], l[1:]):
+            if "a" in p and "a" in q and p["b"] is None and q["b"] is None and p["x"] > left - 0.035 * width and 60 <= (q["a"] - p["a"]) % 1440 <= 240:
+                p.update(b=q["a"], r=q["r"])
+                l.remove(q)
+                spans = [*spans, p]
+    return [*first, *spans]
 
 
 def _glue(near: list[dict], side: str) -> str:

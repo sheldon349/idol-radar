@@ -3372,7 +3372,7 @@ class Cast:
             out += mug(self.crew(u))
             for g in self._load(f"seat:{u}").values():
                 out += mug(self.face(n, u) for n in [*g.get("guest", ()), *g.get("plus", ())])
-            if not self.crew(u) and (m := self._load(f"logo:{u}")):
+            if len(self.crew(u)) < 2 and (m := self._load(f"logo:{u}")):  # 只知道其中一位的，网页上放的也是团自己的头像
                 out.append(m["p"])
         for u in self.solo:
             out += mug([self.her(u) or {} if (self.her(u) or {}).get("p") else self._load(f"logo:{u}"), *self.guests(u)[0]])

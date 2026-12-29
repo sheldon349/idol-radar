@@ -504,6 +504,16 @@ class Pipeline(unittest.TestCase):
             e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
         self.assertEqual((asked[0], asked.count("甲团") >= 2, {"甲团 解禁", "甲团 远征", "甲团 门票", "甲团 行程"} <= set(asked)), ("甲团", True, True))
 
+    def test_an_old_post_is_heard_again(self):
+        """回头读一条早就看过的行程：不当新帖，特典时间照新的读法再记一遍。"""
+        e, wb = engine(), mock.Mock(); url = "https://weibo.com/77/SEEN"
+        p = post(text=f"甲团\n{DAY.month}.{DAY.day} 某某社\n演出时间:15:00-15:20\n特典时间:15:40-17:10", author="甲团", uid="77", id="wb:7:0", bid="SEEN", url=url)
+        wb.original.return_value, e.cast.soon = p, {"77": {"names": ["甲团"], "days": [DAY.isoformat()]}}
+        e.store.is_new(p["id"])
+        with mock.patch("radar.engine.time.sleep"):
+            e.visit(wb, url, "团体")
+        self.assertEqual(json.loads(e.store.meta("stand:77"))[DAY.isoformat()]["v"], [[940, 1030, "", "", 900]])
+
     def test_half_of_the_name(self):
         """「时隙TIMESLOT」：正文里只写「时隙」，搜全名找不到那条「特殊项目启动」。只有一种文字的名字不拆。"""
         self.assertEqual(_half("时隙TIMESLOT"), ["时隙 特典时间", "时隙 出席成员"])
@@ -574,6 +584,16 @@ class Pipeline(unittest.TestCase):
                     wb.comments.return_value = [says, {**says, "text": "门票 网页链接", "links": ["https://k.youshop10.com/a"], "pics": []}]
                     e.visit(wb, "https://weibo.com/1/HOST", "主催")
                     self.assertEqual([e.store.events()[0][k] for k in ("ticket_hint", "ticket_url")], [None, "https://k.youshop10.com/a"])
+
+    def test_a_mini_program_link_in_the_comments(self):
+        """在微信小程序里买票，评论里贴了「#小程序://某某计划/8fq…」：记下来，页面上点一下就复制。"""
+        for words, want in (("#小程序://某某计划/8fqneIlYQwUr", "#小程序://某某计划/8fqneIlYQwUr"), ("普通票传送门 #小程序://某某计划/8fqneIlYQwUr", "#小程序://某某计划/8fqneIlYQwUr"), ("生日T恤预售 #小程序://某某计划/8fqneIlYQwUr", None)):
+            e = engine(); ev, day = self.show(e); e.store.patch(ev["id"], ticket_url=None, shop=None, ticket_hint=None); wb = mock.Mock()
+            wb.original.return_value = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3, secs=4 * 86400)
+            wb.comments.return_value = [{"text": words, "at": now(), "links": [], "pics": [], "url": "https://weibo.com/1/HOST"}]
+            with mock.patch("radar.engine.time.sleep"):
+                e.visit(wb, "https://weibo.com/1/HOST", "主催")
+            self.assertEqual(e.store.events()[0].get("mini"), want, words)
 
     def talk(self, e, says, author="甲团Alpha", body="", kind="团体", **kw):
         """发帖人在自己的帖子下面补了几句（一句晚一分钟），回头看一遍。"""

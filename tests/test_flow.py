@@ -1242,6 +1242,25 @@ class Flow(unittest.TestCase):
         e.store.patch(e.store.events()[0]["id"], plan=["甲团"], act="900000001"); self.going(e, {"甲团": "武汉", "乙团": "武汉", "丙团": "武汉"})
         [x] = self.settled(e); self.assertEqual((x["title"], x["lineup"][0], sorted(x["near"])), ("甲团 小夏生日SP", "甲团", ["丙团", "乙团"]))
 
+    def test_guesses_leave_once_the_show_is_known(self):
+        """几点、在哪都公布了：日程只写同一座城市的不再列；日程写的就是这个场馆的留着。"""
+        e = eng(); e.homes.known["戊团"] = "900000005"
+        e.store.upsert({**BLANK, "title": "戊团 小红生日SP", "date": D(9).isoformat(), "lineup": ["戊团"], "venue": "粤发LIVE"}, src("团体", author="戊团"))
+        self.going(e, {"甲团": "广州", "乙团": "广州 粤发LIVE"}); self.settled(e); [x] = e.store.events()
+        e.store.patch(x["id"], lineup=["戊团", "甲团", "乙团"], met=["甲团", "乙团"], near=["甲团", "乙团"])  # 场馆还没公布时照着城市放进来的
+        [x] = self.settled(e); self.assertEqual((x["near"], x["there"]), (["甲团", "乙团"], ["乙团"]))
+        e.store.patch(x["id"], start="18:00", open="17:30"); [x] = self.settled(e); self.assertEqual((x["lineup"], x["near"]), (["戊团", "乙团"], ["乙团"]))
+
+    def test_the_real_name_replaces_the_stand_in(self):
+        """占位已经转正、名字还是「（名字待公布）」：主催公布了正式的名字就换上，手写的临时叫法跟着作废。"""
+        d = D(3).isoformat(); base = {**BLANK, "date": d, "venue": "粤发LIVE", "start": "16:15", "lineup": ["甲团"]}
+        s = Store(":memory:"); s.upsert({**base, "title": "夏至 × 某某 联合主办（名字待公布）"}, src("主催"))
+        with mock.patch.object(store, "MEND", {"R1": {d: {"title": "夏至 × 某某 联合主办（名字待公布）"}}}):
+            s.upsert({**base, "title": "夏夏 & 冬冬 Fes. 再见2026"}, src("主催", 2)); s.mend_all()
+        self.assertEqual([x["title"] for x in s.events()], ["夏夏 & 冬冬 Fes. 再见2026"])
+        s = Store(":memory:"); s.upsert({**base, "title": "夏至 × 某某 联合主办（名字待公布）"}, src("主催")); s.upsert({**base, "title": "跨年拼盘"}, src("团体", 2))
+        self.assertIn("名字待公布", s.events()[0]["title"])
+
     def test_the_guesses_follow_the_spelling_on_the_page(self):
         """网页上统一了写法，near 里的跟着；没有推断的就不带这一项，日程没写城市的不把常驻的城市当成写明的。"""
         e = eng(); e.no_app = True; d = D(9).isoformat()
@@ -1517,6 +1536,15 @@ class Flow(unittest.TestCase):
         self.assertEqual([(x["date"], x["title"], x["city"]) for x in e.store.events()], [(D(k).isoformat(), v, GZ) for k, v in rows.items()])
         e.ingest_post(post(text=show("新春大作战 Vol.81 ~黑塔Rita生诞祭~", D(3)), author="夏至Official", id="wb:4:0", url="https://weibo.com/9/B"), "主催"); e.ingest_post(sheet(rows, n=3), "主催"); e.prune()
         self.assertEqual([x["title"] for x in e.store.events()], ["新春大作战 Vol.81 ~黑塔Rita生诞祭~", *list(rows.values())[1:]])
+
+    def test_the_last_show_of_the_year_is_one_show(self):
+        """主办日程写「过小年包饺子(某某马年封箱)」，团自己写「某日 马年封箱」：同一天、同一座城市、名单里有她们，就是同一场。"""
+        d = D(9).isoformat(); e = eng(); e.homes.known["戊团"] = "900000005"
+        host = {**BLANK, "id": 1, "title": "过小年包饺子(某某马年封箱)", "date": d, "plan": ["夏至", "戊团"], "lineup": ["戊团"], "sources": []}
+        held = {**BLANK, "id": 2, "title": "戊团 封箱", "date": d, "plan": ["戊团"], "act": "900000005", "lineup": ["戊团"], "sources": []}
+        self.assertEqual(e.hers([host, held], held), host)
+        for other in ({"title": "某某派对"}, {"lineup": ["己团"]}, {"city": "上海"}):
+            self.assertIsNone(e.hers([{**host, **other}, held], held), other)
 
     def test_a_video_still_counts_after_a_short_read(self):
         """看主页只拿到前半截正文的，视频封面照读过全文的算；换成海报了就不再是视频。"""

@@ -598,6 +598,15 @@ _GAP = re.compile(r"(?i:[_\-]*(?:official|公式|官方)[_\-]*)?\s*(?:女子|地
 _ONE_OF = re.compile(r"成员(?!们|个人|行程|身体|整体|集体|全员|全体|档期|安排|的?原因|突发)|的(?!活动|演出|原因|缘故|身体|行程|个人|本次|本场|此次|出[席演])|队长|团长|粉丝|观众|大家|各位|嘉宾|除|以外|之外|其[他它]|其余|专场|如有|如果|若|可能|或许|万一")
 
 
+_WE_CANNOT = re.compile(r"\W*(?:(?:非常|很|十分|万分|实在|真的)?是?(?:抱歉|遗憾|对不起|不好意思|sorry)[\s,，:：!！]*(?:地)?(?:(?:通知|告知)(?:大家|各位))?[\s,，:：]*)?(?:(?:因为?|由于)(?:故|事|不可抗力|(?:身体|个人|行程|档期|家庭|突发|特殊|临时|一些|其他|不可抗力?|的|等|安排|冲突)*(?:原因|情况|问题|安排|冲突|因素|变动|变化))[\s,，]*)(?:我们|将|只能|不得不|很遗憾|遗憾|暂时|此次|本次|实在|确实|[\s,，])*$")
+
+
+def all_of_us(text: str) -> bool:
+    """团的官号转发这一场，只说「非常抱歉，因故无法出席演出」，没说是谁：就是整个团不来。提到成员、@了谁的不算。"""
+    text = unicodedata.normalize("NFKC", text)
+    return not re.search(r"成员|@|担当|队长|小偶像|[她他]|某位|[一两二三]位", text) and any(_WE_CANNOT.match(x[: q.start()]) for x in re.split(r"[\n。!;…]", text) if (q := _QUIT.search(x)))
+
+
 def quitting(text: str) -> str:
     """说有人来不了的那几句。"""
     return "\n".join(x for x in re.split(r"[\n。!！;；…]", text) if _QUIT.search(unicodedata.normalize("NFKC", x)))

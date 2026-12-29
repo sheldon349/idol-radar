@@ -29,7 +29,7 @@ from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fre
 from .hk import Desk
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, next_sale, now, own_words, shown, unsaid
-from .tt import match, playing, quitters, quitting, tt_rows, whose
+from .tt import all_of_us, match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
 log = logging.getLogger("radar")
@@ -140,6 +140,7 @@ _NOT_COMING = re.compile(r"抽|奖|恭喜|祝贺|评委|主持|观演|围观|助
                          r"|转让|转票|[收出]票|[帮代]转|招聘|(?:特别|个人|个人名义|飞行)(?:出席|[出参]演|参[加与])|作为(?:观众|嘉宾|特邀)", re.I)  # 抽奖、道贺、去看演出、来不了的；只有一位成员去的
 _POLITE = re.compile(r"祝[^\n,。!~]{0,20}?(?:顺利|成功|快乐)|(?:链接|票|单|表|图|详情|信息|指路|预约|周边|视频)[^\w\n]{0,2}[都就也全]?在这[里儿]|在这[里儿]\s*(?:祝|感谢|谢|向|给大家|[和跟]大家说)|(?:欢迎|想要?|快来|踊跃|有意向?|各位|大家来?)[^\W_]{0,4}(?:出席|[出参]演|参[加与])|(?:出席|[出参]演|参[加与])(?:的(?:大家|各位|朋友|老师|团|姐妹)|名单(?:在这[里儿])?|团体)"
                     r"|(?:观众|大家|[求给])全员|全员(?:[送赠免转可都签看])|(?:下[次回场]|改天|过[两几]天|有[机缘]会?|以后|将来)[^\n,。!]{0,8}见|(?:去年|往年|上[次回]|上一?场)[^\n。!]{0,12}|[和跟]我们一起[^\W_]{0,3}(?:支持|应援|关注|期待|转发|助力|给|为)", re.I)  # 说的不是自己来演：「祝某某首次出演顺利」「购票链接在这里」「欢迎大家参加」「下次见面」
+_SEE_YOU = re.compile(r"[^\n,，。!！?？;；~～]*(?:再|下[次场回])[^\n,，。!！?？;；~～]{0,10}(?:见|相[聚遇会])[^\n,，。!！?？;；~～]*")  # 「…无法出席本场活动，只能3号再跟大家见面了」：3 号是会来的那天
 _BIG = {"深圳", "成都", "武汉", "杭州"}  # 一天不止一场的城市
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _SINGS = re.compile(r"歌手|唱作人")
@@ -606,6 +607,8 @@ class Engine:
                         x = there[0]
                         if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))) and self._open(x, bill[x["id"]]):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
                             join(x, [clean_group(free[u][0]) for u in us])
+                    elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * len(us):  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
+                        continue
                     elif len(us) > 1:
                         if len(spots) == 1 and city not in ("上海", "北京") and not any(x["city"] == city for x in here):  # 那天全城没有别的演出：只写了城市的，去的多半也是这里
                             us = [*us, *(u for u, w in free.items() if not w[1])]
@@ -1233,6 +1236,7 @@ class Engine:
     def _quit(self, who: str, say: str, said: dict, p: dict) -> None:
         """「Aunova 因不可抗力无法出席本场活动」：主催或那个团自己说的，记到那一场上。"""
         name, day, old = clean_group(who), said["at"].date(), now() - said["at"]
+        whole = next((w for x, w in voices(p) if x == who and quitting(w) == say), say)
         if old > dt.timedelta(days=7):
             return
         with self.store.lock:
@@ -1243,10 +1247,10 @@ class Engine:
                 names = list(dict.fromkeys([*e["lineup"], *(e.get("came") or ()), *(whose(r[0]) for r in tt_rows(self.store, e["id"]))]))
                 host = any(s["kind"] not in ("揭示板", "秀动", "团体") and norm_name(clean_group(s["author"])) == norm_name(name) for s in e["sources"])
                 me = self._me(who, names, strict=True)
-                if gone := [n for n in quitters(say, names, me) if (host or n == me) and norm_name(n) not in norm_name(e["title"])] if host or me else []:
+                if gone := [n for n in quitters(say, names, me) or ([me] if me and p.get("said") and all_of_us(whole) else []) if (host or n == me) and norm_name(n) not in norm_name(e["title"])] if host or me else []:
                     todo.append((e, gone))
             this = lambda e: any(s["url"] == p["url"] for s in e["sources"])
-            if days := {d.isoformat() for d in days_said(say, day)}:
+            if days := {d.isoformat() for d in days_said(_SEE_YOU.sub(lambda m: m[0] if quitting(m[0]) else " ", say), day)}:
                 todo = [x for x in todo if x[0]["date"] in days]
             else:
                 there = {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), p["at"].date())} if p.get("said") else set()
@@ -1258,6 +1262,9 @@ class Engine:
                     text = norm_name(say + p["text"])
                     sure = [x for x in same if this(x[0])] or [x for x in same if norm_name(x[0]["title"]) in text]
                     todo = [x for x in todo if x not in same or len(sure) == 1 and x is sure[0]]
+            for e in self.store.events(max(day, now().date()).isoformat()) if todo else ():  # 同一句话以前记到别的场次上的，撤回来
+                if wrong := [n for n, u in (e.get("out") or {}).items() if u == said["url"] and not any(x["id"] == e["id"] for x, _ in todo)]:
+                    self.store.patch(e["id"], out={n: u for n, u in e["out"].items() if n not in wrong} or None)
             for e, gone in todo:
                 self._gone(e, gone, said)
 
@@ -1762,7 +1769,7 @@ class Engine:
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=90)).isoformat()
-        line = sorted((u for u in set(self.homes.known.values()) - mine - _SINGERS - hand.BLOCK if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        line = sorted((u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
         near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
         return near, [u for u in line if u not in set(near)]
@@ -1804,7 +1811,7 @@ class Engine:
         if (self.store.meta("home_rest") or "") > now().isoformat():
             return 0
         self._rest(0.4, 1)
-        teams, new = set(self.homes.known.values()) - _SINGERS - hand.BLOCK, {}
+        teams, new = {*self.homes.known.values(), *self.cast.soon} - _SINGERS - hand.BLOCK, {}
         try:
             for p in self._find(wb, word):
                 if p["uid"] in teams and not p.get("said") and self.store.is_new(f"near:{p['id']}"):

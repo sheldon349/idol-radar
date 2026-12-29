@@ -2300,7 +2300,7 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
-    ("九序音乐中心", "深圳", "九序"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
+    ("九序音乐中心", "深圳", "九序"), ("原鼓LIVE", "深圳", "原鼓(?!励)"), ("南岸Livehouse", "苏州", r"南岸\s*live|苏州\W{0,3}南岸"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live|^\W*hou\W*$|kk\s*one(?![a-z])"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
     ("MAO Livehouse", None, "(?:^|[^a-z])mao(?=live|(?![a-z]))|^(?!.*mao).*中大[一二]号?(?:馆|(?=\\s|$))"))]  # 地偶常去的场地，各家的写法
 
@@ -2518,6 +2518,11 @@ def _after(rows: list[tuple], n: int) -> bool:
     return i > 0 and rows[i - 1][1] == rows[i][1] and rows[i - 1][2] < rows[i][2] and all(a[1:3] < b[1:3] for a, b in zip(rows[i:], rows[i + 1:]))
 
 
+def _brief(at: str) -> str:
+    """「广东省深圳市福田区某某购物中心负一层B112a某馆」：地址太长的，只留哪座城市、哪个馆。"""
+    return f"{find_city(at) or ''} {hall[0]}" if len(at) > 32 and (hall := stage_at(at)) else at
+
+
 def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None]]:
     return [x[:3] for x in trip_rows(text, ref, today, stale)]
 
@@ -2558,7 +2563,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
                 rest += next((x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,60}?)\s*$", l) or _there(l) for l in below) if x), "")
             elif len(rest) <= 40 and not stages(rest):  # 「1月3日(日) 广州」下面一行「📍SD Livehouse(南馆)」；「12月31日(四) 某某FES」下面一行「地点:广州·MAO」
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
-                rest = rest[:26] + (next((" " + x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) or _there(l) for l in below) if x and (stages(x[1]) or not find_city(rest) and find_city(x[1]))),
+                rest = rest[:26] + (next((" " + _brief(x[1]) for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) or _there(l) for l in below) if x and (stages(x[1]) or not find_city(rest) and find_city(x[1]))),
                                        "" if find_city(rest) or stages(rest) else next((" " + x[1] for l in below if (x := re.search(r"(?:(?:演出|活动)(?:地点|地址|场地)\s*[:|]?|📍)\s*([^()\n]{2,20}?)\s*\([^()\n]{6,60}\)\s*$", l)) and find_city(x[1]) and not stages(l)), "")) or rest[26:])  # 「演出地点:上海·某某馆(某市某区某路)」
             if re.match(r"\W*[✔✓✅☑]", line):
                 ticks, blank = ticks + 1, []
@@ -2580,7 +2585,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
     slip = [i for i, r in enumerate(rows) if r[0] and r[1] < 3 and any(x[0] == r[0] and x[1] == 12 for x in rows[:i])]  # 「2026年12月31日」下面接着「2026年1月1日」：写的是明年
     if slip and (new := [(str(int(r[0]) + 1), *r[1:]) if i in slip else r for i, r in enumerate(rows)]) and (when := [(int(r[0]) % 100, r[1], r[2]) for r in new if r[0]]) == sorted(when):
         rows = new
-    near = {n for n in range(part + 1) if len(ms := {(mo - ref.month) % 12 for y, mo, _, _, k in rows if k == n and not y}) and 0 in ms and max(ms) <= 4}  # 「12.31 … 2.27、3.6、3.7」：从这个月排到明年春天的，是往后的行程
+    near = {n for n in range(part + 1) if len(ms := {(mo - ref.month) % 12 for y, mo, _, _, k in rows if k == n and not y}) and 0 in ms and max(ms - {11}) <= 4}  # 「12.31 … 2.27、3.6、3.7」：从这个月（上个月）排到明年春天的，是往后的行程
     for i in fore & {*range(len(rows))}:  # 「未来可公开行程:」下面从下个月起、一天比一天晚的几行，隔着三四个月也是接下来的
         run = [r for r in rows if r[4] == rows[i][4]]
         if run[0] is rows[i] and len(run) > 1 and all(0 < (r[1] - ref.month) % 12 <= 4 for r in run):

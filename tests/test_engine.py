@@ -254,6 +254,8 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(e.pressing(), ["75", "76"])
         e.store.meta("glance:75", (now() - dt.timedelta(hours=2)).isoformat())
         self.assertEqual((e.pressing(), e.rota()[0]), (["76"], "76"))  # 两个小时前刚翻过
+        e.cast.soon["88"] = {"names": ["新来的"], "days": [now().date().isoformat()]}  # 主页是程序自己认出来的，一样要翻
+        self.assertEqual(e.pressing(), ["88", "76"])
 
     def test_one_search_hears_many_groups(self):
         """这两天要演的团多的时候，按情报里常用的词搜：认识的团发的都听一遍，同一条只听一次；演出少的日子不搜。"""
@@ -462,6 +464,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(url, "https://weibo.com/9/SAY")
         say("因成员个人行程变化，我们无法出席本次演出，非常抱歉", f"{b}_Official", "OWN")  # 那个团自己说的
         self.assertEqual(list(e.store.events()[0]["out"]), [a, b])
+        say(f"小A发烧了，成员们都很担心。因身体原因无法出席本场活动", f"{c}_Official", "ONE")
+        say(f"非常抱歉因故无法出席演出，希望明年能有更多的机会见到大家！", f"路人甲", "NOT")
+        self.assertEqual(list(e.store.events()[0]["out"]), [a, b])
         self.assertEqual(e.store.events()[0]["lineup"], ev["lineup"])  # 原来的阵容照旧存着，帖子重读一遍也不会又冒出来
         e.heed([post(text=f"{c}因故无法参加{day.month}.{day.day}的演出", at=now() - dt.timedelta(days=3), bid="Z", url="https://weibo.com/1/Z")])
         self.assertEqual((list(e.store.events()[0]["out"]), len(e.sent)), ([a, b, c], 2))  # 过了一天才看到的，记下来就好
@@ -475,6 +480,28 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(any(x.get("out") for x in e.store.events()))  # 两场都有她们，没说是哪场
         e.heed([post(text=f"{a}因故无法出席{DAY.month}月{DAY.day}日的演出", bid="Z", url="https://weibo.com/1/Z")])
         self.assertEqual([bool(x.get("out")) for x in e.store.events()], [False, True])
+
+    def test_the_group_itself_says_sorry(self):
+        """官号转发主办的原帖，只写「非常抱歉因故无法出席演出」：没说是谁，就是整个团不来。"""
+        e = engine()
+        ev, day = self.show(e)
+        a = ev["lineup"][0]
+        orig = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), bid="HOST", url="https://weibo.com/1/HOST", via="眠梦莉丝IDOLworks")
+        e.heed([{**orig, "said": {"author": f"{a}_official", "at": now(), "text": "非常抱歉因故无法出席演出，希望明年能有更多的机会更好的状态见到大家！", "url": "https://weibo.com/9/SAY"}}])
+        self.assertEqual(e.store.events()[0].get("out"), {a: "https://weibo.com/9/SAY"})
+
+    def test_the_day_they_will_be_back(self):
+        """「无法出席本场活动，只能3号再跟大家见面了」：来不了的是转发的这一场，3 号那场照样来；以前记反了的改回来。"""
+        e = engine()
+        ev, day = self.show(e)
+        then = day + dt.timedelta(days=2)
+        e.ingest_post(post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), then.strftime("%Y.%m.%d")), id="wb:2", bid="H2", url="https://weibo.com/1/H2"), "主催")
+        a, u = ev["lineup"][0], "https://weibo.com/9/SAY"
+        on = lambda d: next(x for x in e.store.events() if x["date"] == d.isoformat())
+        e.store.patch(on(then)["id"], out={a: u})
+        orig = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), bid="HOST", url="https://weibo.com/1/HOST", via="眠梦莉丝IDOLworks")
+        e.heed([{**orig, "said": {"author": f"{a}_Official", "at": now(), "text": f"因多名成员个人行程原因，{a}将无法出席本场活动，只能{then.day}号再跟大家见面了 //@{a}_Official:新年第一场演出", "url": u}}])
+        self.assertEqual((on(day).get("out"), on(then).get("out")), ({a: u}, None))
 
     def test_an_unclear_day_is_only_looked_at_again(self):
         e = engine()

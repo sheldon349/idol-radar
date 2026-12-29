@@ -1,11 +1,14 @@
+import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -170,10 +173,10 @@ class Posters(unittest.TestCase):
         self.assertEqual(want({P.format(2): {"w": posters.WAY - 1, "a": A}, P.format(1): {"w": posters.WAY, "n": posters.TRIES}}), [P.format(2)])  # 换了问法重读；试满了的不再试
 
     def test_one_by_one(self):
-        rows, seen, kept = [show(pic=P.format(i), date="2099-01-01") for i in (1, 2)], {}, []
+        todo, seen, kept = [P.format(1), P.format(2)], {}, []
         reader = mock.Mock(ask=mock.Mock(side_effect=[A, ValueError]))
         with mock.patch.object(posters, "shrink", lambda b: "x"), self.assertLogs("radar", "WARNING"):
-            self.assertEqual(posters.work(rows, seen, reader, lambda b: kept.append(len(b)), 1e12, lambda p: b""), 1)
+            self.assertEqual(posters.work(todo, seen, reader, lambda b: kept.append(len(b)), 1e12, lambda p: b""), 1)
         self.assertEqual((kept, seen[P.format(1)]["a"], seen[P.format(2)]["n"]), ([1, 2], A, 1))
         posters.learn(self.store, self.dir / "没有这个文件")
         (self.dir / "a.json").write_text(json.dumps({**seen, "../坏的": {"w": 1}}), "utf-8")
@@ -192,17 +195,34 @@ class Posters(unittest.TestCase):
 
     def test_when_it_is_not_the_pictures_fault(self):
         """图床连不上：不记在图的头上，下回再读。模型的程序退出了：只记那一张，后面的留到下回。"""
-        rows, end = [show(id=i, pic=P.format(i), date=f"2099-01-0{i}") for i in range(1, 7)], subprocess.TimeoutExpired("x", 5)
+        todo, end = [P.format(i) for i in range(1, 7)], subprocess.TimeoutExpired("x", 5)
         with mock.patch.object(posters, "shrink", lambda b: b), self.assertLogs("radar", "WARNING"):
             seen = {P.format(1): {"w": posters.WAY, "n": 1}}
-            self.assertEqual(posters.work(rows, seen, mock.Mock(), lambda b: None, 1e12, mock.Mock(side_effect=TimeoutError)), 0)
+            self.assertEqual(posters.work(todo, seen, mock.Mock(), lambda b: None, 1e12, mock.Mock(side_effect=TimeoutError)), 0)
             self.assertEqual(seen, {P.format(1): {"w": posters.WAY, "n": 1}})
             for wait, want in ((mock.Mock(return_value=134), [1, 2]), (mock.Mock(side_effect=end), [1, 2, 3, 4, 5, 6])):
                 seen, reader = {}, mock.Mock(ask=lambda p: (_ for _ in ()).throw(ConnectionError()) if p == P.format(2) else A)
                 reader.run.wait = wait
-                posters.work(rows, seen, reader, lambda b: None, 1e12, lambda p: p)
+                posters.work(todo, seen, reader, lambda b: None, 1e12, lambda p: p)
                 self.assertEqual(sorted(seen), [P.format(i) for i in want])
                 self.assertEqual([p for p, x in seen.items() if "n" in x], [P.format(2)])
+
+    def test_when_each_machine_has_only_a_few(self):
+        """分给几台以后，一台只有一两张：图床断线，也不能记在图的头上。"""
+        X = lambda n: {"w": posters.WAY, "n": n}
+        a, b, c, bad = P.format(1), P.format(2), P.format(3), lambda *no: lambda p: (_ for _ in ()).throw(TimeoutError()) if p in no else p
+        reader = mock.Mock(ask=lambda p: A)
+        def run(todo, total, *no):
+            seen, kept = {a: X(1)}, []
+            posters.work(todo, seen, reader, lambda b: kept.append(json.dumps(b)), 1e12, bad(*no), total)
+            return seen, kept
+        with mock.patch.object(posters, "shrink", lambda b: b), self.assertLogs("radar", "WARNING"):
+            self.assertEqual(run([a, b], 8, a, b)[0], {a: X(1)})
+            self.assertEqual(run([a], 3, a)[0], {a: X(1)})
+            self.assertEqual(run([a, b], 2, a, b)[0], {a: X(2), b: X(1)})  # 一共只有一两张的照记，免得一张坏图没完没了
+            self.assertEqual(run([a, b], 8, a)[0], {a: X(2), b: {"w": posters.WAY, "a": A}})  # 别的取得到，就是这张图的问题
+            seen, kept = run([a, b, c], 12, a, b, c)
+            self.assertEqual((seen, {*kept}), ({a: X(1)}, {json.dumps({a: X(1)})}))  # 从头到尾没有存过一笔要收回的
 
     def test_half_a_letter_is_not_an_answer(self):
         body = json.dumps({"choices": [{"message": {"content": '{"lineup": ["\\ud800"]}'}}]}).encode()
@@ -236,16 +256,63 @@ class Posters(unittest.TestCase):
         self.assertFalse(posters.due(self.store, page))
 
     def test_answers_go_up_without_showing_the_key(self):
-        box, f = self.dir / "far.git", self.dir / "posters.json"
-        subprocess.run(["git", "init", "-q", "--bare", str(box)], check=True)
-        f.write_text("{}", "utf-8")
-        self.assertTrue(posters.push(f, str(box)))
-        f.write_text('{"a": 1}', "utf-8")
-        self.assertTrue(posters.push(f, str(box)))
-        self.assertEqual(subprocess.run(["git", "-C", str(box), "show", "posters:posters.json"], capture_output=True, text=True).stdout, '{"a": 1}')
+        box, ok, no = self.far(), {"w": 1, "a": A}, {"w": 1, "n": 1}
+        self.assertTrue(posters.push({"甲": ok, "演完": ok}, {"甲", "乙", "演完"}, str(box)))
+        self.assertEqual(self.there(box), {"甲": ok, "演完": ok})
+        self.assertTrue(posters.push({"甲": no, "乙": no}, {"甲", "乙"}, str(box)))  # 别的机器读成了的，不换成没读成的
+        self.assertEqual(self.there(box), {"甲": ok, "乙": no})
+        self.assertTrue(posters.push({"甲": {"w": 2, "n": 1}, "乙": ok}, {"甲", "乙"}, str(box)))
+        self.assertEqual(self.there(box), {"甲": {"w": 2, "n": 1}, "乙": ok})
         with self.assertLogs("radar", "WARNING") as log:
-            self.assertFalse(posters.push(f, "https://x-access-token:SECRET@127.0.0.1:9/a.git"))
+            self.assertFalse(posters.push({"甲": ok}, {"甲"}, "https://x-access-token:SECRET@127.0.0.1:9/a.git", waits=(0, 0)))
+            now, waited = [1000.0], []
+            def hang(*a, timeout, **k):  # 网络没有回音：每条命令都等满
+                waited.append(timeout)
+                now[0] += timeout
+                raise subprocess.TimeoutExpired("https://x-access-token:SECRET@", timeout)
+            with mock.patch("subprocess.run", hang), mock.patch("time.time", lambda: now[0]), mock.patch("time.sleep", lambda s: now.__setitem__(0, now[0] + s)):
+                self.assertFalse(posters.push({"甲": ok}, {"甲"}, "x", limit=90))
+        self.assertLessEqual(now[0], 1095)
         self.assertNotIn("SECRET", "".join(log.output))
+
+    def far(self):
+        subprocess.run(["git", "init", "-q", "--bare", str(self.dir / "far.git")], check=True)
+        return self.dir / "far.git"
+
+    def there(self, box):
+        return json.loads(subprocess.run(["git", "-C", str(box), "show", "posters:posters.json"], capture_output=True, check=True).stdout)
+
+    def test_several_machines_read_at_once(self):
+        todo = [P.format(i) for i in range(7)]
+        self.assertEqual([posters.parts(n, 4) for n in (0, 1, 3, 50)], [[], ["0/1"], ["0/3", "1/3", "2/3"], ["0/4", "1/4", "2/4", "3/4"]])
+        self.assertEqual(posters.parts(50, 1), ["0/1"])
+        parts = [posters.share(todo, x) for x in posters.parts(7, 4)]
+        self.assertEqual((parts[0], sorted(sum(parts, [])), posters.share(todo, "0/1")), ([todo[0], todo[4]], todo, todo))
+        box = self.far()  # 四台抢着推，一张也不丢
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(list(pool.map(lambda mine: posters.push({p: {"w": 1, "a": A} for p in mine}, set(todo), str(box), waits=(0, *[.2] * 30)), parts)), [True] * 4)
+        self.assertEqual(sorted(self.there(box)), todo)
+
+    def test_each_machine_reads_its_own(self):
+        """从头到尾跑一遍：分到几张、读自己那几张、并进别人已经推上去的。"""
+        page, book, box, run = self.dir / "state.json", self.dir / "posters.json", self.far(), subprocess.run
+        page.write_text(json.dumps({"events": [show(id=i, pic=P.format(i), date=f"2099-01-0{i}") for i in range(1, 6)]}), "utf-8")
+        posters.push({P.format(5): {"w": posters.WAY, "a": A}}, {P.format(5)}, str(box))
+        old = json.dumps(self.there(box))
+        def main(part, *more, get=lambda p: b""):
+            book.write_text(old, "utf-8")  # 每台机器开头拿到的都一样
+            said, reader = io.StringIO(), mock.Mock(ask=mock.Mock(return_value=A))
+            here = lambda a, **k: run([str(box) if x.startswith("https://x-access") else x for x in a], **k)
+            with mock.patch.dict(os.environ, {"PART": part, "MOST": "3", "GH_TOKEN": "x", "GITHUB_REPOSITORY": "a/b"}), mock.patch.object(sys, "argv", ["x", str(page), str(book), *more]), mock.patch.object(posters, "Reader", lambda f: reader), \
+                    mock.patch.object(posters, "shrink", lambda b: "x"), mock.patch.object(posters.work, "__defaults__", (get, 0)), mock.patch("subprocess.run", here), contextlib.redirect_stdout(said):
+                posters.main()
+            return said.getvalue().strip(), reader.ask.call_count
+        self.assertEqual(main(""), ('["0/3", "1/3", "2/3"]', 0))
+        for i in range(3):  # 图床整个断线：谁也不记，下回照样读
+            main(f"{i}/3", "eyes", get=mock.Mock(side_effect=TimeoutError))
+        self.assertEqual([*self.there(box)], [P.format(5)])
+        self.assertEqual([main(f"{i}/3", "eyes") for i in range(3)], [("", 2), ("", 1), ("", 1)])
+        self.assertEqual(sorted(self.there(box)), [P.format(i) for i in range(1, 6)])
 
     def test_the_two_programs_fit_together(self):
         scan, look = ((ROOT / ".github/workflows" / f).read_text("utf-8") for f in ("scan.yml", "posters.yml"))
@@ -253,6 +320,11 @@ class Posters(unittest.TestCase):
         self.assertLess(scan.index("posters.json"), scan.index("python3 -m radar.cloud"))
         self.assertIn("python3 -m radar.posters state.json posters.json eyes", look)
         self.assertEqual(look.count("GH_TOKEN"), 1)  # 只有推答案那一步有钥匙
+        first, rest = look.split("\n  look:\n")
+        self.assertIn("parts=$(python3 -m radar.posters state.json posters.json)", first)  # 名单一次定好，各台都照这一份
+        self.assertNotIn("contents: write", first)
+        self.assertNotIn("git fetch", rest)
+        self.assertEqual({*re.findall(r"key: (\S+)", look)}, {"eyes-2-0.3.38-1e8db192"})
         self.assertNotIn("secrets.", look)
 
     @unittest.skipUnless(subprocess.run([sys.executable, "-c", "import PIL"], capture_output=True).returncode == 0, "没装读图片的库")

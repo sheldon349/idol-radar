@@ -6,11 +6,13 @@ concurrency:
   group: posters
   cancel-in-progress: false
 jobs:
-  look:
+  share:  # 名单一次定好再分：各台开工有早有晚，各自去取会对不上
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,6 +33,49 @@ jobs:
           elif [ "$code" != 2 ]; then
             exit 1  # 网络问题。不能当成一张都没读过
           fi
+      - id: brain
+        uses: actions/cache/restore@v6
+        with:
+          path: eyes
+          key: eyes-2-0.3.38-1e8db192
+          lookup-only: true
+      - id: parts
+        name: 分给几台
+        env:
+          MOST: ${{ steps.brain.outputs.cache-hit == 'true' && 4 || 1 }}  # 模型还没存下来的，先由一台装好存好
+        run: |
+          parts=$(python3 -m radar.posters state.json posters.json)
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.parts.outputs.parts != '[]'
+        uses: actions/upload-artifact@v7
+        with:
+          name: list
+          path: |
+            state.json
+            posters.json
+          retention-days: 1
+  look:
+    needs: share
+    if: needs.share.outputs.parts != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.share.outputs.parts) }}  # 几台一起读，各读各的，读好的并进同一份答案
+    continue-on-error: ${{ !startsWith(matrix.part, '0/') }}  # 一台出错不耽误别的，头一台出错才算这一回出错
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: list
       - id: brain
         uses: actions/cache/restore@v6
         with:
@@ -63,4 +108,5 @@ jobs:
       - name: 看海报
         env:
           GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
         run: python3 -m radar.posters state.json posters.json eyes

@@ -25,7 +25,7 @@ from . import hand, sources
 from .cast import EAR_AT, WAY, Cast
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
+from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, next_sale, now, own_words, shown, unsaid
@@ -1561,7 +1561,8 @@ class Engine:
             self._undated(post)
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and (not (band or is_band(e["title"])) or self._hers(e["lineup"]))
-                     and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")]
+                     and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")
+                     and (kind == "团体" or not is_fair(e["title"]) and not is_fair(post["author"]) or self._hers(e["lineup"]) or re.search(r"地下偶像|地偶|小偶像|偶像拼盘", post["text"]))]  # 漫展天天发帖，讲模玩区、签售的不是演出
         if kind == "团体":
             fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料
             mine = big_news(post["text"], post["at"].date())
@@ -1906,7 +1907,7 @@ class Engine:
 
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""
-        if kind == "团体":
+        if kind == "团体" or is_fair(post["author"]):  # 漫展的号什么都发，不用守着；请了地偶的那条，搜索和来演的团会带到
             return
         accounts = self.cfg["weibo"]["accounts"]
         known = {norm_name(a["name"]) for a in accounts}

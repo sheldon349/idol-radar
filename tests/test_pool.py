@@ -166,6 +166,7 @@ class Posters(unittest.TestCase):
     def test_volume_numbers_are_not_days(self):
         self.assertEqual(pics.find_days(["预售票9.9/现场票28", "12.2H(SUN)", "12.26SAT"]), {(12, 26), (12, 27)})  # 花体的 7 读成了 H，按星期几补回来
         self.assertEqual([pics.find_days([x]) for x in ("12.2O(SUN)", "12.2H", "1.H(THU)")], [{(12, 20)}, set(), set()])
+        self.assertEqual(pics.find_days(["4.5小时超长舞台", "2.5次元", "地铁5/6号线", "12.27 6小时"]), {(12, 27)})
         self.assertEqual(pics.find_days(["Shikisai Vo1.4", "VOL.12", "2026.12.27"]), {(12, 27)})
 
     def test_more_ways_to_write_the_doors(self):

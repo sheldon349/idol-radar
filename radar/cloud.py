@@ -31,7 +31,7 @@ from .check import decode, read_cities
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
-from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, fete, feted, hall_at, hall_name, is_band_account, is_other, named_in, norm_name, road_said, shop_url, stages, wing
+from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, fete, feted, hall_at, hall_name, is_band_account, is_fair, is_other, named_in, norm_name, road_said, shop_url, stages, wing
 from .pics import TINT, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, next_sale, now, opens, shown
@@ -94,7 +94,7 @@ def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = ""
         a["uid"] = a["uid"] or saved.get("uids", {}).get(a["name"], "")
     w["accounts"] += add
     have = {a["uid"] for a in w["accounts"] if a["uid"]} | {norm_name(a["name"]) for a in w["accounts"]}
-    w["accounts"] += [a for a in saved.get("auto", []) if a["uid"] not in have and norm_name(a["name"]) not in have]
+    w["accounts"] += [a for a in saved.get("auto", []) if a["uid"] not in have and norm_name(a["name"]) not in have and not is_fair(a["name"])]
     add_builtin_accounts(cfg)
     w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop and not is_band_account(a["name"]) and not is_other(a["name"])]
     w["off"] = [a for a in w["accounts"] if hand.blocked(a["name"], f"https://weibo.com/{a['uid']}/")]  # 更正.txt 里屏蔽的：不去看，名单里替它留着

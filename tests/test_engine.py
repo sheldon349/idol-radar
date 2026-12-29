@@ -11,7 +11,7 @@ from unittest import mock
 from radar import sources
 from radar.__main__ import lan_ips
 from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org, _half
-from radar.parser import find_city, own_bill
+from radar.parser import find_city, is_fair, own_bill
 from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
 from radar.store import Store, now, mend
@@ -139,10 +139,22 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(e.sent, [])
         with mock.patch("radar.store.MEND", {"HOST": {d: {"gone": 1}}}):  # 官方更正：那天没有这一场。还有别家写着的，留着
             e.store.mend_all(); [x] = e.store.events()
-            e.store.patch(x["id"], sources=x["sources"][:1]); e.store.meta("mend-book", ""); e.store.mend_all()
+            self.assertEqual([s["url"] for s in x["sources"]], ["https://weibo.com/5/D"])
+            e.store.patch(x["id"], sources=[{**x["sources"][0], "url": url}]); e.store.meta("mend-book", ""); e.store.mend_all()
             self.assertEqual(e.store.events(), [])
         with mock.patch("radar.engine.MEND", {"HOST": {d: {"gone": 1}}}):  # 第一次读到的时候也不收
             e.ingest_post(p, "主催"); self.assertEqual(e.store.events(), [])
+
+    def test_a_fair_is_a_show_only_when_idols_are_in_it(self):
+        e, day = engine(), DAY
+        e.store.learn_groups(["甲团Alpha"]); e.homes.known["甲团alpha"] = "71"
+        head, foot = "WonderHobby模玩区「全阵容剧透」正式解锁!\n", f"某某动漫游戏嘉年华 广州站 40th\n【漫展日期】{day.year}年{day.month}月{day.day}日\n【漫展时间】每日09:00-17:00(16:00停止检票入场)\n【漫展地点】广州琶洲·保利世贸博览馆1-6号馆"
+        toys = "⭐特邀嘉宾⭐\n人气嘉宾+大神评委空降现场,近距离互动玩不停!\n"
+        for i, (text, n) in enumerate(((head + toys + foot, 0), (f"地偶舞台情报公开!\n出演团体:\n甲团Alpha\n{foot}", 1))):
+            e.ingest_post(post(text=text, author="某某动漫游戏嘉年华", uid="88", id=f"wb:f{i}", bid=f"F{i}", url=f"https://weibo.com/88/F{i}"), "主催")
+            self.assertEqual(len(e.store.events()), n, text)
+        self.assertNotIn("88", [a.get("uid") for a in e.cfg["weibo"]["accounts"]])  # 漫展的号不守着
+        self.assertEqual([is_fair(x) for x in ("萌卡动漫展", "萤火虫漫展武汉站", "夏至Official", "长沙也有偶像拼盘Live!")], [True, True, False, False])
 
     def test_checked_values_fill_what_is_missing(self):
         store, e = Store(":memory:"), {"title": "某团二周年", "date": DAY.isoformat(), "lineup": [], "prices": [], "tags": []}

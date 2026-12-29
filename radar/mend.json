@@ -113,5 +113,8 @@
 "RydvD0LvY": {"2027-01-03": {"lineup": ["绝星悖论", "集体噩梦症候群", "轻触心弦", "1³ TripleOne", "Gloriland少女荣光", "Astra", "CHAOS茶会部", "PunkySweety朋克甜心", "萌爪咨询室", "NULL空值变数", "ЯИX", "ARENA"], "rows": [[960, 980, "绝星悖论"], [980, 1000, "集体噩梦症候群"], [1000, 1020, "轻触心弦"], [1020, 1040, "1³ TripleOne"], [1040, 1060, "Gloriland少女荣光"], [1060, 1080, "Astra"], [1080, 1100, "CHAOS茶会部"], [1100, 1120, "PunkySweety朋克甜心"], [1120, 1140, "萌爪咨询室"], [1140, 1160, "NULL空值变数"], [1160, 1180, "ЯИX"], [1180, 1200, "ARENA"]]}},
 "Ryejp6KoL": {"2026-12-31": {"start": "21:30", "end": "22:30", "perk": "24:30", "uni": [1365, 1470, "魔女cafe 咖啡内", [1200, 1275, "魔女cafe 咖啡内"]]}},
 "Rye5ZzEJ5": {"2027-01-09": {"title": "Prismatic 薄荷Minto生日SP"}},
+"Ry3m2335j": {"2027-01-01": {"gone": 1},
+              "2027-01-02": {"gone": 1},
+              "2027-01-03": {"gone": 1}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

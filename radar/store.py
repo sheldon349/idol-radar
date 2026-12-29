@@ -185,10 +185,11 @@ class Store:
         """更正表换了新的：已经在库里的场次也套一遍。"""
         if self.meta("mend-book") != (v := str(zlib.crc32(json.dumps(MEND, sort_keys=True).encode()))):
             for e in self.events(hidden=True):
-                if e["sources"] and all(MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {}).get(e["date"], {}).get("gone") for s in e["sources"]):  # 官方更正过，那天没有这一场
+                kept = [s for s in e["sources"] if not MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {}).get(e["date"], {}).get("gone")]
+                if e["sources"] and not kept:  # 官方更正过，那天没有这一场
                     self.delete(e["id"])
                 else:
-                    self.patch(e["id"])
+                    self.patch(e["id"], **({"sources": kept} if len(kept) < len(e["sources"]) else {}))
             self.learn_groups(MEND.get("groups", []))
             self.meta("mend-book", v)
 

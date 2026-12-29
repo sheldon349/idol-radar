@@ -3778,6 +3778,11 @@ def _goods(e: dict) -> str | None:
     return m and m[0]
 
 
+def is_fair(name: str) -> bool:
+    """漫展，或者漫展自己的账号。"""
+    return bool(_FAIR_TITLE.search(unicodedata.normalize("NFKC", name or "")))
+
+
 def fair_name(e: dict) -> str:
     """漫展叫什么：「40th广州萤火虫漫展」「萤火虫动漫游戏嘉年华·广州站 地下偶像」都是「萤火虫」。"""
     t = norm_name(re.split(r"动漫(?:\w{0,3}嘉年华|展|节)|漫展|同人展", unicodedata.normalize("NFKC", e["title"]))[0]) if _FAIR_TITLE.search(e["title"]) else ""

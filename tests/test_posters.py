@@ -110,6 +110,8 @@ class Posters(unittest.TestCase):
                 show(id=5, pic=P.format(5), start="18:00", venue="甲", prices=[{"name": "普票", "price": 1}], lineup=["甲", "乙"])]
         want = lambda seen: posters.wanted(rows, seen, "2026-12-26")
         self.assertEqual(want({}), [P.format(2), P.format(1)])
+        full = {"start": "18:00", "venue": "甲", "prices": [{"name": "普票", "price": 1}], "lineup": ["甲"]}
+        self.assertEqual([posters.lacks(show(title=t, **full)) for t in ("甲 一周年 OneMan", "冬日公演")], [False, True])
         self.assertEqual(want({P.format(2): {"w": posters.WAY, "a": A}}), [P.format(1)])
         self.assertEqual(want({P.format(2): {"w": posters.WAY - 1, "a": A}, P.format(1): {"w": posters.WAY, "n": 3}}), [P.format(2)])  # 换了问法重读；试过三回的不再试
 

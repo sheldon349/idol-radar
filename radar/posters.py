@@ -46,8 +46,13 @@ PID = re.compile(r"[0-9A-Za-z]{20,40}")
 
 
 def lacks(e: dict) -> bool:
-    """网页上这一场还缺东西。"""
-    return not (e.get("start") and e.get("venue") and (e.get("prices") or "免费" in (e.get("tags") or ())) and (e.get("tt") or len(e.get("lineup") or ()) > 1))
+    """网页上这一场还缺东西。自己的专场、生诞只有一组，不算缺。"""
+    who = e.get("lineup") or ()
+    return not (e.get("start") and e.get("venue") and (e.get("prices") or "免费" in (e.get("tags") or ())) and (e.get("tt") or len(who) > 1 or alone(e["title"], who)))
+
+
+def alone(title: str, who) -> bool:
+    return len(who) == 1 and bool(born(title) or re.search(r"one[\s-]?man|ワンマン|专场|专席|周年|anniversary", title, re.I))
 
 
 def wanted(events: list[dict], seen: dict[str, dict], today: str) -> list[str]:
@@ -148,7 +153,7 @@ _NOT_ONE = re.compile(r"^(?:dj|mc|vj|pa|主持|摄影|嘉宾|待公布|and\s*mor
 
 def acts(ev: dict, a: dict, lines: list[str], groups) -> list[str]:
     """阵容：认得的团写成池子里的写法；没见过的，图上得有这几个字。认下来的不到一大半，就当这张不是阵容。"""
-    if not hasattr(groups, "near") or len(ev["lineup"]) == 1 and (born(ev["title"]) or re.search(r"one[\s-]?man|ワンマン|专场|周年|anniversary", ev["title"], re.I)):
+    if not hasattr(groups, "near") or alone(ev["title"], ev["lineup"]):
         return []
     hosts, title, spot, whole = {key(clean_group(s["author"])) for s in ev["sources"] if s.get("author") and s["kind"] != "团体"}, key(ev["title"]), key(ev.get("venue") or ""), key("".join(lines))
     out, said = [], [x.strip(" -—_*★☆♡.:：") for x in a.get("lineup") or () if isinstance(x, str)]

@@ -437,6 +437,7 @@ class Engine:
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
         today, said, want, n, known, named, twice, wings, vows, tag, pool = now().date().isoformat(), {}, {}, 0, {}, {}, set(), {}, {}, {}, None
+        fresh, guess = (now() - dt.timedelta(days=30)).isoformat(), set()  # guess：场地是我们照惯例推断的，不是她们写明的
         for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
             if (u := self.homes.of(x)) and x == clean_group(x):
                 known.setdefault(u, x)
@@ -449,6 +450,7 @@ class Engine:
             page, book["name"] = book.get("name") or "", self.cast.soon.get(k[5:], {}).get("names", [known.get(k[5:]) or book.get("name")])[0]  # 官号没了、由成员代发的，写团名
             tag[k[5:]] = page if norm_name(book["name"]) in norm_name(page) else book["name"]  # 「黑匣星_SKStern」：起名用账号上的写法，跟她们自己的预告一样叫「黑匣星 昼生日SP」
             if book.get("name") and split_names(clean_group(book["name"])) and not is_other(book["name"]) and not self._band(book["name"]):  # 「某某偶像事务所」不是上台的团
+                guess |= {(day, k[5:]) for day in book.get("bare", ())}
                 for day, (city, spot, url, at, *more) in book["days"].items():
                     if day >= today:
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at, *more)  # more：一天跑两处的，另一个场地
@@ -604,6 +606,9 @@ class Engine:
                     elif (name := one_bill([billed(named.get((day, us[0]), ""))])[0]) and not free[us[0]][4:] and not any(named_in(name, x["title"]) for x in live if x["date"] == day and x.get("act") != MET) \
                             and not any(x.get("city") == city and not stages(x.get("venue")) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 同城还有没说在哪、也没公布阵容的，说不准是不是同一场。只有一个团写着，日子、场馆、活动名都全：「2027年1月3日 星映津湾 Vol.02 梦歌音乐现场」
                         want[day, city, spot] = [free[us[0]]]
+                        lone.add((day, city, spot))
+                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city for x in here))) and not any(x.get("city") in (city, None) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
+                        want[day, city, spot] = [w]
                         lone.add((day, city, spot))
                     else:
                         continue
@@ -772,7 +777,8 @@ class Engine:
             if not same(x, e) or apart(x, e) > 14:
                 return False
             if not x.get("hide"):
-                return True
+                a, b = ("" if "名字待公布" in y["title"] else name(y) for y in (x, e))  # 整份换成下一周的：「5日霜降祭」「7日立冬祭」变成「12日霜降祭」「14日立冬祭」，名字各对各的
+                return a in b or b in a or feted(x["title"], e["title"]) is True
             alike = lambda y: norm_name(hand.before(x, "title")) == norm_name(y["title"]) and same(x, y) and near(x, y) and apart(x, y) <= 14
             low, high = sorted((x["date"], e["date"]))  # 原来那天还写着、中间还夹着同名的一场，那是每周都有的，去掉过了的、添上新的一期
             soon = apart(x, e) < 7  # 前后不到一周的，不会是下一周的那一期

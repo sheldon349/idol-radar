@@ -751,6 +751,16 @@ class Neighbours(Posts):
             self.assertLessEqual({8, 15}, {k for k, _ in self.seen()}, name)
             self.assertEqual([s[0][:3] for s in self.e.sent], ["新场次"], name)
 
+    def test_next_week_is_not_a_change_of_date(self):
+        """写了演出名的日程，整份换成下一周：名字对得上的才是改期，不把「立冬」报成「霜降」换了日子。"""
+        a, b, c = "霜降定期公演", "白露偶像祭 特别篇", "立冬偶像祭 特别篇"
+        self.begin(self.bill((1, a), (2, b), (3, c)))
+        self.read(self.bill((8, a), (9, b), (10, c), n=2))
+        self.assertEqual([(x["date"], x["title"]) for x in self.e.store.events()], [((DAY + dt.timedelta(days=n)).isoformat(), t) for n, t in ((8, a), (9, b), (10, c))])
+        for n, name in ((8, a), (9, b), (10, c)):
+            head, body = next(s[:2] for s in self.e.sent if name in s[0])
+            self.assertTrue(not head.startswith("日期") or (DAY + dt.timedelta(days=n - 7)).isoformat() in body, (head, body))
+
     def test_a_few_days_off_is_the_same_show(self):
         """另发一份日程，名字、场地都一样，只差几天，原来那天没了：是改期，还藏着。长文先读到前半截的也一样。"""
         x, y, a = "广州·喜邻里", "广州·唐人馆", "霜降祭 Vol.40 优莉生诞"

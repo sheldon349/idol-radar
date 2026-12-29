@@ -1956,7 +1956,7 @@ def team_of(why: str) -> str:
     return m[1] if m else ""
 
 
-HUE = 2  # 找应援色的办法改进了就加一，没颜色的重新找一遍
+HUE = 3  # 找应援色的办法改进了就加一，没颜色的重新找一遍
 WAY = 2  # 团体行程的读法（parser.trips）改进了就加一，见 Cast._path
 _ROW = ("u", "a", "n", "r", "c", "p", "no", "k", "s")  # cast.json 里每个人依次写的，k 是官号写名单时用的别称，s 是代表她的小图标
 

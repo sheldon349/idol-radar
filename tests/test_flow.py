@@ -601,7 +601,7 @@ class Flow(unittest.TestCase):
         def says(i, text, n=1, ago=2): e.cast.route(post(text=f"近期行程:\n{text}", author=f"{names[i]}_official", uid=f"90000000{i}", id=f"wb:9{i}{n}:0", url=f"https://weibo.com/90000000{i}/P{i}{n}", secs=ago * 3600))
         held = lambda: sorted((x["date"], x["city"], x["venue"], sorted(x["lineup"])) for x in e.store.events() if x.get("act") == engine.MET)
         says(0, f"{d(9)} 上海 世界树🎂\n{d(12)} 广州"); e.settle_plans()
-        self.assertEqual(held(), [])  # 只有一个团
+        self.assertEqual(held(), [(D(9).isoformat(), "上海", "新世界树剧场", names[:1])])  # 只有一个团：写明了场馆的先占，只写了城市的不占
         says(1, f"{d(9)} 新世界树剧场\n{d(12)} 广州"); says(2, f"{d(12)} 广州\n{d(9)} 上海"); e.settle_plans()
         tree, gz = (D(9).isoformat(), "上海", "新世界树剧场", names[1:2] + names[:1]), (D(12).isoformat(), GZ, None, names[2:3] + names[1:2] + names[:1])
         tree, gz = (*tree[:3], sorted(tree[3])), (*gz[:3], sorted(gz[3]))
@@ -784,7 +784,7 @@ class Flow(unittest.TestCase):
             return sorted((x["venue"], x.get("wing", ""), "".join(sorted(m[0] for m in x["lineup"]))) for x in e.store.events())
         M = "MAO Livehouse"
         self.assertEqual(held(*two, *dock), sorted([(M, "中大二号馆", "乙甲"), (M, "太古仓", "丁丙")]))
-        self.assertEqual(held(two[0], dock[0]), [])  # 一处一个团，都不占
+        self.assertEqual(held(two[0], dock[0]), [("MAO Livehouse", "中大二号馆", "甲"), ("MAO Livehouse", "太古仓", "乙")])  # 一处一个团，都写明了是哪个馆
         self.assertEqual(held(*two, f"行程\n{day} 广州 MAO"), [(M, "中大二号馆", "丙乙甲")])
         self.assertEqual(held(*two, *dock, f"行程\n{day} 广州 MAO"), sorted([(M, "中大二号馆", "乙甲"), (M, "太古仓", "丁丙")]))
         self.assertEqual(held(*[f"行程\n{day} 广州 MAO"] * 2), [(M, "", "乙甲")])
@@ -1293,7 +1293,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(told({"甲团": "台州怪奇大作战", "乙团": "台州 怪奇大作战"})[0][0][-5:], "怪奇大作战")  # 两个团写得一样
         self.assertEqual(told({"甲团": "福州 怪奇大作战", "乙团": "福州"})[0][0], "福州 拼盘演出（名字待公布）")  # 只有一个团写、又看不出是活动名
         self.assertEqual(told({"甲团": "天津 星映津湾 Vol.02 梦歌音乐现场"}), [("星映津湾 Vol.02", "梦歌音乐现场", 1, None)])
-        self.assertEqual(told({"甲团": "天津 梦歌音乐现场"}), [])
+        self.assertEqual(told({"甲团": "天津 梦歌音乐现场"}), [("梦歌音乐现场 拼盘演出（名字待公布）", "梦歌音乐现场", 1, None)])
         self.assertEqual(told({"甲团": "天津 星映津湾 Vol.02"}), [])  # 没写在哪个场馆
         self.assertEqual(told({"甲团": "福州 甲团专场", "乙团": "福州"})[0][0], "福州 拼盘演出（名字待公布）")  # 一家自己的专场，不拿来叫几家一起的
         full = {"title": "星映津湾 Vol.02", "city": "天津", "venue": "梦歌音乐现场", "lineup": ["戊团", "己团", "庚团"], "start": "14:00"}
@@ -1322,6 +1322,32 @@ class Flow(unittest.TestCase):
         self.assertEqual(told("夏至主办🌿出道场"), [("喜邻里 演出（名字待公布）", ["甲团"], [])])
         self.assertEqual(told("别家×宫灯百合联合主办"), [("喜邻里 演出（名字待公布）", [], [])])
         self.assertEqual({x[0] for x in told("夏至×宫灯百合联合主办", "{d} 广州·喜邻里\n{d} 广州·唐人馆")}, {"喜邻里 演出（名字待公布）", "唐人馆 演出（名字待公布）"})
+
+    def test_one_group_and_a_hall(self):
+        """「2027.1.22上海 新世界树」：只有一个团写着，日子和场馆都写明了，先占一条。推断出来的场地、很久没更新的行程、同城还有一场没说在哪的，都不占；公布了就换成正式的。"""
+        day = D(9)
+        def told(line, had=(), ago=2, later=None):
+            e = eng(); e.homes.known["甲团"] = "900000001"
+            for i, x in enumerate(had):
+                e.store.upsert({**BLANK, "date": day.isoformat(), "city": "上海", **x}, src("主催", 70 + i))
+            e.cast.route(post(text=f"近期活动行程:\n{day.year}.{day.month}.{day.day}{line}\n{D(12).year}.{D(12).month}.{D(12).day} 上海", author="甲团", uid="900000001", id="wb:91:0", url="https://weibo.com/900000001/P1", secs=ago * 3600))
+            out = self.settled(e)
+            if later:
+                e.store.upsert({**BLANK, "date": day.isoformat(), "city": "上海", **later}, src("主催", 80)); out = self.settled(e)
+            return [(x["title"], x["venue"], x["lineup"]) for x in out]
+        e = eng()
+        for i, at in enumerate(("广州 粤发live", "广州", "广州", "广州")):  # 三个团只写了广州，一个写了场馆：多半是同一场，合成一条
+            e.homes.known["甲乙丙丁"[i] + "团"] = f"90000000{i}"
+            e.cast.route(post(text=f"近期活动行程:\n{day.month}.{day.day} {at}\n{D(12).month}.{D(12).day} 上海", author="甲乙丙丁"[i] + "团", uid=f"90000000{i}", id=f"wb:9{i}:0", url=f"https://weibo.com/90000000{i}/P{i}"))
+        self.assertEqual(len([x for x in self.settled(e) if x["city"] == GZ]), 1)
+        want = ("新世界树剧场 拼盘演出（名字待公布）", "新世界树剧场", ["甲团"])
+        self.assertEqual(told("上海 新世界树"), [want])
+        self.assertEqual(told("上海 新世界"), [])  # 「新世界」是哪一处，靠惯例猜的
+        self.assertEqual(told("上海 新世界树", ago=24 * 40), [])
+        there = {"title": "某某 Fes", "venue": "聚一场8号馆", "lineup": ["乙团", "丙团"], "start": "13:00"}
+        self.assertEqual([x[0] for x in told("上海 新世界树", [there])], ["某某 Fes", want[0]])
+        self.assertEqual([x[0] for x in told("上海 新世界树", [{"title": "某某 Fes", "venue": None}])], ["某某 Fes"])
+        self.assertEqual([x[0] for x in told("上海 新世界树", later={"title": "某某 Fes", "venue": "新世界树剧场", "lineup": ["甲团", "乙团"], "start": "13:00"})], ["某某 Fes"])
 
     def test_her_own_schedule_says_the_city(self):
         """团体自己的预告没写城市，先照常驻的算；她们的行程里那天写了在哪座城市，就是那里。"""

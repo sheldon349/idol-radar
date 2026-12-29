@@ -14,7 +14,7 @@ from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
 from .parser import CITIES, clean_group, fete, is_other, is_overground, norm_name, outings, trips
 from .pics import notes, words
-from .sources import Locked
+from .sources import Blocked, Locked
 from .store import now
 from .tt import _MANY, _SOLO, tonight, tt_rows, whose
 from .who import _OFFICIAL, _ONE, _RUN, _bare, _fans, _key, star
@@ -1904,8 +1904,12 @@ def team_of(why: str) -> str:
     return m[1] if m else ""
 
 
-_TOP = re.compile(r"wb:(\d+):\d+")  # 置顶那条的编号，见 Cast._pinned
+WAY = 1  # 团体行程的读法（parser.trips）改进了就加一，见 Cast._path
 _ROW = ("u", "a", "n", "r", "c", "p", "no", "k", "s")  # cast.json 里每个人依次写的，k 是官号写名单时用的别称，s 是代表她的小图标
+
+
+_IN_TALK = re.compile(r"(?m)^[^\n]*(?:特典|[平终前]特)[^\n]{0,16}(?:评论|留言)[^\n]*$")
+_MEET_AT = re.compile(r"(?:特典|[平终前]特)[^\n]{0,24}\d{1,2}[:.]\d\d|^\W*\d{1,2}:\d\d\s*[-~–—至到]+\s*\d{1,2}:\d\d")
 
 
 class Cast:
@@ -2190,8 +2194,9 @@ class Cast:
         ear = lambda u: int(self.store.meta(f"ear:{u}") or 0)
         seat.sort(key=lambda u: (far(u) > 1, any(d in self.soon[u]["days"] for d in self._load(f"seat:{u}")), fresh(u), ear(u), not self.soon[u]["near"], self.soon[u]["at"]))  # 还没有名单的先听
         again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for k in ("seat", "stand") for d, g in self._load(f"{k}:{u}").items())]
-        path = [u for u in line if u.isdigit() and not self.store.meta(f"trip:{u}") and (m := _TOP.match(self.store.meta(f"top:{u}") or "")) and not self.store.met(f"trip:{m[0]}")]  # 早就看过置顶、那时还不记行程的：每团只补取一次
-        return [*(("ear", u) for u in again[:8]), *(("path", u) for u in path[:2]), *(("seat", u) for u in dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("bye", u) for u in part[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
+        path = [u for u in line if u.isdigit() and ("wb:" in (self.store.meta(f"top:{u}") or "") or (self.store.meta(f"shut:{u}") or "") >= t.isoformat()) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or (self.store.meta(f"shut:{u}") or "") >= t.isoformat() and had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 行程的读法改进以后，置顶的那条再读一遍；主页锁着的，每五天搜一次
+        lost = [x for x, (_, n, at) in self._load("lost").items() if x.partition("|")[0] in self.soon and n < 6 and at < (t - dt.timedelta(days=(1, 1, 2, 4, 8, 8)[n])).isoformat()]
+        return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])), *(("path", u) for u in path[:2]), *(("lost", x) for x in lost[:2]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("bye", u) for u in part[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
 
     def _faceless(self, home: str) -> bool:
         """还没认出成员的团，先用官号自己的头像。"""
@@ -2349,20 +2354,38 @@ class Cast:
 
     # ---- 专门去看
     def do(self, wb, what: str, x: str, rest=lambda: None) -> int:
-        return {"seat": self._seat, "ear": self._ear, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo, "bye": self._bye, "path": self._path}[what](wb, x, rest)
+        return {"seat": self._seat, "ear": self._ear, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo, "bye": self._bye, "path": self._path, "lost": self._lost}[what](wb, x, rest)
 
     def _path(self, wb, home: str, rest) -> int:
-        """主页锁着的团，置顶的行程以后再也搜不到：照记下的编号把那条再取一次。"""
-        top = _TOP.match(self.store.meta(f"top:{home}") or "")
-        if top and self.store.is_new(key := f"trip:{top[0]}"):
-            try:
-                p = wb.original(f"https://weibo.com/{home}/{wb.bid(top[1])}")
-            except Exception:
-                if self.store.spare(f"path:{home}", 3):
-                    self.store.forget(key)
-                raise
-            if p and p["uid"] == home:
-                self.route(p)
+        """官号的行程：置顶的照记下的编号再取一次；主页锁着、看不到置顶的，搜「团名」「团名 行程」。"""
+        done, had, name = f"{WAY}|{now().isoformat()}", self.store.meta(f"way:{home}") or "", re.sub(r"[!！](?!\w)|(?<=\S\S)_.*", "", self.soon.get(home, {}).get("names", [""])[0])  # 「某团_另一种写法」只搜前半
+        self.store.meta(f"way:{home}", done)
+        try:
+            for i, m in enumerate([*re.finditer(r"wb:(\d+):", self.store.meta(f"top:{home}") or "")][:2]):
+                if i:
+                    rest()
+                if (p := wb.original(f"https://weibo.com/{home}/{wb.bid(m[1])}")) and p["uid"] == home:
+                    self.route(p)
+            if name and (self.store.meta(f"shut:{home}") or "") >= now().isoformat():
+                there, days = {}, lambda p: sum(d >= now().date().isoformat() for d, *_ in trips(p["text"], p["at"].date(), now().date()))
+                for q in (f"{name} 行程", name):
+                    rest()
+                    there |= {p["id"]: p for p in wb.search(q) if p["uid"] == home and not p.get("said") and not p.get("via") and now() - p["at"] < dt.timedelta(days=60)}
+                    if any(days(p) > 2 for p in there.values()):
+                        break
+                full = [p["id"] for p in sorted((p for p in there.values() if p["long"]), key=lambda p: (days(p), bool(re.search("行程|日程|预定|schedule", p["text"], re.I)), p["at"]), reverse=True)[:3]]  # 没显示全的，最像行程表的三条才去取全文
+                for p in sorted(there.values(), key=lambda p: p["at"]):
+                    if p["long"] and p["id"] not in full:
+                        continue
+                    if p["long"]:
+                        rest()
+                        p = {**p, **{k: v for k, v in wb.full_text(p).items() if k in ("text", "mentions")}}
+                    self.route(p)
+                    self.learn(p)
+        except Exception:
+            if self.store.spare(f"path:{home}:{WAY}", 3):  # 没取到，下回再来
+                self.store.meta(f"way:{home}", had)
+            raise
         return 0
 
     def _echo(self, p: dict, home: str) -> dict | None:
@@ -2401,6 +2424,20 @@ class Cast:
                 rest()
                 out += mine("出演成员")
         return out
+
+    def _talk(self, wb, p: dict, rest) -> dict:
+        """「特典时间:以此帖评论区公告为准」：快演的时候去评论区看官号补的那句，接在原处。"""
+        text = unicodedata.normalize("NFKC", p["text"])
+        if p.get("said") or p.get("via") or p.get("long") or not (m := _IN_TALK.search(text)) or (self.store.meta("talk_rest") or "") > now().isoformat() or not any((d := _date(x, p["at"])) and 0 <= (d - now().date()).days <= 1 for x in _DAY.finditer(text)):
+            return p
+        rest()
+        try:
+            says = wb.comments(p)
+        except Blocked:  # 只是评论看不了，帖子照听
+            self.store.meta("talk_rest", (now() + dt.timedelta(hours=1)).isoformat())
+            return p
+        said = [t for c in sorted(says, key=lambda c: c["at"]) if (t := unicodedata.normalize("NFKC", c["text"]).strip()) and _MEET_AT.search(t)]
+        return {**p, "text": text[:m.start()] + (said[-1] if re.search(r"特典|[平终前]特", said[-1]) else f"特典时间:{said[-1]}") + text[m.end():]} if said else p
 
     def _seat(self, wb, home: str, rest) -> int:
         self.store.meta(f"hear-at:{home}", now().isoformat())
@@ -2442,7 +2479,7 @@ class Cast:
             else:
                 self.learn(p)
         for p in sorted(hers, key=lambda p: own_words(p)["at"]):  # 从早到晚听，后面补充的才对得上前面的名单
-            n += self.hear(p)
+            n += self.hear(p := self._talk(wb, p, rest))
             self.learn(p)
             if not p.get("said") and not p.get("via"):
                 self.sort(p)
@@ -2470,7 +2507,7 @@ class Cast:
             if p and p["uid"] != home:
                 n += self.hear(x) if (x := self._echo(p, home)) else 0
             elif p:
-                n += self.hear(p := {**p, "url": url, "long": False})
+                n += self.hear(p := self._talk(wb, {**p, "url": url, "long": False}, rest))
                 self.learn(p)
                 self.sort(p)
                 self.also(p)
@@ -2528,7 +2565,7 @@ class Cast:
         rows = enrolled(p["text"], mine := sides(*names))
         if not rows:
             return []
-        crew, us, lost, old = [dict(m) for m in self.crew(home)], [], [], p["at"] < now() - dt.timedelta(days=60)
+        crew, us, lost, old, later = [dict(m) for m in self.crew(home)], [], [], p["at"] < now() - dt.timedelta(days=60), {}
         for a, c, sign in rows:
             m = next((m for m in crew if norm_name(m["a"]) == norm_name(a)), None) or _find(split(unicodedata.normalize("NFKC", a), mine)[0], crew)
             if old:  # 两个月没改过的表，拿来补还不知道的颜色，再看看谁不在上面
@@ -2549,7 +2586,8 @@ class Cast:
                     rest()
                     u = next(iter(self._look(wb, a, rest)), None)
                 if not u:
-                    lost.append(c)  # 表上的账号搜不到：多半是改了名字
+                    lost.append(c)  # 表上的账号搜不到：多半是改了名字，也可能刚建不久
+                    later[f"{home}|{a}"] = [c, 0, now().isoformat()]
                 if not u or _away(u) or self.left(home, u["uid"]) and not self._back(home, u["uid"], p["at"]):
                     continue
                 m = next((m for m in crew if m["u"] == u["uid"]), None)  # 改了名字的老成员
@@ -2571,6 +2609,8 @@ class Cast:
         if re.search(rf"(?:出席|出勤|出演|参演)(?:成员|人员|名单)\s*:?[^\w@]*{re.escape('@' + rows[0][0])}", unicodedata.normalize("NFKC", p["text"])):  # 某一场的出席名单：不在上面的，只是那天不来
             self.keep(home, crew)
             return []
+        if (had := self._load("lost")) or later:
+            self._save("lost", {**{k: x for k, x in had.items() if k.partition("|")[0] != home}, **{k: had.get(k, x) for k, x in later.items()}})
         said = _key(still_named(p["text"], now().date().isoformat(), p["at"]))  # 只写了名字的（暂休、见习），也还是这个团的
         here = {u for d, g in self._load(f"seat:{home}").items() if d >= now().date().isoformat() for u in g.get("here", ())}
         gone = [m for m in crew if m["u"] not in us and m["u"] not in here and m["a"] not in met and not any(k in said for k in (_key(m["a"]), _key(m["n"] + m["r"]), _key(m["n"])) if len(k) > 1)]
@@ -2627,6 +2667,25 @@ class Cast:
                 new += 1
         if new:
             self.keep(home, crew)
+        return new
+
+    def _lost(self, wb, x: str, rest) -> int:
+        """官号的成员表上有、那时搜不到的账号：刚建的常常要过几天才搜得到，隔几天再找一次。x：「团|账号」"""
+        home, _, a = x.partition("|")
+        book = self._load("lost")
+        if x not in book:
+            return 0
+        self.store.meta(f"seek:{home}|{norm_name(a)}", "")
+        new = self._admit(wb, home, [(a, book[x][0])], rest)
+        her = next((m["u"] for m in self.crew(home) if norm_name(m["a"]) == norm_name(a)), None)
+        if her:
+            book.pop(x)
+            if (r := self._load("roll")).get(home):
+                r[home]["u"] = [*dict.fromkeys([*r[home]["u"], her])]
+                self._save("roll", r)
+        else:
+            book[x] = [book[x][0], book[x][1] + 1, now().isoformat()]
+        self._save("lost", book)
         return new
 
     def _back(self, home: str, uid: str, at: dt.datetime) -> bool:
@@ -2962,6 +3021,11 @@ class Cast:
         if len(near := [u for u in found if len(_key(name)) > 5 and _key(u["name"]).startswith(_key(name))]) == 1:  # 后来在名字后面又加了字
             return near
         cut = lambda s: [x for x in re.split(r"[_\-]", unicodedata.normalize("NFKC", s)) if _key(x)]
+        if not found and len(cut(name)) == 2:  # 「洛珩Roen_某团」整个搜不出来，只搜「洛珩Roen」就有
+            for x in cut(name):
+                rest()
+                if u := [u for u in wb.users(x) if u["name"] == name][:1]:
+                    return u
         if len(old := cut(name)) == 2 and len(near := [u for u in found if len(new := cut(u["name"])) == 2 and any(_key(old[i]) == _key(new[i]) and len(_key(old[1 - i])) > 2 and _has(_key(old[1 - i]), new[1 - i]) for i in (0, 1))]) == 1:  # 「某团_Hinata」后来改成「某团_小菟Hinata」
             return near
         rest()

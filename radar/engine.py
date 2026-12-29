@@ -186,7 +186,7 @@ def add_builtin_accounts(cfg: dict) -> int:
 
 
 RELOOK = 6  # 规则改进后，一轮最多重取几条以前没认出来的长文
-PARSER = 54  # 解析规则的版本，改进后加一，旧场次会重读原帖
+PARSER = 55  # 解析规则的版本，改进后加一，旧场次会重读原帖
 
 
 def pics_of(p: dict) -> dict:
@@ -825,7 +825,8 @@ class Engine:
             if "免费" not in e["tags"] and any(x["price"] and "VIP" not in x["name"] for x in took.get("prices") or ev["prices"]):
                 took["tags"] = [t for t in ev.get("tags") or [] if t != "免费"]
             ours = len(posts) == 1 and norm_name(ev["title"]) in norm_name(p["text"])  # 名字本来就是从这条帖子里读的，按新的读法来
-            self.store.patch(ev["id"], **took, **({} if board or len(own) > 1 and not ours and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
+            alike = norm_name(ev["title"]) == norm_name(e["title"])  # 只差符号、空格的，写法按原帖的
+            self.store.patch(ev["id"], **took, **({} if board and not alike or len(own) > 1 and not ours and not bad_title(ev["title"]) else {"title": e["title"]}), city=ev.get("city") or e["city"])
         elif len(own) == 1 and not ev.get("starred"):  # 这条帖子里没有这一天的演出，是以前认错的
             if board and {ev["date"]} >= {d.isoformat() for _, d in find_event_dates(normalize(p["text"]), (p.get("made") or p["at"]).date())}:
                 pass  # 总表链接过来的，正文只写了「详见下图」：日期在图上，还是这一场

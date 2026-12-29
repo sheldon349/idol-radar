@@ -197,6 +197,25 @@ class Leaving(unittest.TestCase):
         self.assertEqual([(m["u"], m["n"], m["c"]) for m in cast.crew("7")], [("1", "莓兔", "红"), ("2", "小溪", "紫"), ("4", "酥酥", "水"), ("33", "菜菜", "黄")])
         self.assertEqual(json.loads(cast.store.meta("odd:7")), ["3"])
 
+    def test_a_new_account_that_cannot_be_searched_yet(self):
+        """成员表上 @ 的账号刚建，整个名字搜不出来：先只搜她的名字；还是没有，隔几天再找，找到了就补上。"""
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); cast.soon = {"7": {"names": ["甲团Alpha"], "near": True, "at": now().date().isoformat(), "days": [now().date().isoformat()]}}
+        acc = {n: {"uid": u, "name": n, "bio": "", "why": "", "face": "f"} for u, n in (("1", "莫莫Momo_甲团Alpha"), ("2", "琉璃Ruri_甲团Alpha"), ("3", "云羽Kumoha_甲团Alpha"), ("4", "可可Koko_甲团Alpha"))}
+        open_ = {"莫莫Momo_甲团Alpha": "1", "琉璃Ruri_甲团Alpha": "1", "云羽Kumoha": "1"}
+        wb = mock.Mock(**{"resolve.return_value": None}); wb.users.side_effect = lambda q: [x for n, x in acc.items() if q in open_ and n.startswith(q)]
+        p = {"id": "wb:1:0", "uid": "7", "author": "甲团Alpha_Official", "text": "「成员名录」\n\n⟢ No.01|@莫莫Momo_甲团Alpha\n⟢ No.02|@琉璃Ruri_甲团Alpha\n⟢ No.03|@云羽Kumoha_甲团Alpha\n⟢ No.04|@可可Koko_甲团Alpha", "at": now(), "url": "u", "pics": [], "mentions": [], "long": False}
+        cast._pinned(wb, "7", [p], lambda: None)
+        self.assertEqual([m["n"] for m in cast.crew("7")], ["莫莫", "琉璃", "云羽"])
+        self.assertEqual([*cast._load("lost")], ["7|可可Koko_甲团Alpha"])
+        self.assertNotIn("lost", {k for k, _ in cast.due()})  # 过一天再找
+        cast._save("lost", {"7|可可Koko_甲团Alpha": ["", 0, (now() - dt.timedelta(days=2)).isoformat()]})
+        self.assertIn(("lost", "7|可可Koko_甲团Alpha"), cast.due())
+        cast.do(wb, "lost", "7|可可Koko_甲团Alpha")
+        self.assertEqual(cast._load("lost")["7|可可Koko_甲团Alpha"][1], 1)
+        open_["可可Koko"] = "1"
+        cast.do(wb, "lost", "7|可可Koko_甲团Alpha")
+        self.assertEqual(([m["n"] for m in cast.crew("7")], cast._load("lost"), cast.on("7")), (["莫莫", "琉璃", "云羽", "可可"], {}, {"1", "2", "3", "4"}))
+
     def test_a_fancy_colour_name_with_english_beside_it(self):
         self.assertEqual([colour(x) for x in ("⚡️雷色担当 (Electric yellow)", "👻月華色担当 (Lunar White)", "夢色担当(indigo purple)", "黒色担当（Sunday）", "桜ピンク担当 -Sakana-", "コーラルオレンジ担当🪸", "アイスブルー担当", "緑担当", "空色担当")], ["黄", "白", "紫", "黑", "粉", "橙", "水", "绿", "水"])
 
@@ -1857,6 +1876,27 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.roll(wb, table), 3)
         self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("甲子", "白"), ("乙丑", "紫"), ("丙寅", "蓝")])
         self.assertEqual(self.cast.roll(wb, table), 0)
+
+    def test_the_meeting_time_is_in_the_comments(self):
+        """「特典时间:以此帖评论区公告为准」：官号在评论区补了几点，照它写；还没补、评论看不了，帖子照听。"""
+        from radar.sources import Blocked
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        p = self.post(f"📅 {self.md()}\n某某之夜\n出席成员:莫莫、琉璃\n演出时间 :18:45-19:05\n特典时间 :以此帖评论区公告为准 \n演出服装 :黑系私服", id="wb:9:0")
+        wb = mock.Mock(); wb.timeline.return_value = [p]
+        v = lambda: json.loads(self.store.meta("stand:7") or "{}").get(self.day, {}).get("v", [])
+        for says, want in (([], []), (["抽奖 21:00 截止"], []), (["抽奖 21:00 截止", "平特时间:19:25-20:55 6号馆A区"], [[1165, 1255, "平"]]), (["19:30-21:00"], [[1170, 1260, ""]])):
+            self.store.meta("stand:7", "{}"); self.store.meta("heard:7", "[]")
+            wb.comments.return_value = [{"text": t, "at": now() + dt.timedelta(minutes=i)} for i, t in enumerate(says)]
+            self.cast._seat(wb, "7", lambda: None)
+            self.assertEqual([x[:3] for x in v() if x[0] is not None], want, says)
+            self.assertEqual(json.loads(self.store.meta("seat:7"))[self.day]["here"], ["1", "2"])
+        wb.comments.side_effect = Blocked("x"); wb.comments.reset_mock()
+        self.cast._seat(wb, "7", lambda: None); self.cast._seat(wb, "7", lambda: None)
+        self.assertEqual(wb.comments.call_count, 1)  # 被拦了，歇一个小时
+        wb.comments.reset_mock(); self.store.meta("talk_rest", "")
+        wb.timeline.return_value = [{**p, "text": p["text"].replace("以此帖评论区公告为准", "19:20-20:50")}]
+        self.cast._seat(wb, "7", lambda: None)
+        wb.comments.assert_not_called()
 
     def test_where_they_are_right_now(self):
         """当天的「平特开始啦,在五楼B区」没有日期、没有「出席」：也要听；只知道在哪的，写地方。"""

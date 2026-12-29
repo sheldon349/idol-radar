@@ -530,6 +530,16 @@ class Flow(unittest.TestCase):
         wb.original.return_value["text"] = "招呼一下大家\n" + show("冬日公演 ONEMAN LIVE", D(9)); e.reread(wb, x)
         self.assertEqual(e.store.events()[0]["title"], "冬日公演 ONEMAN LIVE")
 
+    def test_a_name_that_differs_only_in_symbols(self):
+        """总表也写过的一场，名字听总表的；和原帖只差符号的，写法按原帖现在的读法来。"""
+        for had, want in (("冬日公演vol.19 💥跨年回", "冬日公演vol.19 跨年回"), ("冬日公演vol.19 跨年特别回", "冬日公演vol.19 跨年特别回")):
+            e = eng(); wb = mock.Mock()
+            ev = e.store.upsert({**BLANK, "title": had, "date": D(9).isoformat(), "start": "13:00"}, src("主催", 1))[2]
+            e.store.patch(ev["id"], sources=[src("主催", 1), {**src("揭示板"), "url": "https://weibo.com/7/B"}]); x, = e.to_reread()
+            wb.original.return_value = {"text": show("冬日公演vol.19 💥跨年回💥", D(9)), "at": now(), "links": []}
+            e.reread(wb, x)
+            self.assertEqual(e.store.events()[0]["title"], want)
+
     def test_blocked_reread_is_tried_again(self):
         e = eng(); wb = mock.Mock(); wb.original.side_effect = sources.Blocked("HTTP 432")
         e.store.upsert({**BLANK, "title": "冬日公演"}, src("主催", 1)); x, = e.to_reread()
@@ -909,6 +919,36 @@ class Flow(unittest.TestCase):
         e.cast.do(wb, "path", "900000002")
         self.assertEqual((wb.original.call_args[0], [*json.loads(e.store.meta("trip:900000002"))["days"]]), (("https://weibo.com/900000002/Z",), [d.isoformat()]))
         self.assertNotIn("path", [x[0] for x in e.cast.due()])
+
+    def test_the_schedule_of_a_locked_page(self):
+        """主页锁着的团看不到置顶：搜「团名 行程」「团名」，行程表就记下来，过五天再搜一次；读法改进以后，看过的置顶也再读一遍。"""
+        e, u = eng(), "900000003"
+        e.homes.known["丙团"] = u
+        e.store.upsert({**BLANK, "title": "某某拼盘", "date": D(3).isoformat(), "lineup": ["丙团", "丁团"]}, src("主催"))
+        e.cast.plan(e.store.events(), set())
+        path = lambda: [x[1] for x in e.cast.due() if x[0] == "path"]
+        self.assertEqual(path(), [])
+        e.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
+        self.assertEqual(path(), [u])
+        rows = "".join(f"\n{D(i).month}.{D(i).day} 上海 {s}" for i, s in ((3, "新世界树"), (9, "聚8"), (10, "MAO")))
+        p = {**post(text="【丙团行程表】" + rows, author="丙团", uid=u, id="wb:51:0", url=f"https://weibo.com/{u}/Q"), "long": False}
+        wb = mock.Mock(); wb.search.side_effect = lambda q: [p, {**p, "uid": "5", "id": "wb:52:0", "author": "路人"}] if q == "丙团" else []
+        e.cast.do(wb, "path", u)
+        self.assertEqual([c[0][0] for c in wb.search.call_args_list], ["丙团 行程", "丙团"]); wb.full_text.assert_not_called()
+        self.assertEqual([*json.loads(e.store.meta(f"trip:{u}"))["days"]], [D(i).isoformat() for i in (3, 9, 10)])
+        self.assertIsNone(e.store.meta("trip:5"))
+        self.assertEqual(path(), [])
+        e.store.meta(f"way:{u}", f"{e.store.meta(f'way:{u}').partition('|')[0]}|{(now() - dt.timedelta(days=6)).isoformat()}")
+        self.assertEqual(path(), [u])
+        wb.search.side_effect = lambda q: 1 / 0
+        with self.assertRaises(ZeroDivisionError):
+            e.cast.do(wb, "path", u)
+        self.assertEqual(path(), [u])  # 没搜成，下回再来
+        chat = [{**p, "text": f"今天谢谢大家{i}", "id": f"wb:6{i}:0", "url": f"https://weibo.com/{u}/C{i}", "at": now() - dt.timedelta(hours=i), "long": True} for i in range(5)]  # 没显示全的好几条：最像行程表的先取全文，再旧也取
+        wb.search.side_effect = lambda q: [*chat, {**p, "text": f"近期行程\n{D(3).month}.{D(3).day} 上海", "id": "wb:70:0", "at": now() - dt.timedelta(days=9), "long": True}]
+        wb.full_text.side_effect = lambda p: {**p, "text": f"近期行程\n{D(3).month}.{D(3).day} 上海\n{D(12).month}.{D(12).day} 杭州"} if p["id"] == "wb:70:0" else dict(p)
+        e.store.meta(f"trip:{u}", "{}"); e.cast.do(wb, "path", u)
+        self.assertEqual(([*json.loads(e.store.meta(f"trip:{u}"))["days"]], wb.full_text.call_count), ([D(i).isoformat() for i in (3, 12)], 3))
 
     def test_a_name_kept_for_the_groups_own_notice(self):
         """更正表里给生日预告起的名字，不拿去给照着同一条帖子占的拼盘用。"""

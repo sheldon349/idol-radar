@@ -643,6 +643,9 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "2026.12.26", *ev["lineup"], "甲剧场", "和平区甲街14号广场", "乙剧场", "和平区乙街15号广场"); self.assertIsNone(place(venue="乙剧场"))
         self.says(self.a, "2026.12.26", *ev["lineup"], "某某岛吧", "观众席A区3楼5号"); self.assertIsNone(place(venue="某某岛吧(二店)")); self.store.drop_meta(["spot:1"]); self.assertIsNone(place(venue="某某岛吧"))
         self.says(self.a, "2026.12.26", *ev["lineup"], "南方2区4楼萌萌厂"); self.assertEqual(place(city="上海", venue="萌萌厂"), "萌萌厂(南方2区4楼)")
+        self.says(self.a, "2026.12.26", *ev["lineup"], "随机舞蹈", "扩列")  # 图钉旁边单独写着常去的场地
+        self.assertEqual([place(city=c) for c in ("重庆", "成都")], ["扩列Space", None])
+        self.says(self.a, "2026.12.26", *ev["lineup"], "新世界树剧场", "聚一场8号馆"); self.assertIsNone(place(city="上海"))
 
     def two(self, *names):
         """同一条帖子写了两天，名单只有一份。"""

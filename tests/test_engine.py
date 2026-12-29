@@ -270,6 +270,31 @@ class Pipeline(unittest.TestCase):
             self.assertEqual([e.overhear(wb, "平特时间"), e.overhear(wb, "平特时间")], [2, 0])
         self.assertEqual([bool(json.loads(e.store.meta(f"stand:{u}") or "{}").get(d.isoformat())) for u in ("71", "72", "999")], [True, True, False])
 
+    def test_who_runs_the_show_she_goes_to(self):
+        """团自己写了那天要去武汉，网页上没有那一场：拿她的账号名去搜，不在名单里的主办发的宣传帖就收进来；有了那一场就不再搜。"""
+        e, d = engine(), now().date() + dt.timedelta(days=5); day = d.isoformat()
+        e.homes.known = {"甲团": "71", "乙团": "72", "丙团": "73"}
+        for u, n in (("71", "甲团_Official"), ("72", "乙团"), ("73", "丙团")):
+            e.store.meta(f"trip:{u}", json.dumps({"name": n, "days": {day: ["武汉", None, "u", now().isoformat()]}}))
+        e.store.meta("trip:74", json.dumps({"name": "丁团", "days": {(d + dt.timedelta(days=30)).isoformat(): ["武汉", None, "u", now().isoformat()]}}))
+        self.assertEqual([u for u, _ in e.unplaced()], ["71", "72", "73", "74"])  # 那十天没有行程的丁团排在后面
+        says = post(text=f"【NEO Fes 2.0】\n{d.year}.{d.month}.{d.day}\n地点:元气幻界(汉街万达3F)\n入场:13:30 开演:13:40\n预售58 现场78\n出演团体(排名不分先后):\n@甲团_Official \n@乙团", author="某某企划", uid="999", id="wb:9:0", bid="P9", url="https://weibo.com/999/P9", mentions=["甲团_Official", "乙团"])
+        old = {**says, "id": "wb:8:0", "at": now() - dt.timedelta(days=80)}; e.store.learn_groups(["甲团", "乙团"])
+        wb = mock.Mock(); wb.search.return_value = [old, says]
+        with mock.patch("radar.engine.time.sleep"):
+            e.ask_host(wb, *e.unplaced()[0])
+        self.assertIn("甲团_Official ", wb.search.call_args.args[0])
+        [x] = e.store.events(); self.assertEqual((x["date"], x["city"], x["start"], x["lineup"]), (day, "武汉", "13:40", ["甲团", "乙团"]))
+        self.assertEqual([u for u, _ in e.unplaced()], ["73", "72", "74"])  # 甲团刚问过，乙团有着落了，不用急
+        d2 = now().date() + dt.timedelta(days=33)  # 十几天前官宣的专场，早不在主页第一页了
+        wb.search.return_value = [post(text=f"丁团四周年 one-man LIVE·初宣\n\n{d2.year}/{d2.month}/{d2.day}\n📍杭州某某演艺活动中心", author="丁团", uid="74", id="wb:7:0", bid="P7", url="https://weibo.com/74/P7", at=now() - dt.timedelta(days=12))]
+        with mock.patch("radar.engine.time.sleep"):
+            e.ask_host(wb, "74", "丁团")
+        self.assertEqual([(x["title"], x["date"], x["city"]) for x in e.store.events() if x["date"] == d2.isoformat()], [("丁团四周年 one-man LIVE", d2.isoformat(), "杭州")])
+        for u in ("72", "73"):
+            e.store.meta(f"asked:{u}", now().isoformat())
+        self.assertEqual(e.unplaced(), [])
+
     def test_the_hours_are_in_the_comments(self):
         """「特典时间:以此帖评论区公告为准」：她们在自己那条下面补了几点，放回那一行再听；下回没看到评论也不会丢。"""
         e, d = engine(), now().date() + dt.timedelta(days=1); e.homes.known = {"甲团": "71"}; e.cast.soon = {"71": {"names": ["甲团"], "days": [d.isoformat()]}}
@@ -469,6 +494,10 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(e.to_visit(), [])  # 刚看过
         e.more = [("https://weibo.com/1/HOST", "主催"), ("https://weibo.com/2/MORE", "主催")]
         self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/2/MORE"])  # 点名要看的，看一次
+        e.more = [("https://weibo.com/71/SEAT", "团体")]; e.store.meta("visit:SEAT", "2026-12-20T10:00:00"); self.assertEqual(e.to_visit(), [])
+        e.cast.soon = {"71": {"names": ["甲团"], "days": [now().date().isoformat()]}}
+        self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/71/SEAT"])  # 听法改进以前看过，这几天又要演的，再看一遍
+        e.store.meta("visit:SEAT", now().isoformat()); self.assertEqual(e.to_visit(), []); e.cast.soon = {}
         wb.comments.side_effect = sources.Blocked("HTTP 432")
         with mock.patch("radar.engine.time.sleep"), self.assertLogs("radar"):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")
@@ -501,6 +530,20 @@ class Pipeline(unittest.TestCase):
         e._sell(rows, {b: f"{d2.month}.{d2.day} 的票", a: f"{d1.month}.{d1.day} 的票"}, {"kind": "主催", "url": "u0"}, {b})
         self.assertEqual([x["ticket_url"] for x in e.store.events()], [a, b])
         self.assertEqual([u for _, _, u, _ in e.sent], [b])
+
+    def test_a_post_we_failed_to_read_is_read_again(self):
+        """早就看过、当时没认出是演出的帖：点名再去看一次，就照新的读法收进来。"""
+        e = engine()
+        wb, url = mock.Mock(), "https://weibo.com/1/HOST"
+        wb.original.return_value = p = post(id="wb:1:0", bid="HOST", url=url)
+        wb.comments.return_value = []
+        e.store.meta("seeded:visit", "1")
+        self.assertTrue(e.store.is_new(p["id"]))
+        with mock.patch("radar.engine.time.sleep"):
+            e.visit(wb, url, "主催")
+            self.assertEqual(len(rows := e.store.events()), 1)
+            e.visit(wb, url, "主催")
+        self.assertEqual([x["id"] for x in e.store.events()], [x["id"] for x in rows])
 
     def test_an_old_link_goes_on_the_page_quietly(self):
         e = engine()

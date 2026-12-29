@@ -1,4 +1,4 @@
-{"version": 12, "checked": "2026-12-29", "accounts": [
+{"version": 13, "checked": "2026-12-29", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -141,5 +141,6 @@
 {"name": "Mystical-秘境少女", "uid": "7964328842", "role": "团体", "city": "苏州"},
 {"name": "Yours_official_", "uid": "6073121292", "role": "团体", "city": "广州"},
 {"name": "抹茶核Macha_c0re", "uid": "8373471470", "role": "团体", "city": "厦门"},
-{"name": "炎空HonoSora", "uid": "8287364094", "role": "团体", "city": "厦门"}
+{"name": "炎空HonoSora", "uid": "8287364094", "role": "团体", "city": "厦门"},
+{"name": "NEOZ_official", "uid": "8257746955", "role": "主催", "city": "武汉"}
 ]}

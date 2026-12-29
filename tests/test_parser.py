@@ -555,6 +555,20 @@ class Merge(unittest.TestCase):
         self.assertTrue(same_event(a, b) and same_event(b, a))
         self.assertFalse(same_event(a, dict(b, date="2099-01-01")))
 
+    def test_a_grand_meet_is_a_show(self):
+        """「大特典会」也是一场活动的名字；一个人说「参加特典会」不是。"""
+        [e] = parse_post("【情报解禁】\nStarry SH 冬日大特典会\n开催决定❗️❗️\n\n📅2027.1.1\n📌又又中心\n🏬上海市长宁区长宁路823号(中山公园地铁站8号口旁)\n\n转+关抽50*2", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True)
+        self.assertEqual((e["title"], e["date"], e["city"], {e["venue"][:4]}), ("Starry SH 冬日大特典会", "2027-01-01", "上海", {"又又中心"}))
+        self.assertEqual(parse_post("第一次参加特典会\n2027.1.1\n又又中心", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True), [])
+
+    def test_the_stage_in_the_mall(self):
+        """「天府红7F胜义冰室」「天府红购物中心7F」是同一个台子；单独写的「扩列」是重庆那家。"""
+        at = dt.date(2026, 12, 29)
+        for hall in ("天府红7F胜义冰室", "天府红7F 勝記冰室", "天府红购物中心7F"):
+            self.assertEqual(trips(f"一年的最后一秒一定要在一起!\n时间:12.31\n地点:{hall}\n电切见plq", at), [("2026-12-31", "成都", "胜记冰室")])
+        self.assertEqual(trips("时间:12.31\n地点:天府红不歪LIVE", at), [("2026-12-31", "成都", "不歪艺术空间")])
+        self.assertEqual(trips("时间:12.31\n地点:重庆扩列space", at), [("2026-12-31", "重庆", "扩列Space")])
+
     def test_the_day_of_a_convention(self):
         """一天一段的行程：漫展写在哪天那一段；全文只说了一天的，日期写在漫展名前面、后面都算。"""
         at = dt.date(2026, 12, 29)

@@ -22,7 +22,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from . import hand, sources
-from .cast import Cast
+from .cast import EAR_AT, Cast
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_free, meetup
@@ -1390,7 +1390,9 @@ class Engine:
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
         first = lambda u: min((k[:10] for k in MEND.get(u.rpartition("/")[2], {}) if k[:10] >= now().date().isoformat()), default="9")  # 越快要演的越先看
-        t, out = now(), {u: ((far, -1e9, first(u)), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not self.store.meta(f"visit:{u.rpartition('/')[2]}")}
+        near = {u for u, x in self.cast.soon.items() if any(d <= (now() + dt.timedelta(days=4)).date().isoformat() for d in x.get("days", ()))}
+        seen = lambda u, k: (at := self.store.meta(f"visit:{u.rpartition('/')[2]}")) and not (k == "团体" and at < EAR_AT and u.split("/")[3] in near)
+        t, out = now(), {u: ((far, -1e9, first(u)), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not seen(u, k)}
         have, hour = {(s["url"], e["date"]) for e in self.store.events() for s in e["sources"]}, (t - dt.timedelta(hours=1)).isoformat()
         for u, k in LEADS:  # 整场写在更正表里的，库里却没有：再看一遍
             if (self.store.meta(f"visit:{u.rpartition('/')[2]}") or "") < hour and any(d >= t.date().isoformat() and (u, d) not in have for d in by_hand(u)):
@@ -1453,7 +1455,7 @@ class Engine:
         p.update(long=False, url=url)
         self.store.meta("seeded:visit", "1")
         there = {d for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) for d in (e["date"], *(e.get("moved") or ()))}
-        if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or self.store.meta(f"dated:{url.rpartition('/')[2]}") and not there:  # 核对过有这一场，库里却没有：当新帖读
+        if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or not there and (not had or self.store.meta(f"dated:{url.rpartition('/')[2]}")):  # 核对过有这一场、或是头一次专门来看，库里却没有：当新帖读
             self.store.forget(p["id"])
         met = self.store.met(p["id"])
         self._take_posts(wb, [p], "visit", lambda _: kind)
@@ -1794,7 +1796,7 @@ class Engine:
         self._rest(0.4, 1)
         teams, new = set(self.homes.known.values()) - _SINGERS - hand.BLOCK, {}
         try:
-            for p in wb.search(word):
+            for p in self._find(wb, word):
                 if p["uid"] in teams and not p.get("said") and self.store.is_new(f"near:{p['id']}"):
                     new.setdefault(p["uid"], []).append(p)
         except Exception as ex:
@@ -2462,6 +2464,7 @@ class Engine:
         yield from each(leads, self.visit)
         yield from each(lambda: [(w,) for w in self.nearby()], self.overhear)
         yield from each(lambda: [(u,) for u in self.pressing()], self.glance)
+        yield from each(lambda: self.unplaced()[:2], self.ask_host)
         yield from each(homes, self.find_home)
         soon = (now() + dt.timedelta(days=10)).date().isoformat()
         yield from each(lambda: [(e,) for e in self.to_reread() if e.get("date", "") <= soon][:5], self.reread)  # 规则刚改进过：快要演的先重读，别跟着后面几样慢慢轮
@@ -2502,6 +2505,38 @@ class Engine:
             if not ours and not isinstance(ex, sources.Locked):
                 self.store.meta("cast_rest", (now() + dt.timedelta(hours=1)).isoformat())
             return 0
+
+    def unplaced(self) -> list[tuple[str, str]]:
+        """（uid，账号名）：自己写了这十天要去哪座城市，网页上那天却没有她在的场。主办多半还不在名单里，宣传帖里都会 @ 她们，拿账号名一搜就有。每个团隔半天再问一次。
+        后面跟着别的团，四天问一次：专场常常提前一个多月官宣，那条早就不在主页第一页了。"""
+        t = now(); first, last, ago = t.date().isoformat(), (t + dt.timedelta(days=10)).date().isoformat(), (t - dt.timedelta(hours=12)).isoformat()
+        ours, line = {a.get("uid") for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催"} | _SINGERS | hand.BLOCK, []
+        on = {(e["date"], u) for e in self.store.events() if e.get("act") != MET and not _solo(e) for m in [*(e.get("lineup") or ()), *(e.get("came") or ()), *self._drawn(e["id"])] if (u := self.homes.of(m))}
+        named = {}  # 没写过行程的团，用主页表里最短的叫法
+        for k, u in sorted(self.homes.known.items(), key=lambda x: (len(x[0]) < 3, len(x[0]), x[0])):
+            named.setdefault(u, k)
+        for u in {*named, *(k[5:] for k in self.store.meta_keys("trip:"))}:
+            book = json.loads(self.store.meta(f"trip:{u}") or "{}")
+            days, name = sorted(d for d in book.get("days", ()) if first <= d <= last and (d, u) not in on), book.get("name") or named.get(u)
+            if not name or not u.isdigit() or u in ours or is_other(name) or self.cast.one_of(u):
+                continue
+            if (at := self.store.meta(f"asked:{u}") or "") < (ago if days else (t - dt.timedelta(days=4)).isoformat()):
+                line.append((not days, at, days[:1], u, name))
+        return [x[3:] for x in sorted(line)]
+
+    def ask_host(self, wb: sources.Weibo, u: str, name: str) -> int:
+        """谁办的那一场：搜这个团的账号名，加上宣传帖里都有的词，两种说法轮着来。"""
+        if (self.store.meta("home_rest") or "") > now().isoformat():
+            return 0
+        word = (str((now() + dt.timedelta(days=10)).year), "入场")[now().hour // 12]
+        self._rest(0.4, 1)
+        try:
+            found = [p for p in self._find(wb, f"{name} {word}") if now() - p["at"] < dt.timedelta(days=45) and maybe_show(p["text"])]
+        except Exception as ex:
+            return self._unheard(name, ex)
+        self.idle or self.store.meta(f"asked:{u}", now().isoformat())
+        own = [p for p in found if p["uid"] == u and not p.get("said") and self.store.is_new(f"near:{p['id']}")]
+        return (self._listen(wb, u, own) if own else 0) + self._take_posts(wb, [p for p in found if p["uid"] != u], "hosts", self.role_of)
 
     def _trace(self, wb: sources.Weibo, ev: dict) -> int:
         self.store.patch(ev["id"], traced=True, traced_at=now().isoformat())

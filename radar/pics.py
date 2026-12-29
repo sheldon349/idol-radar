@@ -535,7 +535,8 @@ def place(ev: dict, store) -> str | None:
             continue
         w = _wrote(n)
         said, roads = {v for x in w if (m := _SPOT.fullmatch(x)) and (v := clean_venue(m[1]))}, {x for x in w if _ADDR.fullmatch(x)}
-        name = venue or (said.pop() if len(said) == 1 and not fit[-1] else None)
+        halls = {h for x in w if len(x) <= 14 for h, c in stages(x).items() if c and c == ev.get("city")} if not said and not venue else ()  # 海报上单独写着「扩列」：认得的场地，又在这座城市
+        name = venue or (next(iter(said or halls)) if len(said or halls) == 1 and not fit[-1] else None)
         if not name or not venue and ev.get("city") and find_city(name) not in (None, city):
             continue
         near = {x for i, y in enumerate(w) if (k := plain_key(name)) and k in plain_key(y) for x in w[max(0, i - 1):i + 4]}

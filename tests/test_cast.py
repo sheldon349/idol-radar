@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
+from radar.cast import bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -935,7 +935,13 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.hear({**full, **later, "said": {**later["said"], "author": "路人"}}), 0)
 
     def test_jobs_take_turns(self):
-        self.assertEqual(self.cast.due()[:2], [("seat", "7"), ("crew", "8")])
+        self.assertEqual(self.cast.due()[0], ("seat", "7"))
+        self.assertIn(("crew", "8"), self.cast.due())
+        lead = set()
+        for i in range(12):  # 一轮做不完：今明两天的名单总在最前，后面每轮换一类打头
+            with mock.patch("radar.cast.now", return_value=now().replace(hour=12, minute=5 * i, second=0)):
+                x = self.cast.due(); self.assertEqual(x[0], ("seat", "7")); lead.add(x[1])
+        self.assertGreater(len(lead), 1)
         wb = mock.Mock()
         wb.timeline.return_value = [self.post(f"演出情报 {self.md()}\n出席成员：全员")]
         self.assertEqual(self.cast.do(wb, "seat", "7"), 1)
@@ -1159,7 +1165,7 @@ class Keeping(unittest.TestCase):
         """头一页没写，就搜「账号 担当」。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
         self.cast.keep("7", [her(1, "莫莫", "Momo"), her(2, "琉璃", "Ruri", c="蓝")])
-        wb = mock.Mock()
+        wb = mock.Mock(); wb.profile.return_value = {"bio": "DM🚫但是都会看的💜"}; self.cast.homes.known = {}
         wb.timeline.return_value = [self.post("今天好冷")]
         wb.search.side_effect = lambda q: [{**self.post("甲团Alpha 绿色担当 莫莫Momo 请多指教"), "uid": "1"}] if q.endswith(" 担当") else []
         self.assertEqual(self.cast.do(wb, "hue", "1"), 1)
@@ -1168,6 +1174,34 @@ class Keeping(unittest.TestCase):
         wb.timeline.return_value = [{**self.post("【自我介绍】初次见面 ...全文"), "uid": "3", "long": True}, {**self.post("今天吃了什么 ...全文"), "uid": "3", "long": True}]
         wb.full_text.side_effect = lambda p: {**p, "text": "【自我介绍】初次见面\n甲团Alpha 橙色担当 云羽です", "long": False}
         self.cast.do(wb, "hue", "3"); self.assertEqual((self.cast.her("3")["c"], wb.full_text.call_count), ("橙", 1))
+
+    def test_her_colour_in_her_bio(self):
+        """简介里写着「某某团白色担当」「❤️担」的，直接就是；写的是别的团的颜色、随手点缀的爱心不算。"""
+        me = {**her(3, "云羽", "Kumoha"), "c": ""}
+        for bio, want in (("北京甲团Alpha❤️担，🚫dm。 心外无物。", "红"), ("花与心事白色担当🤍云羽  dm只看不回哦💕🐼", "白"), ("ピンク担当|DM🚫但是可以看到哦| 请一直喜欢我吧 ♡", "粉"), ("@甲团Alpha 🩷你好呀我是云羽🐾", "粉"),
+                          ("乙团Beta粉色担当 dm🚫 未来一直都有你们", ""), ("易碎物品请轻拿轻放❄️🤍🚫回复dm 但是会看喔", ""), ("乙团的红担｜甲团Alpha 的蓝担", "蓝"), ("以前是蓝色担当 现在是绿色担当", "绿"), ("", ""), ("狂想！天外剧团橙色小丑担当🧡🃏", "橙"), ("「甲团Alpha」湖水绿担当💚 梦想是一天睡满16小时", "绿"), ("163公分的INFP大熊猫 代表色是百合白", "白"), ("希望云羽的生命里有更多大家的身影🤍", ""), ("蓝推担 只推💙", "")):
+            self.assertEqual(bio_shade(bio, me, [me], lambda s: "乙团" in s), want, bio)
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo", c="蓝"), her(3, "云羽", "Kumoha")])
+        self.cast.homes.known = {"甲团Alpha": "7", "乙团Beta": "8"}
+        wb = mock.Mock(); wb.timeline.return_value = wb.search.return_value = []
+        wb.profile.return_value = {"bio": "乙团Beta 粉色担当"}; self.cast.do(wb, "hue", "3"); self.assertEqual(self.cast.her("3")["c"], "")
+        wb.profile.return_value = {"bio": "甲团Alpha 紫色担当"}; wb.timeline.reset_mock(); self.cast.do(wb, "hue", "3")
+        self.assertEqual((self.cast.her("3")["c"], wb.timeline.called), ("紫", False))
+        self.cast.keep("8", [her(5, "卷卷", c="红"), her(3, "云羽", "Kumoha")]); self.cast.at = None  # 在两个团，这个团还没有颜色：写明是这个团的才算
+        wb.timeline.return_value = [{**self.post("甲团Alpha 紫色担当 云羽です"), "uid": "3"}, {**self.post("我是乙团Beta的云羽\n代表色 薄荷绿"), "uid": "3"}]
+        self.cast.do(wb, "hue", "3")
+        self.assertEqual([next(x["c"] for x in self.cast.crew(h) if x["u"] == "3") for h in "78"], ["紫", "绿"])
+
+    def test_a_card_about_her(self):
+        """应援会写的成员资料卡、官号只写了艺名的成员档案，都说得准是什么颜色；写了两位、没有资料的只是随口一说。"""
+        crew = [her(1, "莫莫", "Momo", c="蓝"), her(3, "云羽", "Kumoha")]; a = crew[1]["a"]
+        card = lambda t: {**self.post(t), "uid": "99", "author": "云羽应援会"}
+        self.assertIn((a, "粉", 3), shades(card(f"【云羽基本信息】\n生日:9月15日\n星座:处女座\n家乡:某市\n微博: @{a} \n应援色:粉色"), crew, "7"))
+        for t in (f"@{a} 今天好可爱 应援色:粉色", f"生日:9月15日\n星座:处女座\n@{a} @{crew[0]['a']} \n应援色:粉色", "生日:9月15日\n星座:处女座\n应援色:粉色"):
+            self.assertNotIn(3, [v[2] for v in shades(card(t), crew, "7")], t)
+        self.assertEqual(introduced("🎀【练习生甜心档案初披露】🎀\n甜心名字:云羽kumo\n代表色&应援色:樱花粉🌸\n生日&星座:9.14处女座", True), ("云羽kumo", "粉", ""))
+        self.assertIsNone(introduced("🎀【练习生甜心档案初披露】🎀\n甜心名字:云羽kumo\n代表色&应援色:樱花粉🌸"))
 
     def test_the_pinned_list_tells_two_of_one_colour_apart(self):
         """两位都是蓝色，官号置顶的「成员微博」里只有琉璃：写着 💙 的就是琉璃；写「全员」时，名单以外的那位说不准。"""

@@ -1131,23 +1131,24 @@ class Cloud(unittest.TestCase):
 
     def test_chores_and_pages_take_turns(self):
         """补资料的活再多再慢，主催的主页照样轮得到：两边各用一半时间；补资料的几样活也各有进展。"""
-        clock, seen = [1e9], []
-        e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
-        e.prefer, e.batch, e.feed_ok = set(), 45, True
-        e.cast_due, e.rota, e.to_reread = lambda: [("crew", str(i)) for i in range(40)], lambda: [str(i) for i in range(40)], lambda: [{"id": i} for i in range(5)]
-        e.to_visit = e.homes.due = list
-        slow = {"find_cast": 9, "glance": 12, "reread": 5, "_poll_account": 3}
-        for m, sec in slow.items():
-            setattr(e, m, lambda *a, m=m, sec=sec: (seen.append(m), clock.__setitem__(0, clock[0] + sec)))
-        with mock.patch("radar.engine.time.time", lambda: clock[0]):
-            for name, fn in e.weibo_jobs(mock.Mock(logged_in=False)):
-                if clock[0] > 1e9 + 190:
-                    break
-                if name.startswith(("微博·", "补全")):
-                    fn()
-        used = {m: seen.count(m) * sec for m, sec in slow.items()}
-        self.assertGreater(used["_poll_account"], 80)
-        self.assertGreater(min(used["find_cast"], used["glance"], used["reread"]), 9)
+        for hour, least, rest in ((12, 80, 9), (3, 50, 20)):  # 后半夜很少有人发帖，补资料多做一些
+            clock, seen = [1e9], []
+            e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
+            e.prefer, e.batch, e.feed_ok = set(), 45, True
+            e.cast_due, e.rota, e.to_reread = lambda: [("crew", str(i)) for i in range(40)], lambda: [str(i) for i in range(40)], lambda: [{"id": i} for i in range(5)]
+            e.to_visit = e.homes.due = list
+            slow = {"find_cast": 9, "glance": 12, "reread": 5, "_poll_account": 3}
+            for m, sec in slow.items():
+                setattr(e, m, lambda *a, m=m, sec=sec: (seen.append(m), clock.__setitem__(0, clock[0] + sec)))
+            with mock.patch("radar.engine.time.time", lambda: clock[0]), mock.patch("radar.engine.now", lambda at=engine.now().replace(hour=hour, minute=12): at):
+                for name, fn in e.weibo_jobs(mock.Mock(logged_in=False)):
+                    if clock[0] > 1e9 + 190:
+                        break
+                    if name.startswith(("微博·", "补全")):
+                        fn()
+            used = {m: seen.count(m) * sec for m, sec in slow.items()}
+            self.assertGreater(used["_poll_account"], least)
+            self.assertGreater(min(used["find_cast"], used["glance"], used["reread"]), rest)
 
     def test_alt_account_is_used_sparingly(self):
         """锁着的主页，一次运行里小号最多看 2 个，要推送的城市看得更勤，其余走搜索；被拦了就歇着，只读关注流。"""

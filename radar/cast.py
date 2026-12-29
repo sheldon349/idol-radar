@@ -281,12 +281,15 @@ def _close(text: str) -> str:
     return re.sub(r"(?<![A-Za-z])(?:[A-Z] ){3,}[A-Z](?![A-Za-z])", lambda m: m[0].replace(" ", ""), text)
 
 
-def introduced(text: str) -> tuple[str, str, str] | None:
+def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
     """官号一条只介绍一位成员：「新体制成员公开 2/7 @某某_甲团 担当色:紫」「飞行成员披露 昵称… 代表色 青色 成员微博:@某某」→ (账号, 颜色, 兼任、飞行还是空的)。"""
     text = re.sub(r"#[^#\n]{1,20}#", " ", _close(unicodedata.normalize("NFKC", text).replace("\ufe0f", "")))  # 话题里的「#水色担当#」不是说她
+    text = re.sub(r"(?:代表|应援|担当)色\s*[&/、和与+|]\s*(?=(?:代表|应援|担当)色)", "", text)  # 「代表色&应援色:樱花粉」
     if not _INTRO.search(text) or re.search(r"毕业|畢業|卒业|卒業|退团|离队|生日快乐|生日SP|更改|变更|暂休", text, re.I):
         return None
     ats = [a for a in dict.fromkeys(re.findall(r"@([\w·\-]+)", text)) if not _OFFICIAL.search(a) and not _STAFF.search(a)]
+    if bare and not ats and (m := re.search(r"(?m)^\W*[\u4e00-\u9fff]{0,2}(?:名字|姓名|昵称|艺名|name)\W{0,3}[:\s]\s*([\w·\-]{2,20})\s*$", text, re.I)):  # 只写了艺名，没有 @
+        ats = [m[1]]
     said = {next((c for n in range(len(w), 0, -1) if (c := hue(w[:n]))), "") if w else HEARTS[h] for h, w in [*_LABEL.findall(text), *(("", w) for w in re.findall(r"(?<![A-Za-z])[Cc](?:olou?r|OLOU?R)\s*:\s*([\u4e00-\u9fff]{1,4})", text))]} | {hue(m[1]) for m in _ROLE.finditer(text)}
     if len(beat := {HEARTS[h] for h in re.findall(rf"({_HEART})\s*(?:カラー|[Cc]olou?r|颜色)\s*:", text)}) == 1:  # 「💜カラー:菖蒲色」：听那颗心的
         said = beat
@@ -1653,6 +1656,25 @@ def listed(text: str, crew: list[dict]) -> dict[str, tuple[str, bool]]:
     return {a: (cs.pop(), near.get(a, False)) for a, cs in out.items() if len(cs) == 1}
 
 
+def tint(w: str) -> str:
+    """「湖水绿」「百合白」：不认识的叫法，看最后那个字。"""
+    return hue(w) or next((c for n in range(1, len(w)) if (c := hue(w[-n:]))), "")
+
+
+def bio_shade(bio: str, me: dict, crew: list[dict], other=lambda s: False) -> str:
+    """她简介里写的「某某团白色担当」「❤️担」「这里是甲💙」。那一段写着别的团（other）的不算；写了几种的不算。"""
+    text, got = re.sub("|".join(_KANA), lambda m: _KANA[m[0]], unicodedata.normalize("NFKC", bio or "").replace("\ufe0f", "")), set()
+    for part in re.split(r"[\n|丨]|/{2,}|(?<=\S)\s{2,}", text):
+        if other(part) or re.search("飞行|客串|兼任", part):
+            continue
+        got |= {tint(m[1]) for m in _ROLE.finditer(part) if not _NOT_ME.search(part[max(0, m.start() - 6):m.start()] + m[1])}
+        got |= {HEARTS[h] for h in re.findall(rf"(?<![推单])({_HEART})\s*担(?=当|\W|$)", part)}
+        got |= {tint(w) for w in re.findall(r"([\u4e00-\u9fff]{1,4})色[\u4e00-\u9fff]{0,3}担当", part) if not _NOT_ME.search(w)} if not got - {""} else set()  # 「橙色小丑担当」「紫苑色担当」
+        got |= {tint(w) for w in re.findall(r"(?:代表|应援|担当)色\s*[:是为]\s*([\u4e00-\u9fff]{2,4})(?=\W|$)", part)} if not got - {""} else set()  # 「代表色是百合白」
+    got.discard("")
+    return got.pop() if len(got) == 1 else "" if got or other(text) else self_shade({"text": text}, me, crew) or signed("\n".join(l for l in text.split("\n") if re.search("我是|这里|叫我", l)), me)
+
+
 def signed(text: str, me: dict) -> str:
     """她自我介绍里挨着自己名字的那颗心：「💙姓名:乌贼Ika」「这里是kozue💙」「可以叫我pp🤍」。"""
     names, got = {x for x in (_key(me["n"]), _key(me["r"])) if len(x) > 1}, set()
@@ -1717,6 +1739,9 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
             out.append((who[0], c, 3))
     if str(p["uid"]) == home and not p.get("via") and (one := introduced(p["text"])) and one[1]:  # 官号一条介绍一位，写了「担当色:紫色」
         out = [*((a, c, 1) for a, c, _ in out if _key(a) != _key(one[0])), (by.get(_key(one[0]), one[0]), one[1], 3)]
+    if n < 3 and not p.get("via") and not _OFFICIAL.search(p.get("author") or "") and len(hers := {by[k] for a in re.findall(r"@([\w·\-]+)", text) if (k := _key(a)) in by}) == 1 and sum(bool(re.search(k, text, re.I)) for k in ("生日|诞生日", "星座|mbti", "家乡|身高|昵称|姓名|名字|粉丝名")) > 1 \
+            and len(tints := {HEARTS[h] if h else tint(w) for h, w in _LABEL.findall(text)}) == 1 and "" not in tints:  # 应援会写的成员资料卡：「生日… 星座… 微博:@某团-甲 应援色:粉色」
+        out.append((hers.pop(), tints.pop(), 3))
     seen = {a for a, _, _ in out}
     table = {a: x for a, x in listed(text, crew).items() if a not in seen} if len(crew) > 1 else {}
     kinds, official = [c for c, _ in table.values()], str(p["uid"]) == home
@@ -1904,6 +1929,7 @@ def team_of(why: str) -> str:
     return m[1] if m else ""
 
 
+HUE = 2  # 找应援色的办法改进了就加一，没颜色的重新找一遍
 WAY = 1  # 团体行程的读法（parser.trips）改进了就加一，见 Cast._path
 _ROW = ("u", "a", "n", "r", "c", "p", "no", "k", "s")  # cast.json 里每个人依次写的，k 是官号写名单时用的别称，s 是代表她的小图标
 
@@ -2182,7 +2208,7 @@ class Cast:
         seat.sort(key=lambda u: (far(u) > 1, not self.soon[u]["near"], self.soon[u]["at"]))
         seat += [u for u in line if far(u) <= 3 and not self.crew(u) and self.store.meta(f"crew-at:{u}") and old(f"hear-at:{u}", 20)]  # 搜不到成员的团，看官号怎么写名单
         find = [u for u in sorted(line, key=lambda u: bool(self.crew(u))) if old(f"crew-at:{u}", 24 * (6 if self.crew(u) else 3))]
-        lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and old(f"hue-try:{m['u']}", 24 * (4 if far(u) < 8 else 12))]
+        lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and (not (self.store.meta(k := f"hue-try:{m['u']}") or "").endswith(f"#{HUE}") or old(k, 24 * (4 if far(u) < 8 else 12)))]
         face = [f"{u}|{n}" for u in line for n in self._unknown(u) if self._raw(n.lstrip("+@")) or old(f"her-on:{u + '|' if n[0] == '+' and not self.crew(u) else ''}{norm_name(n.lstrip('+@'))}", 24 * 4)]
         logo = [u for u in [*line, *self.solo] if u.isdigit() and self._faceless(u) and old(f"logo-at:{u}", 24 * 20)]
         song = [u for u, x in self.solo.items() if min((dt.date.fromisoformat(d) - today).days for d in x["days"]) < 3 and u not in self._load("songs") and old(f"song-at:{u}", 7)]
@@ -2196,7 +2222,11 @@ class Cast:
         again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for k in ("seat", "stand") for d, g in self._load(f"{k}:{u}").items())]
         path = [u for u in line if u.isdigit() and ("wb:" in (self.store.meta(f"top:{u}") or "") or (self.store.meta(f"shut:{u}") or "") >= t.isoformat()) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or (self.store.meta(f"shut:{u}") or "") >= t.isoformat() and had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 行程的读法改进以后，置顶的那条再读一遍；主页锁着的，每五天搜一次
         lost = [x for x, (_, n, at) in self._load("lost").items() if x.partition("|")[0] in self.soon and n < 6 and at < (t - dt.timedelta(days=(1, 1, 2, 4, 8, 8)[n])).isoformat()]
-        return [*(("ear", u) for u in again[:8]), *(("seat", u) for u in dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])), *(("path", u) for u in path[:2]), *(("lost", x) for x in lost[:2]), *(("song", u) for u in song[:1]), *(("crew", u) for u in find[:2]), *(("bye", u) for u in part[:2]), *(("face", x) for x in [*sing[:3], *face][:4]), *(("logo", u) for u in logo[:6]), *(("hue", u) for u in lone[:3])]
+        seat = dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])
+        lanes = [[(k, x) for x in xs] for k, xs in (("ear", again[:8]), ("seat", seat), ("path", path[:3]), ("lost", lost[:2]), ("song", song[:1]), ("crew", find[:2]), ("bye", part[:2]), ("face", [*sing[:3], *face][:4]), ("logo", logo[:6]), ("hue", lone[:3])) if xs]
+        first = [x for lane in lanes for x in lane if x[0] in ("ear", "seat") and far(x[1]) <= 1][:3]  # 今明两天谁来最要紧
+        k = (t.hour * 60 + t.minute) // 5 % max(1, len(lanes))  # 一轮做不完这么多：几类活轮着来，每轮换一类打头
+        return [*first, *(x for row in itertools.zip_longest(*lanes[k:], *lanes[:k]) for x in row if x and x not in first)]
 
     def _faceless(self, home: str) -> bool:
         """还没认出成员的团，先用官号自己的头像。"""
@@ -2246,8 +2276,9 @@ class Cast:
     def _vote(self, home: str, crew: list[dict], votes: list[tuple[str, str, int]]) -> None:
         for m in crew:
             if not m["c"] and (new := [v for v in votes if v[0] == m["a"]]):
-                box = [tuple(v) for v in json.loads(self.store.meta(f"hue:{m['u']}") or "[]")] + new
-                self.store.meta(f"hue:{m['u']}", json.dumps(box[-12:], ensure_ascii=False))
+                k = f"hue:{m['u']}" + f"@{home}" * ((self.who(m["a"]) or (home,))[0] != home)  # 在两个团的，各记各的
+                box = [tuple(v) for v in json.loads(self.store.meta(k) or "[]")] + new
+                self.store.meta(k, json.dumps(box[-12:], ensure_ascii=False))
                 if sum(v[2] for v in box) >= 3 and (c := settle(box).get(m["a"])):
                     m["c"] = c
         self.keep(home, crew)
@@ -2920,16 +2951,27 @@ class Cast:
         return once(posts, uid, mine) or u and not all(called(u["name"])) and "".join(stage(u, posts, lambda s: bool(self.homes.of(s)))) or "1"
 
     def _hue(self, wb, uid: str, rest) -> int:
-        self.store.meta(f"hue-try:{uid}", now().isoformat())
+        self.store.meta(f"hue-try:{uid}", f"{now().isoformat()}#{HUE}")
         if not (m := self.her(uid)):
             return 0
-        home, crew = self.who(m["a"])[0], None
+        home = self.who(m["a"])[0]
+        rows = {h: x for h in dict.fromkeys([home, *self.book, *(k.partition(":")[2] for k in self.store.meta_keys("crew:"))]) for x in self.crew(h) if x["u"] == uid}
+        if m["c"]:  # 在两个团的，找还没有颜色的那个团
+            home, m = next(((h, x) for h, x in rows.items() if not x["c"]), (home, m))
         crew = self.crew(home)
-        for look, x in ((wb.timeline, uid), (wb.search, f"{m['a']} 担当"), (wb.search, m["a"])):  # 先看她自己置顶的自我介绍，再找以前写过的「某色担当」，再看别人怎么写
+        named = lambda s, ours: any((u == home) == ours and (ours or len(rows) < 2 or u in rows) and len(k := norm_name(n)) > 2 and k in norm_name(s) for n, u in self.homes.known.items())
+        fits = lambda s: len(rows) < 2 or named(s, True) and not named(s, False)  # 两个团的颜色多半不一样：写明是这个团的才算
+        if (she := wb.profile(uid)) and fits(she.get("bio") or "") and (c := bio_shade(she.get("bio") or "", m, crew or [], lambda s: named(s, False))):  # 简介里就写着
+            self._vote(home, crew, [(m["a"], c, 3)])
+            if next((x["c"] for x in crew if x["u"] == uid), ""):
+                return 1
+        rest()
+        for look, x in ((wb.timeline, uid), *((wb.search, f"{m['a']} {w}") for w in ("担当", "应援色", "代表色")), (wb.search, m["a"])):  # 先看她自己置顶的自我介绍，再找以前写过的「某色担当」、官号的成员介绍，再看别人怎么写
             try:
                 posts = look(x)
             except Locked:
                 posts = []
+            posts = posts if len(rows) < 2 else [p for p in posts if fits(p["text"])]
             hint = lambda p: bool(re.search(r"[担擔][当當]|應援|应援|代表色|印象色|自我介绍|自我介紹|初次见面|成员|成員|所属|所屬|colou?r|name", unicodedata.normalize("NFKC", p["text"]), re.I))
             cut = [i for i, p in enumerate(posts) if p.get("long") and (hint(p) or str(p["uid"]) == uid and not p.get("said") and not p.get("via"))]
             for i in sorted(cut, key=lambda i: (not hint(posts[i]), str(posts[i]["uid"]) != uid))[:3]:  # 只露出开头的长帖：展开再找，读到了就停
@@ -2937,7 +2979,7 @@ class Cast:
                 posts[i] = wb.full_text(posts[i])
                 if any(v[0] == m["a"] for v in shades(posts[i], crew, home)):
                     break
-            said = [x for p in posts if str(p["uid"]) == home and (x := introduced(p["text"])) and (norm_name(x[0]) == norm_name(m["a"]) or len(m["n"]) > 1 and m["n"] in x[0])]  # 官号单独介绍她的那条，账号后来可能改过名
+            said = [x for p in posts if str(p["uid"]) == home and (x := introduced(p["text"], True)) and (norm_name(x[0]) == norm_name(m["a"]) or len(m["n"]) > 1 and m["n"] in x[0])]  # 官号单独介绍她的那条，账号后来可能改过名
             self._vote(home, crew, [v for p in posts for v in shades(p, crew, home) if v[0] == m["a"]] + [(m["a"], x[1], 3) for x in said if x[1]])
             if next((x["c"] for x in crew if x["u"] == uid), ""):
                 break

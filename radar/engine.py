@@ -1977,7 +1977,7 @@ class Engine:
                     break
                 checked[a["name"]], at = round_no, time.time()
                 yield f"微博·{a['name']}", lambda a=a: self._poll_account(wb, a)
-                spent -= (1 + time.time() - at) * (i >= first)
+                spent -= (1 + time.time() - at) * (i >= first) * (2 if now().hour in range(1, 8) else 1)  # 后半夜很少有人发帖，补资料多做一些
             # 秀动有、但还没见到主催原帖的场次：拿演出名去微博反查，顺便认出是谁办的
             soon, ago = (now() + dt.timedelta(days=5)).date().isoformat(), (now() - dt.timedelta(hours=8)).isoformat()  # 快演了还没见到的，隔几个小时再查一次
             for ev in sorted((e for e in self.store.events() if {s["kind"] for s in e["sources"]} == {"秀动"} and (not e.get("traced") or e["date"] <= soon and (e.get("traced_at") or "") < ago)), key=lambda e: bool(e.get("traced")))[:1]:
@@ -2012,8 +2012,9 @@ class Engine:
         yield from each(leads, self.visit)
         yield from each(homes, self.find_home)
         soon = (now() + dt.timedelta(days=10)).date().isoformat()
-        yield from each(lambda: [(e,) for e in self.to_reread() if e.get("date", "") <= soon][:8], self.reread)  # 规则刚改进过：快要演的先重读，别跟着后面几样慢慢轮
-        turns = [each(self.cast_due, self.find_cast), each(lambda: [(u,) for u in self.rota()[:12]], self.glance), each(lambda: [(e,) for e in self.to_reread()[:5]], self.reread), each(pics, self.ask_pics),
+        yield from each(lambda: [(e,) for e in self.to_reread() if e.get("date", "") <= soon][:5], self.reread)  # 规则刚改进过：快要演的先重读，别跟着后面几样慢慢轮
+        cast = each(self.cast_due, self.find_cast)  # 成员资料的活最多，每一圈做两件
+        turns = [cast, each(lambda: [(u,) for u in self.rota()[:12]], self.glance), cast, each(lambda: [(e,) for e in self.to_reread()[:5]], self.reread), each(pics, self.ask_pics),
                  each(lambda: [(u,) for u in self.baseless()[:2]], self.find_base), each(lambda: list(self.gateless().items())[:2], self.find_gate)]
         yield from (job for row in itertools.zip_longest(*turns) for job in row if job)
 

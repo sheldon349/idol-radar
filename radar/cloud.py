@@ -1319,7 +1319,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
             e["lend"] = some
         e["title"], (e["sale_at"], some, on) = shown(e["title"]), opens(e)
         e.pop("tix", None)
-        e.update({**({"tix": some} if some else {}), **({"part": 1} if on else {})})
+        e.update({**({"tix": some} if some else {}), **({"ing": 1} if on else {})})
     who = json.dumps(cast, ensure_ascii=False, separators=(",", ":"))
     # 办过场次的城市都算，暂时没有场次的也能先订阅
     towns = sorted(c for c in {region(e.get("city") or e.get("home")) for e in [*engine.store.events(""), *events]} | set(cities) if c and re.fullmatch(r"\w+", c))

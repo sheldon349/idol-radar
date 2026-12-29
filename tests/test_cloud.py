@@ -928,7 +928,7 @@ class Cloud(unittest.TestCase):
         self.assertIn(f"VIP特典票 {soon:%H:%M} 开票", e.push.call_args.args[1])
         cloud.publish(e, self.dir / "home", "", [])
         ev = next(x for x in json.loads((self.dir / "home" / "state.json").read_text("utf-8"))["events"] if x["id"] == i)
-        self.assertEqual((ev["title"], ev["sale_at"], ev["tix"], ev["part"]), ("夏至 主催演出", f"{soon:%Y-%m-%dT%H:%M}", [[f"{soon:%Y-%m-%dT%H:%M}", ["VIP特典票"]]], 1))
+        self.assertEqual((ev["title"], ev["sale_at"], ev["tix"], ev["ing"]), ("夏至 主催演出", f"{soon:%Y-%m-%dT%H:%M}", [[f"{soon:%Y-%m-%dT%H:%M}", ["VIP特典票"]]], 1))
         gone = f"{now() - dt.timedelta(days=1):%Y-%m-%dT%H:%M}"
         for tix, want in (([["甲票", ev["sale_at"]], ["乙票", ev["sale_at"]]], (ev["sale_at"], [], False)), ([["甲票", gone]], (gone, [], True)), ([["现场票", f"{day}T10:00"]], (gone, [], False))):
             self.assertEqual(store.opens({"date": day.isoformat(), "sale_at": gone, "tix": tix, "sources": []}), want)

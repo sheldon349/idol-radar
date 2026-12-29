@@ -86,7 +86,9 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
 // 上部免费、下部另外卖票：下部几点写出来，免费的写「免费」；在微信小程序里买票的，按钮点一下就复制
 {const D=o=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'});return P.detail(P.S.events[0])},e={shop:'微信小程序',ticket_hint:'微信小程序搜「某某计划」',part:['18:50','19:00'],prices:[{name:'上部',price:0},{name:'下部预售票',price:68}]};
-  const say=D(e).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|');assert.match(say,/开演 \|14:00\|下部 入场 18:50\|开演 19:00\|/);assert.match(say,/上部 免费\|下部预售票 68\|/);assert.match(say,/前往购票：\|微信小程序\|/);
+  const say=D(e).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|');assert.match(say,/开演 \|14:00\|下部 入场 18:50\|开演 19:00\|/);assert.match(say,/上部 免费\|下部预售票 68\|/);
+  for(const x of [{part:1},{part:null,ing:1}])assert.doesNotMatch(D({...e,...x}),/下部 入场/);  // 「部分票种在售」另有自己的记号，不会画出一段空的「下部」
+assert.match(say,/前往购票：\|微信小程序\|/);
   assert.match(D(e),/data-copy="某某计划" data-m="[^"]*搜索此小程序"/);assert.match(D({...e,mini:'#小程序://某某计划/8fqneIlYQw'}),/data-copy="#小程序:\/\/某某计划\/8fqneIlYQw" data-m="[^"]*聊天中粘贴发送/);
   assert.match(D({...e,ticket_hint:null}).replace(/<[^>]*>/g,'|'),/购票平台：\|+微信小程序/)}
 // 地址：点文字就是复制，旁边的地图按钮照旧；改过场地的，划掉的旧地址不在复制的内容里

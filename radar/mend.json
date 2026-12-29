@@ -108,5 +108,6 @@
 "RycntsCeL": {"2026-12-31": {"title": "Summer & SanderSonia Fes. 再见2026", "prices": [{"name": "上部", "price": 0}, {"name": "下部预售票", "price": 68}, {"name": "下部现场票", "price": 88}], "shop": "微信小程序", "ticket_hint": "微信小程序搜「夏至偶像计划」", "mini": "#小程序://夏至偶像计划/8fqneIlYQwUrqbz", "cam": [[1, "摄影票 148，可在后排摄影区拍摄"], [0, "普通票用户禁止摄影、摄像"]], "part": ["18:50", "19:00"]}},
 "Ry2WoeNVS": {"2026-12-31": {"fill": {"prices": [{"name": "跨年船票起价", "price": 298}]}}},
 "RycY0okVE": {"2026-12-31": {"title": "初空花火,岁末夜明 轰趴OFF会"}},
+"RydgkfAAE": {"2026-12-31": {"title": "B站跨年干杯夜", "fill": {"start": "18:00"}}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

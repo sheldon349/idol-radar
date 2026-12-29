@@ -1677,6 +1677,20 @@ class Keeping(unittest.TestCase):
         crew = [her(i, "甲", a=a) for i, a in enumerate(("甲Yuri_虚影Shadow", "乙_虚影Shadow", "丙_虚影Shadow", "丁_ShadowLover", "Shadow7night-戊", "己_Shadow", "庚_Shadow1227备战", "辛_NeoShadow"), 1)]
         self.assertEqual(half(crew, sides("虚影Shadow")), {"4", "5", "6"})
 
+    def test_only_the_accounts_above_the_day(self):
+        """「@甲 @乙」单独一行，下面就是「12月31日 某某跨年夜」「📍地址」：来的是她们俩；全团都 @ 了的是署名，不算。"""
+        text = "ALPHA 喊你一起跨年啦\n{}\n12月31日 🍻 某站跨年夜\n快乐起飞!\n🎫票务:免费 时间:18:00\n📍地址:某市交通路步行街"
+        crew = [{**m, "a": f"{m['n']}_甲团"} for m in CREW]
+        self.assertEqual(who(text.format("@莫莫_甲团 @琉璃_甲团"), crew)["2026-12-31"]["h"], ["莫莫", "琉璃"])
+        self.assertNotIn("h", who(text.format("@莫莫_甲团 @琉璃_甲团 @云羽_甲团 @可可_甲团"), crew).get("2026-12-31", {}))
+        self.assertNotIn("h", who(text.format("@莫莫_甲团 @路人"), crew).get("2026-12-31", {}))
+
+    def test_called_by_the_sound_of_her_name(self):
+        """「咪咪」是実彌Mimi；两位都叫这个音的，不猜。"""
+        from radar.cast import _nick
+        crew = [her(1, "実彌", "Mimi", "紫"), her(2, "風鈴", "Suzuri", "黄"), her(3, "小昼", "Nana", "粉"), her(4, "小夜", "nana", "蓝")]
+        self.assertEqual([(_nick(w, crew) or {}).get("u") for w in ("咪咪", "米米", "娜娜", "露露", "咪")], ["1", "1", None, None, None])
+
     def test_the_guest_brings_her_own_icon(self):
         """「出席成员：🩹🪶🕷@某某」：自己的团员都登记了图标，没见过的「🕷」是来飞行的那位，不算成剩下的团员。"""
         from radar.cast import finish

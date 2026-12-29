@@ -1412,6 +1412,12 @@ class GroupsOwnParty(unittest.TestCase):
         self.assertEqual([hosted("信号灯Joyful", x) for x in (e["title"], "某某 POP Vol.3", "别人家的派对")], [True, False, False])
         self.assertTrue(hosted("GWIDOL团", "GW idoldoll 珠江跨年航班"))
 
+    def test_the_slogan_above_the_name(self):
+        """「甲团 喊你一起跨年啦」是口号，下面「12月31日 🍻 某某跨年干杯夜」才是名字；「票务:免费 时间:18:00」写在同一行。"""
+        text = "ALPHA 喊你一起跨年啦✨\n@甲甲 @乙乙 \n12月31日 🍻🍻🍻 某站跨年干杯夜\n在黄石·点石成金,快乐起飞! \n🎫票务:免费 🆓 🕕时间:18:00 \n📍地址:湖北省黄石市交通路步行街\n共有三大区域"
+        got = parse_post(text, dt.datetime(2026, 12, 29, 19, 15), own=True)
+        self.assertEqual([(e["title"], e["date"], e["start"], e["city"], e["venue"]) for e in got], [("某站跨年干杯夜", "2026-12-31", "18:00", "黄石", "湖北省黄石市交通路步行街")])
+
     def test_everyone_comes_is_not_the_name(self):
         """「参与成员:…【全员出席!】」不是演出名，第一行才是；名字中间的烟花只是隔开。"""
         text = "🎆初空花火,岁末夜明🎆轰趴OFF会\n\n📆时间:2026年12月31日\n⏰Open:18:30\n Start:19:00-??:??\n📍地点:福州市某某别墅区A606\n\n参与成员:🩷🩵❤️💜🤍【全员出席!】"

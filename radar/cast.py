@@ -444,6 +444,9 @@ def _find(word: str, crew: list[dict]) -> dict | None:
 _ALIKE = str.maketrans("ノ餃優諒蠱陽黒亜沢鳥烏間紙獄瀧瀬熾結塩蛍栄純須薬藥氷", "丿饺优谅蛊阳黑亚泽鸟乌间纸狱泷濑炽结盐萤荣纯须药药冰")
 
 
+_TWICE = {"咪": "mi", "米": "mi", "露": "ru lu", "噜": "ru lu", "娜": "na", "奈": "na", "莉": "ri li", "丽": "ri li", "可": "ko co", "妮": "ni", "琪": "ki qi", "诺": "no", "洛": "ro lo", "萝": "ro lo", "拉": "ra la", "啦": "ra la", "茜": "xi"}
+
+
 def _nick(word: str, crew: list[dict]) -> dict | None:
     """名单上的小名：「优果」是「優果」，「小可」是「可可」，一个「咚」是「小熊咚咚」。只有一位对得上才算。"""
     if m := _find(word, crew):
@@ -457,6 +460,8 @@ def _nick(word: str, crew: list[dict]) -> dict | None:
         near = [m for m in crew if a in (like(m["n"]), like(m["r"]))]
     if not near and not k.isascii() and (len(k) == 1 or len(k) == 2 and k[0] in ("小", k[1])):
         near = [m for m in crew if k[-1] in like(m["n"])]
+    if not near and len(k) == 2 and k[0] == k[1] in _TWICE:  # 「咪咪」是実彌Mimi
+        near = [m for m in crew if _key(m["r"]) in [x * 2 for x in _TWICE[k[0]].split()]]
     return near[0] if len(near) == 1 else None
 
 
@@ -964,7 +969,7 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
         for d, x in _crewed(lines, days, crew, mine).items():
             if not told(own := out.get(d, {})):
                 out[d] = {**fresh(), **own, **x, "guest": [*own.get("guest", ()), *x["guest"]]}
-    if crew and len(rows := [i for i, l in enumerate(lines) if _HEARTED.fullmatch(l)]) == 1 and len({x for _, x in when}) == 1 and (row := next((i for i, _ in when if i == rows[0] + 1), 0)) and "📍" in lines[row] and not re.search(r"缺席|请假|不[能会]?(?:参加|出席|到场|来)|开奖", text) and not any(told(x) for x in out.values()):
+    if crew and len(rows := [i for i, l in enumerate(lines) if _HEARTED.fullmatch(l) or re.fullmatch(r"\s*(?:@[\w·\-]+\s*){2,}", l)]) == 1 and len({x for _, x in when}) == 1 and (row := next((i for i, _ in when if i == rows[0] + 1), 0)) and any("📍" in l for l in lines[row:row + (1 if _HEARTED.fullmatch(lines[row - 1]) else 5)]) and not re.search(r"缺席|请假|不[能会]?(?:参加|出席|到场|来)|开奖", text) and not any(told(x) for x in out.values()):
         _list(lines[row - 1], crew, mine, got := fresh())  # 只说一天，「💗@甲 💜@乙」紧接着「1.2📍郑州」：那天来的就是她们
         if 1 < len(set(got["here"])) < len(crew) and not got["plus"] and not got["guest"]:
             x = when[0][1].isoformat()

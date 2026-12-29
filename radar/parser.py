@@ -450,8 +450,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
             or re.search(r"(?:(?:地下偶像|地偶|偶像)(?:舞台|演出|公演|live)|(?:出演|演出)[ \t]*[&和及+][ \t]*特典会?时间)[^\w\n]{0,4}" + _TIME + r"\s*[-~–—]+\s*" + _TIME, text, re.I)  # 「地下偶像舞台❕15:30-18:00」「出演&特典会时间 14:00 - 19:00」
         if s and 0 < (int(s[3]) - int(s[1])) * 60 + int(s[4]) - int(s[2]) <= 45:
             s = None
-    if not o and not s and (whole or find_prices(text) or re.search(r"(?m)^[^\w\n]*日期[ \t]*:[^\n]*\n[^\w\n]*时间[ \t]*:", text)):  # 「时间:14:00」单独一行，写着票价的
-        s = re.search(r"(?m)^[^\w\n]*(?:演出|活动|公演|开演)?时间[ \t]*[:|][ \t]*" + _TIME + r"(?:[ \t]*[ap]m)?(?![ \t]*[-~–—至到/|])[^\w\n]*$", text, re.I)
+    if not o and not s and (whole or find_prices(text) or is_free(text) or re.search(r"(?m)^[^\w\n]*日期[ \t]*:[^\n]*\n[^\w\n]*时间[ \t]*:", text)):  # 「时间:14:00」单独一行，写着票价的
+        s = re.search(r"(?m)^(?:[^\w\n]*(?:票务|票价|门票)[ \t]*:[ \t]*\w{2,8})?[^\w\n]*(?:演出|活动|公演|开演)?时间[ \t]*[:|][ \t]*" + _TIME + r"(?:[ \t]*[ap]m)?(?![ \t]*[-~–—至到/|])[^\w\n]*$", text, re.I)
     if whole and not o and not s:  # 整帖只有一行「20:00-20:30 甲团」：一家撑一场的小公演
         s = _lone_row(text)
     if not o and not s:  # 「📍世界树剧场 17:00」
@@ -1720,6 +1720,8 @@ def _raw_title(text: str) -> str:
         return m[1]  # 从秀动直接分享出来的：「我在秀动发现一场有趣的演出「【…】某某 vol.1」」
     if m := re.match(rf"\W*(?:\d{{1,2}}\.\d{{1,2}}\W+)?[「『]([^」』\n]{{4,30}})[」』]\s*(?:登陆|空降|降临|来到|落地)(?:{'|'.join(CITIES)})", text):
         return m[1]  # 「9.15 |「某某次元趴」登陆深圳 …」
+    if top and re.search(r"[喊叫约邀][你您]|[一1]起(?:跨年|过年|玩)", top[0]) and not _SHOW_WORD.search(top[0]) and (m := next(filter(None, (re.fullmatch(r"\W*\d{1,2}(?:月\d{1,2}日|[./]\d{1,2})(?:\([^)]{1,4}\))?[^\w【「『]+([^\s:,，。!@【「『][^\n:,，。!@【「『]{2,22}(?:夜|晚会|派对|祭))\W*", l) for l in top[1:4])), None)):
+        return m[1]  # 「某某喊你一起跨年啦」是口号，下面一行「12月31日 🍻 某某跨年干杯夜」
     if m := re.match(r"\W*(vol\.?\s*[\d.]+)(?:[^\w\n]*(?:来[啦了袭]|情报|公开|官宣))?[^\w\n]*\n\W*([^\n]{4,40}(?<![a-z])(?:fes|live|festival|party))[^\w\n]*\n", text, re.I):
         return f"{m[2]} {m[1]}"  # 「Vol 2.0来啦!」下一行才是演出名
     lines = [l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l) and not re.match(r"\W*(?:20)?\d\d年的?第[一1]场(?:演出|活动|live)\W*$", l, re.I)][:6]

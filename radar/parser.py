@@ -407,6 +407,20 @@ def _lone_row(text: str) -> re.Match | None:
     return m if m and len(re.findall(_TIME, text)) == 2 and not re.search(r"特典|[平终前后]特|物[贩販]|签售|入场|检票|抽|开票|舞|彩排", m[5]) else None
 
 
+_BIT = re.compile(r"\W*(?:(?P<on>(?:正式|正常|偶像)?(?:演出|公演|舞台|live))|(?P<fore>前特)|(?P<late>[后後终終]特|终演后?的?特典会?)|(?P<perk>平特|(?:平行)?特典会?))(?![\w:])", re.I)
+
+
+def _bits(text: str, whole: bool = False) -> list[tuple[int, int, str, str]]:
+    """「20:00-21:15 前特 某某咖啡内」「21:30-22:30 演出」「22:45-24:30 后特」，一行一段 → [(几点, 到几点, 哪一段, 在哪)]。"""
+    rows = []
+    for x in text.split("\n"):
+        if (m := re.match(r"[^\w\n]*" + _SPAN.pattern, x)) and (k := _BIT.match(x, m.end())):
+            a = int(m[1]) * 60 + int(m[2])
+            rows.append((a, a + (int(m[3]) * 60 + int(m[4]) - a) % 1440, k.lastgroup, x[k.end():].strip(" \t:|/-—")))
+    on = [r for r in rows if r[2] == "on"]
+    return rows if len(on) == 1 < len(rows) and (whole or on[0][1] - on[0][0] > 45) else []  # 团体自己上台的二十分钟不算
+
+
 def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     text = re.sub(r"(?:[上中下]午|傍晚|晚上?)[ \t]*(?=\d{1,2}[ \t]*:[ \t]*\d{2})", " ", text)  # 「入场时间:下午 14:30」：normalize 已经换成 24 小时的了
     if (o := re.search(r"open[ \t]*time\W{0,4}" + _TIME, text, re.I)) and (s := re.match(r"\s*\W{0,4}live[ \t]*time\W{0,4}" + _TIME, text[o.end():], re.I)):  # 「【Open time】13:00」下一行「【Live time】13:10」
@@ -430,6 +444,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
         s = None  # 「演出时间:15:30-15:50」是团体自己上台的二十分钟，不是整场的开演时间。whole：主催写的，就是整场
     if not s and o and re.match(r"入场|进场|检票", o[0]):  # 「进场 15:30 开场 16:00」，这里的开场就是开演
         s = re.search(r"开场(?:时间)?\s*[:|/]?\s*" + _TIME, text[o.end():])
+    if not s and (on := [r[0] for r in _bits(text, whole) if r[2] == "on"]):
+        return _hm(o[1], o[2]) if o else None, f"{on[0] // 60:02d}:{on[0] % 60:02d}"
     if not o and not s:  # 「【19:50】:入场」
         o = re.search(_TIME + r"\s*】?\s*:?\s*(?:入场|进场|开场|open\b)", text, re.I)
         s = re.search(_TIME + r"[ \t]*(?:开演|start\b(?![ \t]+[a-z]))", text, re.I) or re.search(r"^\W*(?:(?:活动|演出|派对|公演|当日|开演)*时间)?(?:[^\w\n]|\d{1,2}[./月]\d{1,2}日?(?=\W))*" + _TIME + r"[ \t]*(?:准时)?开始(?!售|抢|预|接|报|贩)", text, re.M)
@@ -502,6 +518,9 @@ def find_perk(text: str, start: str | None, end: str | None = None) -> str | Non
 
 def one_perk(text: str, start: str | None) -> list | None:
     """主办写着「特典时间:16:30-18:00 统一后特」，全文只有这一段：每个团都是这个时间。[几点, 到几点, 在哪]；提到平特、各团自己安排的不算。"""
+    if start and (bits := _bits(text)) and len(late := [r for r in bits if r[2] == "late"]) == 1 and not any(r[2] == "perk" for r in bits):  # 前特、演出、后特一行一段：后特是统一的，前特也带上
+        fore = [r for r in bits if r[2] == "fore"]
+        return [*late[0][:2], late[0][3] or None, *([[*fore[0][:2], fore[0][3] or None]] if len(fore) == 1 else [])]
     if not start or re.search(r"[平前]特(?!别)|平行|随时|自由特典|各团|自行", text):
         return None
     spans = {(a, a + n) for a, n in _perks(text)} or {(int(m[1]) * 60 + int(m[2]), None) for m in re.finditer(r"(?m)^[^\w\n]*(?:统一|全员)?(?:特典会?|[终後后]特)(?:时间|开始(?:时间)?)?\W{0,3}(?:(?:20\d\d\W)?\d{1,2}[./月]\d{1,2}日?\W*(?:(?:周|星期)\S\W*)?)?(\d{1,2}):(\d\d)(?!\s*[-~–—至到\d])", text)}
@@ -638,6 +657,8 @@ def find_end(text: str, start: str | None, whole: bool = False) -> str | None:
     text = re.sub(r"特(?:典会?)?[^\n\d]{0,4}" + _TIME + r"[ \t]*结束", " ", text)  # 「某某特至17:30结束」说的是特典
     m = re.search(r"(?:(?<![a-z])end(?:\s*time)?|散场|终演|(?:演出|活动)结束|(?<!\w)结束(?=\s*:)|持续[至到])(?:时间)?\s*[:|/]?\s*" + _TIME, text, re.I) or re.search(_TIME + r"[ \t]*(?:散场|终演(?!后)|(?:演出|活动)?结束)", text)
     if m and (hit := told(since(m[1], m[2]))):
+        return hit
+    if (on := [r[1] for r in _bits(text, whole) if r[2] == "on"]) and (hit := told((on[0] - base) % 1440)):
         return hit
     text = re.sub(r"(?m)^[^\w\n]*(?:平行|终演后?|终场)?特典会?(?:时间段?|安排|时间表)?[^\w\n]*\n(?:(?:[^\w\n]*(?:地[点址]|位置|场地|参[与加演]团[体队])[^\n\d]*|[^\w\n]*)\n){0,4}(?:[^\n]*\d{1,2}:\d{2}[^\n]*(?:\n|$))+", "\n", text)  # 「平行特典时间段」下面一家一行
     slots, stage = [], bool(re.search(r"偶像?(?:演出|公演|live)", text, re.I))

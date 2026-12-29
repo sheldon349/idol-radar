@@ -1387,9 +1387,17 @@ class Engine:
                     if old < dt.timedelta(days=1) and (not had or said["at"] - dt.datetime.fromisoformat(had["at"]) > dt.timedelta(hours=12)):  # 几个团前后脚都在说，提醒一次
                         self.notify_event("updated", [f"时间表已调整：以 {who} 的微博为准"], e, {"kind": "团体", "url": said["url"]})
 
+    def _new_leads(self) -> None:
+        """线索表里新加的那几条：以前从别处顺路看过也不算，照现在的读法再看一遍。"""
+        book, had = [u.rpartition("/")[2] for u, _ in LEADS], json.loads(self.store.meta("lead-book") or "null")
+        if new := [b for b in book if b not in (book[:-15] if had is None else had)]:
+            self.store.drop_meta([f"visit:{b}" for b in new])
+            self.store.meta("lead-book", json.dumps(book))
+
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
-        first = lambda u: min((k[:10] for k in MEND.get(u.rpartition("/")[2], {}) if k[:10] >= now().date().isoformat()), default="9")  # 越快要演的越先看
+        first = lambda u: min((k[:10] for k in MEND.get(u.rpartition("/")[2], {}) if k[:10] >= now().date().isoformat()), default="9" if self.store.meta(f"visit:{u.rpartition('/')[2]}") else "8")  # 越快要演的越先看，然后是从没看过的
+        self._new_leads()
         near = {u for u, x in self.cast.soon.items() if any(d <= (now() + dt.timedelta(days=4)).date().isoformat() for d in x.get("days", ()))}
         seen = lambda u, k: (at := self.store.meta(f"visit:{u.rpartition('/')[2]}")) and not (k == "团体" and at < EAR_AT and u.split("/")[3] in near)
         t, out = now(), {u: ((far, -1e9, first(u)), u, k) for far, some in ((True, json.loads(self.store.meta("leads") or "[]")), (True, LEADS), (False, self.more)) for u, k in some if not seen(u, k)}

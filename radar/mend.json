@@ -90,7 +90,7 @@
 "RwZfpaGRU": {"2027-01-07": {"pic": "007coN0rgy1ihcsl0ej8tj3638426u14", "fill": {"ticket_hint": "购票方式见原帖评论"}}},
 "Ry4eEAqZv": {"2027-01-17": {"fill": {"day": "午场"}}},
 "Ry4wopNp2": {"2027-01-03": {"venue": "SD Livehouse 南馆"}},
-"Ry3l7w3y4": {"2026-12-31": {"add": {"title": "二次元奇妙青年局", "city": "乌鲁木齐", "venue": "万达广场（乌鲁木齐经开店）", "start": "19:00", "end": "23:00", "lineup": ["占星时刻"], "tags": ["免费"]}, "pic": "0072TwX6ly1ikgqsmb2j0j318g1n9dzi"}},
+"Ry3l7w3y4": {"2026-12-31": {"add": {"title": "二次元奇妙青年局", "city": "乌鲁木齐", "venue": "万达广场（乌鲁木齐经开店）", "start": "19:00", "end": "23:00", "lineup": ["占星时刻"], "tags": ["免费"]}, "pic": "0072TwX6ly1ikgqsmb2j0j318g1n9dzi", "title": "二次元奇妙青年局"}},
 "Ry3lkylSq": {"2027-01-24": {"add": {"title": "洛可Evolution03 LAST STAGE", "city": "南京", "venue": "1701 Livehouse", "start": "12:00", "end": "13:30", "lineup": ["洛可Evolution03"], "act": 1}, "ticket_url": "https://www.showstart.com/event/319300", "prices": [{"name": "预售票", "price": 68}, {"name": "现场票", "price": 88}, {"name": "VIP票一档", "price": 188}, {"name": "VIP票二档", "price": 268}]}},
 "RwlyVbrte": {"2026-12-30": {"city": "日本", "prices": [{"name": "VIP票", "price": 5000, "cur": "日元"}, {"name": "一般票", "price": 1000, "cur": "日元"}, {"name": "女性票", "price": 0, "cur": "日元"}, {"name": "当日票", "price": 2900, "cur": "日元"}], "lineup": ["JADX", "AIBECK", "LEIWAN", "EMPATHY", "KAZALIN", "澪・モンスター"]}},
 "Rxp3rjx9K": {"2027-01-01": {"uni": [990, 1080, "杭州西投银泰城1F中庭2号厅舞台旁"]}},
@@ -111,5 +111,6 @@
 "RydgkfAAE": {"2026-12-31": {"title": "B站跨年干杯夜", "fill": {"start": "18:00"}}},
 "RycnV7ARN": {"2027-01-03": {"title": "心跳序曲 · Prologue 新年 KTV/桌游 off 会", "city": "上海", "lineup": ["心跳序曲Prologue"], "prices": [{"name": "优先票", "price": 168}, {"name": "普通票", "price": 218}], "fill": {"ticket_hint": "购票方式见原帖评论"}}},
 "RydvD0LvY": {"2027-01-03": {"lineup": ["绝星悖论", "集体噩梦症候群", "轻触心弦", "1³ TripleOne", "Gloriland少女荣光", "Astra", "CHAOS茶会部", "PunkySweety朋克甜心", "萌爪咨询室", "NULL空值变数", "ЯИX", "ARENA"], "rows": [[960, 980, "绝星悖论"], [980, 1000, "集体噩梦症候群"], [1000, 1020, "轻触心弦"], [1020, 1040, "1³ TripleOne"], [1040, 1060, "Gloriland少女荣光"], [1060, 1080, "Astra"], [1080, 1100, "CHAOS茶会部"], [1100, 1120, "PunkySweety朋克甜心"], [1120, 1140, "萌爪咨询室"], [1140, 1160, "NULL空值变数"], [1160, 1180, "ЯИX"], [1180, 1200, "ARENA"]]}},
+"Ryejp6KoL": {"2026-12-31": {"start": "21:30", "end": "22:30", "perk": "24:30", "uni": [1365, 1470, "魔女cafe 咖啡内", [1200, 1275, "魔女cafe 咖啡内"]]}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

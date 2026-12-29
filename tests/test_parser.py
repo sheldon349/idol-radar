@@ -1080,6 +1080,14 @@ class Details(unittest.TestCase):
         self.assertEqual(got(text.replace("特典时间:%s", "特典会开始 %s") % ("16:30", ""))[0][:2], [990, None])
         self.assertEqual([got(text % x) for x in (("16:30-18:00", "平特/终特均可"), ("14:30-15:30", "乙团特典时间:16:30-18:00"), ("各团自行安排", ""))], [[None]] * 3)
 
+    def test_before_the_show_and_after_it(self):
+        """「20:00-21:15 前特」「21:30-22:30 演出」「22:45-24:30 后特」：一行一段的，演出那一段才是开演。"""
+        at = dt.datetime(2026, 12, 29, 22); text = "突如其来的迷你偶像Live Vol.3 跨年场\n参演团体: 甲团 / 乙团 / 丙团\n活动地址:福州某某商场B1层舞台\n活动时间:\n2026.12.31(四)\n\n%s"
+        [e] = parse_post(text % "20:00 - 21:15 前特 某某咖啡内\n21:30 - 22:30 演出 B1层舞台\n22:45 - 24:30 后特 某某咖啡内", at, own=True)
+        self.assertEqual((e["start"], e["end"], e["perk"], e["uni"]), ("21:30", "22:30", "24:30", [1365, 1470, "某某咖啡内", [1200, 1275, "某某咖啡内"]]))
+        [e] = parse_post(text % "19:00-20:30 演出\n20:30-22:00 特典会", at, own=True); self.assertEqual((e["start"], e["end"]), ("19:00", "20:30"))
+        self.assertEqual(parser.find_times("甲团Alpha\n14:00-14:20 演出\n14:40-16:00 后特"), (None, None))  # 团体自己上台的二十分钟
+
     def test_a_trip_to_japan(self):
         """「JADX首次日本远征」：吉祥寺在东京，票价是日元；自己家特典券写的「80元」不相干。国内的场次照旧。"""
         at = dt.datetime(2026, 12, 17, 12); text = "【🐲甲团首次日本远征解禁🐲】\n\n🕐 2026/12/30(水)\n「某某 大忘年会 2026」\n📍 %s\n⏰ OPEN23:30 / START23:45\n🎫 VIP ¥5,000(囲み写メ付き&優先入場)\n一般 ¥1,000、女性 ¥0、当日 ¥2,900\n※各1D別\n🔗 网页链接\n\n特典券价格调整\n有签特典券:80元"

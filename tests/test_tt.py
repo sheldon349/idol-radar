@@ -668,6 +668,14 @@ class Shelf(unittest.TestCase):
         one, both = dress()
         self.assertEqual((one["lineup"], one["start"]), (["丙团Gamma", "丁团Delta"], "13:00")); self.assertNotIn("lineup", both)
 
+    def test_the_plan_of_the_evening_is_no_timetable(self):
+        """海报上写着「前特」「演出」「后特」各几点：说的是整场，不是哪个团几点上台。"""
+        ev = self.events[0]
+        rows = [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, t) for i, t in enumerate(("17:00-18:00", "18:15-19:30", "19:45-21:00"))]
+        self.learn(self.a, rows + [cell(400, 200 + 60 * i, n) for i, n in enumerate(("前特", "演出", "后特"))])
+        self.assertEqual(pics.timetable(ev, self.store, self.events, []), [])
+        self.learn(self.a, rows + [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, "演出", B))]); self.assertTrue(pics.timetable(ev, self.store, self.events, []))
+
     def test_who_is_missing_from_the_days_timetable(self):
         dress = self.two("断月Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")
         day = lambda d, *names: [cell(400, 40, d)] + [cell(x, 200 + 60 * i, t) for i, n in enumerate(names) for x, t in ((100, f"13:{15 * i:02d}-13:{15 * i + 14:02d}"), (400, n))]

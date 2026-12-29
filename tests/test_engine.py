@@ -498,6 +498,10 @@ class Pipeline(unittest.TestCase):
         e.cast.soon = {"71": {"names": ["甲团"], "days": [now().date().isoformat()]}}
         self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/71/SEAT"])  # 听法改进以前看过，这几天又要演的，再看一遍
         e.store.meta("visit:SEAT", now().isoformat()); self.assertEqual(e.to_visit(), []); e.cast.soon = {}
+        e.store.meta("visit:LEAD", now().isoformat())  # 从别处顺路看过，那时候还读不懂；写进线索表，就照现在的读法再看一遍
+        with mock.patch("radar.engine.LEADS", [["https://weibo.com/9/LEAD", "主催"]]):
+            self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/9/LEAD"])
+            e.store.meta("visit:LEAD", now().isoformat()); self.assertEqual(e.to_visit(), [])
         wb.comments.side_effect = sources.Blocked("HTTP 432")
         with mock.patch("radar.engine.time.sleep"), self.assertLogs("radar"):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")

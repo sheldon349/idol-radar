@@ -383,6 +383,9 @@ def older(new: set, old: set) -> bool:
     return len(gaps) >= max(3, 0.6 * min(len(a), len(b))) and gaps[len(gaps) // 2] <= 45
 
 
+_STAGED = re.compile(r"\W*(?:正式|偶像)?(?:演出|公演|舞台|live)\W*", re.I)
+
+
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
     ev, out, seen = spelled(ev, groups), [], []
@@ -398,6 +401,8 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
         for p, ts in some:
             n = notes(store, p) or {}
             for rows in fit(ts, ev, p not in others, groups, read_tables(n["fine"], n["size"]) if n.get("fine") else ()):
+                if any(_STAGED.fullmatch(r["n"]) for r in rows) and not any(r["n"] in ev["lineup"] or told(r["n"], groups) for r in rows):
+                    continue  # 「前特」「演出」「后特」各几点：说的是整场，没有写哪个团
                 key = {(r["a"], r["n"]) for r in rows}
                 if i := next((i for i, k in enumerate(seen) if len(key & k) * 2 > min(len(k), len(key)) or older(k, key)), -1) + 1:
                     if not older(seen[i - 1], key) or len(key & seen[i - 1]) * 2 > len(key):

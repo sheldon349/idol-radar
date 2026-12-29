@@ -34,7 +34,8 @@ const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:
 
 // 卡片上只写场馆叫什么：省名、整段括号、括号里的门牌都不带
 {const h=(city,venue)=>{const P=page(state(show({city,venue})),{m:{}},{now:'2027-01-22T15:00:00'});return P.hall(P.S.events[0])};
-  for(const [c,v,w] of [['乌鲁木齐','新疆乌鲁木齐某某小镇-1层','某某小镇-1层'],['大连','辽宁大连 · 某某空间','某某空间'],['广州','广州市荔湾区某某路333号某某广场3号楼(某某唐人馆)','某某唐人馆'],['徐州','徐州市云龙区某某大道58号(某某荣耀门口)','某某荣耀门口'],['香港','某某 Livehouse（某某道368号某某中心1楼A室）','某某 Livehouse'],['广州','MAO Livehouse广州中大店（二号馆）','MAO Livehouse广州中大店（二号馆）']])assert.equal(h(c,v),w)}
+ assert.equal(h('黄石','湖北省黄石市交通路步行街'),'交通路步行街');
+  for(const [c,v,w] of [['乌鲁木齐','新疆乌鲁木齐某某小镇-1层','某某小镇-1层'],['大连','辽宁大连 · 某某空间','某某空间'],['广州','广州市荔湾区某某路333号某某广场3号楼(某某唐人馆)','某某唐人馆'],['乌鲁木齐','新疆乌鲁木齐市某某广场','某某广场'],['徐州','徐州市云龙区某某大道58号(某某荣耀门口)','某某荣耀门口'],['香港','某某 Livehouse（某某道368号某某中心1楼A室）','某某 Livehouse'],['广州','MAO Livehouse广州中大店（二号馆）','MAO Livehouse广州中大店（二号馆）']])assert.equal(h(c,v),w)}
 
 // 编号先认现在的那一场，再认并进来的那几条原来的
 {const P=page(state(show({id:8,was:['678|2026-12-28T17:35:14','12|2026-12-20T00:00:00']}),show({id:678,title:'最终场',date:'2027-02-17'})),{m:{}},{now:'2027-01-22T15:00:00',hash:'#new=678,12'});
@@ -89,7 +90,8 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
 {const tt=[{pic:'x',rows:[{n:'甲团',a:1140,b:1160},{n:'乙团',a:1160,b:1180}]}],o={end:null,last:1180,city:'上海',venue:'某某城1F中庭2号厅室内舞台',aft:[1180,1270],uni:[1180,1270,'上海某某城1F中庭2号厅舞台旁'],tt};
   assert.match(words(o),/甲团正在演出终特 19:40–21:10，舞台旁.*乙团正在演出终特 19:40–21:10，舞台旁/s);
   assert.match(words(o,[null,null,'终','',null],[1200,1240,'平','A',null]),/甲团正在演出终特 19:40–21:10，舞台旁.*乙团正在演出平特 20:00–20:40，A区/s);
-  assert.doesNotMatch(words({...o,uni:null}),/终特 19:40–21:10，舞台旁/)}
+  assert.doesNotMatch(words({...o,uni:null}),/终特 19:40–21:10，舞台旁/);
+  assert.match(words({...o,uni:[...o.uni,[1080,1125,'某某咖啡内']]}),/前特 18:00–18:45，某某咖啡内/)}
 // 日本场次：票价写日元，时间是当地时间，地图跟港澳台一起记
 {const P=page(state(show({tt:null,city:'日本',venue:'东京 某某SEATA',start:'19:00',prices:[{name:'一般票',price:1000,cur:'日元'}]})),{m:{}},{now:'2027-01-23T17:30:00'}),h=P.detail(P.S.events[0]);
   assert.match(h,/一般票 1000 日元/);assert.match(h,/当地时间/);assert.match(h,/<option value="google"[^]*<option value="apple"/)}

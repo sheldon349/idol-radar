@@ -1330,6 +1330,15 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual([trips("2.27 合肥", at), trips("2.27 合肥", at, today)], [[], [("2027-02-27", "合肥", None)]])
         self.assertEqual(trips("1.10 长沙", dt.date(2026, 1, 5), today), [("2026-01-10", "长沙", None)])  # 去年写的，不是 2027 年
 
+    def test_the_hall_on_a_line_of_its_own(self):
+        """日期一行、场地一行、时间一行；每一场前面编了号的。"""
+        ref = dt.date(2026, 12, 29)
+        text = "元旦活动\n12月31日\n某某之夜 in 上海\n—— 某某 新世界树剧场 ——\n演出时间15:20-15:40\n\n1月1日\n世界树\n演出时间15:15-15:30\n特典时间1545-1715 平特f\n\n1月2日\n@ 某某 Vol.11\n聚8场\n演出时间12:40-13:00"
+        self.assertEqual(trips(text, ref)[-2:], [("2027-01-01", "上海", "新世界树剧场"), ("2027-01-02", "上海", "聚一场8号馆")])
+        text = "👾【关卡014】2026.12.31\n【某某之夜 in 上海】\n\n活动地址:上海市黄浦区南京西路2-68号新世界城12F 新世界树剧场\n票务信息:\n\n👾【关卡015】2027.01.01\n【待公布】\n\n活动地址:上海市黄浦区南京西路2-68号新世界城12F 新世界树剧场\n票务信息:\n某某演出时间:"
+        self.assertEqual(trips(text, ref), [("2026-12-31", "上海", "新世界树剧场"), ("2027-01-01", "上海", "新世界树剧场")])
+        self.assertEqual(trips("1月1日\n世界树下的约定\n1月2日\n又又想你了\n1月3日\n特典在又又中心二楼", ref), [])
+
     def test_other_ways_to_write_the_day(self):
         """「12·31/广州」月、日都写两位数才算；「13.31」夹在 12.27 和 1.1 中间只能是 12.31；一行好几段「日期＋城市」逐段读；「12.25/26/27」每天都去。"""
         ref, today = dt.date(2026, 12, 18), dt.date(2026, 12, 29)
@@ -1754,6 +1763,7 @@ class Feasts(unittest.TestCase):
     def test_words(self):
         self.says("*黑猫🐈⬛生日SP定档27.1.2,大家一起来吧", ("01-02", None, "甲团Alpha 黑猫生日SP"))
         self.says("🌟雪咲Nyako的生日SP将于2027.02.13举办。", ("02-13", None, "甲团Alpha 雪咲Nyako生日SP"))
+        self.says("@薄荷Minto_MiraiTowaAB 生日SP将于2027年1月9日举办,详细信息请关注后续官博发布。", ("01-09", None, "甲团Alpha 薄荷Minto生日SP"))  # 团名连在后面、很长的
         self.says("将于 2027年1月17日(周日)最终场结束后,正式结束所有团体活动")  # 一句话里的，不猜
 
     def test_the_last_show_of_the_year(self):

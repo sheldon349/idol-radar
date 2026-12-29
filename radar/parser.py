@@ -2255,7 +2255,7 @@ _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定
 _FEAST = re.compile(r"生日\s*(?:特别)?\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
 _STINT = re.compile(r"^(?:\W*(?:演出|出演|上台|登场|表演|公演)时间|[^\w⏰🕐-🕧]*[⏰🕐-🕧]\W*?)\s*[:|]?\s*((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)(?:\s*[-~–—至到]+\s*((?:[01]?\d|2[0-3]):[0-5]\d))?")
 _STINT_AT = [re.compile(rf"^(?:{x})\s*[:|]?\s*(\S.{{1,40}}?)\s*$") for x in (r"\W*(?:演出|出演|活动|公演)?(?:地点|地址|场地)", r"[^\w📍🏠]*[📍🏠]\W*?")]
-_FIXED = re.compile(r"(?P<who>[^\s,。!！?~:;、/&@()\[\]【】「」『』《》<>]{1,16}?)\s*(?:20\d\d)?\s*(?P<what>生日\s*sp|生[诞誕]\s*(?:祭|sp|公演))\W{0,3}(?:定档|定于|将于|将在|于|在)\W{0,3}(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])", re.I)
+_FIXED = re.compile(r"(?P<who>(?<=@)[\w·\-]{1,30}|[^\s,。!！?~:;、/&@()\[\]【】「」『』《》<>]{1,16}?)\s*(?:20\d\d)?\s*(?P<what>生日\s*sp|生[诞誕]\s*(?:祭|sp|公演))\W{0,3}(?:定档|定于|将于|将在|于|在)\W{0,3}(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])", re.I)
 
 _PROMISED = re.compile(r"(?:^|[,，。:\s]|成员)(?P<who>(?!成员)[^\s,。!！?~:;/@()\[\]【】「」『』《》<>]{1,20}?)\s*将\s*[于在]\s*(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])\s*[日号]?(?:(?![不无没])[^\n,，。:;；]){0,16}?(?P<what>生日\s*(?:特别)?\s*(?:sp|公演)|生[诞誕]\s*(?:祭|sp|公演)|(?:毕业|卒业)\s*(?:sp|公演)|[最终終]{2}(?:场|公演))", re.I | re.M)  # 「某某将在1月17日生日SP专场演出结束后毕业」
 
@@ -2455,10 +2455,14 @@ def _turn(line: str) -> list[str]:
 _CITY_FIRST = re.compile(rf"^(\W*)({'|'.join(CITIES)})市?\s*((?:(?:20)?2\d\s*[年./\-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9])(?!\d|\s*[:%.]|\s*[-~–]\s*\d+:)\s*[日号]?)(.*)$")
 
 
+_NUMBERED = re.compile(r"^\W*【[^】\n]{0,4}(?:关卡|场次|行程|演出|活动|公演|stage|day|vol\.?|no\.?|第)[^】\n]{0,5}】\s*(?=20\d\d\s*[年./\-]\s*\d{1,2}\s*[月./\-]\s*\d{1,2}\s*日?\s*(?:$|[(周星]))", re.I)  # 「【关卡015】2027.01.01」：每场一个编号
+
+
 def _rows(text: str) -> list[str]:
     """行程一天一行：「12.06长春、12.16长春」拆开；「13.31 成都」夹在 12.27 和 1.1 中间，只能是 12.31；「深圳12.19 某某中心」一行行都把城市写在前面的，换成日期在前。"""
     out = []
     for line in (x for l in normalize(text).split("\n") for x in _turn(l)):
+        line = _NUMBERED.sub("", line)
         each = re.split(r"[、,;|/\s]+(?=(?:20\d\d\s*[年./\-]\s*)?\d{1,2}\s*[月./]\s*\d)", line.strip())
         out += each if len(each) > 1 and all(map(_DAY_CITY.fullmatch, each)) else [line]
     for i, line in enumerate(out):
@@ -2509,6 +2513,8 @@ _THERE = re.compile(rf"^(?:[\Wiℹⓘ]*|\W*in[ \t]+)((?:{'|'.join(CITIES)})市?\
 
 def _there(line: str) -> re.Match | None:
     m = _THERE.match(line) or re.match(r"\W*in[ \t]+(\S.{1,33}?)\s*$", line, re.I)  # 「in 番禺区 喜邻里粤发live」
+    if not m and len(line) < 18 and (x := re.fullmatch(r"\W*(\w.{1,13}?)\W*", line)) and any(len(x[1]) - len(h[0]) < 3 for _, _, r in _STAGES if (h := r.search(x[1]))):
+        m = x  # 日期、时间中间单独一行「世界树」「聚8场」
     return m if m and stages(m[1]) else None
 
 
@@ -2864,6 +2870,8 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
     for m in _FIXED.finditer("\n".join(l for l in lines if not re.search(r"特典券|截止|贩售|拍立得", l))):
         who = re.sub(r"^.*(?:祝贺?|恭喜|庆祝)|[^\w]+|的$", "", re.sub(r"[^\w]+$", "", m["who"]))
         who = re.sub(r"的$", "", who)
+        if m.string[:m.start("who")].endswith("@"):  # 「@小蓝_乙团 生日SP将于…」：只取名字
+            who = next((x for x in re.split(r"[_\-]", who) if x and norm_name(x) not in norm_name(me)), who)
         if who:
             put(m, f"{who}{'生日SP' if '日' in m['what'] else '生诞祭'}", find_city(m.string[m.start(): (m.string + chr(10)).index(chr(10), m.end())]))
     said = "\n".join(l for l in lines if not re.search(r"特典券.{0,6}(?:有效|截止|失效)|贩售|拍立得", l))

@@ -119,6 +119,58 @@ class Tickets(unittest.TestCase):
             self.assertEqual((len(self.shelf.started), len(self.sent)), (kicks, says), n)
         self.assertEqual({*self.shelf.started}, {"actions/workflows/scan.yml/dispatches"})
 
+    def archive(self, t, ok, name):
+        """扫描程序存了一份新档。ok：里面记着的上次成功扫描的时间；None 是还没有这份记录的旧存档。"""
+        folder = t.folder
+
+        def git(*a):
+            if a[0] == "ls-remote":
+                return f"{name} refs/heads/state".encode()
+            if a[0] == "show" and a[1].endswith("alarm.json"):
+                if ok is None:
+                    raise tickets.subprocess.CalledProcessError(128, "git")
+                return json.dumps({"broke": 0, **({"ok": ok} if ok else {})}).encode()
+            return (folder / a[1].partition(":")[2]).read_bytes() if a[0] == "show" and (folder / a[1].partition(":")[2]).exists() else b"{}"
+        t.git = git
+
+    def test_failing_scans_do_not_count_as_alive(self):
+        """扫描次次出错，存档照样换新：一小时没有一次成功的，说一声；没发成的下次再说；成功以后重新算。"""
+        folder, _ = self.state()
+        t = self.watcher(folder)
+        began, clock = t.fresh, [0]
+
+        def see(minute, ok):
+            clock[0] = began + minute * 60
+            self.archive(t, ok and began + ok * 60, f"sha{minute}")
+            with mock.patch.object(tickets.time, "time", lambda: clock[0]):
+                t.reload()
+            return len(self.sent)
+        self.assertEqual([see(m, 2) for m in range(5, 62, 5)], [0] * 12)
+        self.fail = ["断网"]
+        self.assertEqual([see(65, 2), see(66, 2)], [1, 2])
+        self.fail = []
+        self.assertEqual([see(67, 2), see(70, 2), see(120, 2)], [3, 3, 3])
+        self.assertEqual({x[0] for x in self.sent}, {"扫描已停一小时"})
+        self.assertEqual(self.sent[0][2], "https://github.com/a/b/actions/workflows/scan.yml")
+        self.assertEqual([see(125, 124), see(180, 124), see(186, 124)], [3, 3, 4])
+
+    def test_working_scans_stay_quiet(self):
+        """每二十分钟成功一次的、刚开工时手上是昨晚存档的、还没有这份记录的，都不响。"""
+        for name, ok in (("慢一点", lambda m: m - 1), ("旧存档", lambda m: None)):
+            t = self.watcher(self.state(name)[0])
+            began = t.fresh
+            for m in range(20, 400, 20):
+                at = ok(m)
+                self.archive(t, at and began + at * 60, f"sha{m}")
+                with mock.patch.object(tickets.time, "time", lambda: began + m * 60):
+                    t.reload()
+        t = self.watcher(self.state("早上")[0])
+        self.archive(t, t.fresh - 5 * 3600, "sha1")
+        t.reload()
+        with mock.patch.object(tickets.time, "time", lambda now=t.fresh + 3000: now):
+            t.reload()
+        self.assertEqual(self.sent, [])
+
     def test_web_push_tries_again(self):
         folder, store = self.state()
         self.known(store, city="上海")

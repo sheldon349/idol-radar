@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import os
 import shutil
@@ -36,7 +37,7 @@ class Tickets:
         self.ledger = Ledger(env["GITHUB_REPOSITORY"], env["GH_TOKEN"])
         self.engine: CloudEngine | None = None
         self.sha, self.checked, self.turn, self.box, self.folder = "", 0.0, None, Path(tempfile.mkdtemp()), None
-        self.fresh = self.kicked = time.time()  # 上次看到新档、上次去叫扫描程序
+        self.fresh = self.kicked = time.time()  # 上次成功扫描（开工以前的不算）、上次看到新档或去叫扫描程序
         self.said = False
 
     def git(self, *a: str) -> bytes:
@@ -48,24 +49,33 @@ class Tickets:
         sha = self.git("ls-remote", "origin", "refs/heads/state").split()[0].decode()
         if sha == self.sha:
             return self.wake()
-        self.fresh = self.kicked = time.time()
+        self.kicked = time.time()
         self.git("fetch", "-q", "--depth", "1", "origin", sha)
+        if (ok := self.last_ok(sha)) > self.fresh:
+            self.fresh, self.said = ok, False
+        self.wake()
         folder = Path(tempfile.mkdtemp(dir=self.box))
         for f in ("radar.db", "state.json"):
             (folder / f).write_bytes(self.git("show", f"{sha}:{f}"))
         self.use(folder)
         self.sha = sha
 
+    def last_ok(self, sha: str) -> float:
+        """上次成功扫描的时间，扫描以后记在存档里。扫描出错也会存新档，光看存档换没换不算数。还没有这份记录的，就当是现在。"""
+        try:
+            return json.loads(self.git("show", f"{sha}:alarm.json")).get("ok", 0)
+        except (subprocess.CalledProcessError, ValueError):
+            return time.time()
+
     def wake(self) -> None:
-        """扫描程序每次都会存新档。隔了太久没有新的，就去叫它；叫了几次还是没有，说一声。"""
+        """扫描程序每次都会存新档。隔了太久没有新的，就去叫它；一小时没有一次成功的，说一声，发出去了才算说过。"""
         t = time.time()
         if t - self.kicked > 900:
             self.kicked = t
             log.warning("扫描停了 %d 分钟，去叫它", (t - self.fresh) / 60)
             self.ledger.start("scan.yml", auto="1")
         if t - self.fresh > 3600 and self.engine and not self.said:
-            self.said = True
-            self.engine.push("扫描已停一小时", "场次暂时没有更新，请到 GitHub 的 Actions 页面查看", urgent=True)
+            self.said = not self.engine.push("扫描已停一小时", "场次暂时没有更新，请到 GitHub 的 Actions 页面查看", f"https://github.com/{self.env['GITHUB_REPOSITORY']}/actions/workflows/scan.yml", urgent=True)
 
     def use(self, folder: Path) -> None:
         old, (engine, _) = self.engine, assemble(self.env, folder)

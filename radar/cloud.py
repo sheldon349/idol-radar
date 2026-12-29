@@ -21,11 +21,13 @@ import time
 import traceback
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import mall, sources
+from . import alarm, hand, mall, sources
+from .check import decode, read_cities
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
@@ -45,7 +47,9 @@ CURE = {"微博小号": "请在浏览器重新登录小号，把新的 Cookie �
 # 有期限的钥匙：哪天到期、叫什么、怎么换、去哪里换
 DUE = (("2027-12-27", "网站上线的钥匙", "请在 EdgeOne 重新生成 API Token，再填入 GitHub 的 EDGEONE_TOKEN。", "https://console.tencentcloud.com/edgeone/makers"),)
 SECRETS = lambda: f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', '')}/settings/secrets/actions"
-PRIVATE = ("批文·", "微博小号", "微博关注流", "扫描·")  # 不放到网页上
+EDGE = "网页推送"  # EdgeOne 那边通不通
+SHOP = "香港·Peacock 商店"
+PRIVATE = ("批文·", "微博小号", "微博关注流", "扫描·", EDGE, SHOP)  # 不放到网页上
 GAP = 2.0  # 两次微博请求之间等几秒。被限流就放慢，最慢 8 秒，顺利了再慢慢加快；一天之内不再快到 SAFE 以下
 SAFE = 3.0
 HURRY = 15  # 有了新消息，再过多少秒就收尾，先更新网页
@@ -68,15 +72,13 @@ def read_accounts(text: str) -> tuple[list[dict], set[str]]:
         if not line:  # 只有一串减号的是分隔线
             continue
         m = re.search(r"weibo\.(?:com|cn)/(?:u/|profile/)?(\d{6,})", line) or re.fullmatch(r"(\d{8,})", line)
+        if not m and "://" in line:  # 不是微博主页的链接
+            continue
         if minus:
             drop.add(m[1] if m else norm_name(line))
         else:
             add.append({"name": m[1] if m else line, "uid": m[1] if m else "", "role": "主催"})
     return add, drop
-
-
-def read_cities(text: str) -> list[str]:
-    return [re.sub("市$", "", c) for line in text.splitlines() for c in re.split(r"[\s,，、]+", line.split("#")[0]) if c]
 
 
 def read_groups(text: str) -> list[str]:
@@ -95,6 +97,8 @@ def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = ""
     w["accounts"] += [a for a in saved.get("auto", []) if a["uid"] not in have and norm_name(a["name"]) not in have]
     add_builtin_accounts(cfg)
     w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop and not is_band_account(a["name"]) and not is_other(a["name"])]
+    w["off"] = [a for a in w["accounts"] if hand.blocked(a["name"], f"https://weibo.com/{a['uid']}/")]  # 更正.txt 里屏蔽的：不去看，名单里替它留着
+    w["accounts"] = [a for a in w["accounts"] if a not in w["off"]]
     apply_settings(cfg, {"cookie": sources.clean_cookie(env.get("WEIBO_COOKIE") or ""), "bark": env.get("BARK") or "",
                          "cities": read_cities(cities_txt) or read_cities(env.get("CITIES") or ""), "groups": [*read_groups(groups_txt), *words(env.get("GROUPS") or "")]})
     return cfg
@@ -156,10 +160,9 @@ class CloudEngine(Engine):
         super()._mark(name, ok, self.scrub(msg), n)
 
     def _warn(self, name, h):
-        if name[:2] in ("香港", "台湾") and (h.get("last_ok") or "") > (now() - dt.timedelta(days=1)).isoformat():  # 只上网页的，一整天都读不到才说
-            self._warned.discard(name)
-            return
-        self.down.append(name)
+        if name not in self.down and (name[:2] not in ("香港", "台湾") or (h.get("last_ok") or h.setdefault("since", h["at"])) <= (now() - dt.timedelta(days=1)).isoformat()):  # 只上网页的，一整天都读不到才说；从来没读到过的，从头一次算起
+            self.down.append(name)
+        return False  # 等 tell_down 发出去了才算说过
 
     @staticmethod
     def _far(book) -> int:
@@ -170,12 +173,17 @@ class CloudEngine(Engine):
         return n
 
     def tell_down(self) -> None:
-        """一次运行里不管几处掉线，合成一条。这会儿已经好了的不说。"""
-        down, self.down = [n for n in dict.fromkeys(self.down) if self.health[n]["fails"]], []
+        """一次运行里不管几处掉线，合成一条。这会儿已经好了的不说。网页推送停了要去换令牌，单独说。"""
+        down, self.down = [n for n in self.down if self.health[n]["fails"]], []
+        if EDGE in down:
+            down.remove(EDGE)
+            if not self.push("网页推送已停", f"访客的网页推送和反馈连续 {self.health[EDGE]['fails']} 次没有接通。\n{self.health[EDGE]['msg']}", SECRETS(), urgent=True):
+                self._warned.add(EDGE)
         if down:
             how = next((v for k, v in CURE.items() if any(n.startswith(k) for n in down)), "")
             h = self.health[down[0]]
-            super()._warn(down[0] + (f" 等 {len(down)} 处" if len(down) > 1 else ""), {**h, "msg": f"{h['msg']}\n{how}".strip()})
+            if super()._warn(down[0] + (f" 等 {len(down)} 处" if len(down) > 1 else ""), {**h, "msg": f"{h['msg']}\n{how}".strip()}):
+                self._warned.update(down)
 
     def own_up(self) -> None:
         """这次运行里哪几步出过错。接连五次都错的，跟掉线一样说一声。"""
@@ -183,24 +191,37 @@ class CloudEngine(Engine):
             self._mark(n, n not in self.slips, self.slips.get(n, ""))
         self.tell_down()
 
-    def look_after(self, saved: dict, event: str) -> None:
-        """没有人盯着也要一直跑下去：定时停了、钥匙快到期了，提前说一声。"""
-        t, idle = time.time(), time.time() - saved.get("ran", time.time())
-        if event == "workflow_dispatch":
-            saved.pop("idle", None)
-        elif event == "schedule" and idle > 5400 and not saved.get("idle"):  # 外面的定时五分钟一次，隔了一个半小时才等到 GitHub 自己的
-            saved["idle"] = not self.push("信息源异常：定时触发", f"已有 {idle / 3600:.0f} 小时没有按时触发，扫描变慢。\n请登录 cron-job.org 查看任务是否仍开启。", "https://console.cron-job.org/jobs")
-        saved["ran"] = t
+    def look_after(self) -> None:
+        """没有人盯着也要一直跑下去：钥匙快到期了，提前说一声。定时停了、扫描连续出错，由 alarm.py 说。"""
         for day, what, how, url in DUE:
             left = (dt.date.fromisoformat(day) - now().date()).days
             if 0 <= left <= 14 and not self.store.meta(f"due:{day}") and not self.push(f"地偶雷达｜{what} {left} 天后到期" if left else f"地偶雷达｜{what}今天到期", how, url):
                 self.store.meta(f"due:{day}", "1")
         if m := re.search(r"(?:^|[;\s])ALF=(?:\d+_)?(\d{10})\b", self.cfg["weibo"]["cookie"]):  # 登录信息里写着能用到什么时候
-            left = (int(m[1]) - t) / 86400
+            left = (int(m[1]) - time.time()) / 86400
             if left > 4:
                 self.store.drop_meta(["due:login"])
             elif left > 0 and not self.store.meta("due:login") and not self.push(f"地偶雷达｜微博小号 {left:.0f} 天后需重新登录" if left >= 1 else "地偶雷达｜微博小号今天需重新登录", CURE["微博小号"], SECRETS()):
                 self.store.meta("due:login", "1")
+
+    def tell_hand(self) -> None:
+        """更正.txt 里没生效的行，每一处推一次。"""
+        notes = self.hand_notes()
+        said, now_ = json.loads(self.store.meta("hand-said") or "[]"), [k for *_, k in notes]
+        if new := [x for x in notes if x[2] not in said]:
+            title = f"更正.txt 第 {new[0][0]} 行" + ("看不懂" if new[0][1].startswith("看不懂") else "没有生效") if len(new) == 1 else f"更正.txt 有 {len(new)} 行没有生效"
+            url = f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', '')}/edit/main/{urllib.parse.quote('更正.txt')}"
+            if self.push(title, "\n".join(f"更正.txt 第 {n} 行{s}" for n, s, _ in new[:8]), url, urgent=True):
+                now_ = [k for k in now_ if k in said]  # 没发成，下次再说
+        if now_ != said:
+            self.store.meta("hand-said", json.dumps(now_, ensure_ascii=False))
+
+    def alt(self) -> str:
+        """微博小号好不好，一句话。换完 Cookie 手动扫一次就看得到。"""
+        if not self.cfg["weibo"]["cookie"]:
+            return "微博小号：尚未设置"
+        bad = next((h for n in ("微博小号", "微博关注流") if not (h := self.health.get(n, {"msg": "没有检查到"})).get("ok")), None)
+        return f"微博小号：异常，{bad['msg']}" if bad else "微博小号：正常"
 
     def check_blank(self) -> None:
         """打得开，里面却什么都没有，也是掉线。单个账号、小城市可能真的没有，全都没有才算。"""
@@ -226,7 +247,9 @@ class CloudEngine(Engine):
         return bool(at) and max(at) < (now() - dt.timedelta(days=2)).isoformat()
 
     def notify_event(self, state, changes, ev, src):
-        self._was(state, changes, ev)
+        changes = self._was(state, changes, ev)
+        if state == "updated" and not changes:
+            return
         old = self._stale(ev)
         if state == "new" and old:
             self.store.patch(ev["id"], told=True)
@@ -390,7 +413,7 @@ class CloudEngine(Engine):
                 self.sent = [*self.sent, note][-60:]
                 extra = {**(extra or {}), "icon": f"{SITE + 'i' if os.environ.get('EDGEONE') else 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/icon'}/{slot}.png?{int(note['at'])}"}  # 国内的手机常常打不开 GitHub，由自己的域名替它去取
         errors = super().push(title, body, url, copy, urgent, {"id": mid, **(extra or {})})
-        if not errors and not title.startswith(("信息源异常", "地偶雷达", "问题反馈")):
+        if not errors and not title.startswith(("信息源异常", "地偶雷达", "问题反馈", "网页推送已停", "扫描已停", "清理已暂停", "更正.txt")):
             self.rang = {"at": now().isoformat(), "title": "" if self.hush else title, "id": mid, "got": False if slot is not None else None}
         if errors and slot is not None:
             with self.sent_lock:
@@ -474,7 +497,7 @@ class CloudEngine(Engine):
     def shop_pages(self) -> None:
         """在微博购卖的，主催只贴了店铺首页或者还没贴链接：去微博购里找这一场自己的商品页。找不到的过十分钟再找。"""
         t, events = now(), self.store.events()
-        self.store.drop_meta([k for k in self.store.meta_keys("mall:") if k[5:] not in {str(e["id"]) for e in events}])
+        self.store.drop_meta([k for k in self.store.meta_keys("mall:") if k[5:] not in {str(e["id"]) for e in self.store.events(hidden=True)}])
         for e in events:
             front = mall.is_front(e.get("ticket_url"))
             if not (front or e.get("shop") == "微博购" and not e.get("ticket_url")) or e["date"] < t.date().isoformat() or (self.store.meta(f"mall:{e['id']}") or "") > (t - dt.timedelta(minutes=9)).isoformat():
@@ -519,7 +542,8 @@ class CloudEngine(Engine):
             self.price(sid, sale)
             bad = []
             self._sleep(1)
-        self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in ids])
+        keep = {*ids, *map(sources.showstart_id, self.store.events(hidden=True))}
+        self.store.drop_meta([k for k in self.store.meta_keys("sale:") if k[5:] not in keep])
 
     def posters(self) -> None:
         """正文没写哪天的主催原帖：海报读出来了，只写着一个日子的，记下来再读一遍那条帖子。"""
@@ -697,7 +721,7 @@ class CloudEngine(Engine):
     def dump(self) -> dict:
         acc = self.cfg["weibo"]["accounts"]
         return {**{k: getattr(self, k) for k in KEEP}, "queue": [*(q for x in list(self.flying.values()) for q in x), *self.queue], "warned": sorted(self._warned), "delays": list(self.delays), "last": self.last,
-                "cookie_set": bool(self.cfg["weibo"]["cookie"]), "auto": [a for a in acc if a.get("auto")],
+                "cookie_set": bool(self.cfg["weibo"]["cookie"]), "auto": [a for a in [*acc, *self.cfg["weibo"].get("off", ())] if a.get("auto")],
                 "uids": {a["name"]: a["uid"] for a in acc if a.get("uid") and not a.get("auto")}}
 
     def due(self, key: str, every: float) -> bool:
@@ -852,7 +876,12 @@ class CloudEngine(Engine):
         日志和存档都是公开的，所以两边都只留编号，不留内容。"""
         try:
             done = list(self.heard)
-            got = json.loads(self.node("said", done)[1])
+            try:
+                got = json.loads(self.node("said", done)[1])
+                self._mark(EDGE, True)
+            except Exception as ex:
+                self._mark(EDGE, False, "多半是 EdgeOne 令牌到期：换一个新的填进 EDGEONE_TOKEN，再运行一次「上线」" if "找不到 EdgeOne 项目" in str(getattr(ex, "stderr", "")) else "连不上 EdgeOne，多半过一会儿自己恢复")
+                raise
             with self.sent_lock:
                 self.heard = [k for k in self.heard if k not in done]
             told = lambda k: k in self.heard or any(q.get("say") == k for m in self.sent for q in m["q"])
@@ -908,7 +937,9 @@ class CloudEngine(Engine):
             return
         if self.due("hk", 1500):
             self.last["hk"] = time.time()
-            self._guard("香港场次", lambda: self._far(Desk(self.store)))
+            desk = Desk(self.store)
+            self._guard("香港场次", lambda: self._far(desk))
+            self._guard(SHOP, desk.shopped)
         if self.due("stall", 5400):
             self.last["stall"] = time.time()
             self._guard("台湾售票页", lambda: self._far(Stall(self.store)))
@@ -1107,13 +1138,13 @@ def fold(rows: list[dict]) -> list[dict]:
     by, new, gone = {e["id"]: e for e in rows}, {}, set()
     for x in rows:
         if not (hers := [by[i] for i in x.get("fold") or () if i in by]):
-            if x.get("feast"):  # 行程那一行就写着「生日sp」
+            if x.get("feast") and "title" not in hand.fixed(x):  # 行程那一行就写着「生日sp」
                 new[x["id"]] = {**x, "title": " × ".join(x["feast"]), "tags": [*(x.get("tags") or ()), *["生诞"] * any(map(born, x["feast"]))]}
             continue
         a, *more = hers
         gone |= {e["id"] for e in (x, *more)}
-        new[a["id"]] = {**a, "title": " × ".join([*(shown(e["title"]) for e in hers), *(x.get("feast") or ())]), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) else a.get("venue"),
-                        "lineup": list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
+        new[a["id"]] = {**a, "title": a["title"] if "title" in hand.fixed(a) else " × ".join(dict.fromkeys([*(shown(e["title"]) for e in hers), *(x.get("feast") or ())])), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) and "venue" not in hand.fixed(a) else a.get("venue"),
+                        "lineup": a["lineup"] if "lineup" in hand.fixed(a) else list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
                         "sources": [*{s["url"]: s for e in (x, *more, a) for s in e["sources"]}.values()][::-1], "was": [w for e in (a, x, *more) for w in (*(e.get("was") or ()), *(() if e is a else (f"{e['id']}|{e['first_seen']}",)))]}
     return [new.get(e["id"], e) for e in rows if e["id"] not in gone]
 
@@ -1169,8 +1200,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
         return None if not at else at[0] if at[0] in engine._crowd(e) else next((c for c in at if c in cities), at[0])
     rows, groups = fold([{**e, "lineup": tonight(e)} for e in engine.store.events((now() - dt.timedelta(days=1)).date().isoformat())]), engine.pool() if shelf else []
     where, lent, came = Places(engine.store), {e["id"]: e["lent"] for e in rows if e.get("lent")}, {e["id"]: [*e["came"]] for e in rows if e.get("came") and not e["lineup"]}  # 帖子里没写阵容的：海报上读出来的后面，接上自己说要来的团
-    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold", "lens", "off", "came", "lent", "feast")}, "spot": where.of(e), **(shelf.dress(e, rows, groups, engine.cast.times(e, rows)) if shelf else {}),
-               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "still")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
+    events = [{**{k: v for k, v in e.items() if k not in ("told", "said", "ran", "rang", "fold", "lens", "off", "came", "lent", "feast", "hand", "hide")}, "spot": where.of(e), **({k: v for k, v in shelf.dress(e, rows, groups, engine.cast.times(e, rows)).items() if k not in hand.fixed(e)} if shelf else {}),
+               "sources": [{k: v for k, v in s.items() if k not in ("pics", "pics_at", "more", "fresh", "born", "rows", "spots", "ends", "slot", "for", "cam", "dj", "one", "new", "still", "hand")} for s in e["sources"]], "ticket_url": buy_page(e.get("ticket_url")), "shop": shop_url(e.get("ticket_url")) or e.get("shop"), "sell": bool(shop_url(e.get("ticket_url"))), "app": engine.app_link(sources.showstart_id(e)), "home": home(e)} for e in rows]
     events = [e if e["lineup"] else {**e, "lineup": engine.cast.whose(e["title"], e.get("plan"))} for e in events]
     events = [{**e, "venue": lent[e["id"]], "spot": where.of({**e, "venue": lent[e["id"]]})} if e["id"] in lent and not e.get("venue") else e for e in events]  # 帖子和海报都没写在哪，来的团的行程里写了
     events = [{**e, "lineup": [*e["lineup"], *(n for n in came[e["id"]] if not match(n, e["lineup"], strict=True))]} if e["id"] in came else e for e in events]
@@ -1180,7 +1211,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     more = [{**e, "aft": x} if (x := after(e, e.get("tt") or [])) else e for e in hub.events(rows)]
     events = [e if e.get("pic") else {**e, **hub.flyer(e)} for e in events]
     events += [{**e, "tags": [*(e.get("tags") or []), "生诞"]} if born(e["title"]) and "生诞" not in (e.get("tags") or []) else e for e in more if e["date"] >= at[:10] or running(e, now())]
-    events, cities = [gather(e) for e in events], list(dict.fromkeys(map(region, cities)))
+    events, cities = [gather(hand.bare(e)) for e in events], list(dict.fromkeys(map(region, cities)))
     by_day(events, lambda n: engine.homes.of(n) or norm_name(n))
     for e in events:
         if re.search(r"band\s?set", e["title"], re.I) and "带乐队" not in (e.get("tags") or []):
@@ -1336,7 +1367,7 @@ def ring() -> None:
 
 def assemble(env: dict, state: Path, accounts: str = "accounts.txt", cities: str = "cities.txt", groups: str = "groups.txt") -> tuple[CloudEngine, dict]:
     """按存档和三份名单把程序搭起来。扫描和盯票两个程序都用。"""
-    path, texts = state / "state.json", [Path(p).read_text("utf-8") if Path(p).exists() else "" for p in (accounts, cities, groups)]
+    path, texts = state / "state.json", [decode(Path(p).read_bytes()) if Path(p).exists() else "" for p in (accounts, cities, groups)]
     saved = json.loads(path.read_text("utf-8")) if path.exists() else {}
     cfg = build_config(env, saved, *texts)
     engine = CloudEngine(cfg, store := Store(str(state / "radar.db")), saved)
@@ -1377,20 +1408,26 @@ def main() -> None:
     state.mkdir(parents=True, exist_ok=True)
     path = state / "state.json"
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    engine, saved = assemble(env, state, a.accounts, a.cities, a.groups)
+    try:
+        engine, saved = assemble(env, state, a.accounts, a.cities, a.groups)
+    except Exception as ex:
+        alarm.blame(ex)
+        raise
     cfg, store, near = engine.cfg, engine.store, engine.near
     if env.get("LEDGER") and env.get("GH_TOKEN"):
         engine.ledger = Ledger(env["GITHUB_REPOSITORY"], env["GH_TOKEN"])
 
     manual = env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and not env.get("AUTO")  # 外部定时也走这个入口，不算手动
     before = len(store.events())
-    page = engine.page.partition("#")[0]
+    owner, _, name = env.get("GITHUB_REPOSITORY", "").partition("/")
+    page = f"https://{owner.lower()}.github.io/{name}/"  # 刚发布的先到这里，发没发成看它
     try:
         soft = engine.soft
-        soft("到期提醒", engine.look_after, saved, env.get("GITHUB_EVENT_NAME", ""))
+        soft("到期提醒", engine.look_after)
         if before and not store.meta("told"):
             engine.catch_up(first=True)
         soft("清理", engine.prune)
+        soft("更正", engine.tell_hand)
         soft("推送", engine.flush)  # 上次没发出去的
         soft("开票提醒", engine.remind_sales, 1800)  # 定时不准，提前量放宽到半小时
         engine.rush = 0.0
@@ -1420,7 +1457,7 @@ def main() -> None:
         if key and not re.fullmatch(r"[A-Za-z0-9]{16,40}", key):
             log.warning("BARK 的内容与 Bark 链接格式不符（读取到 %d 个字符，应为 22 位字母和数字）", len(key))
         if key and (manual or not saved.get("hello")):
-            saved["hello"] = not engine.push("地偶雷达推送已开启", f"当前共 {n} 场，新场次将推送到这里。", page)
+            saved["hello"] = not engine.push("地偶雷达推送已开启", f"当前共 {n} 场，新场次将推送到这里。\n{engine.alt()}", engine.page.partition("#")[0])
         log.info("扫描完成：%d 场（此前 %d 场），%d 个来源正常，%d 个异常", n, before,
                  sum(x["ok"] for x in engine.health.values()), sum(not x["ok"] for x in engine.health.values()))
         soft("图片", look, engine, shelf, eye)
@@ -1433,25 +1470,22 @@ def main() -> None:
         soft("推送", engine.flush)
         bells = soft("网页推送", lambda: engine.bells(Hub(store).events(store.events()))) and engine.rung[-1]["n"] > engine.last.get("chime", 0)
         print_ = fingerprint(engine, shelf)
-        ver, at = put_out(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), near, shelf, read_groups(Path(a.groups).read_text("utf-8") if Path(a.groups).exists() else ""))
+        ver, at = put_out(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), near, shelf, read_groups(decode(Path(a.groups).read_bytes()) if Path(a.groups).exists() else ""))
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push"
                                              or saved.get("live") and online(page) not in ("", saved["live"]))  # 上次发布那一步没成
         if go:
             saved.update(print=print_, ver=ver, live=at, published=time.time())
         engine.own_up()
-        saved.pop("crash", None)
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(f"publish={'true' if go else 'false'}\nbells={'true' if bells else 'false'}\nagain={'true' if again else 'false'}\npics={'true' if had != {x.name for x in shelf.dir.iterdir()} else 'false'}\n")
-    except Exception:
+    except Exception as ex:
         log.error("扫描中断\n%s", traceback.format_exc())
-        saved["crash"] = saved.get("crash", 0) + 1
-        if saved["crash"] in (3, 300):  # 再隔一天说一次
-            engine.push("信息源异常：扫描程序", "连续三次没有跑完，网页暂停更新。点按查看记录。", f"https://github.com/{env.get('GITHUB_REPOSITORY', '')}/actions")
+        alarm.blame(ex)
         raise SystemExit(1) from None
     finally:  # 中途出错也要存：已经推送过的不能下次再推一遍
-        keep = {k: saved[k] for k in ("hello", "print", "ver", "live", "published", "ran", "idle", "crash") if k in saved}
+        keep = {k: saved[k] for k in ("hello", "print", "ver", "live", "published") if k in saved}
         path.write_text(json.dumps({**engine.dump(), **keep}, ensure_ascii=False, indent=1), "utf-8")
         store.tidy()
 

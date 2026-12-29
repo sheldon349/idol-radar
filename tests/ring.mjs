@@ -1,7 +1,7 @@
 // 网页推送的发送部分：加密结果和标准文档里的例子一致；谁该收到、收到几条、失效的地址怎么处理
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import {makeKeys, notes, pass, said, seal, send} from '../edge/ring.js';
+import {makeKeys, notes, open, pass, said, seal, send} from '../edge/ring.js';
 
 const raw = x => Buffer.from(x, 'base64url');
 assert.equal(seal('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', raw('DGv6ra1nlYgDCS1FRnbzlw'), raw('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw')).toString('base64url'),
@@ -48,4 +48,12 @@ await put(T - 1000, '第二条'); await put(T - 5000, '第一条'); await put(T 
 assert.deepEqual((await said(mail, [], T)).map(x => x.t), ['第一条', '第二条']);
 assert.deepEqual((await said(mail, [`say/${T - 5000}-ab`, 'keys'], T)).map(x => x.k), [`say/${T - 1000}-ab`]);
 assert.deepEqual([...mail.m.keys()], [`say/${T - 1000}-ab`, 'keys']);
+
+// 打不开项目时，分清是令牌不对还是网络不通：cloud.py 照这句话告诉人要不要换令牌
+const real = globalThis.fetch, none = async () => { throw new TypeError('fetch failed'); }, no = status => async () => new Response('{"Code": 1}', {status}), html = async () => new Response('<html>', {status: 502});
+for (const [a, b, want] of [[none, none, '连不上 EdgeOne'], [html, none, '连不上 EdgeOne'], [no(200), no(401), '找不到 EdgeOne 项目'], [none, no(401), '找不到 EdgeOne 项目']]) {
+  const turns = [a, b]; globalThis.fetch = (...x) => turns.shift()(...x);
+  await assert.rejects(open('x'), {message: want});
+}
+globalThis.fetch = real;
 console.log('ok');

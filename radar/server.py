@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import re
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import hand, sources
+from .alarm import bark
 from .engine import MAX_ACCOUNTS, ROLES, Engine
 from .store import alone, now
 
@@ -46,13 +49,15 @@ def apply_settings(cfg: dict, d: dict) -> None:
         if key in d:
             cfg[section][field] = str_list(d[key])
     if "cookie" in d:
-        cfg["weibo"]["cookie"] = re.sub(r"[\r\n]", "", str(d["cookie"])).strip()
-    if "bark" in d:  # 整条 Bark 链接或只有密钥都行
-        given = str(d["bark"]).strip().strip("\"'“”‘’<>")
-        m = re.search(r"(https?://[^/\s]+)/([^/\s?#]+)", given)
-        cfg["push"]["bark_key"] = m[2] if m else given
-        if m:
-            cfg["push"]["bark_server"] = m[1]
+        cfg["weibo"]["cookie"] = sources.clean_cookie(str(d["cookie"]))
+    if "bark" in d:
+        server, cfg["push"]["bark_key"] = bark(str(d["bark"]))
+        if server:
+            cfg["push"]["bark_server"] = server
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # Windows 上开着它，同一个端口能开出两份
 
 
 def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
@@ -102,7 +107,7 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
                 return self.reply(401, LOGIN, "text/html; charset=utf-8") if u.path == "/" else self.reply(401, {"error": "需要口令"})
             if u.path == "/api/state":
                 own = alone(store.events(""))
-                return self.reply(200, {"now": now().isoformat(), "events": [{**e, "own": 1} if e["id"] in own else e for e in store.events()], "health": engine.health, "access": engine.access,
+                return self.reply(200, {"now": now().isoformat(), "events": [{**e, "own": 1} if e["id"] in own else e for e in map(hand.bare, store.events())], "health": engine.health, "access": engine.access,
                                         "delay": engine.median_delay(), "config": public_config(cfg), "candidates": store.candidates()})
             self.reply(404, {"error": "页面不存在"})
 
@@ -118,6 +123,8 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
                 if path == "/api/star":
                     return self.reply(200, {"ok": store.patch(int(d["id"]), starred=bool(d["on"]))})
                 if path == "/api/settings":
+                    if d.get("cookie") and not re.search(r"(?:^|; )SUB=.", sources.clean_cookie(str(d["cookie"]))):
+                        return self.reply(400, {"error": "里面没有微博的登录信息。请在 m.weibo.cn 登录后重新复制"})
                     apply_settings(cfg, d)
                     save_config()
                     return self.reply(200, {"ok": True, "config": public_config(cfg)})
@@ -137,4 +144,4 @@ def make_server(engine: Engine, save_config) -> ThreadingHTTPServer:
                 return self.reply(400, {"error": f"内容不完整：{ex}"})
             self.reply(404, {"error": "接口不存在"})
 
-    return ThreadingHTTPServer((cfg["host"], cfg["port"]), H)
+    return Server((cfg["host"], cfg["port"]), H)

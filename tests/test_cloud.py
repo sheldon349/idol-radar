@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from radar import cloud, mall, engine, sources, store
+from radar import cloud, hand, mall, engine, sources, store
 from radar.engine import now
 from radar.pics import READER
 from radar.store import Store
@@ -93,7 +93,7 @@ class Cloud(unittest.TestCase):
                 mock.patch.object(sources, "Weibo", side_effect=fail.get("weibo") or (lambda cookie="": wb)), mock.patch.multiple(sources, showstart_search=lambda w: [], showstart_all=lambda n: [], showstart_newest=lambda n=30: [self.plain("北京")]), \
                 mock.patch.object(sources, "showstart_city", side_effect=lambda c: [dict(i) for i in self.listed if i["city"] == c] or [self.plain(c)]), \
                 mock.patch.object(sources, "fetch_approval_list", return_value=[]), mock.patch.object(cloud.CloudEngine, "_sleep"), \
-                mock.patch.object(sources, "app_links", side_effect=self.app_links), mock.patch.object(cloud, "online", return_value=fail.get("online", "")), \
+                mock.patch.object(sources, "app_links", side_effect=self.app_links), mock.patch.object(cloud, "online", return_value=fail.get("online", "")) as self.looked, \
                 mock.patch.object(cloud.CloudEngine, "push", lambda s, t, b="", u="", c="", urgent=False: self.bodies.append((b, u)) or self.copied.append(c) or self.pushed.append(t) or list(self.errors)), \
                 mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)), \
                 mock.patch("radar.engine.time.sleep"), self.assertLogs("radar", logging.INFO) as logs:
@@ -153,29 +153,29 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("扫描·", (self.dir / "site/state.json").read_text("utf-8"))
 
     def test_runs_that_never_finish_are_told(self):
-        self.run_once(ANON)
+        """一轮没有跑完：这里只把原因留下，由后面「故障提醒」那一步说（见 test_alarm），不说两遍。"""
+        self.run_once(ANON); self.pushed.clear()
         with mock.patch.object(cloud.Engine, "strict", False), mock.patch.object(cloud, "fingerprint", side_effect=RuntimeError):
             for _ in range(5):
                 self.assertRaises(SystemExit, self.run_once, ANON)
-        self.assertEqual(self.pushed.count("信息源异常：扫描程序"), 1)
-        self.run_once(ANON); self.assertNotIn("crash", json.loads((self.dir / "state/state.json").read_text("utf-8")))
+                self.assertIn("RuntimeError", (self.dir / "out.txt").read_text("utf-8"))
+        self.assertEqual(self.pushed, [])
 
     def test_looking_after_itself(self):
-        """定时停了、钥匙和小号的登录快到期了，各说一次；恢复以后再停，会再说。"""
-        e, saved = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22, "WEIBO_COOKIE": f"SUB=a; ALF=02_{int(time.time()) + 3 * 86400 + 60}"}, {}, ""), Store(":memory:"), {}), {}
+        """钥匙和小号的登录快到期了，各说一次；换了新的，下回快到期会再说。"""
+        e = cloud.CloudEngine(cloud.build_config({"BARK": "k" * 22, "WEIBO_COOKIE": f"SUB=a; ALF=02_{int(time.time()) + 3 * 86400 + 60}"}, {}, ""), Store(":memory:"), {})
         e.push = lambda title, body="", url="", *a, **k: said.append(title) or []
         said: list = []
-        e.look_after(saved, "workflow_dispatch"); e.look_after(saved, "schedule")
+        e.look_after(); e.look_after()
         self.assertEqual(said, ["地偶雷达｜微博小号 3 天后需重新登录"])
-        for _ in range(2):
-            saved["ran"] -= 3 * 3600; e.look_after(saved, "schedule")
-        self.assertEqual(said[1:], ["信息源异常：定时触发"])
-        e.look_after(saved, "workflow_dispatch"); saved["ran"] -= 3 * 3600; e.look_after(saved, "schedule")
-        self.assertEqual(said[2:], ["信息源异常：定时触发"])
+        was = e.cfg["weibo"]["cookie"]
+        for cookie in (f"SUB=a; ALF=02_{int(time.time()) + 30 * 86400}", was):
+            e.cfg["weibo"]["cookie"] = cookie; e.look_after()
+        self.assertEqual(said, ["地偶雷达｜微博小号 3 天后需重新登录"] * 2)
         day = lambda n: (now() + dt.timedelta(days=n)).date().isoformat()
         with mock.patch.object(cloud, "DUE", ((day(9), "某把钥匙", "这样换", "https://x.test"), (day(40), "另一把", "", ""), (day(-3), "旧的", "", ""))):
-            e.look_after(saved, "schedule"); e.look_after(saved, "schedule")
-        self.assertEqual(len(said), 4); self.assertRegex(said[3], r"^地偶雷达｜某把钥匙 9 天后到期$")
+            e.look_after(); e.look_after()
+        self.assertEqual(len(said), 3); self.assertRegex(said[2], r"^地偶雷达｜某把钥匙 9 天后到期$")
 
     def other(self, title, n, **kw):
         kw = {"city_hint": "上海", **kw}
@@ -530,10 +530,12 @@ class Cloud(unittest.TestCase):
 
     def test_test_push(self):
         sent = []
-        with mock.patch.dict(os.environ, ENV, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("builtins.print"), \
-                mock.patch("urllib.request.urlopen", lambda r, timeout=0: sent.append(json.loads(r.data)) or mock.Mock()):
-            cloud.main()
-        self.assertEqual((len(sent), sent[0]["title"], sent[0]["url"]), (1, "推送测试", "https://someone.github.io/idol-radar/"))
+        for more in ({}, {"EDGEONE": "t"}):  # 有自己的域名就点开自己的域名
+            with mock.patch.dict(os.environ, {**ENV, **more}, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("builtins.print"), \
+                    mock.patch("urllib.request.urlopen", lambda r, timeout=0: sent.append(json.loads(r.data)) or mock.Mock()):
+                cloud.main()
+        self.assertEqual([(x["title"], x["url"]) for x in sent], [("推送测试", "https://someone.github.io/idol-radar/"), ("推送测试", "https://www.diouleida.com/")])
+        self.assertIn("EDGEONE: ${{ secrets.EDGEONE_TOKEN && '1' }}", (Path(cloud.__file__).parents[1] / ".github/workflows/test.yml").read_text("utf-8"))
         with mock.patch.dict(os.environ, ENV, clear=True), mock.patch("sys.argv", ["x", "--test"]), mock.patch("urllib.request.urlopen", side_effect=OSError(f"bad {BARK}")), self.assertRaises(SystemExit) as no:
             cloud.main()
         self.assertNotIn(BARK, str(no.exception)); self.assertIn("推送失败", str(no.exception))
@@ -828,6 +830,13 @@ class Cloud(unittest.TestCase):
         e.health["香港场次"]["last_ok"] = (now() - dt.timedelta(days=2)).isoformat()
         e._guard("香港场次", lambda: e._far(book)); e._guard("香港场次", lambda: e._far(book))
         self.assertEqual(e.down, ["香港场次"])
+        e.down, desk = [], mock.Mock(shopped=mock.Mock(side_effect=OSError("HTTP 503")))
+        for _ in range(9):
+            e._guard(cloud.SHOP, desk.shopped)
+        self.assertEqual(e.down, [])  # 从来没读成过的，也等一整天
+        e.health[cloud.SHOP]["since"] = (now() - dt.timedelta(days=2)).isoformat()
+        e._guard(cloud.SHOP, desk.shopped)
+        self.assertEqual((e.down, cloud.SHOP.startswith(cloud.PRIVATE)), ([cloud.SHOP], True))
 
     def test_poster_from_the_ticket_page(self):
         """帖子里没有海报的，封面用秀动页上的那张。"""
@@ -1302,6 +1311,37 @@ class Cloud(unittest.TestCase):
         self.assertEqual(stop.exception.code, 1)
         self.assertNotIn("_2AsecretCookieValue", "".join(logs.output))
         self.assertGreater(json.loads((self.dir / "state/state.json").read_text("utf-8"))["round_no"], 0)
+        why = (self.dir / "out.txt").read_text("utf-8")  # 原因留给「故障提醒」那一步
+        self.assertRegex(why, r"^why=程序处理内容时出错（cloud.py 第 \d+ 行，RuntimeError）")
+        self.assertNotIn("_2AsecretCookieValue", why)
+
+    def test_a_scan_that_cannot_start_says_why(self):
+        with mock.patch.object(cloud, "assemble", side_effect=KeyError("city")), self.assertRaises(KeyError):
+            self.run_once()
+        self.assertIn("KeyError", (self.dir / "out.txt").read_text("utf-8"))
+        self.run_once()
+        self.assertNotIn("why=", (self.dir / "out.txt").read_text())  # 好好的一次什么也不留
+
+    def test_a_manual_scan_tells_how_the_alt_account_is(self):
+        """换完 Cookie 手动扫一次，手机上看得到换对了没有。"""
+        by_hand = {**ENV, "GITHUB_EVENT_NAME": "workflow_dispatch"}
+
+        def weibo(cookie="", why="", feed=None):
+            wb = mock.Mock(logged_in=bool(cookie))
+            wb.search.return_value, wb.original.return_value, wb.timeline.return_value = [], None, []
+            wb.why_not_logged_in.return_value = why
+            wb.following.side_effect, wb.following.return_value = feed, []
+            return wb
+        for env, how, want in ((by_hand, {}, "微博小号：正常"), (by_hand, {"feed": sources.Blocked("需要登录或登录已失效")}, "微博小号：异常，需要登录或登录已失效"),
+                               (by_hand, {"why": "复制 Cookie 时尚未登录"}, "微博小号：异常，复制 Cookie 时尚未登录"), (by_hand, {}, "微博小号：正常"), ({**by_hand, "WEIBO_COOKIE": ""}, {}, "微博小号：尚未设置")):
+            self.run_once(env, weibo=lambda cookie="": weibo(cookie, **how))
+            self.assertEqual((self.pushed[-1], self.bodies[-1][0].split("\n")[1:], self.bodies[-1][1]), ("地偶雷达推送已开启", [want], "https://someone.github.io/idol-radar/"))
+
+    def test_the_check_after_publishing_still_reads_where_it_was_published(self):
+        """推送点开是正式网址；上一次发布成没成，还是看 GitHub 那份，正式网址要晚几分钟才更新。"""
+        for _ in range(2):
+            self.run_once()
+        self.looked.assert_called_once_with("https://someone.github.io/idol-radar/")
 
     def test_alt_account_only_reads_locked_pages(self):
         locked = "9020801408"
@@ -1398,12 +1438,117 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("MOMENTIA", acc)
         self.assertGreater(len(acc), 90)
 
+    def test_a_blocked_account_comes_back(self):
+        saved = {"auto": [{"name": "自动的", "uid": "77", "role": "主催", "auto": True}, {"name": "另一个", "uid": "78", "role": "主催", "auto": True}]}
+        self.addCleanup(hand.load)
+        hand.load("屏蔽 自动的\n屏蔽 MOMENTIA".encode())
+        cfg = cloud.build_config({}, saved, "")
+        names = {a["name"] for a in cfg["weibo"]["accounts"]}
+        self.assertEqual((names & {"自动的", "MOMENTIA", "另一个"}), {"另一个"})
+        e = cloud.CloudEngine(cfg, Store(":memory:"), {})
+        self.assertIn("自动的", [a["name"] for a in e.dump()["auto"]])  # 名单里替它留着
+        hand.load(b"")
+        self.assertIn("自动的", {a["name"] for a in cloud.build_config({}, e.dump(), "")["weibo"]["accounts"]})
+
+    def test_corrections_by_hand(self):
+        self.run_once()
+        site = lambda: json.loads((self.dir / "site/state.json").read_text("utf-8"))["events"]
+        was, = site()
+        self.addCleanup(hand.load)
+        hand.load(f"改 {was['date']} {was['title']} 时间=20:15 名字=改过的名字\n删 {was['date']} 哪有这一场\n把它删了\n屏蔽 没见过的团".encode())
+        self.pushed.clear(), self.bodies.clear()
+        self.errors.append("HTTP Error 500")  # 没发成的，下一轮再说
+        self.run_once()
+        self.errors.clear()
+        for _ in range(3):
+            self.run_once()
+        said = [(t, *b) for t, b in zip(self.pushed, self.bodies) if "更正.txt" in t]
+        self.assertEqual((len(said), said[0]), (2, said[1]))
+        self.assertEqual(said[1][0], "更正.txt 有 3 行没有生效")
+        self.assertEqual([re.search(r"第 (\d) 行(.{4})", l).groups() for l in said[1][1].splitlines()], [("2", "没有找到"), ("3", "看不懂："), ("4", "没有见过")])
+        self.assertIn("/edit/main/%E6%9B%B4%E6%AD%A3.txt", said[1][2])
+        now_, = site()
+        self.assertEqual((now_["title"], now_["start"], "hand" in now_), ("改过的名字", "20:15", False))
+        hand.load(f"屏蔽 {was['sources'][0]['author']}".encode())
+        self.run_once()
+        self.assertEqual(site(), [])
+        hand.load(b"")
+        self.run_once()
+        now_, = site()
+        self.assertEqual((now_["id"], now_["title"], now_["start"]), (was["id"], was["title"], was["start"]))
+        self.assertEqual(len([t for t in self.pushed if "更正.txt" in t]), 2)
+
     def test_many_failures_are_one_push(self):
         down = lambda uid: (_ for _ in ()).throw(RuntimeError("HTTP Error 502: Bad Gateway"))
         for _ in range(9):
             self.run_once(timeline=down)
         told = [x for x in self.pushed if "信息源异常" in x]
         self.assertTrue(told); self.assertLessEqual(len(told), 2)
+
+    def test_a_warning_that_was_not_sent_is_sent_again(self):
+        """来源掉线的提醒：发出去了才算说过，没发成的下一次再发；同一次故障只说一次，好了再坏又会说。"""
+        e, sent, fail = cloud.CloudEngine(cloud.build_config({"BARK": BARK}, {}, "", ""), Store(":memory:"), {}), [], ["断网"]
+        e.push = lambda t, b="", u="", c="", urgent=False: sent.append(t) or list(fail)
+
+        def scan(ok=False):
+            e._mark("秀动·列表", ok, "" if ok else "HTTP 502")
+            e.tell_down()
+        for _ in range(4):
+            scan()
+        self.assertEqual(sent, [])
+        scan(); scan()
+        self.assertEqual((sent, e.dump()["warned"]), (["信息源异常：秀动·列表"] * 2, []))
+        fail.clear()
+        scan(); scan(); scan()
+        self.assertEqual((len(sent), e.dump()["warned"]), (3, ["秀动·列表"]))
+        scan(ok=True)
+        for _ in range(5):
+            scan()
+        self.assertEqual(len(sent), 4)
+
+    def test_a_dead_edgeone_token_rings_once(self):
+        """反馈连着五次取不到，说一次该换令牌；中间通过一次的不响，没发成的下次再发，也不放到网页上。"""
+        e, sent, fail = cloud.CloudEngine(cloud.build_config({"BARK": BARK}, {}, "", ""), Store(":memory:"), {}), [], []
+        e.push = lambda t, b="", u="", c="", urgent=False: sent.append((t, b, u)) or list(fail)
+        dead, slow = subprocess.CalledProcessError(1, "node", stderr="Error: 找不到 EdgeOne 项目"), subprocess.TimeoutExpired("node", 60)
+
+        def scan(*nodes):
+            for x in nodes:
+                with mock.patch.object(e, "node", side_effect=[x]):
+                    e.letters()
+                e.tell_down()
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "a/b", "GH_TOKEN": ""}):
+            scan(*[dead] * 4, ("", "[]"), *[dead] * 4)
+            self.assertEqual(sent, [])
+            fail.append("断网")
+            scan(dead)
+            fail.clear()
+            scan(dead, dead, dead)
+            self.assertEqual([x[0] for x in sent], ["网页推送已停"] * 2)
+            self.assertIn("多半是 EdgeOne 令牌到期", sent[1][1]); self.assertIn("EDGEONE_TOKEN", sent[1][1])
+            self.assertEqual(sent[1][2], "https://github.com/a/b/settings/secrets/actions")
+            scan(("", "[]"), *[slow] * 5)
+        self.assertEqual(len(sent), 3)
+        self.assertIn("连不上 EdgeOne", sent[2][1]); self.assertNotIn("EDGEONE_TOKEN", sent[2][1])
+        cloud.publish(e, self.dir / "home", "", [])
+        self.assertNotIn(cloud.EDGE, json.loads((self.dir / "home/state.json").read_text("utf-8"))["health"])
+
+    def test_the_edgeone_warning_is_not_hidden_among_others(self):
+        e, sent = cloud.CloudEngine(cloud.build_config({"BARK": BARK}, {}, "", ""), Store(":memory:"), {}), []
+        e.push = lambda t, b="", u="", c="", urgent=False: sent.append(t) or []
+        for _ in range(5):
+            for name in ("秀动·列表", cloud.EDGE, "微博主页"):
+                e._mark(name, False, "x")
+        e.tell_down()
+        self.assertEqual(sent, ["网页推送已停", "信息源异常：秀动·列表 等 2 处"])
+
+    def test_the_scan_waits_for_the_letters_before_it_tells(self):
+        """整轮跑下来：令牌坏了，第五次扫描时响，一共只响这一次。"""
+        env = {**ANON, "EDGEONE": "token-token"}
+        with mock.patch.object(cloud.CloudEngine, "node", side_effect=subprocess.CalledProcessError(1, "node", stderr="Error: 找不到 EdgeOne 项目")):
+            for n in range(1, 8):
+                self.run_once(env)
+                self.assertEqual(self.pushed.count("网页推送已停"), int(n >= 5), n)
 
     def test_empty_pages_are_noticed(self):
         with mock.patch.object(Cloud, "plain", staticmethod(lambda c: {**{"id": "ss:1", "url": "", "title": "", "date": "2000-01-01"}, "city": c})), \

@@ -10,13 +10,15 @@ import logging
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import hk
+from . import hand, hk
 from .parser import born, is_other, is_overground, norm_name, same_event
 from .pics import cover, last
 from .sources import http, showstart_id
@@ -25,7 +27,7 @@ from .store import Store, now
 log = logging.getLogger("radar")
 API = "https://idolinfohub.com/api/v1/"
 IMG = "https://images.idolinfohub.com/"
-ART = (IMG, hk.IMG, "https://s2.showstart.com/", "https://pub-bc531d59e5894c35a8a8caa51b94ab24.r2.dev/", "https://static.accupass.com/", "https://cdn.peraichi.com/")  # 海报从这几处取：都是主办自己放上去的
+ART = (IMG, hk.IMG, hk.PIC, "https://s2.showstart.com/", "https://pub-bc531d59e5894c35a8a8caa51b94ab24.r2.dev/", "https://static.accupass.com/", "https://cdn.peraichi.com/")  # 海报从这几处取：都是主办自己放上去的
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; idol-calendar)", "Accept": "application/json"}
 WAY = 2  # 读法改了就加一，资料站没更新也重读一遍
 FIRST = 900000  # 编号从这里开始，和别处来的场次错开
@@ -274,11 +276,14 @@ class Hub:
             if f.name not in want:
                 f.unlink()
 
+        few = threading.BoundedSemaphore(3)  # 香港的商店是个小网站，一次最多取 3 张
+
         def one(x: tuple[str, str]) -> int:
             if time.time() > stop:
                 return 0
             try:
-                _, body = http(x[1], {"User-Agent": AGENT["User-Agent"]}, timeout=15)
+                with few if x[1].startswith(hk.PIC) else nullcontext():
+                    _, body = http(x[1], {"User-Agent": AGENT["User-Agent"]}, timeout=15)
                 if len(body) < 9_000_000 and (body[:3] == b"\xff\xd8\xff" or body[:4] == b"RIFF" or body[:4] == b"\x89PNG"):
                     (self.dir / x[0]).write_bytes(body)
                     return 1
@@ -318,6 +323,7 @@ class Hub:
     # ---- 放上网页
     def events(self, rows: list[dict]) -> list[dict]:
         """网页要的样子。微博上已经收过的同一场不重复放。rows：别处来的场次。"""
+        rows = [*rows, *(hand.undo(e)[0] for e in self.store.events("", hidden=True) if e.get("hand") or e.get("hide"))]  # 手写删掉、改掉的，原来是哪一场也要对
         have, who = {(e["date"], x) for e in rows for x in (norm_name(e["title"]), (e.get("city"), e.get("start")))}, self._load("hub-who")
         out = []
         for e in self._load("hub").get("events", []):
@@ -332,10 +338,10 @@ class Hub:
         for e in map(hk.today, self.near()):
             if not any(same_event(e, r) for r in seen):
                 out.append({**{k: v for k, v in e.items() if k not in ("slug", "slugs", "poster", "card", "ig", "live")}, "who": e["ig"] | {n: who[s]["u"] for n, s in e["slugs"].items() if who.get(s, {}).get("u")}, **self.look(e)})
-        return out
+        return hand.over(out, self.store.used)
 
     def fill(self, events: list[dict]) -> list[dict]:
-        """微博上先看到、又核对过的场次：缺的购票入口、票价的截止时间和阵容补上。票价和主办写的不一样，就照主办的。"""
+        """微博上先看到、又核对过的场次：缺的海报、购票入口、票价的截止时间和阵容补上。票价和主办写的不一样，就照主办的。"""
         near, out = self.near(), []
         for e in events:
             if e.get("city") == "香港" and re.search(r"(?i)chamame|茶豆", e.get("venue") or ""):
@@ -350,7 +356,7 @@ class Hub:
                 if not e["prices"] or {p["price"] for p in e["prices"]} == {p["price"] for p in r["prices"]}:
                     new |= {k: t[k] for k in ("prices", "on_sale", "sale_at")}
             book = [n for n in r["lineup"] if norm_name(n) not in off]
-            out.append({**e, **new, "lineup": book + [n for n in e["lineup"] if norm_name(n) not in {norm_name(x) for x in book}]})
+            out.append({**e, **({} if e.get("pic") else self.look(r)), **new, "lineup": book + [n for n in e["lineup"] if norm_name(n) not in {norm_name(x) for x in book}]})
         return out
 
     def adopt(self, events: list[dict], homes: dict[str, str], known: dict) -> None:

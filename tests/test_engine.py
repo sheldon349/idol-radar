@@ -868,6 +868,30 @@ class Pipeline(unittest.TestCase):
         e.remind_sales(); e.remind_sales()
         self.assertEqual(len(e.sent), 1)
 
+    def test_loops_go_on_after_an_error(self):
+        """排下一件事、查开票时出了错：记在「信息源状态」里，等一分钟接着跑。"""
+        e, waits, ran = engine(), [], []
+
+        def jobs(wb):
+            ran.append(e.round_no)
+            if len(ran) == 1:
+                raise ValueError("坏了")
+            yield "微博·甲", lambda: 1
+            yield None, None
+        e.stop = mock.Mock(is_set=lambda: len(waits) > 2, wait=lambda s: waits.append(s))
+        with mock.patch.object(e, "weibo_jobs", jobs), self.assertLogs("radar"):
+            e.weibo_loop()
+        self.assertEqual((ran, waits[0]), ([0, 1], 60))
+        self.assertEqual({n: h["ok"] for n, h in e.health.items()}, {"微博任务": True, "微博·甲": True})
+        self.assertEqual((e.health["微博任务"]["last_ok"], bool(e.health["微博·甲"]["last_ok"])), (None, True))  # 网页顶上「多久前刚巡逻完」只看抓取来源
+        waits.clear()
+        with mock.patch.object(e, "remind_sales", side_effect=[ValueError("坏了"), None, None]), mock.patch.object(e, "heed_hand"), self.assertLogs("radar"):
+            e.reminder_loop()
+        self.assertEqual((waits, e.health["开票提醒"]["ok"], e.health["开票提醒"]["last_ok"]), ([60, 30, 30], True, None))
+        for _ in range(5):
+            e._mark("开票提醒", False, "坏了")
+        self.assertEqual([s[:2] for s in e.sent], [("开票提醒出错了", "连续 5 次出错：坏了")])
+
     def test_candidates_learned(self):
         e = engine()
         e.ingest_post(post(author="某拼盘主办"), "微博")
@@ -1111,6 +1135,17 @@ class Web(unittest.TestCase):
         state = self.call("/api/state")
         self.assertNotIn("private", state)
 
+    def test_a_whole_curl_command_is_a_login(self):
+        for raw in ("SUB=abc; SUBP=1", "curl 'https://m.weibo.cn/' \\  -H 'accept: */*' \\  -b 'SUB=abc; SUBP=1' \\  -H 'x: y'", 'curl ^"https://m.weibo.cn/^" ^  -H ^"cookie: SUB=abc; SUBP=1^" ^  -H ^"x: y^"'):
+            self.assertTrue(json.loads(self.call("/api/settings", {"cookie": raw}))["config"]["cookie_set"])
+            self.assertEqual(self.e.cfg["weibo"]["cookie"], "SUB=abc; SUBP=1")
+        with self.assertRaises(urllib.error.HTTPError) as c:  # 没登录就复制的：说一声，原来的留着
+            self.call("/api/settings", {"cookie": "curl 'https://m.weibo.cn/' -b 'SUBP=1; MLOGIN=0'"})
+        self.assertIn("没有微博的登录信息", json.loads(c.exception.read())["error"])
+        self.assertEqual(self.e.cfg["weibo"]["cookie"], "SUB=abc; SUBP=1")
+        self.call("/api/settings", {"cookie": ""})
+        self.assertEqual(self.e.cfg["weibo"]["cookie"], "")
+
     def test_home_screen_icon_opens_without_login(self):
         page = self.call("/")
         path = page.split('rel="manifest" href="')[1].split('"')[0]
@@ -1153,6 +1188,18 @@ class Web(unittest.TestCase):
             for u in ("https://weibo.com/9020801408/RxirTwDvG", "https://weibo.com/u/9020801408", "https://www.showstart.com/event/319212", ""):
                 e.push("a", "b", u)
         self.assertEqual(sent, ["https://m.weibo.cn/status/RxirTwDvG", "https://weibo.com/u/9020801408", "https://www.showstart.com/event/319212", ""])
+
+    def test_a_warning_counts_only_when_it_was_sent(self):
+        """来源掉线的提醒没发成，下次接着发；发成了就不再响。"""
+        e, sent, fail = Engine(json.loads(json.dumps(DEFAULTS)), Store(":memory:")), [], ["断网"]
+        with mock.patch.object(e, "push", side_effect=lambda t, *a, **k: sent.append(t) or list(fail)):
+            for _ in range(6):
+                e._mark("微博主页", False, "HTTP 502")
+            self.assertEqual(sent, ["信息源异常：微博主页"] * 2)
+            fail.clear()
+            for _ in range(4):
+                e._mark("微博主页", False, "HTTP 502")
+        self.assertEqual(len(sent), 3)
 
     def test_push_error_says_why_without_the_key(self):
         e = Engine(merge_config(json.loads(json.dumps(DEFAULTS)), {"push": {"bark_key": "mySecretKey"}}), Store(":memory:"))

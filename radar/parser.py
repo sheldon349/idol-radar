@@ -57,6 +57,7 @@ DISTRICT_CITY = {d: c for c, ds in {"广州": "越秀 荔湾 海珠 天河 番�
 
 # 归哪座城市管的县级市：「江阴 南门八佰伴A馆」在无锡
 _COUNTY = {"江阴": "无锡", "昆山": "苏州", "义乌": "金华"}
+KNOWN = {*CITIES, *TOWNS, *_COUNTY.values(), "台湾"}  # 场次的城市只会是这些
 _COUNTY_AT = re.compile(r"(?<![\u4e00-\u9fff])(%s)(?=市|站|$|[^\u4e00-\u9fff])" % "|".join(_COUNTY))
 
 # ---------------------------------------------------------------- 文本清洗
@@ -3023,9 +3024,15 @@ def is_overground(*texts: str | None) -> bool:
 
 
 # others.json 是核实过的另一个圈子的名录：a 账号全名，n 团名，t 场次系列
-_BOOK = {k: set(v) for k, v in json.loads((Path(__file__).parent / "others.json").read_text("utf-8")).items()}
-_HE = re.compile(r"(?<!女)男(?:子|性)?(?:地下|地偶|偶像|爱豆)|(?:地下|偶像|地偶|组合)\s*男(?:子|团|偶像)|男(?:子|性)(?:组合|团)|男アイドル|メンズ(?:地下|アイドル)|メン地下", re.I)
-_SHE = re.compile(r"女(?:子|性)?(?:地下|地偶|偶像|爱豆|团|组合)|少女|女仆|女アイドル|ガールズ")
+_BOOK = {k: {x for x in v if x.strip()} for k, v in json.loads((Path(__file__).parent / "others.json").read_text("utf-8")).items()}  # 空的一项谁都对得上，不要
+_HE = re.compile(r"(?<!女)男(?:子|性)?(?:地下|地偶|偶像|[爱愛]豆)|(?:地下|偶像|地偶|[组組]合)\s*男(?:子|[团團]|偶像)|男(?:子|性)(?:[组組]合|[团團])|男アイドル|メンズ(?:地下|アイドル)|メン地下", re.I)
+_SHE = re.compile(r"女(?:子|性)?(?:地下|地偶|偶像|[爱愛]豆|[团團]|[组組]合)|少女|女[仆僕]|女アイドル|ガールズ")
+_ASKED = re.compile(r"(?:嘉[宾賓]|特邀|[诚誠]邀|ゲスト|feat\.?|guests?)[^\n,，。!！]{0,6}?女(?:子|性)?(?:地下)?(?:偶像)?(?:[团團]|[组組]合)|女[仆僕](?=之|[装裝服]|主[题題]|[风風]|day)", re.I)  # 请来的女团、穿的女仆装，说的不是主办这一边
+
+
+def for_him(s: str) -> bool:
+    """写明是男地偶的。同一段里也写着自己是女团的，不算。"""
+    return bool(_HE.search(s)) and not _SHE.search(_ASKED.sub(" ", s))
 
 
 def _his(name: str) -> bool:
@@ -3037,7 +3044,7 @@ def is_other(author: str = "", bio: str = "", text: str = "", mentions=(), names
     """男地偶的账号、帖子或场次：看账号名单、简介和正文的自称、请的都是谁。"""
     if norm_name(author) in _BOOK["a"] or any(t in norm_name(title) for t in _BOOK["t"]):
         return True
-    if _HE.search(bio) and not _SHE.search(bio) or _HE.search(f"{title}\n{text}") and not _SHE.search(f"{title}\n{text}"):
+    if for_him(bio) or for_him(f"{title}\n{text}"):
         return True
     his, them = sum(map(_his, set(mentions))), sum(norm_name(n) in _BOOK["n"] or _his(n) for n in names)
     return bool(his) and his * 3 >= len(set(mentions)) or bool(them) and them * 2 >= len(names)

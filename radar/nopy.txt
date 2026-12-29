@@ -1,0 +1,4 @@
+这台电脑上还没有 Python（要 3.12 或更新的）。
+1. 打开 https://www.python.org/downloads/ 下载 Windows 版，双击安装。
+2. 安装界面上有 Add python.exe to PATH 的话，勾上它。
+3. 装好以后，再双击一次刚才的文件。

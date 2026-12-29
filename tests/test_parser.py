@@ -1,8 +1,9 @@
 import datetime as dt
+import json
 import unittest
 
 from radar import parser
-from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_organizer_bio, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
+from radar.parser import (big_news, clean_group, feasts, hosted, is_free, own_bill, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -2048,6 +2049,41 @@ class Camera(unittest.TestCase):
         for v, want in (("喜邻里", "粤发LIVE（喜邻里）"), ("广州·喜邻里商业中心5F", "粤发LIVE（喜邻里商业中心5F）"), ("粤发LIVE", "粤发LIVE"), ("粤发LIVE(喜邻里)", "粤发LIVE(喜邻里)"), ("聚8场", "聚8场"), ("喜邻里旁边的公园", "喜邻里旁边的公园"), ("某某剧场", "某某剧场")):
             self.assertEqual(hall_name(v, "广州"), want)
         self.assertEqual(hall_name("喜邻里", "北京"), "喜邻里")
+
+    def test_boy_groups_in_traditional_chinese(self):
+        """繁体写的男团、女团跟简体一样认；翻跳男团舞的女团帖子不是男团。"""
+        for t in ("男子組合BLAZE", "男子團體", "男子團", "男性組合", "男愛豆", "偶像男團", "地下組合 男子部", "香港男子地下偶像組合", "男子组合BLAZE", "偶像男团"):
+            self.assertTrue(is_other(title=t), t)
+        for t in ("今天翻跳男团舞", "Holic Q 翻跳男團舞", "女子組合 × 男子組合 拼盤", "女團 vs 男子團", "女僕咖啡店 × 男子組合"):
+            self.assertFalse(is_other(title=t), t)
+        for t in ("香港女子組合", "地下女團", "女愛豆", "女仆咖啡店"):
+            self.assertTrue(is_hers(t, [], set(), set()), t)
+
+    def test_the_girls_are_guests(self):
+        """男地偶的帖子请了女团、穿女仆装，还是男地偶的；女团自己的帖子提到男团，还是女团的。"""
+        for t in ("香港男子地下偶像 甲团 主催！特別嘉賓 女團 乙团", "香港男子地下偶像 甲团 主催！特别嘉宾:女团 乙团", "男地下偶像 甲团 全員女僕裝！", "男子地下偶像LIVE「女僕之夜」"):
+            self.assertTrue(is_other(text=t), t)
+        for t in ("女子地下偶像 乙团 主催！嘉賓 男子組合 甲团", "女團 乙团 × 男子組合 甲团", "女仆咖啡店 × 男子组合"):
+            self.assertFalse(is_other(text=t), t)
+
+    def test_an_empty_line_in_the_other_list(self):
+        """others.json 里不小心留了一对空引号：不能谁都对得上。"""
+        import importlib.util
+        from pathlib import Path
+        from unittest import mock
+        import radar.parser as p
+        real = Path.read_text
+        def read(f, *a, **k):
+            if f.name != "others.json":
+                return real(f, *a, **k)
+            d = json.loads(real(f, *a, **k))
+            return json.dumps({k: [*v, "", "  "] for k, v in d.items()})
+        spec = importlib.util.spec_from_file_location("radar.parser_again", p.__file__)
+        m = importlib.util.module_from_spec(spec)
+        with mock.patch.object(Path, "read_text", read):
+            spec.loader.exec_module(m)
+        self.assertEqual(m._BOOK, p._BOOK)
+        self.assertFalse(m.is_other("甲主催", title="冬日公演", names=["甲团"]))
 
     def test_not_forbidden(self):
         self.says("▸ 拍摄|全场不禁摄", (1, "全场可摄影"))

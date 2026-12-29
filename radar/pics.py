@@ -845,7 +845,7 @@ class Pics:
                 out.append((e, f"时间表已调整：{some}" + (f" 等 {len(diff)} 组" if len(diff) > 4 else ""), url))
             if new != had:
                 self.store.meta(f"tt:{e['id']}", json.dumps(new, ensure_ascii=False))
-        ids = {str(e["id"]) for e in events}
+        ids = {str(e["id"]) for e in [*events, *self.store.events((now() - dt.timedelta(days=1)).date().isoformat(), hidden=True)]}  # 更正.txt 里删掉的先留着，那一行去掉了还要用
         self.store.drop_meta([k for p in ("tt:", "bill:") for k in self.store.meta_keys(p) if k[len(p):] not in ids])
         return out
 
@@ -1052,7 +1052,7 @@ class Pics:
 
     def tidy(self) -> None:
         """演完的场次，图和记录一起清掉。"""
-        events = self.store.events((now() - dt.timedelta(days=1)).date().isoformat())  # 跨零点的还在演
+        events = self.store.events((now() - dt.timedelta(days=1)).date().isoformat(), hidden=True)  # 跨零点的还在演。更正.txt 里删掉的也留着，那一行去掉了还要用
         keep = {p for e in events for p in of(e)} | {p for e in events if (p := self.front(e))} | set(self.songs()) | set(self.notices()) | set(json.loads(self.store.meta("loose") or "{}"))
         show = {p for e in events for p in self.shown(e)}
         for f in self.dir.iterdir():

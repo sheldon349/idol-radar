@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import gzip
 import html as html_lib
 import json
 import math
+import os
 import re
+import ssl
 import subprocess
 import time
 import urllib.error
@@ -33,10 +36,24 @@ class Locked(Exception):
     """这个账号的主页只给登录用户看。"""
 
 
+@functools.cache
+def trust() -> ssl.SSLContext:
+    """Windows 里常留着过期的根证书，Python 会拿它去对，把 GitHub、香港的商店也当成过期。只用还没过期的那些，别的照样核对。"""
+    full = ssl.create_default_context()
+    if os.name != "nt":
+        return full
+    good = [raw for x, raw in zip(full.get_ca_certs(), full.get_ca_certs(True)) if ssl.cert_time_to_seconds(x["notAfter"]) > time.time()]
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    c.verify_flags = full.verify_flags
+    c.set_alpn_protocols(["http/1.1"])
+    c.load_verify_locations(cadata=b"".join(good))
+    return c
+
+
 def http(url: str, headers: dict | None = None, data: bytes | None = None, timeout: int = 15):
     req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Accept-Encoding": "gzip", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, **({"context": trust()} if os.name == "nt" else {})) as r:  # 线上是 Linux，用系统自己的
             body = r.read()
             if r.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)

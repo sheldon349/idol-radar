@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 from pathlib import Path
 from unittest import mock
-from radar import cloud, engine, sources, store
+from radar import cloud, engine, hand, sources, store
 from radar.engine import now
 from radar.parser import moved_days, parse_post, same_event
 from radar.store import Store
@@ -1005,6 +1005,39 @@ class Flow(unittest.TestCase):
             e.cast.route(post(text=f"NEXT:\n{D(6).month}.{D(6).day}🏷唐人馆", author="丁团Delta", uid="900000003", id="wb:77:0", url="https://weibo.com/900000003/P77"))
             e.settle_plans(); e.settle_plans()
             self.assertEqual([x["lineup"] for x in e.store.events()], [want])
+
+    def fix(self, e, *lines):
+        """更正.txt 里写着这几行。"""
+        self.addCleanup(hand.load)
+        hand.load("\n".join(lines).encode())
+        e.store.by_hand()
+
+    def test_the_old_day_of_a_show_moved_by_hand(self):
+        """更正.txt 里改了日期，几个团的行程里还写着原来那天：去的就是这一场，原来那天不用占位。"""
+        e, day = eng(), D(9)
+        e.store.upsert({**BLANK, "title": "某某祭", "date": day.isoformat(), "city": "昆明", "venue": "某某剧场", "start": "14:00", "lineup": ["甲团", "乙团", "丙团", "丁团"]}, src("主催"))
+        for i, n in enumerate(("甲团", "乙团", "丙团")):
+            e.homes.known[n] = f"90000000{i}"
+            e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} 昆明\n{D(12).month}.{D(12).day} 南京", author=n, uid=f"90000000{i}", id=f"wb:6{i}:0", url=f"https://weibo.com/90000000{i}/Y{i}"))
+        want = lambda: [(x["title"], x["date"]) for x in e.store.events() if x["city"] == "昆明"]
+        for lines, at in (([f"改 {day.isoformat()} 某某祭 日期={D(11).isoformat()}"], D(11)), ([], day)):
+            self.fix(e, *lines)
+            e.settle_plans(); e.converge()
+            self.assertEqual(want(), [("某某祭", at.isoformat())])
+
+    def test_a_double_deleted_by_hand(self):
+        """同一场有两条，在更正.txt 里删掉了重复的那条：留着的照样补阵容、照样借行程里写的场地。"""
+        for at, lineup, key, want in (("广州·音乐唐人馆", [], "lineup", ["丁团Delta"]), (None, ["丁团Delta", "戊团"], "lent", "音乐唐人馆")):
+            for double in (False, True):
+                e = eng(); e.homes.known["丁团delta"] = "900000003"
+                row = {**BLANK, "date": D(6).isoformat(), "venue": at, "lineup": lineup}
+                e.store.upsert({**row, "title": "某某冬日祭"}, src("主催"))
+                if double:
+                    e.store.upsert({**row, "title": "跨年夜", "start": "19:00"}, src("主催", 2))
+                    self.fix(e, f"删 {row['date']} 跨年夜")
+                e.cast.route(post(text=f"NEXT:\n{D(6).month}.{D(6).day}🏷唐人馆", author="丁团Delta", uid="900000003", id="wb:77:0", url="https://weibo.com/900000003/P77"))
+                e.converge()
+                self.assertEqual([(x["title"], x.get(key)) for x in e.store.events()], [("某某冬日祭", want)], double)
 
     def test_a_groups_own_big_nights_hold_a_place(self):
         """团体行程里写着「(多莉生日sp)」「最终场」的那几行先占位；正式公告出来换成正式的，改了行程跟着改。"""

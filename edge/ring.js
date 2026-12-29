@@ -113,13 +113,15 @@ async function check(store, site) {
   ws.close();
 }
 
-async function open(token, name = 'idol-radar') {
+export async function open(token, name = 'idol-radar') {
+  let heard = false;  // EdgeOne 有没有回过话。一次都没有的，是网络不通，不是令牌的事
   for (const u of ['https://pages-api.edgeone.ai/v1', 'https://pages-api.cloud.tencent.com/v1']) try {
     const r = await fetch(u, {method: 'POST', signal: AbortSignal.timeout(15000), headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({Action: 'DescribePagesProjects', PageNumber: 1, PageSize: 10, Filters: [{Name: 'Name', Values: [name]}]})});
+    heard ||= r.status < 500;
     const d = await r.json(), id = (d.Data?.Response || d).Projects?.find(p => p.Name === name)?.ProjectId;
     if (id) return (await import('@edgeone/pages-blob')).default.getStore({name: 'push', projectId: id, token});
   } catch {}
-  throw Error('找不到 EdgeOne 项目');
+  throw Error(heard ? '找不到 EdgeOne 项目' : '连不上 EdgeOne');
 }
 
 if (process.argv[1] === import.meta.filename) {

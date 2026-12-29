@@ -34,6 +34,13 @@ jobs:
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "更新"
             git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" tickets
           fi
+      - name: 名单检查  # 写坏的先换回上一份好的；扫描那边会推送，这里只换
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          mkdir -p state
+          git fetch -q --depth 1 origin state && git archive FETCH_HEAD good | tar -x -C state || true
+          python3 -m radar.check
       - run: npm ci --prefix edge --ignore-scripts --no-audit --no-fund --loglevel=error
       - name: 盯票
         env:

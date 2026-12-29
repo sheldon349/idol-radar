@@ -9,7 +9,8 @@ import threading
 import zlib
 from pathlib import Path
 
-from .parser import bare_venue, born, is_other, norm_name, same_event, shop_url, showstart_id, stages
+from . import hand
+from .parser import _blank, bare_venue, born, is_other, norm_name, same_event, shop_url, showstart_id, stages
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -108,6 +109,12 @@ def next_sale(e: dict) -> tuple[str | None, list[str]]:
     return at, some[0][1] if some else []
 
 
+def whole(e: dict) -> dict:
+    """几点几分都写成 09:30 这样，看不懂的当没写。以前存坏的也改好。"""
+    e.update({k: hand.clock(e[k]) for k in ("open", "start", "end") if e.get(k) is not None and not re.fullmatch(r"[0-2]\d:[0-5]\d", str(e[k]))})
+    return e
+
+
 def mend(e: dict) -> dict:
     """核对过的值直接写上：cut 是这天不来的团，drop 是认错过的那个值（以后换了别的值照收），fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪，ends 是各组终特在哪，cam 是这一天能不能拍（帖子和海报说的是另一场的，写 []；见 pics.film）。演出名里写着生日的标「生诞」。"""
     off: set[str] = set()
@@ -132,7 +139,7 @@ def mend(e: dict) -> dict:
         e["lineup"] = [*e["lineup"], *(n for n in e["came"] if norm_name(n) not in {*off, *map(norm_name, e["lineup"])})]
     if born(e.get("title")) and "生诞" not in (e.get("tags") or []):
         e["tags"] = [*(e.get("tags") or []), "生诞"]
-    return e
+    return whole(e)
 
 
 class Store:
@@ -142,20 +149,117 @@ class Store:
         self.lock = threading.RLock()
         self.aside: set[int] = set()  # 数据坏了、先放一边的
         self.moved = lambda old, new, told, was=False: None  # 场次 old 并进 new（或删掉）时告诉外面
+        self.notes: list[tuple[int, str, str]] = []  # 更正.txt 里没生效的：第几行、怎么回事、说过没有按哪几个字认
+        self.used: set[str] = set()  # 库里的场次用着的、对上好几场的行
+        self.afar: dict[int, dict] = {}  # 港澳台另外收来的场次
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
+        self.by_hand()
         self.mend_all()
 
     def mend_all(self) -> None:
         """更正表换了新的：已经在库里的场次也套一遍。"""
         if self.meta("mend-book") != (v := str(zlib.crc32(json.dumps(MEND, sort_keys=True).encode()))):
-            for e in self.events():
+            for e in self.events(hidden=True):
                 if e["sources"] and all(MEND.get((s.get("url") or "").split("?")[0].rpartition("/")[2], {}).get(e["date"], {}).get("gone") for s in e["sources"]):  # 官方更正过，那天没有这一场
                     self.delete(e["id"])
                 else:
                     self.patch(e["id"])
             self.learn_groups(MEND.get("groups", []))
             self.meta("mend-book", v)
+
+    def by_hand(self) -> None:
+        """更正.txt 套到库里的场次上，去掉了的行恢复原样。每次开工套一遍，有新场次对得上时再套一遍。"""
+        met, today = {*json.loads(self.meta("hand-met") or "[]")}, now().date().isoformat()  # met：以前对上过的行，那一场后来没有了也不用说
+        days = json.loads(self.meta("hand-day") or "{}")
+        if (seen := hand.anchor(days)) != days:
+            self.meta("hand-day", json.dumps(seen, ensure_ascii=False))
+        to = {l["key"]: f"{l['key']} → {l['new']['date']}" for l in hand.LINES if l["do"] == "改" and "date" in l["new"]}  # 改日期的行。改的时候日子还没过，过了以后照用
+        stale = {k for k, tag in to.items() if tag[-10:] < today and tag not in met}
+        with self.lock, self.db:
+            was = {r["id"]: json.loads(r["data"]) for r in self.db.execute("SELECT id, data FROM events ORDER BY date, id").fetchall()}
+            if hand.NAMES:
+                hand.meet(self.faces([*was.values()]))
+            rows = {i: hand.undo(e) for i, e in was.items()}
+            keys = {l["key"] for l in hand.LINES}
+            for i, (e, _) in list(rows.items()):
+                whole(e)
+                if len(left := [s for s in e["sources"] if s.get("hand", "") in ("", *keys)]) < len(e["sources"]):  # 补的那一行去掉了
+                    e["sources"] = left
+                    if not left:
+                        del rows[i]
+                        self.delete(i)
+            (by, odd), late = hand.settle(rows, stale), []
+            rows = {i: (e, {**by[i]}) for i, (e, _) in rows.items()}
+            gone = {i for i, (e, keys_) in rows.items() if hand.wear(e, keys_).get("hide")}
+            for l in hand.LINES:
+                if l["do"] != "补" or any(l["key"] in keys_ for _, keys_ in rows.values()):
+                    continue
+                e = _blank(title=l["new"]["title"], date=l["date"], starred=False, told=True, sources=[{"kind": "手动", "author": "手动添加", "url": "", "at": now().isoformat(), "delay": 0, "hand": l["key"]}])
+                i = next((i for i, (x, _) in rows.items() if i not in gone and not hand.added(x) and same_event(x, {**e, **l["new"]})), None)  # 已经有这一场的，只补空着的。分两行补的是两场
+                if i is None:
+                    if l["date"] < today:
+                        late.append(l)
+                        continue
+                    i = self.db.execute("INSERT INTO events(date,data,first_seen,updated) VALUES(?,?,?,?)", (l["date"], "{}", now().isoformat(), now().isoformat())).lastrowid
+                    rows[i] = (mend(e), {})
+                rows[i][1][l["key"]] = None
+            by, odd = hand.settle(rows, stale)
+            for i, (e, _) in rows.items():
+                if (new := hand.wear(e, by[i])) != was.get(i):
+                    self.db.execute("UPDATE events SET data=?, date=? WHERE id=?", (json.dumps(new, ensure_ascii=False), new["date"], i))
+        late += [l for l in hand.LINES if l["key"] in stale]
+        self.used = {k for ks in by.values() for k in ks} | {l["key"] for l, hits in odd if hits} | stale
+        lost = {l["key"]: hits for l, hits in self._far()}
+        odd = [(l, hits or lost[l["key"]]) for l, hits in odd if hits or l["key"] in lost]
+        done = {k for ks in by.values() for k in ks} | {l["key"] for l in hand.LINES if l["do"] != "补"} - {l["key"] for l, _ in odd} - stale
+        done |= {tag for k, tag in to.items() if k in done}
+        self.notes = sorted([*((n, s, s) for n, s in hand.BAD), *((l["n"], hand.why(l, hits), f"{bool(hits)}{l['raw']}") for l, hits in odd if hits or l["key"] not in met),
+                             *((l["n"], f"日期已经过去（{l['new'].get('date', l['date'])}）：{l['raw'][:40]}", f"False{l['raw']}") for l in late if l["key"] not in met or l["do"] == "改")])
+        if (now_ := sorted((met | done) & {*keys, *to.values()})) != sorted(met):
+            self.meta("hand-met", json.dumps(now_, ensure_ascii=False))
+
+    def _far(self) -> list[tuple[dict, list[dict]]]:
+        """港澳台另外收来的，在别处改（见 hand.over）：记着哪一行用在哪一场上、写上时是什么样。返回没认准的行。"""
+        had = json.loads(self.meta("hand-far") or "{}")  # 场次编号 → 用着哪几行
+        self.afar = {e["id"]: e for k in ("hub", "hk", "stall") for e in json.loads(self.meta(k) or "{}").get("events", ())} if hand.LINES else {}
+        by, odd = hand.settle({i: (e, had.get(str(i), {})) for i, e in self.afar.items()})
+        hand.FAR = {i: got for i, ks in by.items() if (got := {k: v for k, v in hand.undo(hand.wear(self.afar[i], ks))[1].items() if k not in self.used})}
+        if (now_ := {str(i): x for i, x in hand.FAR.items()}) != had:
+            self.meta("hand-far", json.dumps(now_, ensure_ascii=False))
+        return odd
+
+    def hand_news(self) -> list[tuple[int, str, str]]:
+        """更正.txt 里写好以后，原帖自己又改了的（见 hand.news）。"""
+        if not hand.LINES:
+            return []
+        far = [(e, hand.FAR[i]) for i, e in self.afar.items() if i in hand.FAR and e["date"] >= now().date().isoformat()]
+        return sorted(x for raw, by in [*(hand.undo(e) for e in self.events() if e.get("hand")), *far] for x in hand.news(raw, by))
+
+    def faces(self, rows: list[dict] | None = None) -> set[str]:
+        """见过的团、主办、账号的名字，港澳台另外收来的也算。"""
+        return hand.faces([*(self.events("", hidden=True) if rows is None else rows), *(e for k in ("hub", "hk", "stall") for e in json.loads(self.meta(k) or "{}").get("events", ()))])
+
+    def day_of(self, e: dict, url: str = "", part: bool = False) -> str:
+        """更正.txt 里写着的场次，网页上换了日子的：写着旧日子的帖子又读到了，按新日子算。那天同名的有几场，先看这条帖子（url）说的是哪场，再看开演时间；都分不出的，算还在那天的那一场。part：团体写的自己几点上台，不是整场的开演时间。写的是改期以前那天的，那时的时间、场地从 e 里拿掉。"""
+        if not hand.LINES:
+            return e["date"]
+        with self.lock:
+            rows = [json.loads(r["data"]) for r in self.db.execute("SELECT data FROM events WHERE date=? OR data LIKE '%\"hand\"%' ORDER BY id", (e["date"],)).fetchall()]
+        urls, there, told = {url, e.get("url")} - {"", None}, [], {l["key"] for l in hand.LINES if l["do"] == "删" or "date" in l["new"]}
+        for x in rows:
+            old, by = hand.undo(x)
+            mine, ago = bool(urls & {old.get("ticket_url"), *(s["url"] for s in old["sources"])}), None
+            if e["date"] == old["date"] or not mine and (ago := next((was for k, was in by.items() if k in told and was and was["date"] == e["date"]), None)):  # 改过日期的、删掉的后来又改期了，别处还写着最早那天
+                there.append(({**old, **(ago or {}), "date": e["date"], "plan": None}, x, mine, ago))
+        there.sort(key=lambda t: (t[2], bool(e.get("start")) and t[0].get("start") == e["start"], not t[1].get("hide"), t[1]["date"] == e["date"]), reverse=True)
+        plain, free = {**e, "plan": None}, lambda o: same_event({**o, "start": None}, plain)
+        for old, x, mine, ago in there:
+            if e.get("url") and mine or same_event(old, plain) or mine and old.get("day") == e.get("day") and free(old):  # 同一条帖子改了开演时间，还是那一场
+                e.update(dict.fromkeys(("start", "open", "venue")) if ago else {})
+                return x["date"]
+        hosts = [x["date"] for old, x, *_ in there if part and (old.get("start") or "99") < e["start"] and free(old)]
+        return hosts[0] if len(hosts) == 1 else e["date"]
 
     def tidy(self) -> None:
         """清掉半年前的去重记录并关库，存档不会越滚越大。"""
@@ -213,34 +317,45 @@ class Store:
         src = {**src, **own_words(e, src)}
         e = {k: v for k, v in mend({**e, "sources": [src]}).items() if k not in ("table", "sources", "sale_for")}
         with self.lock, self.db:
-            rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e),)).fetchall()
+            rows = self.db.execute("SELECT * FROM events WHERE date=?", (self._right_date(e, src["url"]),)).fetchall()
             if all(r["id"] != into for r in rows):
                 into = None  # 那一场刚被并进别的场次了，照常去对
             who = norm_name(src["author"])
             bare = {**e, "start": None, "open": None, "end": None}
             mine = {r["id"] for r in rows if src.get("slot") and (o := json.loads(r["data"])).get("start") in (None, src["slot"][0]) and any(s["kind"] == "团体" and s["author"] == src["author"] for s in o["sources"])}
-            fit = lambda o: (bool(e.get("start")) and o.get("start") == e["start"], any(norm_name(n) == who for n in o["lineup"]))
-            for r in sorted(rows, key=lambda r: fit(json.loads(r["data"])), reverse=True):  # 同名的有几场，先对开演时间一样的、阵容里有自己的
-                old = json.loads(r["data"])
+            far = lambda o: abs(_mins(o["start"]) - _mins(e["start"])) if hand.added(o) and o.get("start") and e.get("start") else 0  # 手写补了昼夜两场的，给时间近的那场
+            fit = lambda o: (bool(e.get("start")) and o.get("start") == e["start"], any(norm_name(n) == who for n in o["lineup"]), -far(o))
+            for r in sorted(rows, key=lambda r: (not (o := json.loads(r["data"])).get("hide"), *fit(o)), reverse=True):  # 同名的有几场，先对开演时间一样的、阵容里有自己的；藏起来的最后
+                shown_ = json.loads(r["data"])
+                old, by = hand.undo(shown_)  # 帖子跟改之前的样子对
                 # 同一条微博改了时间或场地，仍是同一场
                 edited = (old["title"], old.get("day")) == (e["title"], e.get("day")) and any(x["url"] == src["url"] for x in old["sources"]) \
                     and not e.get("plan")  # 日程一条帖子里有很多场
                 edited = edited or bool(old.get("redated") and old.get("detail_url") and old["detail_url"] == e.get("detail_url"))
                 if mine and old.get("start") and _mins(src["slot"][0]) - _mins(old["start"]) >= 120 and r["id"] not in mine and (edited or r["id"] == into or same_event(old, bare)):
                     e, edited = bare, True  # 写在拼盘名下的几点到几点，说的是当天自己的专场（见 evenings）
-                if (r["id"] == into) if into else (edited or same_event(old, e)):
-                    changes = self._merge(old, e, src)
-                    mend(old)
-                    self.db.execute("UPDATE events SET data=?, updated=? WHERE id=?",
-                                    (json.dumps(old, ensure_ascii=False), stamp, r["id"]))
-                    return ("updated" if changes else "same"), changes, dict(old, id=r["id"], first_seen=r["first_seen"])
-            data = dict(e, sources=[src], starred=False)
+                if (r["id"] == into) if into else (edited or same_event(old, e) or bool(by) and any(same_event({**x, "date": e["date"]}, e) for x in (old, shown_)) or hand.added(old) and not e.get("plan") and hand.meant(shown_, e)):
+                    if hand.added(old):  # 手写补的，现在读到原帖了
+                        old["title"] = e["title"]
+                    changes = self._merge(old, e, src, hand.fixed(shown_))
+                    new = hand.wear(mend(old), by)
+                    if old.get("open") and not new.get("open"):  # 入场跟手写的开演对不上，网页上空着
+                        changes = [c for c in changes if not c.startswith("入场时间")]
+                    self.db.execute("UPDATE events SET data=?, date=?, updated=? WHERE id=?",
+                                    (json.dumps(new, ensure_ascii=False), new["date"], stamp, r["id"]))
+                    state = "same" if new.get("hide") else "new" if shown_.get("hide") and not new.get("told") else "updated" if changes else "same"
+                    return state, changes if state == "updated" else [], dict(new, id=r["id"], first_seen=r["first_seen"])
+            data = hand.wear(dict(e, sources=[src], starred=False), {})
             cur = self.db.execute("INSERT INTO events(date,data,first_seen,updated) VALUES(?,?,?,?)",
                                   (e["date"], json.dumps(data, ensure_ascii=False), stamp, stamp))
-            return "new", [], dict(data, id=cur.lastrowid, first_seen=stamp)
+            if hand.near(data):
+                self.by_hand()
+                data = json.loads(self.db.execute("SELECT data FROM events WHERE id=?", (cur.lastrowid,)).fetchone()["data"])
+            return "same" if data.get("hide") else "new", [], dict(data, id=cur.lastrowid, first_seen=stamp)
 
     @staticmethod
-    def _merge(old: dict, new: dict, src: dict) -> list[str]:
+    def _merge(old: dict, new: dict, src: dict, fixed: set[str] = frozenset()) -> list[str]:
+        """fixed：更正.txt 里改过的几项。原帖怎么写照样记着，网页上不变，就不说变更。"""
         changes = []
         kinds = {s["kind"] for s in old["sources"]}
         guest = src["kind"] == "团体" and any(s["kind"] == "主催" and s["author"] != src["author"] for s in old["sources"])  # 来演的团：主催写的时间、场地、状态，她们再发几条也改不了；说售罄了的照记
@@ -284,9 +399,11 @@ class Store:
             if k == "status" and (guest and (a or b != "soldout") or src["kind"] not in ("主催", "团体", "秀动") and not same_author):
                 continue
             old[k] = b
+            if k in fixed:
+                continue
             was, shown = (x and x.replace("T", " ") if k == "sale_at" else x for x in (a, b))
             changes.append(f"{label}：{was} → {shown}" if a and k != "status" else f"{label}：" + ({"cancelled": "取消", "postponed": "延期或变更", "soldout": "售罄"}.get(b, b) if k == "status" else shown))
-        if bare and (known := [n for n, ks in (("时间", ("start", "open")), ("地点", ("venue",))) if any(old.get(k) for k in ks)]):
+        if bare and (known := [n for n, ks in (("时间", ("start", "open")), ("地点", ("venue",))) if any(old.get(k) and k not in fixed for k in ks)]):
             changes.append("、".join(known) + "已公布")  # 官宣时两样都还没定的，定下来要说一声
         for k in ("city", "day", "ticket_url", "ticket_hint", "shop", "approval", "on_sale", "detail_url", "detailed"):
             if k == "day" and re.search(r"day\s*\d", old["title"], re.I):
@@ -357,7 +474,8 @@ class Store:
                         self.patch(fes["id"], end=None)
 
     def absorb(self, a: dict, b: dict) -> dict:
-        """早先分开存的两条其实是同一场：b 并进 a。"""
+        """早先分开存的两条其实是同一场：b 并进 a。手写的更正跟着过去。"""
+        (a, by), (b, more), gone = hand.undo(a), hand.undo(b), b["id"]
         self.moved(b["id"], a["id"], bool(a.get("told")), bool(b.get("told")))
         for x, y in ((a, b), (b, a)):
             y.get("status") == "cancelled" and not (y.get("off") or {}).get("by") or self._rejoin(x, y["sources"])
@@ -379,19 +497,25 @@ class Store:
         a["said"] = a.get("said") or b.get("said")
         a["starred"], a["told"] = bool(a.get("starred") or b.get("starred")), bool(a.get("told") or b.get("told"))
         a["was"] = [*(a.get("was") or []), *(b.get("was") or []), f"{b['id']}|{b['first_seen']}"]  # 网页上的收藏按这个认
-        self.patch(a["id"], **{k: v for k, v in a.items() if k not in ("id", "first_seen", "updated")})
-        self.delete(b["id"])
-        return a
+        about = {k: a[k] for k in ("id", "first_seen", "updated") if k in a}
+        with self.lock, self.db:
+            r = self.db.execute("SELECT data FROM events WHERE id=?", (a["id"],)).fetchone()
+            a = hand.wear(mend({**(hand.undo(json.loads(r["data"]))[0] if r else {}), **{k: v for k, v in a.items() if k not in about}}), {**more, **by})
+            self.db.execute("UPDATE events SET data=?, date=? WHERE id=?", (json.dumps(a, ensure_ascii=False), a["date"], about["id"]))
+        self.delete(gone)
+        return {**a, **about}
 
-    def events(self, since: str | None = None) -> list[dict]:
-        """今天起的场次；since 给空字符串是全部，连演完的也要。"""
+    def events(self, since: str | None = None, hidden: bool = False) -> list[dict]:
+        """今天起的场次；since 给空字符串是全部，连演完的也要。hidden：更正.txt 里删掉、屏蔽掉的也要。"""
         since = now().date().isoformat() if since is None else since
         with self.lock:
             rows = self.db.execute("SELECT * FROM events WHERE date>=? ORDER BY date, id", (since,)).fetchall()
-        return [dict(json.loads(r["data"]), id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows if r["id"] not in self.aside]
+        return [dict(e, id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows if r["id"] not in self.aside and (not (e := json.loads(r["data"])).get("hide") or hidden)]
 
-    def _right_date(self, e: dict) -> str:
+    def _right_date(self, e: dict, url: str = "") -> str:
         """总表写错过日期、已经按主催原帖改正的场次，总表再发一遍也不变回去。"""
+        if (day := self.day_of(e, url)) != e["date"]:
+            return day
         if e.get("detail_url"):
             for r in self.db.execute("SELECT date, data FROM events WHERE data LIKE '%\"redated\"%'").fetchall():
                 if (x := json.loads(r["data"])).get("detail_url") == e["detail_url"] and e["date"] in (x.get("astray") or [e["date"]]):  # 同一个链接的另一天，是另一场
@@ -400,17 +524,20 @@ class Store:
 
     def redate(self, eid: int, date: str) -> None:
         with self.lock, self.db:
-            r = self.db.execute("SELECT date, data FROM events WHERE id=?", (eid,)).fetchone()
-            self.db.execute("UPDATE events SET date=? WHERE id=?", (date, eid))
-        self.patch(eid, date=date, redated=True, astray=[*(json.loads(r["data"]).get("astray") or []), r["date"]] if r else [])  # 以前写错的是哪几天
+            r = self.db.execute("SELECT data FROM events WHERE id=?", (eid,)).fetchone()
+            e = json.loads(r["data"]) if r else {}
+            self.patch(eid, True, date=date, redated=True, astray=list(dict.fromkeys([*(e.get("astray") or []), hand.before(e, "date"), e.get("date")])))  # 以前写错的是哪几天
 
-    def patch(self, eid: int, **kw) -> bool:
+    def patch(self, eid: int, post: bool = False, /, **kw) -> bool:
+        """post：原帖自己改的，更正.txt 里写着的几项也照样记着。"""
         with self.lock, self.db:
             r = self.db.execute("SELECT data FROM events WHERE id=?", (eid,)).fetchone()
             if not r:
                 return False
-            self.db.execute("UPDATE events SET data=? WHERE id=?",
-                            (json.dumps(mend(dict(json.loads(r["data"]), **kw)), ensure_ascii=False), eid))
+            e = json.loads(r["data"])
+            old, by = hand.undo(e)
+            e = hand.wear(mend({**old, **(kw if post else hand.rest(e, kw))}), by)
+            self.db.execute("UPDATE events SET data=?, date=? WHERE id=?", (json.dumps(e, ensure_ascii=False), e["date"], eid))  # 日期也可能改过
             return True
 
     def delete(self, eid: int) -> None:
@@ -456,4 +583,4 @@ class Store:
 
     def candidates(self) -> list[dict]:
         with self.lock:
-            return [dict(r) for r in self.db.execute("SELECT * FROM candidates ORDER BY n DESC, last DESC LIMIT 60") if not is_other(r["name"])]
+            return [dict(r) for r in self.db.execute("SELECT * FROM candidates ORDER BY n DESC, last DESC LIMIT 60") if not is_other(r["name"]) and not hand.blocked(r["name"])]

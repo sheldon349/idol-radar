@@ -14,4 +14,5 @@ jobs:
           python-version: "3.12"
       - env:
           BARK: ${{ secrets.BARK }}
+          EDGEONE: ${{ secrets.EDGEONE_TOKEN && '1' }}  # 只用来认出有没有自己的域名，推送点开的是它
         run: python3 -m radar.cloud --test

@@ -769,6 +769,21 @@ class Flow(unittest.TestCase):
         e.store.patch(y["id"], lineup=[m.replace("甲团", "甲组合") for m in y["lineup"]])
         self.assertEqual((e.converge(), "甲组合" in next(z for z in e.store.events() if z["id"] == y["id"])["lineup"]), (0, True))  # 同一个团换个写法，不反复改
 
+    def test_a_show_somewhere_else_takes_no_seat(self):
+        """没写城市、也没写阵容的场次，只有跟要来的团、跟这座城市对得上，才说明那里已经有一场；别处的不会把占位挤掉。"""
+        day = f"{D(9).month}月{D(9).day}日"
+        def held(uid, name="某处", home=None):
+            e = eng()
+            for i in range(3):
+                e.homes.known["甲乙丙"[i] + "团"] = f"90000000{i}"
+                e.cast.route(post(text=f"行程\n{day} 广州", author="甲乙丙"[i] + "团", uid=f"90000000{i}", id=f"wb:6{i}:0", url=f"https://weibo.com/90000000{i}/S{i}"))
+            e.settle_plans(); [x] = e.store.events()
+            e.home |= {store.norm_name(name): home} if home else {}
+            e.store.upsert({**BLANK, "title": "某某之夜", "date": D(9).isoformat(), "city": None, "lineup": []}, {**src("团体"), "author": name, "url": f"https://weibo.com/{uid}/Q1"})
+            e.settle_plans()
+            return [y["id"] for y in e.store.events() if y.get("act") == engine.MET] == [x["id"]]
+        self.assertEqual([held("7"), held("7", home="成都"), held("7", home="广州"), held("900000001", "乙团")], [True, True, False, False])
+
     def test_two_halls_of_one_livehouse(self):
         """同一天，两个团在 MAO 中大二号馆，两个团在 MAO 太古仓：是两场。只写了「MAO」的，那天写明的只有一处就算在那里，有两处就不猜。"""
         day = f"{D(9).month}.{D(9).day}"

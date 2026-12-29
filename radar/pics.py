@@ -645,8 +645,9 @@ _DECK = re.compile(r"\W*DJ\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", r
 _STAGE = re.compile(r"\W*(?:IDOL|LIVE|BAND|地偶|偶像|乐队)\s*(?:PART|TIME|SET|STAGE|环节|阶段|时间)\W*", re.I)
 
 
-def decks(tt: list[dict], store, said: list[str] = ()) -> set[str]:
-    """时间表上「DJ PART」下面的，还有帖子里写着是 DJ 的（said），是 DJ：标出来，不当成同名的偶像。返回都有谁。"""
+def decks(tt: list[dict], store, said: list[str] = (), acts: list[str] = ()) -> set[str]:
+    """时间表上「DJ PART」下面的，还有帖子里写着是 DJ 的（said），是 DJ：标出来，不当成同名的偶像。返回都有谁。
+    放歌的常把自己的团写进名字（「梦沫Momoo_TakeBlue」），更像上台的团（acts）的那一行还是团的。"""
     who = set()
     for t in tt:
         on, at = False, set()
@@ -655,7 +656,7 @@ def decks(tt: list[dict], store, said: list[str] = ()) -> set[str]:
             if on and (m := re.search(r"(\d{1,2})\s*[:：.]\s*(\d{2})", text)):
                 at.add(int(m[1]) * 60 + int(m[2]))
         for r in t["rows"]:
-            if not r.get("rest") and (r["a"] % 1440 in at or said and match(r["n"], said)):
+            if not r.get("rest") and (r["a"] % 1440 in at or said and match(r["n"], [*said, *acts]) in said):
                 r["dj"] = 1
                 who.add(r["n"])
     return (who | set(said)) - {r["n"] for t in tt for r in t["rows"] if not r.get("dj")}
@@ -1109,7 +1110,7 @@ class Pics:
         if spot := place(e, self.store):
             more["venue"] = spot
         halls(e, tt, self.store)
-        if dj := decks(tt, self.store, [n for s in e["sources"] for n in s.get("dj") or ()]):
+        if dj := decks(tt, self.store, [n for s in e["sources"] for n in s.get("dj") or ()], (e | more)["lineup"]):
             more["lineup"] = [n for n in (e | more)["lineup"] if n not in dj]
         some, site = meets(e | more, tt, self.store)
         tint, cam = hues(self.store, c)[1] if c else [], film(e, self.store)

@@ -1467,7 +1467,7 @@ class Keeping(unittest.TestCase):
         posts = {"甲团Alpha 解禁": [say(2, "燐夜Rinnoku_甲团Alpha", "燐夜/Rinnoku"), say(5, "小猫小猫r", "12"), {**say(6, "路人某某", "路人"), "uid": "99"}]}
         face = lambda u, n: {"uid": u, "name": n, "fans": "9", "why": "", "bio": "", "sex": "f", "face": "f"}
         found = {"燐夜Rinnoku_甲团Alpha": [face("21", "燐夜Rinnoku_甲团Alpha")], "小猫小猫r": [{**face("22", "小猫小猫r"), "bio": "DM都会看 乙团小猫-甲团Alpha.飞行成员12"}], "路人某某": [face("23", "路人某某")]}
-        wb = mock.Mock(**{"timeline.return_value": [], "search.side_effect": lambda q: posts.get(q, []), "users.side_effect": lambda q: found.get(q, []), "resolve.return_value": None})
+        wb = mock.Mock(**{"timeline.return_value": [], "search.side_effect": lambda q: posts.get(q, []), "users.side_effect": lambda q: found.get(q, []), "resolve.return_value": None, "profile.return_value": {}})
         self.cast.homes.known = {}
         for _ in range(2):  # 过几天再找一遍：账号里没写团名，也还在
             self.cast._crew(wb, "7", lambda: None)
@@ -1625,7 +1625,7 @@ class Keeping(unittest.TestCase):
 
     def test_members_whose_accounts_do_not_name_the_group(self):
         """KiraNeko 的「前星Kirarin」：官号发应援色时 @ 的那几个。"""
-        wb = mock.Mock()
+        wb = mock.Mock(profile=lambda u: {})
         wb.timeline.return_value = [{**self.post("🖤@猫猫Kitana\n🤍@前星Kirarin\n📷@某某摄影", mentions=["猫猫Kitana", "前星Kirarin", "某某摄影"]), "uid": "8", "id": str(i)} for i in range(2)]
         wb.search.return_value = []
         wb.users.side_effect = lambda q: {"猫猫Kitana": [user(41, "猫猫Kitana")], "前星Kirarin": [user(42, "前星Kirarin", bio="很高兴认识你")]}.get(q, [])
@@ -1639,7 +1639,7 @@ class Keeping(unittest.TestCase):
         wb.search.return_value = [{**self.post("看了演出", author="路人_乙团", mentions=[]), "uid": "77", "id": "2"}]
         wb.users.side_effect = lambda q: {"元宵Yosaki_NRNK": [user(51, "元宵Yosaki_NRNK")], "招财猫_NRNK": [user(53, "招财猫_NRNK")], "路人_乙团": [user(77, "路人_乙团")]}.get(q, [])
         wb.resolve.side_effect = lambda n: "52" if n == "木梓Azusa_NRNK" else None
-        wb.profile.side_effect = lambda u: user(u, "木梓Azusa_NRNK", bio="黄色担当木梓💛")
+        wb.profile.side_effect = lambda u: user(u, "乙团_Official") if u == "8" else user(u, "木梓Azusa_NRNK", bio="黄色担当木梓💛")
         self.assertEqual(self.cast.do(wb, "crew", "8"), 3)
         self.assertEqual({m["n"] for m in self.cast.crew("8")}, {"元宵", "木梓", "招财猫"})
         self.assertEqual(self.store.meta("nick:8"), "_NRNK")
@@ -2096,6 +2096,21 @@ class Keeping(unittest.TestCase):
         cast.homes.known = {"乙团alpha": "8"}
         self.assertEqual([cast._shared("7", w) for w in ("Alpha", "甲团")], [True, False])
 
+    def test_the_team_under_its_other_name(self):
+        """阵容里写「甲团审判」，官号和成员的账号写的都是「TrialOfAlpha」：看了官号叫什么再搜；找毕业公告也搜这个名字。事务所的号、一个人的号不算。"""
+        store = Store(":memory:"); cast = Cast(store, mock.Mock(of=lambda n: None, known={}), Path("没有这个文件")); cast.soon = {"7": {"names": ["甲团审判"]}}
+        me = {**user(7, "TrialOfAlpha_Official"), "bio": "自营地下偶像团体"}; wb = mock.Mock(); wb.search.return_value = wb.timeline.return_value = []; wb.profile.return_value = me
+        wb.users.side_effect = lambda q: [me, user(1, "莫莫_TrialOfAlpha", "TrialOfAlpha偶像团体成员"), user(2, "琉璃_TrialOfAlpha", "TrialOfAlpha偶像团体成员")] if q == "TrialOfAlpha" else []
+        cast._crew(wb, "7", lambda: None)
+        self.assertEqual(([m["n"] for m in cast.crew("7")], cast.soon["7"]["names"], store.meta("own:7")), (["莫莫", "琉璃"], ["甲团审判", "TrialOfAlpha"], "TrialOfAlpha"))
+        gone = self.post("【活动情报】11.1莫莫生日&毕业SP\n出席成员:全员", at=dt.datetime(2026, 10, 29, 12)); gone["uid"] = "7"
+        wb.search.side_effect = lambda q: [gone] if q == "TrialOfAlpha 毕业" else []
+        with mock.patch("radar.cast.now", return_value=dt.datetime(2026, 12, 30, 12)):
+            cast._bye(wb, "7", lambda: None)
+        self.assertEqual(cast.bye.get("7|1"), "2026-11-01")
+        for who in ({"name": "某某偶像事务所"}, {"name": "UFO", "bio": "旗下多个各具风格的女子偶像团体"}, {"name": "冰冰_Kokoori"}, {"name": "甲团审判官方"}):
+            self.assertEqual(cast._also("7", who), "", who)
+
     def test_whose_day_it_is(self):
         """只写「谁的生诞」「哪个团周年」的，也知道是哪个团；名字对不全、两个团都有这个人、拼盘，都不猜。"""
         store = Store(":memory:")
@@ -2452,7 +2467,7 @@ class Keeping(unittest.TestCase):
         self.store.meta("crew-at:7", (now() - dt.timedelta(hours=21)).isoformat())
         self.assertIn(("crew", "7"), self.cast.due())
         intro = self.post("甲团Alpha 成员解禁…\n 🩷🩷粉色担当🩷🩷\n ···@小光-乙团 ···", id="wb:3:0")
-        self.cast.homes.known, wb = {}, mock.Mock(); wb.timeline.return_value = []
+        self.cast.homes.known, wb = {}, mock.Mock(profile=lambda u: {}); wb.timeline.return_value = []
         wb.search.side_effect = lambda q: [intro, {**intro, "id": "wb:4:0", "uid": "9", "text": "成员解禁 紫色担当 @路人-丙团"}] if q == "甲团Alpha 担当" else []
         wb.users.side_effect = lambda q: [user(8, "小光-乙团", why="乙团偶像团体成员")] if q == "小光-乙团" else []
         self.cast._crew(wb, "7", lambda: None)

@@ -2533,7 +2533,7 @@ class Cast:
                     x = self.soon.setdefault(u, {"names": [], "days": [], "near": False, "at": f"{e['date']} {e.get('start') or '99'}"})
                     n = _bare(n).rstrip(" _-") or n
                     x["names"] += [n] * (n not in x["names"])
-                    x["nick"] = self.store.meta(f"nick:{u}") or ""
+                    x["nick"], x["own"] = self.store.meta(f"nick:{u}") or "", self.store.meta(f"own:{u}") or ""
                     x["days"] += [e["date"]] * (e["date"] not in x["days"])
                     x["near"] |= e.get("city") in near
         for k, name in self._load("fetes").items():  # 来演的团写了「参演莫莫生日sp环节」，莫莫是同场另一个团的成员：这一场有生诞
@@ -2542,7 +2542,7 @@ class Cast:
                 hit[0]["tags"] = [*(hit[0].get("tags") or []), "生诞"]
                 self.store.patch(hit[0]["id"], tags=hit[0]["tags"])
         for x in self.soon.values():
-            x["names"] += [x["nick"]] * bool(x.pop("nick"))
+            x["names"] += [n for k in ("nick", "own") if (n := x.pop(k)) and n not in x["names"]]
         for u in self.soon:
             if (raw := self.store.meta(f"seat:{u}")) and (new := {d: {k: [_bare_name(n) for n in v] if k in ("guest", "plus") else v for k, v in g.items()} for d, g in json.loads(raw).items()}) != json.loads(raw):
                 self._save(f"seat:{u}", new)  # 以前读的时候把「飞行成员」也当成了名字
@@ -2574,6 +2574,7 @@ class Cast:
         late = [u for u in line if u.isdigit() and (self.crew(u) or self.store.meta(f"crew-at:{u}")) and "#5" not in (self.store.meta(f"top:{u}") or "")]  # 每个团先看一次官号的成员表
         late.sort(key=lambda u: bool(self.store.meta(f"hear-at:{u}")))  # 一次都没听过的先听：初披露是哪天，常常早早就说了
         part = [u for u in line if u.isdigit() and self.crew(u) and old(f"bye-at:{u}", 24 * 9)]
+        part.sort(key=lambda u: bool(self.store.meta(f"bye-at:{u}")))  # 刚认出成员的团，先看有没有已经毕业的
         ear = lambda u: int(self.store.meta(f"ear:{u}") or 0)
         seat.sort(key=lambda u: (far(u) > 1, any(d in self.soon[u]["days"] for d in self._load(f"seat:{u}")), fresh(u), ear(u), not self.soon[u]["near"], self.soon[u]["at"]))  # 还没有名单的先听
         again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for k in ("seat", "stand") for d, g in self._load(f"{k}:{u}").items())]
@@ -2604,7 +2605,17 @@ class Cast:
         m = self._load(f"logo:{home}")
         return m["p"] if m and have(m["p"]) else 0
 
+    def _also(self, home: str, u: dict) -> str:
+        """阵容里写「伊甸审判」，官号叫「TrialOfEden」：成员账号、公告里写的多半是后一个，也算团名。事务所的号不算，底下有好几个团；「冰冰_某某」是哪一个人的号，也不算。"""
+        own, names = clean_group(u.get("name") or ""), self.soon.get(home, {}).get("names") or ()
+        if len(own) < 3 or not names or re.search(r"[_\-]", own.strip("_-")) or re.search(r"事[务務]所|工作室|公司|企[划劃]|厂牌|经纪|studio|旗下", f"{u['name']} {u.get('why') or ''} {u.get('bio') or ''}", re.I) or sides(own) & sides(*names) or self._shared(home, own):
+            return ""
+        return own
+
     def _badge(self, home: str, u: dict) -> int:
+        if home in self.soon and (own := self._also(home, u)) and own not in self.soon[home]["names"]:
+            self.store.meta(f"own:{home}", own)
+            self.soon[home]["names"].append(own)
         if u.get("face") and not _away(u):
             self._save(f"logo:{home}", {"p": u["face"]})
             self.store.meta(f"logo-at:{home}", now().isoformat())
@@ -3213,6 +3224,9 @@ class Cast:
         names, crew, got, today, said = self.soon[home]["names"], self.rows(home), {}, now().date(), self._load("bye-said")
         found = wb.search(f"{names[0]} 毕业 公告")
         rest()
+        if own := self.store.meta(f"own:{home}"):  # 官号叫的是另一个名字
+            found += wb.search(f"{own} 毕业")
+            rest()
         found += wb.search(f"{names[0]} 暂休")
         rest()
         for p in {(p["id"], p["text"]): p for p in [*found, *wb.search(f"{names[0]} 解散")]}.values():
@@ -3348,7 +3362,13 @@ class Cast:
                     rest()
                     more = wb.users(w)
                 users += more
-        if me := next((u for u in users if u["uid"] == home), None):
+        me = next((u for u in users if u["uid"] == home), None)
+        if not me and len(roster(names, users, own=home)) < 3:  # 阵容里写「伊甸审判」，官号和成员的账号写的都是「TrialOfEden」：先看官号叫什么，再拿那个名字搜
+            rest()
+            if (me := wb.profile(home)) and (w := self._also(home, me)):
+                rest()
+                users += wb.users(w)
+        if me:
             self._badge(home, me)
         if me and self._alone(me, names):
             self.keep(home, [m for m in had if m["u"] == home])  # 单独登台的，只有她自己

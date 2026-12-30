@@ -110,13 +110,12 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
 // 日本场次：票价写日元，时间是当地时间，地图跟港澳台一起记
 {const P=page(state(show({tt:null,city:'日本',venue:'东京 某某SEATA',start:'19:00',prices:[{name:'一般票',price:1000,cur:'日元'}]})),{m:{}},{now:'2027-01-23T17:30:00'}),h=P.detail(P.S.events[0]);
   assert.match(h,/一般票 1000 日元/);assert.match(h,/当地时间/);assert.match(h,/<option value="google"[^]*<option value="apple"/)}
-// 只知道当天行程在同一座城市的团：跟写明的阵容分开列，数字只数写明的；拼盘占位说清楚这些团是按行程列的
+// 照当天行程推断的团：一起列在阵容里，排在写明的后面，数字一起算；没有另外的说明
 {const see=(o,...t)=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'}),h=P.detail(P.S.events[0]);return h.replace(/<[^>]*>/g,'|').replace(/\|+/g,'|')};
-  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 2\|.*甲团\|乙团\|当天也在某某剧场演出的团体\|丙团\|/s);
-  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团'],venue:null,start:null,open:null}),/阵容 2\|.*甲团\|乙团\|当天也在上海演出的团体\|丙团\|/s);
+  assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 3\|.*甲团\|乙团\|丙团\|\s*\|来自/s);
+  assert.match(see({lineup:['丙团','甲团','乙团'],near:['丙团'],venue:null,start:null,open:null}),/阵容 3\|.*甲团\|乙团\|丙团\|\s*\|来自/s);
   assert.match(see({}),/阵容 2\|.*甲团\|乙团\|(?!.*当天)/s);
-  assert.match(see({act:'拼',venue:null,start:null,open:null}),/团体 2\|.*当天在上海演出的团体\|甲团\|乙团\|/s);assert.match(see({act:'拼'}),/当天在某某剧场演出的团体/);assert.match(see({act:'拼',venue:'某某俱乐部（上海市某区某某路39号地下一层）'}),/当天在某某俱乐部演出的团体/);
-  assert.match(see({near:['甲团','乙团']}),/团体 2\|.*当天在某某剧场演出的团体\|甲团\|乙团\|/s);
+  for(const o of [{act:'拼',venue:null,start:null,open:null},{near:['甲团','乙团']}]){const h=see(o);assert.match(h,/阵容 2\|.*甲团\|乙团\|\s*\|来自/s);assert.doesNotMatch(h,/当天/)}
   assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
 // 上部免费、下部另外卖票：下部几点写出来，免费的写「免费」；在微信小程序里买票的，按钮点一下就复制
 {const D=o=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'});return P.detail(P.S.events[0])},e={shop:'微信小程序',ticket_hint:'微信小程序搜「某某计划」',part:['18:50','19:00'],prices:[{name:'上部',price:0},{name:'下部预售票',price:68}]};

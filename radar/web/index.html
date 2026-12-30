@@ -459,7 +459,7 @@ const BAD={cancelled:'已取消',postponed:'延期或变更',soldout:'售罄'},h
 const ph=(e,more='',c=e.pic?hue(e.city||hostOf(e)):blend((e.tint||[hue(hostOf(e))])[0],[255,255,255],.62))=>`<div class="ph${e.pic?'':' mew'}" style="--c:${c}">${e.pic?heart:'<svg aria-hidden="true" viewBox="0 0 76 100" preserveAspectRatio="xMidYMid slice"><use href="#mew"/></svg>'}${e.pic?`<img src="p/${e.pic}.jpg" alt="" loading="lazy" decoding="async">`:e.lend?`<span class="lend l${e.lend.length}">${e.lend.map(p=>`<img src="p/a_${p}.jpg" alt="" loading="lazy" decoding="async">`).join('')}</span>`:''}${more}</div>`;
 const star=e=>`<button class="star" data-star="${e.id}" aria-pressed="${!!e.starred}" aria-label="收藏 ${esc(e.title)}"><svg viewBox="0 0 24 24"><use href="#heart"/></svg></button>`;
 const onDay=t=>`${esc(t.slice(5,10).replace('-','.'))} ${esc(t.slice(11,16))}`;
-// 只知道当天行程在同一座城市或同一个场馆、没有写明来这一场的团，跟写明的阵容分开列
+// 写明来这一场的团；其余是照当天的行程推断的，阵容里排在后面，也不拿来推算时间
 const sureOf=e=>e.near?e.lineup.filter(n=>!e.near.includes(n)):e.lineup;
 const townOf=e=>e.city||e.home,PROV='(?:新疆|西藏|宁夏|内蒙古|[黑吉辽河山江浙安福湖广海四贵云陕甘青][\u4e00-\u9fff]{1,2})',spot=e=>e.city?String(e.venue||'').replace(new RegExp(`^(?:${e.city}(?:市|[·・\\s-]+)+|${PROV}(?:省|自治区)?${e.city}(?:市|[·・\\s-]+)*)`),''):e.venue;
 // 列表里只写场馆叫什么，门牌号点开再看
@@ -574,14 +574,14 @@ const tick=e=>e&&$('soon')&&put('soon',soon(e));
 function detail(e){
   const liked=favs(e),s=span(e),{sid}=buyOf(e),post=postOf(e),note=!post&&e.who&&e.sources.find(s=>s.kind==='主催'),free=isFree(e),is=n=>liked(n)?'fav':'';
   const perk=perkOf(e,s),end=tail(e,s)||[],begin=(e.aft||[])[0],place=String(spot(e)||'').startsWith(townOf(e))?spot(e):[townOf(e),spot(e)].filter(Boolean).join(' '),pic=e.pic&&`p/${e.pic}.${e.big?'webp':'jpg'}`;
-  const on=e.tt&&(tab==='tt'||!e.lineup.length),sure=sureOf(e),mix=e.act==='拼'||!sure[0];
+  const on=e.tt&&(tab==='tt'||!e.lineup.length),all=[...new Set([...sureOf(e),...e.lineup])];
   const name=(n,off)=>{const u=!isDj(e,n)&&homeOf(e,n),c=!off&&castOf(e,n);return c?`<button class="to ${is(n)}" data-cast="${e.id}" data-n="${esc(n)}" aria-label="${esc(n)}，查看${c.alone?'主页':'成员'}">${esc(n)}${deb(e,n)}</button>`:u?`<a class="to ${is(n)}" href="${hers(u)}" target="_blank" rel="noreferrer" aria-label="${esc(n)}，打开${siteOf(u)==='微博'?'微博':siteOf(u)+' '}主页">${esc(n)}${deb(e,n)}</a>`:`<span class="${is(n)}">${esc(n)}${deb(e,n)}</span>`};
   const names=l=>`<p class="names">${l.map(n=>name(n)).join('')}</p>`;
   // 平特和终特：写了时间的，到点就轻轻亮一下那几个字
   const {of,kind,hers1,sole}=perksOf(e),bit=(a,z,k,t,w)=>`<small class="pk" ${a?`data-p="${a}" data-q="${z||a+120}"`:''}><i>${k}</i>${t?` ${hm(a)}${z?'–'+hm(z):' 起'}`:''}${w?(t?'，':' ')+`<span>${esc(w)}</span>`:''}</small>`,perks=r=>of(r).map(x=>bit(...x)).join('');
   // 时间表上没有的团，特典时间列在阵容下面
   const meets=()=>{const on=new Set((e.tt||[]).flatMap(t=>t.rows.map(r=>r.n))),got=new Set((e.meet||[]).map(x=>x[0]));
-    const l=[...(e.meet||[]).map(x=>[x[0],[x[1],x[2],'',x[3],null]]),...sure.filter(n=>!on.has(n)&&!got.has(n)).flatMap(n=>hers1(n).filter(x=>x[0]!=null&&(x[4]!=null&&s?x[4]>=s[0]-10&&x[4]<=s[1]+30:sole(n))).map(x=>[n,x]))].sort((a,b)=>a[1][0]-b[1][0]);
+    const l=[...(e.meet||[]).map(x=>[x[0],[x[1],x[2],'',x[3],null]]),...all.filter(n=>!on.has(n)&&!got.has(n)).flatMap(n=>hers1(n).filter(x=>x[0]!=null&&(x[4]!=null&&s?x[4]>=s[0]-10&&x[4]<=s[1]+30:sole(n))).map(x=>[n,x]))].sort((a,b)=>a[1][0]-b[1][0]);
     return l[0]?`<h4 class="mt">特典时间</h4><ol class="tb">${l.map(([n,x],i)=>`<li><time>${hm(x[0])}${x[1]?'–'+hm(x[1]):''}</time><b>${name(n)}${x[4]!=null&&!e.tt&&!l.slice(0,i).some(y=>y[0]===n&&y[1][4]===x[4])?`<small class="pk" data-p="${x[4]}" data-q="${x[5]||x[4]+20}"><i>演出</i> ${hm(x[4])}${x[5]?'–'+hm(x[5]):''}</small>`:''}${bit(x[0],x[1],x[2]?x[2]+'特':kind(x[0],x[4]),0,spotIn(e,x[3]))}</b></li>`).join('')}</ol>`:''};
   const rows=t=>`<ol class="tb">${t.rows.map(r=>`<li ${r.rest?'class="rest"':r.off?'class="gone"':`data-a="${r.a}" data-b="${r.b||r.a+20}"`}><time${(e.tt_was||{})[r.n]>=0?' class="chg"':''}>${hm(r.a)}${r.b?'–'+hm(r.b):''}${(e.tt_was||{})[r.n]>=0?`<s aria-label="原定">${hm(e.tt_was[r.n])}</s>`:''}</time><b>${name(r.n,r.off)}<em>${r.off?'取消出演':'正在演出'}</em>${r.dj?'<small>DJ</small>':''}${perks(r)}</b></li>`).join('')}</ol>`;
   // 购票：外面写做什么，按钮里写平台；没有链接的只写平台名
@@ -602,8 +602,8 @@ function detail(e){
   <div class="soon" id="soon"></div>
   ${sell}
   ${acts?`<p class="ss">${acts}</p>`:''}
-  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="切换内容">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表${on?'<i></i>':''}</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">${mix?`团体 ${e.lineup.length}`:`阵容 ${sure.length}`}${on?'':'<i></i>'}</button>`:''}${e.tt&&inHall(e).pic?`<button data-orig="${e.id}" aria-label="查看时间表原图">查看原图</button>`:''}</div>`:''}
-  ${left}${on||!e.tt?said:''}${on?(e.tt[1]?`<div class="halls" role="group" aria-label="场地">${e.tt.map((t,i)=>`<button data-hall="${esc(hallOf(t,i))}" aria-pressed="${t===inHall(e)}">${esc(hallOf(t,i))}</button>`).join('')}</div>${inHall(e).at?`<p class="mt">入场 ${inHall(e).at.map(esc).join('，开演 ')}</p>`:''}`:'')+rows(inHall(e)):e.lineup.length?`${sure[0]&&!mix?names(sure)+meets():''}${mix||e.near?`<h4 class="mt">当天${mix?'':'也'}在${esc((e.act==='拼'&&spot(e)||(e.start||e.open)&&hall(e)||'').replace(/\s*[（(].*$/,'')||townOf(e)||'')}演出的团体</h4>${names(mix?e.lineup:e.near)}${mix?meets():''}`:''}`:''}
+  ${e.tt||e.lineup.length?`<div class="tabs" role="group" aria-label="切换内容">${e.tt?`<button data-tab="tt" aria-pressed="${!!on}">时间表${on?'<i></i>':''}</button>`:''}${e.lineup.length?`<button data-tab="who" aria-pressed="${!on}">阵容 ${e.lineup.length}${on?'':'<i></i>'}</button>`:''}${e.tt&&inHall(e).pic?`<button data-orig="${e.id}" aria-label="查看时间表原图">查看原图</button>`:''}</div>`:''}
+  ${left}${on||!e.tt?said:''}${on?(e.tt[1]?`<div class="halls" role="group" aria-label="场地">${e.tt.map((t,i)=>`<button data-hall="${esc(hallOf(t,i))}" aria-pressed="${t===inHall(e)}">${esc(hallOf(t,i))}</button>`).join('')}</div>${inHall(e).at?`<p class="mt">入场 ${inHall(e).at.map(esc).join('，开演 ')}</p>`:''}`:'')+rows(inHall(e)):e.lineup.length?`${names(all)}${meets()}`:''}
   <p class="from">${e.approval?`批文 ${esc(e.approval.doc_no||'')} ${esc(e.approval.organizer||'')}<br>`:''}来自 ${[...new Map(e.sources.map(s=>[s.author,s])).values()].map(s=>safe(s.url)?`<a href="${wbo(safe(s.url))}" target="_blank" rel="noreferrer">${esc(s.author)}</a>`:esc(s.author)).join('，')}</p></div>`}
 
 // 今天是几号（中国时间）；日子一律按 UTC 零点算，手机在哪个时区都一样

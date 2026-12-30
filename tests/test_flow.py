@@ -1254,11 +1254,12 @@ class Flow(unittest.TestCase):
             self.assertEqual([x["lineup"] for x in found], want)
 
     def going(self, e, rows, n=9, cut="近期行程"):
-        """几个团各发一条行程：{团: 那一行写什么}，日子都是同一天。编号跟着团名走。"""
+        """几个团各发一条行程：{团: 那一行写什么}，日子都是同一天。编号跟着团名走。几条算同一时刻发的：先后差一秒，团名的顺序就会变。"""
+        at = post()["at"]
         for who, line in rows.items():
             i = "甲乙丙丁戊己庚辛".index(who[0]) + 1
             e.homes.known[who.lower()] = f"90000000{i}"
-            e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", url=f"https://weibo.com/90000000{i}/V{i}"))
+            e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", at=at, url=f"https://weibo.com/90000000{i}/V{i}"))
 
     def test_one_hall_does_not_speak_for_the_whole_city(self):
         """成都一天不止一场：只有丁团写了场地，别家只写了城市，不能说都在那里；丁团也照样列着。小城市两家的，多半就是同一处。"""

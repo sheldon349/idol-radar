@@ -7,7 +7,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
+from radar.cast import _dress, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
 from radar.pics import READER
 from radar.store import Store, now
 from radar.who import Homes
@@ -591,6 +591,26 @@ class Attendance(unittest.TestCase):
     def test_one_introduced_with_spaced_letters(self):
         self.assertEqual(introduced("▍M E M B E R\n「S O M E」\n@梦染Some-乙团 (兼任)\nC O L O R : Iris 🌌"), ("梦染Some-乙团", "", "兼任"))
         self.assertEqual(introduced("甲团成员解禁\n昵称:脚脚@莫莫Momo_甲团\n代表色:亮晶晶黄色\n#女团# #水色担当#"), ("莫莫Momo_甲团", "黄", ""))
+
+    def test_a_name_with_something_after_it(self):
+        """「甲甲Muiki奶茶重度依赖」「甲甲neki-UFO宇宙无敌」：名字后面的装饰、别的团名都不是名字。"""
+        for a, want in (("甲甲Muiki奶茶重度依赖", ("甲甲", "Muiki")), ("甲甲neki-UFO宇宙无敌战神", ("甲甲", "neki")), ("甲甲Riri_某某境INFINITE", ("甲甲", "Riri")), ("甲甲Hina_0123生诞喜欢你来", ("甲甲", "Hina")), ("甲甲YONA-YourYouth研修生", ("甲甲", "YONA")),
+                        ("甲甲Momo", ("甲甲", "Momo")), ("噗I噗", ("噗I噗", "")), ("YN桑", ("YN桑", "")), ("N小姐", ("N小姐", "")), ("Momo甲甲", ("甲甲", "Momo")), ("甲甲Momo酱", ("甲甲酱", "Momo"))):
+            self.assertEqual(called(a), want, a)
+
+    def test_a_name_kept_with_its_tail(self):
+        """以前存下的「甲甲奶茶重度依赖」，读出来就是「甲甲」；本来就叫这么长的不动。"""
+        store = Store(":memory:"); cast = Cast(store, Homes(store, []))
+        cast.keep("9", [{"u": "1", "a": "甲甲Muiki奶茶重度依赖", "n": "甲甲奶茶重度依赖", "r": "Muiki", "c": "红", "p": ""}, {"u": "2", "a": "让某某海德格尔", "n": "让某某海德格尔", "r": "", "c": "粉", "p": ""}, {"u": "3", "a": "爱吃糖的乙乙Yiyi_丁团", "n": "爱吃糖的乙乙", "r": "Yiyi", "c": "蓝", "p": ""}])
+        self.assertEqual([m["n"] for m in cast.crew("9")], ["甲甲", "让某某海德格尔", "爱吃糖的乙乙"])
+
+    def test_only_the_costume_worn_on_stage(self):
+        """衣装后面跟着的话题、福利、电切说明和特典穿的都不要；「A✖️B 联名」中间的叉留着；锁头是还没公开。"""
+        for line, want in (("服装:喜庆的衣服🧨❤️🎆#魔法少女##某地地下偶像#", "喜庆的衣服"), ("服装:毛绒绒真暖和 远征福利:凭任意车票兑换视频券一张", "毛绒绒真暖和"), ("服装:红色丝缎芭蕾,电切已上", "红色丝缎芭蕾"),
+                           ("👗服装:某某牌✖️某某团!联名", "某某牌×某某团联名"), ("服装:演出+平特 公式服3.0 Doomsday", "公式服3.0 Doomsday"), ("服装|居家服(LIVE)自搭(特典)", "居家服"), ("👒当日衣装:打歌服1.0&私服特", "打歌服1.0"),
+                           ("演出&特典衣装:1.0打歌服➕特典私服", "1.0打歌服"), ("服装:打歌服 特典蕾服", "打歌服"), ("衣装:🔴⚪️", "红/白"), ("👗演出衣装:🔒", None), ("当日衣装:某某月兔&兔年年", "某某月兔&兔年年"), ("衣装:某某·  比邻星", "某某·比邻星")):
+            self.assertEqual(who(f"12.31\n出席成员:全员\n{line}")["2026-12-31"].get("w"), want, line)
+            self.assertEqual(want and _dress(want), want, line)  # 发布时再过一遍，不会变
 
     def test_more_ways_to_say_the_costume(self):
         for line, want in (("登台衣装:中国风", "中国风"), ("👗演出及服装:本番 中华风(不特)", "中华风(不特)"), ("👗衣服情报:舞台:寂静岭jk|特典:私服", "寂静岭jk"), ("👗衣服情报:跨年红黑", "跨年红黑"), ("演出服装:打歌服", "打歌服"), ("👗:舞台剧主题", "舞台剧主题")):

@@ -94,9 +94,14 @@ def briefs(names: list[str]) -> list[str]:
 
 def called(s: str) -> tuple[str, str]:
     """「又又Coyuyu」→ (又又, Coyuyu)；只有一种写法的，后一个是空的。"""
-    s = re.sub(r"[^\w\s'.·・ー〜~&]", "", unicodedata.normalize("NFKC", s)).strip(" _-.·")
+    s = unicodedata.normalize("NFKC", s)
+    if m := re.fullmatch(r"([\u3040-\u30ff\u4e00-\u9fff]{1,4})([A-Za-z]{3,})\s*[-_|/]\s*\w{3,}", s.strip()):  # 「羽璃neki-UFO宇宙无敌」：横线后面的不是名字
+        return m[1], m[2]
+    s = re.sub(r"[^\w\s'.·・ー〜~&]", "", s).strip(" _-.·")
     if re.fullmatch(r"[\u3040-\u30ff\u4e00-\u9fff]+[A-Za-z][\u3040-\u30ff\u4e00-\u9fff]+|[A-Za-z]+[桑酱醬君]", s):  # 「噗I噗」「YN桑」拆开就不是她了
         return s, ""
+    if m := re.fullmatch(r"([\u3040-\u30ff\u4e00-\u9fff]{1,4})([A-Za-z]{3,})[\u3040-\u30ff\u4e00-\u9fff]{3,}", s):  # 「阳阳Muiki奶茶重度依赖」：后面那一串是装饰
+        return m[1], m[2]
     cn = "".join(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]+", s))
     en = " ".join(re.findall(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\d'.]*", s))
     if cn and len(en) == 1:  # 「N小姐」：一个字母不是罗马字名
@@ -736,8 +741,14 @@ _ROUND = dict(zip("🔴🟠🟡🟢🔵🟣⚫⚪🟤🟥🟧🟨🟩🟦🟪⬛
 
 def _dress(raw: str) -> str:
     """当天穿什么：去掉图标；只写了图标的「🎄🎀」原样留着；太长的在括号、空格那里断开。"""
-    raw = re.sub(r"^\s*演出\s*[|/&]\s*特典\s*:\s*|\(\s*(?:如|见|同|参考|详见?)*\s*(?:p|图|成员|微博)[^()]{0,4}\)|[\[【(]\s*(?:new|新)\W*$", "", raw, flags=re.I)  # 「演出|特典:打歌服」「打歌服(p1)」「运动服(NEW!)」
+    raw = re.sub(r"^\s*(?:舞台|演出|本番)\s*[|/&+]\s*(?:特典|[平前]特)(?:\s*:\s*|\s+)|\(\s*(?:如|见|同|参考|详见?)*\s*(?:p|图|成员|微博)[^()]{0,4}\)|[\[【(]\s*(?:new|新)\W*$", "", raw, flags=re.I)  # 「演出|特典:打歌服」「打歌服(p1)」「运动服(NEW!)」
     raw = re.sub(r"^\s*演出\s*(?=[^\s:,，/、]{2,}\s*[,，/、]\s*(?:特典\s*\S+|\S+特典)\s*$)|(?<=\S)\s*[,，/、]\s*[^\s,，/、]+特典\s*$", "", raw)  # 「演出黑金打歌服,私服特典」
+    if m := re.match(r"\s*([^\s()]+)\s*\((?:live|演出|舞台|本番)\)", raw, re.I):  # 「居家服(LIVE)自搭(特典)」
+        raw = m[1]
+    raw = re.split(r"(?<=[^\s#])\s*#(?=[^\s#\d])|(?<=\S)\s+(?=[^\s:/|&+]{2,6}:)|(?<=\S)\s*[,，。;；\s]\s*(?=电切|线上|预约)", raw)[0]  # 转发语是一整行：「服装:喜庆的衣服#某某#」「服装:毛绒绒 远征福利:…」「芭蕾,电切已上」
+    raw = re.sub(r"(?<=\w)\s*[✖✕]\ufe0f?\s*(?=\w)", "×", raw)  # 两家的联名
+    if re.fullmatch(r"[\s\ufe0f🔒🔐🔏㊙❓❔?？]+", raw):  # 还没公开
+        return ""
     if re.search(r"[区路街道镇]\S{0,6}\d+(?:弄|号)(?!线)|\d+号[馆楼厅]|\d+楼\S*[室厅]", unicodedata.normalize("NFKC", raw)):  # 「主题衣装:聚一场5号馆长宁区长宁路823号」：填错了栏
         return ""
     w = re.split(r"[|]|(?:演出|特典)(?:服装|衣装)", re.sub(r"^\s*(?:舞台|演出|本番)(?:\s*:\s*|\s+)(?=\w)", "", raw))[0]  # 「舞台:寂静岭jk|特典:私服」「本番 中华风(不特)」
@@ -745,10 +756,12 @@ def _dress(raw: str) -> str:
         return ""
     if re.fullmatch(rf"(?:{_HEART}|[\s\ufe0f➕+&/、])+", w):  # 「服装关键词:❤️➕🤍」「❤️❤️❤️」：说的是颜色；三种以上的多半是谁来
         return f"{hues[0]}色系" if len(hues := list(dict.fromkeys(HEARTS[h] for h in re.findall(_HEART, w)))) == 1 else "/".join(hues) if len(hues) == 2 else ""
-    if (c := w.replace("\ufe0f", "").strip()) and c[0] in _ROUND and c == c[0] * len(c):  # 「衣装:🔴」
-        return f"{_ROUND[c[0]]}色系"
+    if (c := list(dict.fromkeys(re.sub(r"[\s\ufe0f]", "", w)))) and all(x in _ROUND for x in c) and len(c) < 3:  # 「衣装:🔴」「🔴⚪️」
+        return "/".join(_ROUND[x] for x in c) if len(c) > 1 else f"{_ROUND[c[0]]}色系"
+    w = re.sub(r"(?<=\S)\s*(?:[/&+➕,，、]\s*|\s)(?:特典\S*|[^\s/&+➕,，、]*[服装搭T]特典?)$|(?<=服)特典\S+$", "", w)  # 「打歌服1.0&私服特」「打歌服➕特典私服」：只写台上穿的
+    w = re.sub(r"(?<=服)演出$", "", w)
     icons = re.sub(rf"\s|{_HEART}", "", w)
-    w = "/".join(re.findall(r"\w+", w)) if re.fullmatch(r"\s*(?:[^\w\s.&/+·、,~()\[\]【】「」『』《》-]+\s*\w+\s*){2,}", w) else re.sub(r"[^\w\s.&/+·、,~()!:-]|(?<![A-Za-z])[!:]|!(?=[\w!])|:(?![A-Za-z])", "", w).strip()  # 「🧿马卡龙🩸黑白」：一人一身；「IMiN!」「RE:BLUE」的符号是名字里的
+    w = "/".join(re.findall(r"\w+", w)) if re.fullmatch(r"\s*(?:[^\w\s.&/+·、,~()\[\]【】「」『』《》-]+\s*\w+\s*){2,}", w) else re.sub(r"[^\w\s.&/+·×、,~()!:-]|(?<![A-Za-z])[!:]|!(?=[\w!])|:(?![A-Za-z])", "", w).strip()  # 「🧿马卡龙🩸黑白」：一人一身；「IMiN!」「RE:BLUE」的符号是名字里的
     if w in ("", "主题", "特辑", "服装", "衣装") and any(unicodedata.category(c) == "So" for c in icons) and len(icons) < 9 and not re.search("[⬇⬆👇👆⬅➡👉🔗]", icons):
         return m[1] if (m := re.fullmatch(r"(.\ufe0f?)\1+", icons)) else icons
     w = re.sub(r"(?<!代目)(?<!特殊)(?<!特别)(?<!限定)(?<!新)(?:服装|衣装)$", "", w).strip() if not re.search(r"\s", w) else w
@@ -762,7 +775,7 @@ def _dress(raw: str) -> str:
         cut = next(i for i in range(len(w), 0, -1) if _wide(w[:i]) <= 16)
         at = max(w.rfind(c, 0, cut + 1) for c in " ·、,/&+")
         w = w[:at if at >= cut // 2 else cut]
-    return w.strip(" ,、~&+/·")
+    return re.sub(r"\s*·\s*", "·", w).strip(" ,、~&+/·")
 
 
 def _but(who: str, crew: list[dict]) -> tuple[str, list[str]]:
@@ -2108,7 +2121,7 @@ def finish(g: dict, crew: list[dict], now_in: set[str] = frozenset(), idle: set[
     kin = {_key(x) for u in here for m in (by[u],) for x in (m["a"], m["n"], m["r"], m["n"] + m["r"], *(m.get("k") or "").split("|"))} - {""}
     guest = [n for n in g.get("guest", ()) if _key(n) not in kin and not (n in g.get("fly", ()) and any(_key(by[u]["n"] + by[u]["r"]) in _key(n) or len(_key(n)) > 5 and _key(by[u]["a"]).startswith(_key(n)) for u in here))]  # 颜色点出来的、名单上写着的是同一位；公告里 @ 的是她改名前的账号
     maybe = [m["u"] for m in crew if m["u"] not in here and m["u"] not in away and (m["u"] in rest or m["u"] in g.get("maybe", ()) or left and (not m["c"] or m["c"] in {_heart(h) for h in left} or any(not _heart(h) for h in left)))]
-    out = {"h": here, "x": [u for u in dict.fromkeys(away) if u not in here], "q": maybe, "p": plus, "g": guest, "n": len(here) + len(plus) + len(left) if left else 0, "w": g.get("wear", ""), "hue": hue_, "o": {u: t for u, t in g.get("else", {}).items() if u in by and u not in away and t is not None}}
+    out = {"h": here, "x": [u for u in dict.fromkeys(away) if u not in here], "q": maybe, "p": plus, "g": guest, "n": len(here) + len(plus) + len(left) if left else 0, "w": _dress(g.get("wear") or ""), "hue": hue_, "o": {u: t for u, t in g.get("else", {}).items() if u in by and u not in away and t is not None}}
     return {k: v for k, v in out.items() if v}
 
 
@@ -2442,7 +2455,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-31T01:57"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-31T03:27"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -2578,6 +2591,7 @@ class Cast:
     def rows(self, home: str) -> list[dict]:
         got = json.loads(raw) if (raw := self.store.meta(f"crew:{home}")) else [dict(zip(_ROW, x)) for x in self.book.get(home, ())]
         got = [{**m, "s": ""} for m in got] if len(got) > 2 and len({m.get("s") for m in got}) == 1 else got  # 成员表每一行开头都是「🎙️」：不是哪一位的图标
+        got = [{**m, "n": x[0]} if len(m["n"]) > 4 and m.get("r") and (x := called(m["a"]))[1] == m["r"] and x[0] != m["n"] and m["n"].startswith(x[0]) else m for m in got]  # 以前把账号后面的装饰也当成了名字
         return [{**m, "c": c} if (c := self.hues.get(f"{home}|{m['u']}")) else m for m in got]
 
     def crew(self, home: str) -> list[dict]:
@@ -4077,12 +4091,12 @@ class Cast:
                     more = [[*row(g), g.get("t") or ""] if g["u"] else ["", g["n"], "", "", 0, ""] for g in came]
                     s = {d: {"h": [0], "p": more, "k": link, "sp": 1} for d in self.solo.get(h, {}).get("days", ())} if more else {}
                     for d, g in self._load(f"seat:{h}").items():  # 一个人的也写了穿什么
-                        if d >= today and g.get("wear"):
-                            s[d] = {"h": [0], "k": g["k"], **s.get(d, {}), "w": g["wear"]}
+                        if d >= today and (w := _dress(g.get("wear") or "")):
+                            s[d] = {"h": [0], "k": g["k"], **s.get(d, {}), "w": w}
                     out[h] = {"m": [row(m)], **({"s": s} if s else {})}
                     out[h]["m"][0][4] = out[h]["m"][0][4] or self._mark(h, have)
                 else:  # 一个成员都不知道，或者只知道其中一位：放团自己的头像
-                    s = {d: {"w": g["wear"], "k": g["k"]} for d, g in self._load(f"seat:{h}").items() if d >= today and g.get("wear")}
+                    s = {d: {"w": w, "k": g["k"]} for d, g in self._load(f"seat:{h}").items() if d >= today and (w := _dress(g.get("wear") or ""))}
                     if (p := self._mark(h, have)) or s:
                         out[h] = {"m": [], "l": p, **({"s": s} if s else {})}  # l：官号的头像
                 continue

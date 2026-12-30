@@ -1166,6 +1166,17 @@ class Flow(unittest.TestCase):
                 self.assertEqual((got[0]["start"], got[0]["venue"], got[0]["starred"], len(got[0]["sources"])), ("13:00", "某某剧场", True, 2))
                 self.assertIn("拼盘", got[0]["title"])
 
+    def test_the_official_name_wins(self):
+        """团先发的生日预告里场地都写了，主催后来正式公布：用公布的名字，说一声已官宣。揭示板上记的「某团二周年om」，办的那个团自己写了全名：用全名；别的团来演的、秀动上架了的，名字不动。"""
+        d = D(9).isoformat(); e = eng()
+        e.store.upsert({**BLANK, "title": "夏夏Moa2027生日SP", "date": d, "venue": "音乐唐人馆", "lineup": ["甲团", "乙团"]}, src("团体", author="甲团"))
+        _, said, x = e.store.upsert({**BLANK, "title": "Summer Fes. 夏雪祭·夏夏Moa生日SP", "date": d, "venue": "音乐唐人馆", "start": "11:00"}, src("主催", 2))
+        self.assertEqual((x["title"], x["lineup"], "主催已官宣" in said), ("Summer Fes. 夏雪祭·夏夏Moa生日SP", ["甲团", "乙团"], True))
+        full = "「弹珠逆行」波子汽水_Ramune 二周年ONEMAN Live"
+        for lineup, author, more, want in ((["波子汽水Ramune"], "波子汽水_Ramune地下偶像", {}, full), (["波子汽水Ramune", "乙团"], "乙团", {}, "波子汽水二周年om"), (["波子汽水Ramune"], "波子汽水_Ramune地下偶像", {"ticket_url": "https://www.showstart.com/event/1"}, "波子汽水二周年om")):
+            e = eng(); e.store.upsert({**BLANK, "title": "波子汽水二周年om", "date": d, "city": "沈阳", "lineup": lineup, **more}, src("揭示板"))
+            self.assertEqual(e.store.upsert({**BLANK, "title": full, "date": d, "city": "沈阳", "venue": "北驿馆", "lineup": lineup}, src("团体", 2, author=author))[2]["title"], want)
+
     def test_the_organizers_schedule_names_the_same_birthday(self):
         """主办的日程里先写了谁的生诞，团自己又说了一遍：还是那一场。"""
         for first in (0, 1):

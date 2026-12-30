@@ -1341,6 +1341,21 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual([(d[5:], c, h) for d, c, h in trips(text, dt.date(2026, 12, 30))], [("12-31", "武汉", None), ("01-01", "武汉", "MAO Livehouse")])
         self.assertEqual([*parser.stages("上海 萌趣场")], [*parser.stages("上海 萌趣厂")])
 
+    def test_a_notice_on_the_day_is_not_a_name(self):
+        """「【今日公演通知】」不是演出名；「今日开票|…🎆TT来咯!速来抽奖」只留中间那一段。"""
+        text = "✨【今日公演通知】\n预售票已全部售罄!!本场不设当日票售卖!\n\n📅甲团·未来~ALPHA 1st Anniversary~\n日期:12月30日\n会场:聚一场8号馆\n时间:入场 19:00 / 开演 19:30"
+        self.assertEqual([(e["title"], e["start"]) for e in parse_post(text, dt.datetime(2026, 12, 30, 12), own=True)], [("甲团·未来~ALPHA 1st Anniversary~", "19:30")])
+        for raw, name in (("今日开票|@ JAM上海 POP Vol.11🎆TT来咯!速来抽奖", "@ JAM上海 POP Vol.11"), ("某某 Fes Vol.3 时间表公开", "某某 Fes Vol.3"), ("开票!某某偶像之夜", "某某偶像之夜")):
+            self.assertEqual(parser.clean_title(raw), name)
+
+    def test_whose_last_show_it_is(self):
+        """「将筹备 小蓝Rin毕业SP 特别演出,作为最终场次」下面列着「1.22 最终场」：是她的毕业场；整个团最后一场的，还写最终场。"""
+        text = "【甲团Alpha成员毕业通知】\n%s\n为圆满收官小蓝的舞台旅程,将筹备 小蓝Rin毕业SP 特别演出,作为最终场次。\n本次演出定于 2027.01.22 ,更多信息请关注官方微博。\n毕业前剩余场次如下:\n12.25-12.27、1.16-1.17\n1.22 最终场"
+        got = lambda s: [(e["date"], e["title"]) for e in feasts(s, dt.date(2026, 12, 23), "甲团Alpha")]
+        self.assertEqual(got(text % "小蓝Rin 自 2027年1月22日 正式毕业"), [("2027-01-22", "甲团Alpha 小蓝Rin 毕业SP")])
+        self.assertEqual(got(text % "甲团Alpha 将于 2027年1月22日 解散"), [("2027-01-22", "甲团Alpha 最终场")])
+        self.assertEqual(got("行程\n1.22 最终场"), [("2027-01-22", "甲团Alpha 最终场")])
+
     def test_two_days_on_one_line(self):
         """行程里两天写在一行：「1月23-24日 广州」「1.16/17 上海」「1.23/1.24合肥」，每天都去；「2027.2.27.合肥」后面多个点。"""
         at = dt.date(2026, 12, 28)

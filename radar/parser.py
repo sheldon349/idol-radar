@@ -1469,7 +1469,7 @@ def _same_name(a: str, b: str) -> bool:
 
 
 _HEADING = re.compile(
-    r"^(?:新|最新|重磅|重要|官宣|事[务務]所|活動|速報|情報|紧急|本次|主办|主催|自主|day\d*|活动|演出|公演|出演|参演|登场|团体|团队|阵容|嘉宾|票务|票价|购票|门票|开票|售票|时间|地点|"
+    r"^(?:新|今[日晚]|明[日晚]|当日|最新|重磅|重要|官宣|事[务務]所|活動|速報|情報|紧急|本次|主办|主催|自主|day\d*|活动|演出|公演|出演|参演|登场|团体|团队|阵容|嘉宾|票务|票价|购票|门票|开票|售票|时间|地点|"
     r"场地|特典会?|注意|事项?|福利|抽奖|关抽|live|event|info|new|mc|off会|全[员体]|协力|入场|流程|timetable|lineup|act|dj|周边|及|和|与|单独|顺序|按|"
     r"参与|参加|出席|成员|人员|衣装|服装|地址|[电留团]切|内容|方式|策划|执行|名单|行程|日程|揭晓|首批|特别嘉宾|免票|[初一二三四五六]宣|最?[终終]宣|"
     r"地偶|独家|平台|早鸟|速递|快讯|上线啦?|统宣|歌单|大?披露|お知らせ|情报|信息|解禁|告知|预告|公开|通知|公告|详情|官博|链接|票务信息|一览|介绍|决定|更新|速报|宣传|延期|取消|变更|须知|说明|安排|速览|公布)+$", re.I)
@@ -1500,6 +1500,8 @@ def clean_title(t: str) -> str:
     t = re.sub(r"^\W*下次(?:再?见|见面)\W+(?=\d)", "", t.strip())  # 「下次见 12.27 某某 live」；「下次见 某某 twoman live」是演出名
     t = re.sub(r"^官宣\s*!+\s*(?=\S{4})", "", t)
     t = re.sub(r"^[^|\n]{2,20}(?:主[催办辦]|协办|承办)\s*\|\s*(?=\S.{5})", "", t)  # 「某某协办|某某 Festival Vol 03」
+    t = re.sub(r"^(?:今[日天晚]|现已|现在|正式|火热|即将)*(?:开票|开售|上票)\s*[|:!]+\s*(?=\S.{4})", "", t)  # 「今日开票|某某 POP Vol.11」
+    t = re.sub(r"(?<=.{5})[^\w)~」』】]*(?:TT|时间表|time\s?table)(?:来[咯啦了]|公开|公布|解禁)(?:\W.*)?$", "", t, flags=re.I)  # 「某某 POP Vol.11🎆TT来咯!速来抽奖」
     t = re.sub(r"^我们[^\s,，。]{0,14}(?:助阵|出演|参[加演与])\s*(?=\S{6})", "", t)  # 「我们将会作为BandSet助阵某某六周年演出」
     t = re.sub(r"(?<=.{5})\s*(?:如约而至|即将登场|即将到来|等你来|等着你)\W*$", "", t)
     t = "" if re.fullmatch(r"\W*(?:[双两三]日|周末)(?:偶像|地偶|地下偶像)?拼盘\W*", t) else t  # 「8月2-3日 双日拼盘情报公开」，名字在下一行
@@ -1595,6 +1597,8 @@ def find_title(text: str) -> str:
     if re.fullmatch(r"(?:one|two|three|\d)\s*-?\s*man(?:\s*live)?(?:\s+in\s+[\w ]{2,14})?", t, re.I):  # 「2Man Live in 某市」只是形式：单独一行的「☁️ 某某馆 🐬」，下文又写「在「某某馆」等你」，才是名字
         own = [x for l in text.split("\n")[:8] if 2 < len(x := re.sub(r"^\W+|\W+$", "", l)) < 24 and not re.search(r"[@#,，。:]", x) and re.search(rf"[「『《]\W*{re.escape(x)}\W*[」』》]", text)]
         t = f"{own[0]} {t}" if len(own) == 1 else t
+    if _is_heading(t) and (row := next((l for l in text.split("\n")[1:9] if 6 <= len(l) <= 60 and _SHOW_WORD.search(l) and not re.search(r"[,，。:!！?？@#|]|\d\s*[月./]\s*\d", l) and not _is_heading(l)), None)):
+        t = clean_title(row)  # 「【今日公演通知】」下面几行才写着「📅某某·未来~1st Anniversary~」
     if (m := re.search(r"[\U0001F300-\U0001FAFF]", t)) and t.count(m[0]) == 1 and m.start() and (f"{t}{m[0]}" in text or f"{m[0]}{t}" in text):
         t = re.sub(r"\s+", " ", t.replace(m[0], " ")).strip()  # 「某某vol.19 💥跨年回💥」：后面那个去掉了，前面那个也不留
     if t.count("~") == 1 and re.search(r"vol\.?\s*[\d.]+~$", t, re.I):
@@ -2944,6 +2948,10 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             leaves(m, who[0])
     for m in _COMEBACK.finditer(said):
         put(m, re.sub(r"(?<=[A-Za-z\d])(?=[\u4e00-\u9fff])", " ", m["what"].strip()), None, full=True)
+    last = [e for e in out.values() if re.fullmatch(rf"{re.escape(short)} [最终終]{{2}}[场場]", e["title"])]
+    bye = {re.sub(r"\s+", "", x[1]) for x in re.finditer(r"([^\s,，、。:：;；!！()\[\]【】「」『』<>《》#@的]{2,12}?)\s*(?:毕业|畢業|卒[业業])\s*sp(?![a-z])", said, re.I)}
+    if len(last) == len(bye) == 1 and re.search(r"最[终後后]一?场|最[终終]场", said) and not re.search(r"解散|停止活动|活动(?:休止|终止)|现体制|全员毕业|全体(?:成员)?毕业", whole):  # 「将筹备 某某毕业SP 特别演出,作为最终场次」，下面列着「1.22 最终场」：是她的毕业场
+        last[0]["title"] = f"{short} {bye.pop()} 毕业SP"
     for i, line in enumerate(lines):  # 「[ Richa2027生日拍立得 ]」下面单独一行「『 2027.01.16 』」，再下面「SP活动…将陆续解禁」
         if (m := _TRIP.match(line)) and m["y"] and not re.search(r"\w", line[m.end():]) and re.match(r"\W*(?:生日)?\s*sp(?![a-z])", next((l for l in lines[i + 1:i + 4] if re.search(r"\w", l)), ""), re.I) \
                 and (x := next((x for l in lines[max(0, i - 8):i][::-1] if (x := re.search(r"([^\W\d_][^\W_]*?)\s*(?:20\d\d)?\s*(?:年)?(?:生日|生[诞誕])", l))), None)):

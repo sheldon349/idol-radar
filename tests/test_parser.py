@@ -830,7 +830,7 @@ class ManyDates(unittest.TestCase):
 
     def test_the_day_of_a_draw_is_not_a_show(self):
         """「12月21日抽2人」「抽1位…12月23日晚上开」「(12月30日中午 12:00 开)」：都是开奖的日子。"""
-        for more in ("🧱关注转发,12月30日抽2人各送门票一张", "🧱关+转抽1位送预售票,12月30日晚上开", "转发抽3位送特典券(12月30日中午 12:00 开)", "转发抽3位送特典券(12月30日下午 15:00 开)"):
+        for more in ("🧱➕🥫➕评 ,12月30日抽本场5寸团切*1。", "🥫+🧱,12月30日手抽5位幸运观测员", "🧱关注转发,12月30日抽2人各送门票一张", "🧱关+转抽1位送预售票,12月30日晚上开", "转发抽3位送特典券(12月30日中午 12:00 开)", "转发抽3位送特典券(12月30日下午 15:00 开)"):
             self.assertEqual(self.rows(f"【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n{more}", "date"), [("2027-01-09",)], more)
         self.assertEqual([str(d) for _, d in find_event_dates("【霜降之夜】\n1月9日晚上开演", dt.date(2026, 12, 25))], ["2027-01-09"])
 
@@ -1168,7 +1168,8 @@ class Details(unittest.TestCase):
 
     def test_which_platform_sells_the_tickets(self):
         for text, shop in {"🔗 购票:微博购\n⚠️本场为微博独家售票": "微博购", "🎫购票:千岛APP": "千岛", "🎫票务:粗门(🔗稍后见🍎)": "粗门", "🛒 预售平台\n微🏪「某某事务所」": "微店", "🔗购票链接:v.d(二维码见评论区)": "微店",
-                           "购票指引 | 秀动【搜索本演出名称即可】": "秀动", "🎫 票务信息\n大麦APP": "大麦", "谨防倒票，请勿在闲鱼购票": None, "关注我们的小红书、b站": None, "预售票98 现场票108": None}.items():
+                           "购票指引 | 秀动【搜索本演出名称即可】": "秀动", "🎫 票务信息\n大麦APP": "大麦", "谨防倒票，请勿在闲鱼购票": None, "关注我们的小红书、b站": None, "预售票98 现场票108": None,
+                           "🎫 电切预约受付中\n\n微店搜索【某某Sign】": None, "圣诞限定宿题切,微店预售开启!": None, "🎫 购票&电切预约\n微店搜索【某某Sign】": "微店"}.items():
             self.assertEqual(parser.find_shop(text), shop, text)
         card = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110040168282250003911224"
         self.assertEqual([parser.shop_url(u) for u in (card, "https://k.youshop10.com/bn0XqeEr", "https://wap.showstart.com/x", "https://weibo.com/1/a", "https://x.com/?u=showstart.com", None)], ["微博购", "微店", "秀动", None, None, None])

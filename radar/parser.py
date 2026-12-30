@@ -311,9 +311,9 @@ def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
                     continue
             if re.search(r"(?:去|前)年(?:的|\W)?\s*$", line[: m.start()]):
                 continue  # 「去年11月14日,我在北京邂逅了…」
-            if re.search(r"仅\s*$", line[: m.start()]) or re.match(_CLOCKED + r"(?:开(?=\s*$|[)）】,，。!])|抽[取出选]?\s*(?:\d|[一二两三四五六七八九十]))", line[m.end():]) \
+            if re.search(r"仅\s*$", line[: m.start()]) or re.match(_CLOCKED + r"(?:开(?=\s*$|[)）】,，。!])|[将会再手]?抽[取出选]?\s*(?:\d|[一二两三四五六七八九十]|[本该此]场|送|粉丝|幸运|\S{0,8}(?:团切|特典券|拍立得|[三五]寸|门票|\*\s*\d)))", line[m.end():]) \
                     or re.search(r"抽.{0,40}$", line[: m.start()]) and re.match(_CLOCKED + r"(?:随机数?|摇号)?\s*(?:开(?![演场始唱])|公布|揭晓|截)", line[m.end():]):
-                continue  # 「(仅1.2日)」是某一组的出演日，「抽1位…12月21日晚上开」「12月21日抽2人」是开奖
+                continue  # 「(仅1.2日)」是某一组的出演日，「抽1位…12月21日晚上开」「12月21日抽2人」「1月4日抽本场5寸团切*1」是开奖
             if _DUE.match(line, m.end()) or re.match(r"\s*[日号]?\s*(?:\([^)\n]{1,8}\)\s*)?\d{1,2}(?:\s*:\s*\d{2}|[時时点]\d{0,2}分?)\s*(?:結束|结束|截止|为止|停止)", line[m.end():]):  # 「预约於12月28日18時結束」
                 continue
             if re.search(r"(?:福利|优惠|买\W*\d+\W*送|活动价|特价|折扣|打折)[^\n]{0,24}(?:延期|延长|持续|有效)[至到]\W*$", line[: m.start()]):
@@ -2183,7 +2183,7 @@ def find_shop(text: str) -> str | None:
     before = ""
     for line in filter(str.strip, normalize(text).split("\n")):
         near = line if _SELL.search(line) else f"{before} {line}" if _SELL.search(before) and len(before) <= 14 else ""
-        if near and not re.search(r"禁止|谨防|[请切]?勿|不要|不支持|非官方|倒[卖票]|黄牛|转[让卖票]|代[抢购]", near):
+        if near and not re.search(r"禁止|谨防|[请切]?勿|不要|不支持|非官方|倒[卖票]|黄牛|转[让卖票]|代[抢购]", near) and not (_GOODS_WORD.search(near) and not re.search(r"[购买抢订]票|购買|门票|門票|票务|[开售出]票|入场", near)):  # 「电切预约受付中」下一行「微店搜索【某某】」：卖的是电切
             if hits := [(name == "微信小程序", m.start(), name) for name, pat, _ in SHOPS if (m := re.search(pat, near, re.I))]:  # 「小程序[千岛组局]」说的是千岛
                 return min(hits)[2]
         before = line
@@ -2291,7 +2291,7 @@ _ON = r"(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(
 _LEAVES = re.compile(rf"[于在]\s*{_ON}(?:\s*从[^\s\d,，。]{{1,24}}?)?\s*(?:正式)?(?:毕业|卒业)")  # 「将于2027年1月10日从某团毕业」
 _FAREWELL = re.compile(rf"[于在]\s*{_ON}\s*(?:当[天日])?(?:举[办行]|开催)[^\s\d,，。不]{{0,6}}?(?:毕业|卒业)\s*(?P<what>sp|公演)(?![a-z])", re.I)  # 「并定于2027年1月10日举办毕业sp」
 _COMEBACK = re.compile(rf"[于在]\s*{_ON}\s*(?P<what>[^\n,，。:;；“”]*[A-Za-z\d][^\n,，。:;；“”]*?生[诞誕](?:祭|sp|公演)?)\s*(?:中|上|里)(?!\w{{0,2}}[心午旬])", re.I)  # 「尾声将在1.16 HiLAND Hyper Link小绝生诞中回归」
-_CLOSING = re.compile(r"(?:(?:[鼠牛虎兔龙蛇马羊猴鸡狗猪]|新|今|本)年|20\d\d年?)?\s*封箱\s*(?:演出|公演|专场|场|sp|live)?", re.I)  # 「1.24 郑州【封箱】」：年前最后一场
+_CLOSING = re.compile(r"(?:(?:[鼠牛虎兔龙蛇马羊猴鸡狗猪]|新|今|本)年|20\d\d年?|年[前末终]|岁末)?\s*封箱\s*(?:演出|公演|专场|场|sp|live|one\s*man)?", re.I)  # 「1.24 郑州【封箱】」：年前最后一场
 _GARNISH = "🎉🎊✨⭐🌟💫🎁🎈🍰🎂🥚🎓📍🎵🎶🆕❗⚠🎤🎫🎟🏷📢🎆🎇☀⚡"  # 谁都拿来当点缀的，不是哪位的记号
 
 

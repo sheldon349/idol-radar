@@ -1646,7 +1646,7 @@ class Flow(unittest.TestCase):
         l = lambda n: f"{D(n).month}.{D(n).day}"
         trip = lambda n, ago, *rows: post(text="行程预告:\n" + "\n".join(rows), author="永昼Eternal", id=f"wb:{n}:0", url=f"https://weibo.com/8/T{n}", uid="8", secs=ago * 86400)
         have = lambda e: [x["title"] for x in e.store.events()]
-        for rows, want in ((("最终场", "(封箱)"), "永昼Eternal 最终场"), (("多莉生日sp", "(封箱)"), "永昼Eternal 多莉生日SP"), (("(封箱)", "多莉生日sp"), "永昼Eternal 多莉生日SP"), (("(封箱)", "(封箱)"), "永昼Eternal 封箱")):
+        for rows, want in ((("最终场", "(封箱)"), "永昼Eternal 最终场"), (("多莉生日sp", "(封箱)"), "永昼Eternal 多莉生日SP"), (("(封箱)", "多莉生日sp"), "永昼Eternal 多莉生日SP"), (("(封箱)", "(封箱)"), "永昼Eternal 封箱"), (("(永昼年前封箱场)", "岁末封箱公演"), "永昼Eternal 封箱")):
             e = eng()
             for n, row in enumerate(rows):
                 e.ingest_post(trip(n, 3 - n, f"{l(19)} 杭州 {row}"), "团体")

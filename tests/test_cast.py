@@ -783,6 +783,9 @@ class Attendance(unittest.TestCase):
         for text, want in (("【演出衣装】盛夏服", "盛夏服"), ("⌖ 演出服装\n打歌服", "打歌服"), ("👗 公式打歌服", "公式打歌服"), ("演出&特典服装:圣诞主题", "圣诞主题"), ("本日衣装:私服", "私服"),
                            ("衣装:演出|特典:打歌服", "打歌服"), ("👗群号:123456789", None), ("👻成员衣装:中华风", "中华风"), ("派对/特典衣装:棕色可可", "棕色可可"), ("演出时间2040-2100 新打歌服", "新打歌服"), ("💃成员:❤️💙(格蕾女仆)", "格蕾女仆"), ("💃成员:❤️💙(初披露)", None)):
             self.assertEqual(self.names(f"12.27\n演出时间:13:00-13:20\n{text}").get("w"), want, text)
+        got = self.names("12.27\n🎤13:00-13:20\n📸平特:13:40-14:30\n 终特:15:00-16:00\n\n👗演出:原创打歌服2-余白\n 特典:私服")  # 👗 后面的「演出:」说的是衣服，不是来的人
+        self.assertEqual((got.get("w"), got.get("p")), ("原创打歌服2-余白", None))
+        self.assertEqual(self.names("12.27\n👗演出:@可可Koko_甲团Alpha @云羽Kumoha_甲团Alpha")["h"], self.names("12.27\n出席成员:@可可Koko_甲团Alpha @云羽Kumoha_甲团Alpha")["h"])
 
     def test_guests_with_a_nickname(self):
         """「外派员工」下面一行一个「叫法@账号」：都是嘉宾。"""

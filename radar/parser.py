@@ -2138,7 +2138,10 @@ def ticket_links(text: str, links: list[str] | None) -> list[str]:
     def near(i: int) -> str:
         line = re.sub(r"(?:[电寸宿题留团]切|切奇|拍立得|周边|宿题|特典|写真)\W{0,2}预[约約]", lambda m: m[0][:-2], lines[i].replace("网页链接", " "))  # 「电切预约、周边」：约的不是票
         before = next((l for l in reversed(lines[:i]) if re.search(r"\w", l)), "")
-        return line if len(re.findall(r"\w", line)) > 5 or _TICKET_WORD.search(line) or _GOODS_WORD.search(line) else f"{before} {line}"  # 「拍立得贩售」写在上一行
+        if len(re.findall(r"\w", line)) > 5 or _TICKET_WORD.search(line) or _GOODS_WORD.search(line):
+            return line
+        head = lines[next((k + 1 for k in range(i - 1, -1, -1) if not lines[k].strip()), 0)]  # 「🎫:」打头的一段，最后写「购买链接:」：中间那行讲的是票里送什么
+        return f"{head} {line}" if _TICKET_WORD.search(head) and re.fullmatch(r"\W*(?:(?:购票|门票|票务|票价|售票)(?:信息|方式|链接|通道|入口|详情|相关)?)?\W*", head) else f"{before} {line}"  # 「拍立得贩售」写在上一行
 
     def ok(u: str) -> bool:
         name, said = shop_url(u), [near(i) for i, x in pairs if x == u]
@@ -3433,6 +3436,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             mine = [u for p, u in spots if lo <= p < lo + len(block) and u in pages]
             shared = len(pages) == 1 and not any(text.find(blocks[0][1]) <= p < text.rfind(last) for p, _ in spots)
             e["ticket_url"] = mine[0] if mine else pages[0] if shared else None
+        elif len(blocks) > 1 and "免费" in e["tags"] and not e["prices"] and find_prices(text):
+            e["ticket_url"] = None  # 「无料入场」的那一场，跟卖票的那一场写在同一条帖子里：链接是卖票那场的
         key = (e["date"], e["day"], e["start"], name if names else None)
         if len(blocks) > 1 and not day and name and find_venue(block):
             clear.setdefault(e["date"], set()).add(key)

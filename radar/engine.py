@@ -1151,7 +1151,7 @@ class Engine:
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
             if ev.get("guests") and "lineup" in took:  # 原帖里还没有写的那几弹
                 took["lineup"] = [*took["lineup"], *(n for n in ev["guests"] if norm_name(n) not in set(map(norm_name, took["lineup"])))]
-            if not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and (len(own) == 1 and "网页链接" in p["text"] or ev["ticket_url"] not in ticket_links(p["text"], p["links"])):
+            if not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and (len(own) == 1 and "网页链接" in p["text"] or len(found) > 1 and "免费" in e["tags"] and not e["prices"] or ev["ticket_url"] not in ticket_links(p["text"], p["links"])):
                 took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的，或者卖的是周边
             if e["end"]:
                 took["end"] = e["end"]

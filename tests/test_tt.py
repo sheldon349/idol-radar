@@ -185,6 +185,26 @@ class Reader(unittest.TestCase):
         self.assertEqual(brief(got)[0], [(1170, 1185, A), (1185, 1200, B), (1200, 1215, C), (1215, 1230, D), (1230, 1245, "最后的歌声+新年好运")])
         self.assertEqual([r.get("rest") for r in got[0]], [None] * 4 + [1])
 
+    def test_a_colon_too_thin_to_read(self):
+        """照片底下写时间：「14:55-1515」「1515-1535」漏了冒号。「2026-2027」是年份。"""
+        self.assertEqual([tt._clean(x) for x in ("14:55-1515", "1515-1535", "1535-16:00", "2026~2027", "0101-0102", "16:00-1745")], ["14:55-15:15", "15:15-15:35", "15:35-16:00", "2026~2027", "0101-0102", "16:00-17:45"])
+
+    def test_three_photos_set_left_and_right(self):
+        """三组的小海报：照片左右错开，名字和时间贴在各自的照片底下。"""
+        rows = [cell(20, 20, "入场时间:14:45"), cell(770, 676, A, 230, 60), cell(790, 751, "14:55-1515", 200, 60), cell(300, 1041, "CROSS", 280, 80), cell(200, 1111, B, 460, 60), cell(335, 1193, "1515-1535", 200, 60),
+                cell(980, 1533, "琉璃生日SP", 200, 60), cell(970, 1606, "1535-16:00", 210, 60), cell(1238, 2235, "@某某事务所", 350, 50)]
+        got = tt.fit(tt.read_tables(rows, (1600, 2302)), event(start="14:55", lineup=[B, A, "琉璃生日SP"]), True, [A, B])
+        self.assertEqual([(r["a"], r["b"], r["n"]) for r in got[0]], [(895, 915, A), (915, 935, B), (935, 960, "琉璃生日SP")])
+        both = lambda **kw: tt.fit(tt.read_tables(rows, (1600, 2302)), event(**{"start": "14:55", "lineup": [B, A, "琉璃生日SP"], **kw}), False, [A, B])  # 同一条帖子里还有一场
+        self.assertEqual((len(both()[0]), both(start="14:45"), both(lineup=[A, B, C, D])), (3, [], []))
+
+    def test_a_bonus_that_only_says_when_it_begins(self):
+        """地偶唱完办特典，台上接着 DJ：「18:00 特典会」夹在中间；最右下角「@某某-Project」是图片的水印。"""
+        rows = [cell(60, 100, "17:00-17:20"), cell(320, 100, A), cell(60, 140, "17:20-17:40"), cell(320, 140, B), cell(60, 180, "17:40-18:00"), cell(320, 180, C), cell(160, 220, "18:30", 76), cell(320, 220, "特典会"),
+                cell(60, 260, "18:00-18:10"), cell(320, 260, "换气时间"), cell(60, 300, "18:10-19:10"), cell(320, 300, "DJ阿云", 120), cell(60, 340, "19:10-20:00"), cell(320, 340, "Seki", 80), cell(402, 344, "@某某-Project")]
+        got = self.fit(rows)[0]
+        self.assertEqual([(r["a"], r["b"], r["n"], r.get("rest")) for r in got], [(1020, 1040, A, None), (1040, 1060, B, None), (1060, 1080, C, None), (1080, 1090, "换气时间", 1), (1090, 1150, "DJ阿云", None), (1110, None, "特典会", 1), (1150, 1200, "Seki", None)])
+
     def test_perks_at_the_gate_and_the_encore(self):
         """「检票口E 17:40~19:10」是特典；最底下「18:00 返场安可」只写了几点开始。"""
         rows = [cell(400, 40, "2026.12.26")] + [cell(x, 200 + 60 * i, t) for i, n in enumerate((A, B, C)) for x, t in ((60, f"17:{20 * i:02d}-{17 + (i == 2)}:{20 * (i + 1) % 60:02d}"), (320, n), (600, f"{('场内A', '检票口E', '检票口E')[i]} {18 + i}:00-{19 + i}:30"))]

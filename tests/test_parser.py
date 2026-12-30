@@ -492,6 +492,21 @@ class Own(unittest.TestCase):
 
     AT = dt.datetime(2026, 12, 25, 16)
 
+    def test_a_free_show_beside_a_ticketed_one(self):
+        """一条帖子两场：前一场卖票、有购票链接，后一场无料入场。链接只算前一场的。"""
+        text = ("「某某花·叁拾贰」\n\n📍演出地点:DDC黄昏黎明俱乐部(北京市朝阳区神路街39号地下一层)\n⏰演出时间:2027.1.3(星期日)10:35 (入场) / 10:45(开场)\n🎫:未雨票 ￥77 / 现世票 ￥97\n\n🌺出演阵容:\n甲团 / 乙团 / 丙团\n\n"
+                "购票链接:\n早鸟票:北京·「某某花·叁拾贰」早鸟票\n\n「登楼·第十一层」\n\n📍演出地点:DDC黄昏黎明俱乐部(北京市朝阳区神路街39号地下一层)\n⏰演出时间:2027.1.3(星期日) 14:45(入场) / 14:55(开场)\n🎫:无料入场\n\n🌺出演阵容:丁团 / 戊团")
+        link = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110079549265220004240762"
+        got = {e["title"]: (e["ticket_url"], e["tags"]) for e in parse_post(text, self.AT, links=[link], own=True, keep_schedule=True)}
+        self.assertEqual(got, {"某某花·叁拾贰": (link, []), "登楼·第十一层": (None, ["免费"])})
+
+    def test_the_link_below_a_ticket_heading(self):
+        """「🎫:」这一段里先写 VIP 送合影，再写「购买链接:」：是买票的链接。抬头是电切的，不是。"""
+        text = "【某某拼盘 Vol.12.0】\n\n⏰演出时间:\n2027.1.1(周五)|Open 13:45 & Start 14:00\n\n{}\n购饮料券即可入场观演\nVIP福利(优先物贩+任选一位成员五寸合影)\n购买链接:网页链接\n\n📍演出地址:厦门市某某商业广场2楼"
+        read = lambda head: parse_post(text.format(head), self.AT, links=["https://k.youshop10.com/uN-V"], own=True, keep_schedule=True)[0]["ticket_url"]
+        self.assertEqual(read("🎫:"), "https://k.youshop10.com/uN-V")
+        self.assertIsNone(read("📷电切:"))
+
     def test_news_about_merchandise_is_no_show(self):
         """「2nd One Man Live 周边情报」：晚上八点上架，专场那天在物贩摊位抽一番赏。同一条里也写了演出的，演出照收。"""
         text = "*☆.|2nd One Man Live 周边情报| ‧🎼\n\n🛍周边内容:\n👕2nd OM T 恤|88 元(XL/3XL )\n🪧 成员立牌|40 元\n\n⏰上架时间:\n2026.12.30日 20:00\n\n———\n\n🎟 甲团 ✨幸运一番赏 VOL2.0\n\n将于 1 月 2 日 One Man Live 物贩摊位 幸运开启!\n🎁50¥/抽,抽完即止"

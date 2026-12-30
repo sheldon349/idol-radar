@@ -1509,6 +1509,9 @@ _THEN = r"[\s,，、|/;；]*(\d{1,2}:[0-5]\d\s*[-~–—至到]+\s*\d{1,2}:[0-5]
 _NEXT_DAY = re.compile(r"((?:1[2-9]|2\d)[:.]\d\d[ \t]*[-~–—至到]+[ \t]*)(?=\D|\d{1,4}[./月年]|0?\d点)(?:(?:20\d\d[ \t]*[./年])?[ \t]*(?:1[0-2]|0?[1-9])[ \t]*[./月][ \t]*(?:3[01]|[12]\d|0?[1-9])(?:[ \t]*[日号][ \t]*|[ \t]+))?(?:\(?(?:次日|翌日|隔日|隔天|第二天|跨年后|凌晨)\)?[ \t]*){0,2}(0?[0-6])(?:[:.](\d\d)|点(?:(半)|(?=\D|$)))(?!\d)")  # 「22:35-次日1:00」「22:35-1月1日凌晨1点」
 
 
+_AT_DESK = re.compile(r"(?m)^(\W*)(?:([\u4e00-\u9fff]{2,6})[ \t]*:[ \t]*)?(场[外内]\S{0,3}?[A-Za-z]\d?区?)[ \t]*:?[ \t]*(\d{1,2}:\d\d)(?=(\s*[-~–—]+\s*(\d{1,2}):(\d\d))\W*$)")  # 「课后补习:场外走廊D 18:40~20:10」：标签是团自己取的名字，在桌边待一个多钟头的就是特典
+
+
 def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, dict] | None = None) -> dict[str, list]:
     """官号的演出情报里，自己哪天几点到几点特典：[开始, 结束, 平/终/前, 在哪, 几点上台]，没写的留空；只写了「终特」的，开始也是空的。names 是这个团的名字。ends：给一个空的，记下哪天几点上台的、几点下台。"""
     out: dict[str, list] = {}
@@ -1542,6 +1545,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
     text = re.sub(rf"(?m)^([^\d\n]*)((?:{_THEN}){{2,}})[ \t]*$", lambda m: m[1] + " ".join(f"{x[2]}特{x[1]}" for x in re.finditer(_THEN, m[2]) if x[2]), text)  # 「22:45-23:00特调 23:05-23:55平特 0:30-2:30终特」：哪一种写在时间后面
     text = re.sub(r"(?m)^(\W*(?:特典会?|物贩)(?:时间)?\W{1,3})(?=.*[平终前后]\s*\(\s*\d)([^\n]*)$", lambda m: m[1] + re.sub(r"([平终前后])(?=\s*\(\s*\d{1,2}:\d\d)", r"\1特", m[2]), text)  # 「特典:平(21:10-22:00C区)+后(0:30-2:30)」
+    text = _AT_DESK.sub(lambda m: f"{m[1]}特典:{m[3]} {m[4]}" if 45 <= (int(m[6]) * 60 + int(m[7]) - int(m[4][:-3]) * 60 - int(m[4][-2:])) % 1440 <= 240 and not re.search(r"特|[贩販]|演|舞|台|场|门", m[2] or "") else m[0], text)
     if re.search(r"💃\W*\d", text):  # 「💃 20.00-20.20」下一行「🕒 20.20-22.20」：一行上台，一行特典
         text = text.replace("🕒", "📷")
     today = len(text) < 240 and at.hour > 5 and not re.search(r"明[天日晚]|昨[天日晚]|下周", re.sub(r"(?m)^[^\d\n]*明[天日晚][^\d\n]*$", "", text) if re.search(r"[今本][日天晚][^\n]{0,6}特", text) else text) and not any(_date(m, at) for m in _DAY.finditer(text))

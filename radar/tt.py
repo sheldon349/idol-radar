@@ -36,8 +36,12 @@ _DATE = re.compile(r"(?<!\d)(?<!\d:)(?:20\d\d ?[./年:-] ?)?(1[0-2]|0?[1-9]) ?[.
 _FULL = re.compile(r"(?<!\d)20\d\d ?[./年-] ?(?:1[0-2]|0?[1-9]) ?[./月-] ?(?:3[01]|[12]\d|0?[1-9])日?(?![\d:])")
 
 
+_NO_COLON = re.compile(r"(?<!\d)([01]\d|2[0-4]):?([0-5][05])(\s*-\s*)([01]\d|2[0-4]):?([0-5][05])(?!\d)")
+
+
 def _clean(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).translate(_DASH)
+    s = _NO_COLON.sub(lambda m: f"{m[1]}:{m[2]}{m[3]}{m[4]}:{m[5]}" if 10 <= (_hm(m[4], m[5]) - _hm(m[1], m[2])) % 1440 <= 120 else m[0], s)  # 「14:55-1515」「1515-1535」：冒号太细，没读出来
     s = re.sub(r"(?<=[:.]\d\d)(?=[012]\d[:.]\d\d)", " ", s)  # 「14:1012:20」是两个时间粘住了
     s = re.sub(r"(?<![A-Za-z0-9])B3?(?=[:.]\d\d)", "13", s)
     s = re.sub(r"(?<![\d./月:-])\d(?=(?:[01]\d|2[0-3]):[0-5]\d)", " ", s)  # 「G14:50」读成「614:50」的
@@ -293,6 +297,7 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
         _share(items, spans, ps)
         _desks(items)
         items += _encore(items, c[-1], lines, side, width)
+        items = _bonus_row(items, c, lines, width)
         if sum(bool(i[2]) and not _FAIR.fullmatch(i[2]) for i in items) >= max(3, 0.5 * len(items)):
             over = lambda q: q["y"] < c[0]["y"] and q["x"] < c[0]["r"] + width * .12 and q["r"] > c[0]["x"] - width * .06
             days = _in_turn({d for _, d in dates})
@@ -350,6 +355,15 @@ def _encore(items: list, end: dict, lines: list, side: str, width: int) -> list:
         if items and items[-1][1] and _LAST.search(name) and 0 <= (a := _late(p["a"], items[0][0])) - items[-1][1] <= 30:
             return [[a, None, name, None, ""]]
     return []
+
+
+def _bonus_row(items: list, c: list[dict], lines: list, width: int) -> list:
+    """地偶唱完办特典、台上接着 DJ：中间一行「18:00 特典会」只写了几点开始，还写在「17:20-17:50 换气时间」的上面。"""
+    got = [(p["a"], t[0]["text"].strip()) for l in lines for p in l if "a" in p and p["b"] is None and c[0]["y"] < p["y"] < c[-1]["y"] and sum(min(abs(p["x"] - q["x"]), abs(p["r"] - q["r"])) < width * 0.02 for q in c) > 1
+           and len(t := [q for q in l if "text" in q]) == 1 and len(l) == 2 and _ROUND.fullmatch(t[0]["text"])]
+    if len(got) != 1 or not items or not items[0][0] < got[0][0] < items[-1][0] or any(i[0] == got[0][0] or _ROUND.fullmatch(i[2] or "-") for i in items):
+        return items
+    return sorted([*items, [got[0][0], None, got[0][1], None, ""]], key=lambda i: i[0])
 
 
 def _share(items: list, spans: list[dict], ps: list[dict]) -> None:
@@ -448,6 +462,15 @@ def _mend(items: list) -> list:
     return items
 
 
+def _staggered(acts: list[dict], ps: list[dict]) -> bool:
+    """三四组的小海报，照片左右错开摆，没有两张并排：每一段时间的正上方都贴着自己的名字，一段接着一段。"""
+    middle = lambda q: (q["x"] + q["r"]) / 2
+    order = sorted(acts, key=lambda p: p["a"])
+    if any(not 0 <= q["a"] - p["b"] <= 15 for p, q in zip(order, order[1:])) or max(map(middle, acts)) - min(map(middle, acts)) < 2 * acts[0]["h"]:
+        return False
+    return all(any("text" in q and _name(q) and 0 < p["y"] - q["y"] < 2 * p["h"] and abs(middle(q) - middle(p)) < p["h"] for q in ps) for p in acts)
+
+
 def _grid(ps: list[dict], dates: list) -> list[dict]:
     """一格一组：照片、名字、时间竖着摞。"""
     door = lambda p: any("text" in q and q["n"] == p["n"] and -4 <= p["x"] - q["r"] < 1.5 * p["h"] and re.fullmatch(r"\W*(?:入场|入場|检票|签到|open|doors?)\W*", q["text"], re.I) for q in ps)
@@ -468,7 +491,7 @@ def _grid(ps: list[dict], dates: list) -> list[dict]:
     all_ = long if len(long) == 1 else []
     long = long if len(long) > 1 else []  # 整张图只写了一个特典时间：是大家的，不是上面那一格的
     levels = _lines(acts)
-    if max(map(len, levels)) < 2:
+    if max(map(len, levels)) < 2 and not _staggered(acts, ps):
         return []
     ys = [sum(p["y"] for p in l) / len(l) for l in levels]
     step = sorted(b - a for a, b in zip(ys, ys[1:]))[(len(ys) - 1) // 2] if len(ys) > 1 else 12 * acts[0]["h"]
@@ -549,7 +572,7 @@ def _glue(near: list[dict], side: str) -> str:
     keep = [near[0]]
     for q in near[1:]:
         gap = keep[-1]["x"] - q["r"] if side == "左" else q["x"] - keep[-1]["r"]
-        if gap > keep[-1]["h"] * 0.9:
+        if gap > keep[-1]["h"] * 0.9 or re.match(r"@\S", q["text"]):  # 紧挨着的「@某某_Official」是图片的水印
             break
         keep.append(q)
     keep = keep[::-1] if side == "左" else keep
@@ -975,7 +998,8 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
         ours = sum(bool(match(i[2], ev["lineup"])) for i in acts)
         if grid and hit < max(3, 0.4 * len(t["items"])) or not grid and not sure and len(ev["lineup"]) >= 4 and ours < min(3, 0.3 * len(acts)):
             continue
-        if (off or not said and not sole) and ours < max(4, 0.6 * len(acts) if off else min(0.6 * len(acts), 0.8 * len(ev["lineup"]))):  # 日期会读错，也可能没写：看阵容
+        whole = not off and ours == len(acts) == len(ev["lineup"]) >= 3 and acts[0][0] == want  # 一条帖子两场，小的那场只有三组：三组全对上，头一组也正好是开演的钟点
+        if (off or not said and not sole) and not whole and ours < max(4, 0.6 * len(acts) if off else min(0.6 * len(acts), 0.8 * len(ev["lineup"]))):  # 日期会读错，也可能没写：看阵容
             continue
         most[grid] += hit if grid else max(ours, len({n for i in acts if (n := who(i[2], ev["lineup"], groups, dim))}))
         items = [i for i in items if i[2] or i[1] and i[1] - i[0] <= 60]  # 没名字又很长的是特典会

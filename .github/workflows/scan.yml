@@ -80,6 +80,13 @@ jobs:
           if [ "$h" -ge 1 ] && [ "$h" -lt 8 ]; then exit 0; fi
           n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tickets.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           if [ "$n" = 0 ]; then gh workflow run tickets.yml --ref main; else echo "WATCHING=1" >> "$GITHUB_ENV"; fi
+      - name: 帮手在不在
+        continue-on-error: true
+        run: |
+          h=$(TZ=Asia/Shanghai date +%-H)
+          if [ "$h" -ge 1 ] && [ "$h" -lt 8 ]; then exit 0; fi
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mate.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$n" = 0 ]; then gh workflow run mate.yml --ref main; fi
       - name: 名单检查  # 写坏的先换回上一份好的，扫描照常
         continue-on-error: true
         timeout-minutes: 2

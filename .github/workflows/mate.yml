@@ -1,0 +1,52 @@
+name: 帮手
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["radar/**.py", "radar/**.json", "radar/**.txt", "*.txt", ".github/workflows/mate.yml"]
+permissions: {}
+concurrency:
+  group: mate
+  cancel-in-progress: true
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]  # 几台一起看，各看各的
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 名单检查  # 写坏的先换回上一份好的；扫描那边会推送，这里只换
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          mkdir -p state
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" state && git archive FETCH_HEAD good | tar -x -C state || true
+          python3 -m radar.check
+      - name: 看主页
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+        run: |
+          at="https://github.com/$GITHUB_REPOSITORY.git"
+          mkdir -p copy
+          if git fetch -q --depth 1 "$at" "mate-$PART" 2>/dev/null; then git show FETCH_HEAD:book > "copy/mate-$PART" || true; fi  # 上一次交的，扫描可能还没取走
+          while [ "$SECONDS" -lt 11000 ]; do
+            h=$(TZ=Asia/Shanghai date +%-H)
+            if [ "$h" -ge 1 ] && [ "$h" -lt 8 ]; then break; fi  # 后半夜很少有人发帖，扫描自己看就够
+            # 每五分钟换一份最新的存档，跟扫描那边对齐
+            if git fetch -q --depth 1 "$at" state && git archive FETCH_HEAD radar.db state.json | tar -x -C copy; then
+              python3 -m radar.mate copy "$PART" 300 || sleep 60
+            else
+              sleep 30
+            fi
+          done

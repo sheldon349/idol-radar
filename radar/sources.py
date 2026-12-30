@@ -32,6 +32,19 @@ class Blocked(Exception):
     """被限流或登录失效。上层据此退避，不硬闯。"""
 
 
+EDITED: dict[str, int] = {}  # 这半天改过的帖子，见过的最新是第几版
+
+
+def newest(p: dict) -> bool:
+    """手上这条是不是见过的最新一版。帮手记下来的可能旧了几分钟，主办刚好改过帖子的，不拿旧的盖回去。"""
+    mid, _, n = p["id"].rpartition(":")
+    if not n.isdigit() or int(n) < EDITED.get(mid, 0):
+        return not n.isdigit()
+    if int(n) and dt.datetime.now(CST).replace(tzinfo=None) - p["at"] < dt.timedelta(hours=12):
+        EDITED[mid] = int(n)
+    return True
+
+
 class Locked(Exception):
     """这个账号的主页只给登录用户看。"""
 
@@ -228,8 +241,10 @@ class Weibo:
         out = []
         for b in blogs:
             p = self._post(b)
+            newest(p)
             if b.get("retweeted_status", {}).get("user"):
                 orig = self._post(b["retweeted_status"])
+                newest(orig)
                 orig["via"], orig["said"] = p["author"], {k: p[k] for k in ("author", "uid", "at", "text", "url")}  # 转发时自己说的话，像「周六 TT 有调整」
                 out.append(orig)
             else:

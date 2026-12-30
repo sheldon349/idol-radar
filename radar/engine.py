@@ -18,6 +18,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter, deque
+from functools import partial
 
 from pathlib import Path
 
@@ -332,14 +333,19 @@ class Engine:
         self.more: list[tuple[str, str]] = []  # 单独补看的原帖：(网址, 谁发的)
         self.checked: dict[str, int] = {}   # 账号 → 上次在第几轮看过
         self.access: dict[str, str] = {}    # uid → open 能看主页 / search 只能靠搜索 / blind 都看不到
+        self.helped, self.helping, self.tape = False, None, None  # 有帮手分担；自己就是帮手（哪些活归自己）；正照着谁的记录做（见 mate.py）
+        self._pool: tuple | None = None
         self.idle = False                   # 搜索歇着，这个账号这次没去看
         self.pages: deque[int] = deque(maxlen=200)  # 看过的主页各有几条帖子
         self.listed: list[int] = []         # 秀动上看过的城市各有几场
         self.hand_raw: bytes | None = None  # 更正.txt 上次读到的样子（本机版）
 
     def pool(self) -> Pool:
-        """团名池：每个团一个正确写法。"""
-        return Pool(self.store.counts(), self.homes.of, json.loads(self.store.meta("people") or "[]"))
+        """团名池：每个团一个正确写法。搭一次要小半秒，名字没有变就接着用。"""
+        key = self.store.counts(), self.store.meta("people"), len(self.homes.known)
+        if not self._pool or self._pool[0] != key or time.time() - self._pool[1] > 60:
+            self._pool = key, time.time(), Pool(key[0], self.homes.of, json.loads(key[1] or "[]"))
+        return self._pool[2]
 
     def meet(self, posts: list[dict]) -> None:
         """路过的微博里提到的成员名，记下来，好校正图上读出来的。"""
@@ -1779,8 +1785,9 @@ class Engine:
 
     def pressing(self) -> list[str]:
         """这两天就要演、又有三个小时没翻过的团：每次扫描先看几个。出席成员、特典时间多半是演出前一两天才发，跟别的活一起轮，要大半天才轮到一回。"""
-        ago = (now() - dt.timedelta(hours=3)).isoformat()
-        return [u for u in self._rota()[0] if (self.store.meta(f"glance:{u}") or "") < ago][:4 if now().hour in range(8, 24) else 2]
+        ago = (now() - dt.timedelta(minutes=15 if self.helping else 180)).isoformat()
+        due = [u for u in self._rota()[0] if (self.store.meta(f"glance:{u}") or "") < ago]
+        return due if self.helping else due[:4 if now().hour in range(8, 24) else 2]
 
     def _busy(self) -> set[str]:
         """手上有演出的，还有这个月刚办完的：刚办完一场，常常接着官宣下一场。"""
@@ -1791,11 +1798,15 @@ class Engine:
         """（这两天就要演的，其余的），都是越久没翻的越前。"""
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
-        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=90)).isoformat()
+        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=15 if self.helping else 90)).isoformat()
         line = sorted((u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
         near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
-        return near, [u for u in line if u not in set(near)]
+        rest = [u for u in line if u not in set(near)]
+        if self.helping:  # 不急的隔 45 分钟
+            since = (now() - dt.timedelta(minutes=45)).isoformat()
+            rest = [u for u in rest if at(u) < since]
+        return near, rest
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
         """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来。"""
@@ -1825,7 +1836,7 @@ class Engine:
         days = Counter(d for x in self.cast.soon.values() for d in x.get("days", ()) if t.isoformat() <= d <= (t + dt.timedelta(days=2)).isoformat())
         if sum(days.values()) < 10:
             return []
-        turn, n, top = int(self.store.meta("near-turn") or 0), 3 if now().hour in range(8, 24) else 1, [d for d, _ in days.most_common(2)]
+        turn, n, top = int(time.time() // 120) * 3 if self.helping else int(self.store.meta("near-turn") or 0), 3 if now().hour in range(8, 24) else 1, [d for d, _ in days.most_common(2)]
         self.store.meta("near-turn", str(turn + n))
         return [NEARBY[i % len(NEARBY)].format("{0[1]}.{0[2]}".format([int(x) for x in top[i // len(NEARBY) % len(top)].split("-")])) for i in range(turn, turn + n)]
 
@@ -1854,7 +1865,15 @@ class Engine:
                 if left and p["long"] and (fresh or p["id"].rpartition(":")[0] in pin) and self.store.is_new(key):
                     left -= 1
                     self._rest(0.4, 1)
-                    if (got := wb.full_text(p)) is not p:
+                    try:
+                        got = wb.full_text(p)
+                    except Exception as ex:  # 眼下取不到：这一条下回再取，别的几条照听。删掉了的不用再取
+                        if getattr(ex, "code", 0) not in (400, 404):
+                            self.store.forget(key)
+                            self._unheard(u, ex)
+                            left = 0
+                        continue
+                    if got is not p:
                         posts[i] = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}, "long": False}
                     elif self.store.spare(f"glance:{p['id']}:x", 4):  # 没拿到全文：下回再取
                         self.store.forget(key)
@@ -2483,7 +2502,7 @@ class Engine:
         """看主页以外的活。前几样最要紧，先做完；后面几样每样做一件、轮着来，时间不够也样样都有进展。"""
         def each(rows, fn):
             for x in self.soft("排活", rows, back=[]):  # 轮到了再排，前面做的可能又多了几场
-                yield "补全详情", lambda x=x: fn(wb, *x)
+                yield "补全详情", partial(fn, wb, *x)
 
         def details() -> list:
             todo = [e for e in self.store.events() if e.get("detail_url") and not e.get("detailed")]
@@ -2491,6 +2510,10 @@ class Engine:
 
         def leads() -> list:
             look = self.to_visit()
+            if self.helping:  # 分开看：最急的扫描自己看，别的归帮手
+                return [x[1:3] for x in look if x[0][0]]
+            if self.helped:
+                return [x[1:3] for x in [*[x for x in look if not x[0][0]][:6], *[x for x in look if x[0][0] and x[0][1] == -1e9][:3]]]
             first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
             return [x[1:3] for x in [*first3, *(x for x in look if x[0][0])][:7 if any(x[0][1] == -1e9 for x in look) else 5]]
 
@@ -2502,18 +2525,50 @@ class Engine:
             urls = dict.fromkeys(s["url"] for _, s in self.no_pics() if s["url"].split("weibo.com/")[1].split("/")[0] not in lost)  # 主页第一页翻不到的，单独问
             return [(u,) for u in [*list(urls)[:4 if lost else 10], *self.no_cam()[:6]]]
 
+        if self.helping:  # 自己就是帮手：主催的主页、就要演的团、别的活，三样轮着来。先挑出归自己的，再取前面几件
+            ours = lambda rows, n: list(itertools.islice((x for x in rows if self.helping(x)), n))
+            looks = [each(lambda: ours([(u,) for u in self.hosts_due()], 99), self.peek), each(lambda: ours([(u,) for u in self.pressing()], 99), self.glance)]
+            rest = [each(lambda: ours(leads(), 12), self.visit), each(lambda: ours([(w,) for w in self.nearby()], 9), self.overhear), each(lambda: ours(self.unplaced(), 4), self.ask_host), each(lambda: ours([(u,) for u in self._rota()[1]], 24), self.glance)]
+            turns = [*looks, (job for row in itertools.zip_longest(*rest) for job in row if job)]
+            return (yield from (job for row in itertools.zip_longest(*turns) for job in row if job))
         yield from each(details, self.fill_detail)
         yield from each(leads, self.visit)
-        yield from each(lambda: [(w,) for w in self.nearby()], self.overhear)
-        yield from each(lambda: [(u,) for u in self.pressing()], self.glance)
-        yield from each(lambda: self.unplaced()[:2], self.ask_host)
+        if not self.helped:  # 帮手都来了的，这几样归帮手
+            yield from each(lambda: [(w,) for w in self.nearby()], self.overhear)
+            yield from each(lambda: [(u,) for u in self.pressing()], self.glance)
+            yield from each(lambda: self.unplaced()[:2], self.ask_host)
         yield from each(homes, self.find_home)
         soon = (now() + dt.timedelta(days=10)).date().isoformat()
         yield from each(lambda: [(e,) for e in self.to_reread() if e.get("date", "") <= soon][:5], self.reread)  # 规则刚改进过：快要演的先重读，别跟着后面几样慢慢轮
         cast = each(self.cast_due, self.find_cast)  # 成员资料的活最多，每一圈做两件
-        turns = [cast, each(lambda: [(u,) for u in self.rota()[:12]], self.glance), cast, each(lambda: [(e,) for e in self.to_reread()[:5]], self.reread), each(pics, self.ask_pics),
+        turns = [cast, each(lambda: [] if self.helped else [(u,) for u in self.rota()[:12]], self.glance), cast, each(lambda: [(e,) for e in self.to_reread()[:5]], self.reread), each(pics, self.ask_pics),
                  each(lambda: [(u,) for u in self.baseless()[:2]], self.find_base), each(lambda: list(self.gateless().items())[:2], self.find_gate)]
         yield from (job for row in itertools.zip_longest(*turns) for job in row if job)
+
+    def hosts_due(self) -> list[str]:
+        """帮手要去看的主催主页：越久没看的越先。小号关注流里有的，隔一个小时补看一次就好；锁着的归扫描自己看。"""
+        t, fed = now(), {u for u, x in self.fed.items() if time.time() - x < 7 * 86400}
+        at = lambda u: self.store.meta(f"peek:{u}") or ""
+        rows = [a["uid"] for a in self.cfg["weibo"]["accounts"] if a.get("uid") and a["role"] != "揭示板" and time.time() - self.locked.get(a["uid"], 0) > 86400 and not hand.blocked(a["name"], f"https://weibo.com/{a['uid']}/")]
+        return sorted((u for u in rows if at(u) < (t - dt.timedelta(minutes=60 if u in fed else 6)).isoformat()), key=at)
+
+    def peek(self, wb: sources.Weibo, uid: str) -> int:
+        """看一家主催的主页。跟自己轮着看是一样的，看过了就不用再排在前面。"""
+        a = next((a for a in self.cfg["weibo"]["accounts"] if a.get("uid") == uid), None)
+        if not a:
+            return 0
+        try:
+            posts = wb.timeline(uid)
+        except sources.Locked:
+            self.locked[uid] = time.time()
+            return 0
+        self.locked.pop(uid, None)
+        self.store.meta(f"peek:{uid}", now().isoformat())
+        n = self._take_posts(wb, posts, f"uid:{uid}", self.role_of)
+        self.checked[a["name"]] = self.round_no
+        self.store.meta(f"album:{uid}", "1")
+        self._mark(f"微博·{a['name']}", True, n=n)
+        return n
 
     def find_home(self, wb: sources.Weibo, k: str) -> int:
         """团体的微博主页。找不到不要紧，被拦了就歇一个小时。"""
@@ -2600,6 +2655,7 @@ class Engine:
             self.save_config()
             time.sleep(self.cfg["weibo"]["gap"])
         posts = self._account_posts(wb, a)
+        self.store.meta(f"peek:{a['uid']}", now().isoformat())
         self.store.meta(f"album:{a['uid']}", "1")
         return self._take_posts(wb, posts, f"uid:{a['uid']}", self.role_of)
 
@@ -2827,11 +2883,21 @@ class Engine:
             self.heed_hand()
             self.stop.wait(60 if self._guard("开票提醒", self.remind_sales) else 30)
 
+    def breathe(self) -> None:
+        """照着记录做的时候，临时又去问微博，前面照样等一等。"""
+        was, self.tape = self.tape, None
+        try:
+            self._rest()
+        finally:
+            self.tape = was
+
     def _sleep(self, sec: float) -> None:
         self.stop.wait(sec)
 
     def _rest(self, low: float = 0, high: float = 0) -> None:
         """两次微博请求之间歇一会儿。"""
+        if self.tape:
+            return
         time.sleep(random.uniform(low, high)) if high else self._sleep(self.cfg["weibo"]["gap"])
 
     def start(self) -> None:

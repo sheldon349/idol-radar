@@ -26,7 +26,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import alarm, hand, mall, posters, sources
+from . import alarm, hand, mall, mate, posters, sources
 from .check import decode, read_cities
 from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
@@ -134,6 +134,7 @@ class CloudEngine(Engine):
         self.rung: list[dict] = []  # 整理好、最近半小时的，由另一个任务发给订阅了这个城市的设备
         self.turn, self.hits, self.hits_at, self.used = 0, {}, 0.0, set()
         self.rush = 0.0  # 这一轮从什么时候起有了新消息
+        self.crew = mate.Crew(self, mate.CREW if os.environ.get("GITHUB_REPOSITORY") else 0)
         self.ledger: Ledger | None = None  # 跟盯票程序共用的「已推送」记录
         self.listing, self.chimed = threading.Lock(), 0.0  # 秀动的几处列表同时在看，一场只认一次；网页推送上次是什么时候整理的
         self.about, self.sent_lock, self.hits_lock, self.settling = threading.local(), threading.Lock(), threading.Lock(), threading.Lock()
@@ -231,7 +232,7 @@ class CloudEngine(Engine):
 
     def _find(self, wb, word):
         """搜索被拦就歇一小时，这段时间靠搜索看的账号先放着，不算它们出错。"""
-        self.idle = time.time() < self.last.get("no_search", 0)
+        self.idle = time.time() < self.last.get("no_search", 0) and not self.tape
         if self.idle:
             return []
         try:
@@ -729,6 +730,8 @@ class CloudEngine(Engine):
 
     def _rest(self, low: float = 0, high: float = 0) -> None:
         """间隔从上一次请求发出时算起：等微博回话就要一两秒，不用回了话再从头等。"""
+        if self.tape:
+            return
         at = getattr(sources.Weibo, "at", None)
         used = max(0.0, time.time() - at) if isinstance(at, float) else 0.0
         (time.sleep if high else self._sleep)(max(0.0, self.cfg["weibo"]["gap"] * random.uniform(0.9, 1.1) - used))
@@ -761,6 +764,11 @@ class CloudEngine(Engine):
                     self._mark("微博小号", True)
                 self.flush()
                 self._rest()
+        if self.crew.n:
+            self.soft("排期", self.cast.plan, self.store.events(), set(self.near))  # 照记录做之前，先知道近几天哪些团有演出
+            self.soft("帮手", self.crew.step, 10, 0, None if paused else wb)
+            self.helped = mate.TRUST and self.crew.here()
+        self.batch *= 1 + self.helped
         if paused:  # 限流的是访客，小号的关注流上面照看
             return log.info("微博上次触发限流，本次跳过")
         self.round_no += 1  # 每次运行都算新的一轮，上次没看到的账号这次先看
@@ -791,6 +799,8 @@ class CloudEngine(Engine):
             if streak > 1:  # 换一个地方也被拦，才是真的限流；只有一处被拦的先看别的
                 self.last.update(weibo_pause=time.time() + extra, slowed=time.time(), gap=min(8.0, round(gap * 1.7, 1)))
                 return log.warning("微博触发限流，本次停止")
+            if self.crew.n:
+                self.soft("帮手", self.crew.step, gap - time.time() + (getattr(sources.Weibo, "at", None) or 0), 1, wb)  # 两次请求之间本来要等着，正好用来照记录做
             self._rest()
 
     def _side(self, name: str, fn) -> None:
@@ -1527,7 +1537,9 @@ def main() -> None:
         had = {f.name for f in shelf.dir.iterdir()}
         soft("读好的海报", posters.learn, store, Path(a.looked))
         shelf.begin(eye, a.minutes * 60 - 10)
-        soft("微博", engine.scan_weibo, time.time() + a.minutes * 60)
+        soft("微博", engine.scan_weibo, time.time() + a.minutes * 60 - 15 * bool(engine.crew.n))
+        soft("帮手", engine.crew.step, 25)  # 这几分钟里又看到的
+        log.info("帮手：%s，还剩 %d 件", dict(engine.crew.did), len(engine.crew.todo))
         side.join(300)
         soft("核对", engine.check_blank)
         soft("并场", engine.settle_plans)

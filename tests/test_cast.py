@@ -621,6 +621,10 @@ class Attendance(unittest.TestCase):
     def test_the_colour_of_one_introduced(self):
         self.assertEqual(introduced("甲团 成员公开\n@莫莫Momo_甲团Alpha\n💜カラー:菖蒲色"), ("莫莫Momo_甲团Alpha", "紫", ""))
         self.assertEqual(introduced("新成员公开\n@莫莫Momo_甲团Alpha\n颜色:金"), ("莫莫Momo_甲团Alpha", "金", ""))
+        self.assertEqual(introduced("【矯 正 對 象 檔 案 解 禁】\n(3/6)“某某的幸福”\nCode Name:曇/Éphémère\n【@曇Ephemere_甲团 】\nDate of Birth: 06.14"), ("曇Ephemere_甲团", "", ""))
+        self.assertIsNone(introduced("【活动 解 禁】\n(3/6)\n出演:@某某_甲团"))
+        self.assertEqual(introduced("甲团 成员解禁…\n 🩷🩷粉色担当🩷🩷\n ···@小光-乙团 ···\n12.19-12.20·来见面吧!\n···💛🩷🤍···"), ("小光-乙团", "粉", ""))
+        self.assertEqual(introduced("甲团 兼任小队长解禁…\n 💛💛黄色担当💛💛\n ···@小桃-乙团 ···"), ("小桃-乙团", "黄", "兼任"))
 
     def test_a_time_is_not_a_day(self):
         self.assertEqual(list(who("时间:12.26\n演出:19:30~19:50\n出席:全员")), ["2026-12-26"])
@@ -2302,6 +2306,25 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.roll(wb, table), 3)
         self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("甲子", "白"), ("乙丑", "紫"), ("丙寅", "蓝")])
         self.assertEqual(self.cast.roll(wb, table), 0)
+
+    def test_more_hearts_than_members(self):
+        """出席名单上的爱心比册子上的人多：隔天就重找一遍，官号「成员解禁 粉色担当 @小光-乙团」介绍过的也收进来，账号里写的是别的团也一样。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo", "红"), her(2, "琉璃", "Ruri", "蓝")])
+        self.assertFalse(self.cast._short("7"))
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙"))
+        self.assertFalse(self.cast._short("7"))
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙🩷", id="wb:2:0", at=now()))
+        self.assertTrue(self.cast._short("7"))
+        self.store.meta("crew-at:7", (now() - dt.timedelta(hours=21)).isoformat())
+        self.assertIn(("crew", "7"), self.cast.due())
+        intro = self.post("甲团Alpha 成员解禁…\n 🩷🩷粉色担当🩷🩷\n ···@小光-乙团 ···", id="wb:3:0")
+        self.cast.homes.known, wb = {}, mock.Mock(); wb.timeline.return_value = []
+        wb.search.side_effect = lambda q: [intro, {**intro, "id": "wb:4:0", "uid": "9", "text": "成员解禁 紫色担当 @路人-丙团"}] if q == "甲团Alpha 担当" else []
+        wb.users.side_effect = lambda q: [user(8, "小光-乙团", why="乙团偶像团体成员")] if q == "小光-乙团" else []
+        self.cast._crew(wb, "7", lambda: None)
+        self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("莫莫", "红"), ("琉璃", "蓝"), ("小光", "粉")])
+        self.assertFalse(self.cast._short("7"))
 
     def test_the_meeting_time_is_in_the_comments(self):
         """「特典时间:以此帖评论区公告为准」：官号在评论区补了几点，照它写；还没补、评论看不了，帖子照听。"""

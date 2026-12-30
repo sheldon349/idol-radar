@@ -279,7 +279,7 @@ def parts(text: str) -> dict[str, str]:
     return out
 
 
-_INTRO = re.compile(r"成员\s*(?:公开|披露|介绍|档案|登场)|新体制|新视觉|公式照|アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*[:-]|カラー\s*:", re.I)
+_INTRO = re.compile(r"(?:成员|队长)\s*(?:公开|披露|解禁|介绍|档案|登场)|[档檔]\s*案\s*(?:公\s*[开開]|披\s*露|解\s*禁)|新体制|新视觉|公式照|アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*[:-]|カラー\s*:", re.I)
 
 
 def _close(text: str) -> str:
@@ -300,8 +300,9 @@ def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
     if len(beat := {HEARTS[h] for h in re.findall(rf"({_HEART})\s*(?:カラー|[Cc]olou?r|颜色)\s*:", text)}) == 1:  # 「💜カラー:菖蒲色」：听那颗心的
         said = beat
     said = said or {hue(w) for w in re.findall(r"(?m)^\W*颜色\s*:\s*([\u4e00-\u9fff]{1,4})\s*$", text)}
-    kind = re.search(r"(兼任|飞行|支援)(?:成员|研究员)|@\S+\s*\((兼任|飞行|支援)\)", text)
-    if len(ats) == 1 and not said and re.search(r"(?im)^\W*member\W*$", text) and re.search(r"(?i)(?<![a-z])colou?r\s*:\s*[a-z]", text):  # 「MEMBER @某某_甲团 COLOR:Citrine」：颜色叫不出，人还是她
+    kind = re.search(r"(兼任|飞行|支援)(?:成员|研究员|小?队长)|@\S+\s*\((兼任|飞行|支援)\)", text)
+    if len(ats) == 1 and not said and (re.search(r"(?im)^\W*member\W*$", text) and re.search(r"(?i)(?<![a-z])colou?r\s*:\s*[a-z]", text)
+                                       or re.search(r"(?<![\d/.])[1-9]\s*/\s*[2-9](?![\d/.])", text) and re.search(r"(?:成员|[档檔]\s*案)\s*(?:公\s*[开開]|披\s*露|解\s*禁)", text)):  # 「MEMBER @某某_甲团 COLOR:Citrine」「档案解禁 (3/6) @某某_甲团」：颜色叫不出，人还是她
         return ats[0], "", kind[1] or kind[2] if kind else ""
     return (ats[0], said.pop(), kind[1] or kind[2] if kind else "") if len(ats) == len(said) == 1 and "" not in said else None
 
@@ -2530,7 +2531,7 @@ class Cast:
         vague = [u for u in line if far(u) <= 1 and not self.store.meta(f"top:{u}") and any(d >= today.isoformat() and finish(g, self.crew(u), self.up(u)).get("q") for d, g in self._load(f"seat:{u}").items())]  # 有人来不来说不准：马上去看官号置顶的成员名单
         seat.sort(key=lambda u: (far(u) > 1, not self.soon[u]["near"], self.soon[u]["at"]))
         seat += [u for u in line if far(u) <= 3 and not self.crew(u) and self.store.meta(f"crew-at:{u}") and old(f"hear-at:{u}", 20)]  # 搜不到成员的团，看官号怎么写名单
-        find = [u for u in sorted(line, key=lambda u: bool(self.crew(u))) if old(f"crew-at:{u}", 24 * (6 if self.crew(u) else 3))]
+        find = [u for u in sorted(line, key=lambda u: bool(self.crew(u)) and not self._short(u)) if old(f"crew-at:{u}", 20 if self._short(u) else 24 * (6 if self.crew(u) else 3))]
         lone = [m["u"] for u in line for m in self.crew(u) if not m["c"] and (not (self.store.meta(k := f"hue-try:{m['u']}") or "").endswith(f"#{HUE}") or old(k, 24 * (4 if far(u) < 8 else 12)))]
         face = [f"{u}|{n}" for u in line for n in self._unknown(u) if self._raw(n.lstrip("+@")) or old(f"her-on:{u + '|' if n[0] == '+' and not self.crew(u) else ''}{norm_name(n.lstrip('+@'))}", 24 * 4)]
         logo = [u for u in [*line, *self.solo] if u.isdigit() and self._faceless(u) and old(f"logo-at:{u}", 24 * 20)]
@@ -3060,8 +3061,16 @@ class Cast:
         return us
 
     def roll(self, wb, p: dict, rest=lambda: None) -> int:
-        """新团、主页锁着的团：路过的微博里正好是官号自己写的成员表，直接照它收进来。"""
+        """新团、主页锁着的团：路过的微博里正好是官号自己写的成员表，直接照它收进来。一条只介绍一位的「成员解禁 粉色担当 @某某」，她还不在册的也收。"""
         home = str(p["uid"])
+        if not (p.get("via") or p.get("said")) and home in self.soon and now() - p["at"] < dt.timedelta(days=45) and (one := introduced(p["text"])):
+            if not any(norm_name(m["a"]) == norm_name(one[0]) and m["c"] for m in self.crew(home)) and self.store.is_new(f"roll:{p['id']}"):
+                try:
+                    return self._admit(wb, home, [one[:2]], rest)
+                except Exception:  # 被拦了：下回再说
+                    self.store.forget(f"roll:{p['id']}")
+                    self.store.meta(f"seek:{home}|{norm_name(one[0])}", "")
+            return 0
         if p.get("via") or p.get("said") or p.get("long") or home not in self.soon or len(self.crew(home)) > 1 or len(enrolled(p["text"], sides(*self.soon[home].get("names", ()), p["author"]))) < 3 or not self.store.is_new(f"roll:{p['id']}"):
             return 0
         try:
@@ -3235,11 +3244,22 @@ class Cast:
                 out.append({"u": "", "n": name, "t": ""})
         return list({m["u"] or _key(m["n"]): m for m in out if m["u"] or _key(m["n"]) not in sure}.values())
 
+    def _short(self, home: str) -> bool:
+        """出席名单上的爱心比认得的人还多：册子上少了人。"""
+        today = now().date().isoformat()
+        return bool(crew := self.crew(home)) and any(d >= today and len({c for h in g.get("dots", ()) if (c := _heart(h))}) > len(crew) for d, g in self._load(f"seat:{home}").items())
+
     def _crew(self, wb, home: str, rest) -> int:
         """这个团现在有谁：搜团名，看名字和认证。"""
         self.store.meta(f"crew-at:{home}", now().isoformat())
         names, had = self.soon.get(home, {}).get("names") or [""], self.crew(home)
         name = re.sub(r"[!！](?!\w)", "", names[0])
+        if self._short(home):  # 官号一条一位介绍过的，兼任的那几位账号里写的是别的团
+            rest()
+            for p in wb.search(f"{name} 担当"):
+                if str(p["uid"]) == home:
+                    self.roll(wb, p, rest)
+            had = self.crew(home)
         users = wb.users(f"{name} 偶像团体成员")
         if len(users) < 4 or len(roster(names, users, own=home)) < 3:
             rest()

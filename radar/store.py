@@ -185,6 +185,8 @@ class Store:
         self.afar: dict[int, dict] = {}  # 港澳台另外收来的场次
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
+            self.db.executescript("CREATE TEMP TABLE turn(n INTEGER); INSERT INTO turn VALUES(0);" + "".join(f"CREATE TEMP TRIGGER turn_{x} AFTER {x} ON main.events BEGIN UPDATE turn SET n=random(); END;" for x in ("INSERT", "UPDATE", "DELETE")))
+        self.kept: tuple = (None, [])  # 见 view
         self.by_hand()
         self.mend_all()
 
@@ -556,6 +558,14 @@ class Store:
         with self.lock:
             rows = self.db.execute("SELECT * FROM events WHERE date>=? ORDER BY date, id", (since,)).fetchall()
         return [dict(e, id=r["id"], first_seen=r["first_seen"], updated=r["updated"]) for r in rows if r["id"] not in self.aside and (not (e := json.loads(r["data"])).get("hide") or hidden)]
+
+    def view(self, since: str) -> list[dict]:
+        """跟 events 一样，只看不改：场次没有动过，就还是上回取出来的那一份。"""
+        with self.lock:
+            key = self.db.execute("SELECT n FROM temp.turn").fetchone()[0], self.db.execute("PRAGMA data_version").fetchone()[0], *sorted(self.aside)
+            if self.kept[0] != key:
+                self.kept = key, self.events("")
+            return [e for e in self.kept[1] if e["date"] >= since]
 
     def _right_date(self, e: dict, url: str = "") -> str:
         """总表写错过日期、已经按主催原帖改正的场次，总表再发一遍也不变回去。"""

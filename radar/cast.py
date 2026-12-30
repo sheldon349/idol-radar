@@ -1662,6 +1662,9 @@ def _day_by_day(m: re.Match) -> str:
     return "\n".join(out)
 
 
+_FROM_TILL = re.compile(r"(\d{1,2}:[0-5]\d)[ \t]*\(((?:特典会?|[平终終前]特|物[贩販])(?:开始)?)\)[^\w\n]{0,5}(\d{1,2}:[0-5]\d)[ \t]*\((?:特典会?|[平终終前]特|物[贩販])?(?:结束|結束|截止)\)")  # 「20:45(演出) / 22:00(特典) / 23:30(特典结束)」
+
+
 def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, dict] | None = None) -> dict[str, list]:
     """官号的演出情报里，自己哪天几点到几点特典：[开始, 结束, 平/终/前, 在哪, 几点上台]，没写的留空；只写了「终特」的，开始也是空的。names 是这个团的名字。ends：给一个空的，记下哪天几点上台的、几点下台。"""
     out: dict[str, list] = {}
@@ -1678,6 +1681,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(r"(?m)^([^\w\n]*)场外特典(?:活动|会)?\W*\n\W*(?=(?:20\d\d\s*[年./-]\s*)?\d{1,2}\s*[月./]\s*\d{1,2}\s*日?\s*\d{1,2}:\d\d)([^\n]*)", r"\1特典时间:\2(场外)", text)  # 「场外特典活动」下一行「12 月 31 日 21:30—22:00」
     text = re.sub(r"(?m)^([^\n]*特典[^\n]*?)(?:[(（][^()（）\n,，;；\d]*|(?<=[\s:,，;；])[^()（）\s,，;；\d]*)不(?:参加|参与)[^()（）\n,，;；]{0,9}[平終终前后後]特[^()（）\n,，;；]*[)）]?", r"\1", text)  # 「特典时间:(由于转场行程暂不参加21:00前特)」
     text = re.sub(r"[(（][^()（）\n\d]{0,8}不(?:含|包括|包含)[^()（）\n\d]*特[^()（）\n\d]*[)）]", " ", text)  # 「並行物販 21:40-22:25(注:不含终演后特典)」
+    text = _FROM_TILL.sub(r"\1-\3(\2)", text)
     text = re.sub(r"[終终]演[後后]", "终演后", re.sub(r"[並并]行(?=特|物)", "平行", text.replace("販", "贩").replace("時間", "时间").replace("時段", "时段").replace("行動", "行动")))
     text = re.sub(r"終(?=特)", "终", re.sub(r"後(?=特)", "后", text))
     text = _SPAN.sub(lambda m: "&".join(f"{m[1]}{m[2]}{d}" for d in range(int(m[3]), int(m[4]) + 1)) if 0 < int(m[4]) - int(m[3]) < 4 else m[0], text)  # 「12月26-27日」
@@ -2241,7 +2245,7 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
         (a, (c, close)), = table.items()
         said = {next((x for i in range(len(w), 0, -1) if (x := hue(w[:i]))), "") if w else HEARTS[h] for h, w in _LABEL.findall(text)}
         out += [(a, c, 3 if said == {c} else 2)] if close else []
-    for m in crew:
+    for m in crew if "担" in text or n > 1 and re.search(_HEART, text) else ():
         for name in {m["n"], m["r"]} - {""}:
             x = re.escape(name)
             if len(name) > 1 and (z := re.search(rf"({_C})色?系?[^\s担的,，。赤红粉橙橘黄绿青蓝紫白黑灰]{{0,6}}?担当[\W_]{{0,3}}(?:的|是)?(?:{x})|(?:{x})[^\n,，。@]{{0,12}}?({_C})色?担", text, re.I)) and (c := hue(z[1] or z[2])) and not re.search(r"想[当做成]|不是|如果|假如|变成|临时|代班", text[max(0, z.start() - 5):z.end()]):
@@ -2366,7 +2370,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-30T23:55"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-31T00:04"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -2943,7 +2947,7 @@ class Cast:
     def named(self, p: dict) -> dict:
         """「【某某之夜】某剧场 / 出席成员:… / 特典时间:…」，通篇没有日期：这个团接下来只有一天的演出叫这个名字的，说的就是那天。"""
         t = unicodedata.normalize("NFKC", p["text"])
-        if _DAY.search(short_day(t)) or re.search(r"今[天日晚]|本日|明[天日晚]|昨[天日晚]|最后一天|第一天", t) or not (stands(t, p["at"], [p["author"]]) or re.search(r"(?:出席|出演|参演)(?:成员|人员)|(?m:^)\W*全员(?:出席|出演|参演)", t)):
+        if _DAY.search(short_day(t)) or re.search(r"今[天日晚]|本日|明[天日晚]|昨[天日晚]|最后一天|第一天", t) or not (stands(t, p["at"].replace(hour=12), [p["author"]]) or re.search(r"(?:出席|出演|参演)(?:成员|人员)|(?m:^)\W*全员(?:出席|出演|参演)", t)):
             return p
         for m in re.finditer(r"[【《「『\[]([^】》」』\]\n]{4,40})[】》」』\]]", t):
             k = _key(m[1])

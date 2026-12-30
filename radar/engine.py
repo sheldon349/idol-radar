@@ -1295,7 +1295,7 @@ class Engine:
             return
         days = {d.isoformat() for d in days_said(say, s["at"].date())}
         with self.store.lock:
-            mine = [e for e in self.store.events("") if any((x["url"] or "").split("?")[0] == p["url"] for x in e["sources"])]
+            mine = [e for e in self.store.view("") if any((x["url"] or "").split("?")[0] == p["url"] for x in e["sources"])]
             if not told:
                 mine = [e for e in mine if (t := trip.get(e["date"])) and t[0] == e.get("city") and not (t[1] and stages(e.get("venue")) and not at_hall(f"{t[1]} {wings.get(e['date'], {}).get(t[1], '')}", e["venue"]))]
             for day in {e["date"] for e in mine if e["date"] in days or not days and len(mine) == 1}:
@@ -1335,7 +1335,7 @@ class Engine:
         lines = [(norm_name(x), x) for x in p["text"].split("\n")]
         with self.store.lock:
             here: dict[str, list[dict]] = {}
-            for e in self.store.events(p["at"].date().isoformat()):
+            for e in self.store.view(p["at"].date().isoformat()):
                 if e.get("status") != "cancelled" and len(re.sub(r"\d|年|月|日", "", k := norm_name(shown(e["title"])))) >= 6 and k not in norm_name(e.get("venue") or ""):
                     here.setdefault(k, []).append(e)
             days = None
@@ -2339,6 +2339,9 @@ class Engine:
         mine = {norm_name(clean_group(s["author"])) for s in ev["sources"] if s["kind"] == "团体"}
         if at or not mine or len(ev["lineup"]) > 2:
             return at
+        same = {e["city"] for e in self.store.events(ev["date"]) if e["date"] == ev["date"] and e["id"] != ev.get("id") and e.get("city") and not e.get("base") and any(norm_name(clean_group(n)) in mine for n in e["lineup"])}
+        if len(same) == 1:  # 「某某跨年off会」「地点购票后通知」：她们当天在那座城市还有一场
+            return list(same)
         seen = Counter(e["city"] for e in self.store.events("") if e.get("city") and not e.get("base") and any(norm_name(clean_group(n)) in mine for n in [*e["lineup"], *(s["author"] for s in e["sources"] if s["kind"] == "团体")]))
         often = [c for c, n in seen.most_common(1) if n >= 4 and n >= 0.8 * sum(seen.values())]
         base = [c for c in dict.fromkeys(self.store.meta(f"base:{u}") for u in self._selves(ev)) if c and c[0] != "-"][:1]

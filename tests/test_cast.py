@@ -381,6 +381,11 @@ class Attendance(unittest.TestCase):
         got = who("元旦出没\n\n⏳12.31 某某剧场\n📖中华娘\n🔍掉落书页:莫莫、琉璃\n\n⏳1.1 某某馆\n📖学院系\n🔍掉落书页:莫莫、可可")
         self.assertEqual({d: (g["h"], g["w"]) for d, g in got.items()}, {"2026-12-31": (["莫莫", "琉璃"], "中华娘"), "2027-01-01": (["莫莫", "可可"], "学院系")})
 
+    def test_the_meet_is_over_at(self):
+        """「⏰ 23:30(演出) / 00:30(特典) / 02:00(特典结束)」：后两个是一段的头和尾。"""
+        text = "🧭本周活动导览🧭\n📅 2026.12.31(周四)\n📍 某某剧场\n⏰ 23:30(演出) / 00:30(特典) / 02:00(特典结束)\n\n📅 2027.01.01(周五)\n📍 某某馆\n⏰ 20:45(演出) / 22:00(特典) / 23:30(特典结束)"
+        self.assertEqual(stands(text, AT, ["甲团"], {}), {"2026-12-31": [[1470, 1560, "", "", 1410]], "2027-01-01": [[1320, 1410, "", "", 1245]]})
+
     def test_the_meet_said_once_for_every_day(self):
         """「演出地址:」下面一天一行，最后一行「特典时间:平特+终特」没写哪天：三天都是。12.31 几点上台写在前面，一起带上。"""
         t = "—演出情报—\n💘【12.31/1.1-2】\n出席成员:三日💛💙\n演出时间:\n12.31 19:10-19:30\n\n演出地址: 🎀衣装:\n12.31 某某冰室 自搭jk\n1.1 某某空间pro厅 新年服\n1.2 某某冰室 焦糖兔\n(衣装详情看成员个人微博)\n\n特典时间:平特+终特\n甲团"
@@ -2069,8 +2074,10 @@ class Keeping(unittest.TestCase):
     def test_the_show_in_square_brackets(self):
         """「本周末严肃出席[某某年会]」「特典时间:平特待定➕终特」：没写日期，那场叫这个名字的就是那天；平特、终特都有。"""
         self.cast.shows = {"7": {(self.day, "2026某市某某年会"), ((now().date() + dt.timedelta(days=9)).isoformat(), "另一场")}}
-        self.cast.hear(self.post("❗本周末严肃出席[2026某市某某年会]❗\n\n汇报时间:18:10-18:25\n特典时间:平特待定➕终特"))
-        self.assertEqual({d: [v[2] for v in x["v"]] for d, x in self.cast._load("stand:7").items()}, {self.day: ["平", "终"]})
+        for hour in (0, 3, 12, 23):  # 半夜发的也一样
+            self.store.meta("stand:7", "{}")
+            self.cast.hear(self.post("❗本周末严肃出席[2026某市某某年会]❗\n\n汇报时间:18:10-18:25\n特典时间:平特待定➕终特", at=now().replace(hour=hour)))
+            self.assertEqual({d: [v[2] for v in x["v"]] for d, x in self.cast._load("stand:7").items()}, {self.day: ["平", "终"]}, hour)
         self.assertEqual([v[:3] for v in stands("12.31 上台时间:18:10\n特典时间:平特待定+终特 20:00-21:00", AT, ["甲团"], {})["2026-12-31"]], [[None, None, "平"], [1200, 1260, "终"]])
 
     def test_a_list_by_another_name_is_still_heard(self):

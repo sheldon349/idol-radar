@@ -2227,6 +2227,21 @@ class Flow(unittest.TestCase):
         self.assertEqual(seen(), [(title, "MAO Livehouse 中大二号馆")])
 
 
+class View(unittest.TestCase):
+    """取场次来看：没动过就用上回那一份，一有改动就重新取。"""
+
+    def test_the_shows_kept_at_hand(self):
+        s = Store(":memory:"); same = lambda: self.assertEqual([s.view(d) for d in ("", now().date().isoformat(), D(20).isoformat())], [s.events(""), s.events(), s.events(D(20).isoformat())])
+        same(); s.upsert({**BLANK, "title": "甲团专场", "date": D(9).isoformat(), "city": "昆明", "lineup": ["甲团"]}, src("主催")); same()
+        first = s.view(""); s.meta("别的", "1"); self.assertIs(s.view("")[0], first[0])
+        s.upsert({**BLANK, "title": "乙团专场", "date": D(30).isoformat(), "city": "昆明", "lineup": ["乙团"]}, src("主催", 2)); same()
+        a, b = s.view(""); s.patch(a["id"], came={"丙团": "x"}); same(); self.assertEqual(s.view("")[0]["came"], {"丙团": "x"})
+        with self.assertRaises(ValueError), s.lock, s.db:  # 改到一半退回去的
+            s.db.execute("UPDATE events SET date=? WHERE id=?", (D(1).isoformat(), b["id"])); s.view(""); raise ValueError
+        same(); s.redate(b["id"], D(8).isoformat()); same(); s.delete(a["id"]); same(); self.assertEqual(len(s.view("")), 1)
+        s.aside.add(b["id"]); same(); self.assertEqual(s.view(""), [])
+
+
 class Seats(unittest.TestCase):
     """占位：照日程、行程先占的一条，跟别的来源对得上、不重复，合并过一遍就不再变。"""
     TEAMS = {"甲团": ("莫莫", "琉璃", "小昼"), "乙团": ("星铃", "弱弱", "黛黛"), "丙团": ("Yukii", "朝露", "青苔"), "丁团": ("小夏", "小冬", "小春")}

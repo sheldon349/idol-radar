@@ -136,6 +136,7 @@ def short_day(s: str) -> str:
 _LABEL = re.compile(r"(时间|日期|日程|地点|地址|场地|票务|票价)[ \t]*[\u2300-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff\ufe0f]{1,4}[ \t]*:")  # 「时间⏰: 2026.12.31」「地点📍:某某」：标签和冒号中间夹着小图标
 
 
+@functools.lru_cache(4096)  # 同一条帖子要给十几处看，每处都先整理一遍
 def normalize(s: str) -> str:
     s = short_day(s)
     if len(re.findall("[點會時開場進價門當優劵參團體辦賣預舉賓陣於為與]", s)) > 3:  # 有几个繁体字才算，别去动日文名
@@ -886,11 +887,11 @@ def find_prices(text: str) -> list[dict]:
             out += [{"name": "票价", "price": num(p)} for p in (m[1], more and more[1]) if p]  # 「抽3张门票 2026.8.21开」「TICKET」下一行「06.05」是日子
             break
     if not out:  # 「🎫:78/88」
-        m = re.search(rf"[🎫🎟]\ufe0f?\s*:?\s*(?:¥|￥)?\s*(\d{{2,4}})(?:\s*/\s*(\d{{2,4}}))?\s*(?:元|r)?\s*(?:\((?!无料)({_TIER})票?\)\s*)?(?:\n|$)", text, re.I) \
+        m = re.search(r"(?m)[🎫🎟]\ufe0f?[ \t]*:?[ \t]*[¥￥💰]\ufe0f?[ \t]*(\d{2,3}\.\d{1,2})()()[ \t]*(?:元|r)?[ \t]*$", text, re.I) or re.search(rf"[🎫🎟]\ufe0f?\s*:?\s*(?:¥|￥|💰)?\s*(\d{{2,4}})(?:\s*/\s*(\d{{2,4}}))?\s*(?:元|r)?\s*(?:\((?!无料)({_TIER})票?\)\s*)?(?:\n|$)", text, re.I) \
             or re.search(r"[🎫🎟]\ufe0f?\s*:?\s*[¥￥]\s*(\d{2,4})(?:\s*/\s*(\d{2,4}))?()(?![\d.:/])", text)  # 「🎫 ¥58 (秀动)」：写了 ¥，后面还有别的字也认
         m = m or re.search(r"[🎫🎟]\ufe0f?[ \t]*(?:VD|[微薇]店|秀动|粗门|大麦|票星球)?[ \t]*:?[ \t]*(\d{2,4})[ \t]*(?:元|r(?![a-z]))(?![ \t]*(?:红包|现金|优惠|\*))()()", text, re.I)  # 「🎫微店:58元」「🎫:39r/1D(含饮品一杯)」
         if m and not (m[2] and int(m[1]) <= 12 and int(m[2]) <= 31):
-            out = [{"name": f"{m[3]}票" if m[3] else "票价", "price": int(p)} for p in m.groups()[:2] if p]
+            out = [{"name": f"{m[3]}票" if m[3] else "票价", "price": num(p)} for p in m.groups()[:2] if p]  # 「🎫:💰20.27」
     if not out and (m := re.search(r"(?<![\d.])(0\.0?1)[ \t]*元?的?(?:门|入场)?票", text)):  # 「入场仍需购买0.01门票」
         out = [{"name": "普通票", "price": float(m[1])}]
     return out or by_points(text)[0]
@@ -1605,6 +1606,9 @@ def _even(t: str) -> str:
     return t
 
 
+_DATED_MEET = re.compile(r"(?mi)^[^\w\n]*(?:20\d\d(?:0[1-9]|1[0-2])[0-3]\d|(?:20\d\d[年./-])?\d{1,2}[月./-]\d{1,2}日?)[^\w\n]+([^\s\d,，。@:|][^\n,，。@:|]{1,28}?off\s*会)[^\w\n]*(?:(?:紧急|正式|决定|即?[将將])*(?:[开開]催|[举舉][办辦行]|来袭|启动))?\W*$")
+
+
 def find_title(text: str) -> str:
     if len({m[1] for m in _CREDIT.finditer(text)}) > 1 and (rows := [l for l in text.split("\n") if _SHOW_WORD.search(re.sub(r"[《「『【][^》」』】\n]*[》」』】]", "", l)) and not _CREDIT.search(l) and not _SPOKEN.match(l)]):
         text = "\n".join(re.split("[📍📌🏠]", l)[0] for l in rows)  # 新歌预览、MV：「《ONE》作词:… 作曲:…」是歌名，下面「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE 首演」才是演出名
@@ -1899,6 +1903,8 @@ def _raw_title(text: str) -> str:
             return name
     if not any(map(_SHOW_WORD.search, good)) and (m := re.search(r"(?m)^[^\w\n]*(?:20\d\d[年./])?\d{1,2}[月./]\d{1,2}日?(?:\([^)\n]*\))?[ \t]+([^\s\d,，。@:|][^\n,，。@:|]{3,28}?(?:第[一二三四五六七八九十\d]+[场站期]|启动仪式))\W*$", text)):
         return m[1]  # 「⏰12月19日 某某企划北京站第二场」
+    if not _SHOW_WORD.search(good[first]) and (m := _DATED_MEET.search(text)):
+        return m[1]  # 开头是玩笑话，下面才是「20261231 某某跨年off会 紧急开催!」
     if not _SHOW_WORD.search(good[first]):
         if re.fullmatch(r"[^×✖✕]{2,20}[×✖✕]\ufe0f?[^×✖✕]{2,20}", good[first]) and first + 1 < len(good) and _SHOW_WORD.search(good[first + 1]):
             return good[first + 1]  # 第一行是「场地 ✖️ 主办」，下一行才是演出名

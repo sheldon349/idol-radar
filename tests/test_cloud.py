@@ -248,6 +248,8 @@ class Cloud(unittest.TestCase):
         own = lambda who, **k: {**BLANK, "title": "生诞祭", "sources": [{**SRC, "kind": "团体", "author": f"{who}_Official"}], **k}
         self.assertEqual([e.towns(own("甲团")), e.towns(own("乙团")), e.towns(own("甲团", lineup=["甲团", "乙团", "丙团"]))], [["广州"], [], []])
         self.assertEqual(e.wants(own("甲团"))[0], True)
+        there = (now() + dt.timedelta(days=10)).date().isoformat()  # 乙团这天在上海还有一场：地点「购票后通知」的跨年off会，也算上海
+        self.assertEqual(e.towns(own("乙团", title="乙团跨年off会", date=there, lineup=["乙团"])), ["上海"])
         e.store.upsert({**BLANK, "title": "别的演出", "city": "呼和浩特", "venue": "WHOHOT LIVEHOUSE"}, {**SRC, "url": "https://weibo.com/1/V"})
         self.assertEqual(e.towns(own("甲团", venue="WHOHOT Livehouse")), ["呼和浩特"])
 

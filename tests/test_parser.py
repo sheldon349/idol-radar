@@ -629,6 +629,13 @@ class Merge(unittest.TestCase):
         self.assertEqual((e["title"], e["date"], e["city"], {e["venue"][:4]}), ("Starry SH 冬日大特典会", "2027-01-01", "上海", {"又又中心"}))
         self.assertEqual(parse_post("第一次参加特典会\n2027.1.1\n又又中心", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True), [])
 
+    def test_her_own_off_party_under_a_joke(self):
+        """开头是玩笑话，下面才是「20261231 甲甲跨年off会 紧急开催!」。票价单独一个小数也认，「🎫 12.31」是日子。"""
+        text = "×××甲甲 2.0.2.7版本更新中……×××\n\n▓▓▓▓▓100%加载完成!\n20261231 甲甲跨年off会 紧急开催!\n\n🎫:💰20.27\n开售时间:2026年12月31日12:00\n⏰:2026/12/31 22:30(根据现场情况调整,有延后可能)\n📍:购票后通知"
+        got = parse_post(text, dt.datetime(2026, 12, 30, 22), own=True)
+        self.assertEqual([(e["title"], e["date"], e["start"], e["prices"], e["sale_at"]) for e in got], [("甲甲跨年off会", "2026-12-31", "22:30", [{"name": "票价", "price": 20.27}], "2026-12-31T12:00")])
+        self.assertEqual([find_prices(t) for t in ("🎫 12.31", "🎫:78/88\n", "🎫:💰20")], [[], [{"name": "票价", "price": 78}, {"name": "票价", "price": 88}], [{"name": "票价", "price": 20}]])
+
     def test_first_show_written_after_the_account(self):
         """名单里一行「@甲团_Official ✨【初披露】」：照样收。账号改成「甲-乙-丙-丁_Abc公式」：横线是花样。"""
         text = "🥂 某某 Time 🥂\n\n🏮 年末特別公演\n\n📅 2026.12.31(木)\n📍 成都市锦江区某某购物中心7F 某某剧场\n\n▍主舞台出演阵容(按演出顺序)\n\n@爱-意-甲-乙_Abc公式 \n@甲甲团_Official\n@NEiRO_Official ✨【初披露】\n@乙乙团\n\n※ 本场设有两个演出区域,请注意各团体的演出时间及地点。"

@@ -1619,7 +1619,7 @@ class Flow(unittest.TestCase):
     def test_whole_shows_in_the_book_are_visited(self):
         """整场写在更正表里的，原帖要在线索里，不然没有哪一轮会去读它。"""
         from radar.engine import LEADS, MEND
-        self.assertLessEqual({b for b, v in MEND.items() if b != "groups" and any("add" in x for x in v.values())}, {u.rpartition("/")[2] for u, _ in LEADS})
+        self.assertLessEqual({b for b, v in MEND.items() if b != "groups" and any("add" in x for x in v.values())}, {u.rpartition("/")[2] for u, *_ in LEADS})
 
     def test_a_show_known_from_several_groups(self):
         """几个团的行程拼出来的一场先占位；主办发了，名字一样或者有两家在，就换成正式的。"""

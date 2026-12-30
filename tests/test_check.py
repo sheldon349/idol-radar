@@ -66,6 +66,9 @@ class Check(unittest.TestCase):
                 ("organizers", lambda d: d["accounts"][5].update(uid=123), None, "写法不对"),
                 ("homes", lambda d: d.update({"甲团": 123}), None, "甲团"),
                 ("leads", lambda d: d.append("https://weibo.com/1/a"), None, "两段"),
+                ("leads", lambda d: d.append(["https://weibo.com/1/a", "团体", 1230]), None, "两段"),
+                ("leads", lambda d: d.append(["https://weibo.com/1/a", "团体", "1230", "1231"]), None, "两段"),
+                ("leads", lambda d: d.append(["https://weibo.com/1/a"]), None, "两段"),
                 ("hub", lambda d: d["shows"][0].update(start="9:30"), None, "19:00"),
                 ("hk", lambda d: d["groups"].append(["甲团"]), None, "3 段")):
             d = json.loads(self.text(f"radar/{f}.json"))

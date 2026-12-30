@@ -1643,6 +1643,21 @@ def joined(new: list[list], old: list[list]) -> list[list]:
     return sorted(out, key=lambda v: (v[0] is None, v[0] or 0))[:4]
 
 
+def pieces(x: dict | None) -> dict[str, dict]:
+    """记着的某一天，是哪几条帖子拼出来的：{网址: {"at", "v", "z"}}。"""
+    return {x.get("k", ""): {"at": x.get("at", ""), "v": x["v"], "z": x.get("z", {}), **x.get("own", {})}, **x.get("more", {})} if x else {}
+
+
+def pieced(parts: dict[str, dict]) -> dict:
+    """几条说的是同一天：听后发的，它没提到的从前面几条补。各条自己说了什么另外留着（own、more），哪条改了只换它那一份。"""
+    line = sorted(parts.items(), key=lambda x: x[1]["at"], reverse=True)[:4]
+    v, z = [], {}
+    for _, x in reversed(line):
+        v, z = joined(x["v"], v), {**z, **x["z"]}
+    (k, x), more = line[0], dict(line[1:])
+    return {"at": x["at"], "v": v if more else x["v"], "k": k, **({"z": z} if z else {}), **({"own": {"v": x["v"], "z": x["z"]}, "more": more} if more else {})}
+
+
 def finish(g: dict, crew: list[dict], now_in: set[str] = frozenset()) -> dict:
     """名单对到人：h 出席，x 缺席，q 说不准的，p 还没有账号的名字，g 飞行嘉宾，o 上台、特典却不在这个团的（写着在哪个团，没写是空的），n 一共几位，hue 顺便推出来的应援色。now_in 是官号写明现在在团的。"""
     by = {m["u"]: m for m in crew}
@@ -2480,15 +2495,13 @@ class Cast:
         ends: dict[str, dict] = {}
         stood = self._load(f"stand:{home}")
         cut = bool(re.search(r"全文\W*$", p["text"]) or _IN_TALK.search(p["text"]))  # 特典时间写在评论里的：这回没看到评论，上回听到的留着
-        if (new := {d: {"at": p["at"].isoformat(), "v": v, "k": p["url"], **({"z": z} if (z := {str(x[4]): ends[d][str(x[4])] for x in v if str(x[4]) in ends.get(d, ())}) else {})} for d, v in stands(p["text"], p["at"], [p["author"], *self.soon.get(home, {}).get("names", ())], ends).items()}) or not cut and any(x.get("k") == p["url"] for x in stood.values()):
-            old = {d: x for d, x in stood.items() if d in new or x.get("k") != p["url"] or cut}  # 同一条重读，已经不说这一天了的，去掉；整条改成「特典时间:待更新」的也是
-            for d, x in new.items():
-                if (had := old.get(d)) and had.get("k") != x["k"]:  # 两条都说了这一天：听后发的，它没提到的从前一条补
-                    x["v"] = joined(*((x["v"], had["v"]) if x["at"] >= had["at"] else (had["v"], x["v"])))
-                    if z := {**had.get("z", {}), **x.get("z", {})}:
-                        x["z"] = z
-                    x.update({k: had[k] for k in ("at", "k") if k in had and x["at"] < had["at"]})
-            self._save(f"stand:{home}", {d: x for d, x in sorted({**old, **new}.items()) if d >= (now().date() - dt.timedelta(days=1)).isoformat()})
+        if (new := {d: {"at": p["at"].isoformat(), "v": v, "z": {str(x[4]): ends[d][str(x[4])] for x in v if str(x[4]) in ends.get(d, ())}} for d, v in stands(p["text"], p["at"], [p["author"], *self.soon.get(home, {}).get("names", ())], ends).items()}) or not cut and any(p["url"] in pieces(x) for x in stood.values()):
+            days = {}
+            for d in sorted({*stood, *new}):
+                rest = {k: x for k, x in pieces(stood.get(d)).items() if k != p["url"] or cut and d not in new}  # 同一条重读，已经不说这一天了的，去掉；整条改成「特典时间:待更新」的也是
+                if d >= (now().date() - dt.timedelta(days=1)).isoformat() and (parts := {**({p["url"]: new[d]} if d in new else {}), **rest}):
+                    days[d] = pieced(parts)
+            self._save(f"stand:{home}", days)
         names = [*names, *self.soon.get(home, {}).get("names", ()), p["author"]]
         got, book = seats(p["text"], p["at"], crew, names), self._load(f"seat:{home}")
         at, today, n = p["at"].isoformat(), (now().date() - dt.timedelta(days=1)).isoformat(), 0

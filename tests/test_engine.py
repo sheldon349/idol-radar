@@ -563,6 +563,10 @@ class Pipeline(unittest.TestCase):
         with mock.patch("radar.engine.LEADS", [["https://weibo.com/9/LEAD", "主催"]]):
             self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/9/LEAD"])
             e.store.meta("visit:LEAD", now().isoformat()); self.assertEqual(e.to_visit(), [])
+        for mark in "ab":  # 读法又改好了：换个记号，再看一遍，只看一遍
+            with mock.patch("radar.engine.LEADS", [["https://weibo.com/9/LEAD", "主催", mark]]):
+                self.assertEqual([x[1:] for x in e.to_visit()], [("https://weibo.com/9/LEAD", "主催")], mark)
+                e.store.meta("visit:LEAD", now().isoformat()); self.assertEqual(e.to_visit(), [])
         wb.comments.side_effect = sources.Blocked("HTTP 432")
         with mock.patch("radar.engine.time.sleep"), self.assertLogs("radar"):
             e.visit(wb, "https://weibo.com/1/HOST", "主催")

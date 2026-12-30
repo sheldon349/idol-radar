@@ -34,7 +34,7 @@ BOOKS = {  # 每份名单该是什么样：... 是随便什么名字，前面带
     "others": {"a": [str], "n": [str], "t": [str]},
     "organizers": {"version": int, "accounts": [{"name": str, "uid": _ID, "role": _ROLE, "city": str}]},
     "homes": {...: str},
-    "leads": [(re.compile(r"https://weibo\.com/\d+/\w+"), re.compile("主催|揭示板|团体|场地|微博"))],
+    "leads": [(re.compile(r"https://weibo\.com/\d+/\w+"), re.compile("主催|揭示板|团体|场地|微博"), ...)],  # 第三段可以没有：换个记号就再看一遍
     "hub": {"hosts": [str], "groups": [str], "no": [str], "?stars": {...: [str]}, "?extra": {...: list}, "?alias": {...: str}, "?shows": [_SHOW]},
     "hk": {"hosts": [str], "?weibo": [str], "groups": [3], "shows": [{**_SHOW, "prices": [list], "start": _TIME}]},
     "cast": {**parts((HERE / "cast.py").read_text("utf-8")), "?bye": {...: str}, "?out": [str], "?parts": {...: dict}, "?rest": {...: list}, "?hues": {...: str}, "?look": {...: str}, "?aka": {...: list}, _ID: [list]},
@@ -66,7 +66,9 @@ def odd(x, shape, near: str = "") -> tuple[str, str] | None:
     if isinstance(shape, type):
         return None if isinstance(x, shape) else (f"「{near[:30]}」里的内容写法不对", near)
     if isinstance(shape, tuple):
-        if not isinstance(x, list) or len(x) != len(shape):
+        more = shape[-1] is ...  # 后面还能再写一段文字
+        shape = shape[:-1] if more else shape
+        if not isinstance(x, list) or not len(shape) <= len(x) <= len(shape) + more or not all(isinstance(v, str) for v in x[len(shape):]):
             return f"「{str(x)[:40]}」要写成两段", str(x[0] if isinstance(x, list) and x else x)
         return next((o for v, s in zip(x, shape) if (o := odd(v, s, near))), None)
     if isinstance(shape, list):

@@ -1549,6 +1549,23 @@ class Keeping(unittest.TestCase):
         self.assertEqual(joined([[910, 1000, "", "", None]], old), [[910, 1000, "平", "场外A", 860], [None, None, "终", "", 860]])
         self.assertEqual(joined([[1200, 1320, "终", "", None]], old), [[900, 990, "平", "场外A", 860], [1200, 1320, "终", "", 860]])
 
+    def test_one_of_two_posts_is_edited(self):
+        """周行程写了两场，当天那条只写了一场：当天那条改了时间，或者按新读法重听一遍，周行程补进来的还在；周行程自己改了，也只换它说的。"""
+        day = now().date() + dt.timedelta(days=1)
+        self.cast.keep("7", CREW)
+        week = lambda t="19:30-21:00": self.post(f"{day.month}.{day.day}\n演出时间:16:00-16:20\n平特时间:16:30-17:45(场外A)\n终特时间:{t}")
+        today = lambda t="16:30-17:45", n=1, **kw: self.post(f"{day.month}.{day.day}\n演出时间:16:00-16:20\n特典时间:{t}", url="https://weibo.com/7/b", at=now() + dt.timedelta(minutes=n), **kw)
+        have = lambda: [v[:4] for v in self.cast._load("stand:7")[day.isoformat()]["v"]]
+        late = [1170, 1260, "终", ""]
+        self.cast.hear(week()); self.cast.hear(today())
+        self.assertEqual(have(), [[990, 1065, "平", "场外A"], late])
+        self.cast.hear(today()); self.assertEqual(have(), [[990, 1065, "平", "场外A"], late])  # 重听一遍
+        self.cast.hear(today("16:40-17:50", 2)); self.assertEqual(have(), [[1000, 1070, "平", "场外A"], late])
+        self.cast.hear(week("20:00-21:30")); self.assertEqual(have(), [[1000, 1070, "平", "场外A"], [1200, 1290, "终", ""]])
+        self.assertEqual(self.cast._load("stand:7")[day.isoformat()]["k"], "https://weibo.com/7/b")
+        self.cast.hear({**today(n=3), "text": "特典时间:待更新"}); self.assertEqual(have(), [[990, 1065, "平", "场外A"], [1200, 1290, "终", ""]])  # 当天那条不写了：听周行程的
+        self.cast.hear({**week(), "text": "行程待更新"}); self.assertEqual(self.cast._load("stand:7"), {})
+
     def test_where_without_when(self):
         """「📍特典在五楼B区」：没说几点，地方也写到网页上；只知道几点截止的不写。"""
         day = now().date().isoformat()

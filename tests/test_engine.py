@@ -407,6 +407,29 @@ class Pipeline(unittest.TestCase):
                 e.glance(wb, "71")
         self.assertEqual((wb.full_text.call_count, {c.args[0]["text"] for c in hear.call_args_list}), (2, {"某团演出情报\n出席成员:全员"}))
 
+    def test_long_posts_of_a_followed_group_are_heard_again(self):
+        """自动收录的团照主催那样看主页：早就看过的长帖，听法改进以后也取一遍全文再听，每版只取一次；关注流、搜索里碰到的不取。"""
+        e, say = engine(), post(text="轰趴OFF会\n当天流程 ...全文", long=True, author="某团_Official", uid="71", id="wb:9:0")
+        e.cast.soon = {"71": {"names": ["某团"], "days": [DAY.isoformat()], "near": True, "at": ""}}; e.store.is_new("wb:9:0"); e.store.meta("seeded:uid:71", "1")
+        wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": "轰趴OFF会\n22:00 特典会"}))
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+            for channel, ear, want in (("following", 1, 0), ("uid:71", 1, 1), ("uid:71", 1, 1), ("uid:71", 2, 2)):
+                with mock.patch("radar.engine.EAR", ear):
+                    e._take_posts(wb, [dict(say)], channel, lambda _: "团体")
+                self.assertEqual(wb.full_text.call_count, want, (channel, ear))
+        self.assertEqual({c.args[0]["text"] for c in hear.call_args_list}, {"轰趴OFF会\n22:00 特典会"})
+
+    def test_a_long_post_that_opens_with_frills(self):
+        """长帖露出来的一段只有花边、招呼，日子和出席成员都在后面：近期要演的团一周内发的照取全文，隔得久的、近期没有演出的不取。"""
+        for soon, days, want in ((True, 0, 1), (True, 9, 0), (False, 0, 0)):
+            e, cut = engine(), post(text="⋆⋆┈┈⋆⋆\n你好!我是某团的演出情报播报小助手 ...全文", long=True, author="某团_Official", uid="71", id="wb:9:0", secs=days * 86400)
+            e.cast.soon = {"71": {"names": ["某团"], "days": [DAY.isoformat()], "near": True, "at": ""}} if soon else {}
+            wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": f"{DAY.year}.{DAY.month}.{DAY.day}\n出席人员:全员"}), timeline=lambda u: [dict(cut)])
+            with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+                for _ in range(2):
+                    e.glance(wb, "71")
+            self.assertEqual((wb.full_text.call_count, any("全员" in c.args[0]["text"] for c in hear.call_args_list)), (want, bool(want)), (soon, days))
+
     def test_an_old_pinned_schedule_is_read_whole_once(self):
         """置顶的行程挂了一个多月、没显示全：翻主页时取一次全文，把后面的日子记下来；别的旧帖不取。"""
         e, day = engine(), now().date() + dt.timedelta(days=9)

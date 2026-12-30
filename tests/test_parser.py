@@ -1341,6 +1341,14 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual([(d[5:], c, h) for d, c, h in trips(text, dt.date(2026, 12, 30))], [("12-31", "武汉", None), ("01-01", "武汉", "MAO Livehouse")])
         self.assertEqual([*parser.stages("上海 萌趣场")], [*parser.stages("上海 萌趣厂")])
 
+    def test_the_number_of_a_stop_is_not_an_hour(self):
+        """「行程1:12月31日」「场次2:12.06」：冒号前面是第几场；「入场12:05」照旧是时间。"""
+        at = dt.date(2026, 12, 1)
+        self.assertEqual([str(d) for _, d in parser.find_event_dates(parser.normalize("行程1:12月31日(周四)|某某之夜\n行程2:1月2日|某某 Fes"), at)], ["2026-12-31", "2027-01-02"])
+        self.assertTrue(parser.maybe_show("某团|本周活动预告\n\n行程1:12月31日(周四)|某某之夜"))
+        for text in ("场地1:12.5元", "活动1:12.5元", "演出1:12.05.30", "开场12:05"):
+            self.assertEqual(parser.normalize(text), text)
+
     def test_a_notice_on_the_day_is_not_a_name(self):
         """「【今日公演通知】」不是演出名；「今日开票|…🎆TT来咯!速来抽奖」只留中间那一段。"""
         text = "✨【今日公演通知】\n预售票已全部售罄!!本场不设当日票售卖!\n\n📅甲团·未来~ALPHA 1st Anniversary~\n日期:12月30日\n会场:聚一场8号馆\n时间:入场 19:00 / 开演 19:30"

@@ -1871,7 +1871,7 @@ class Engine:
             left = 3  # 读法改进以后长帖要重取一遍，分几回取完
             pin = {*re.findall(r"wb:\d+", self.store.meta(f"top:{u}") or "")}  # 置顶那条常写着往后的行程，写了多久都要读
             for i, p in enumerate(posts):
-                fresh = now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"])
+                fresh = now() - p["at"] < dt.timedelta(days=21) and (maybe_show(p["text"]) or u in self.cast.soon and now() - p["at"] < dt.timedelta(days=7))  # 近期要演的团：开头是一片花边、一句招呼，哪天、谁出席写在后面
                 key = f"glance:{p['id']}#{f'{PARSER}.{EAR}' if fresh else f'w{WAY}'}"
                 if left and p["long"] and (fresh or p["id"].rpartition(":")[0] in pin) and self.store.is_new(key):
                     left -= 1
@@ -2382,7 +2382,19 @@ class Engine:
         self.soft("旧帖的图", self.keep_pics, posts)
         self.heed(posts)
         teams = {*self.homes.known.values(), *self.cast.soon}
-        for p in posts:
+        left, heard = 3 * channel.startswith("uid:"), lambda p: f"glance:{p['id']}#{PARSER}.{EAR}"
+        for i, p in enumerate(posts):
+            if left and p["long"] and p["uid"] in self.cast.soon and self.store.met(p["id"]) and now() - p["at"] < dt.timedelta(days=21 if maybe_show(p["text"]) else 7) and self.store.is_new(heard(p)):  # 早就看过的长帖，读法改进以后再取一遍全文听
+                left -= 1
+                self._rest(0.4, 1)
+                try:
+                    if (got := wb.full_text(p)) is not p:
+                        self.soft("听长帖", self.cast.hear, {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}, "long": False})
+                except Exception as ex:  # 眼下取不到，下回再取；删掉了的不用再取
+                    left = 0
+                    if getattr(ex, "code", 0) not in (400, 404):
+                        self.store.forget(heard(p))
+                        log.info("长帖下回再听 %s：%s", p["url"], ex)
             self.soft("认主页", self.homes.learn, p)
             self.soft("认成员", self.cast.learn, p)
             if p["uid"] in teams:  # 主页锁着、只能搜到的，早就看过的那条也要记下行程
@@ -2410,6 +2422,7 @@ class Engine:
                     if (got := wb.full_text(p)) is p:
                         raise RuntimeError("返回内容缺少全文")
                     p = {**p, **{k: v for k, v in got.items() if k in ("text", "links", "mentions", "raw")}}
+                    self.store.is_new(heard(p))  # 这一遍就是照现在的读法听的
                 except Exception as ex:
                     cut = limited or now() - p["at"] < dt.timedelta(days=3) or self.store.spare(f"long:{p['id']}", 6)  # 旧帖多试几次就算了
                     limited = limited or "HTTP " in str(ex)

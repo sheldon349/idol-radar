@@ -23,7 +23,7 @@ from functools import partial
 from pathlib import Path
 
 from . import hand, sources
-from .cast import EAR_AT, WAY, Cast
+from .cast import EAR, EAR_AT, WAY, Cast
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
@@ -143,6 +143,7 @@ _POLITE = re.compile(r"祝[^\n,。!~]{0,20}?(?:顺利|成功|快乐)|(?:链接|�
                     r"|(?:观众|大家|[求给])全员|全员(?:[送赠免转可都签看])|(?:下[次回场]|改天|过[两几]天|有[机缘]会?|以后|将来)[^\n,。!]{0,8}见|(?:去年|往年|上[次回]|上一?场)[^\n。!]{0,12}|[和跟]我们一起[^\W_]{0,3}(?:支持|应援|关注|期待|转发|助力|给|为)", re.I)  # 说的不是自己来演：「祝某某首次出演顺利」「购票链接在这里」「欢迎大家参加」「下次见面」
 _SEE_YOU = re.compile(r"[^\n,，。!！?？;；~～]*(?:再|下[次场回])[^\n,，。!！?？;；~～]{0,10}(?:见|相[聚遇会])[^\n,，。!！?？;；~～]*")  # 「…无法出席本场活动，只能3号再跟大家见面了」：3 号是会来的那天
 _BIG = {"成都", "武汉", "杭州"}  # 一天不止一场的城市
+_OWN_DAY = re.compile(r"周年|生[诞日]|birthday|anniversary", re.I)  # 一家自己的好日子，只写了自己：同城另外十来个团的行程，另占一个位
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _SINGS = re.compile(r"歌手|唱作人")
 _NUMBER = re.compile(r"[\W_]*(?:vol|no|ver|第)?\W*(?:\d|[一二三四五六七八九十廿壹贰貳叁肆伍陆柒捌玖拾零]+\s*(?:$|[期场场回弹层夜]|\W))", re.I)  # 「某某·叁拾贰」「某某 Vol.12」：系列名后面的期数
@@ -465,6 +466,15 @@ class Engine:
                     e["out"] = {n: u for n, u in e["out"].items() if n not in back} or None
                     self.store.patch(e["id"], out=e["out"])
 
+    def _in_time(self, u: str, x: dict) -> bool:
+        """她自己写的上台时间，正好在这一场开演以后、结束以前。"""
+        if not x.get("start") or x.get("status") == "cancelled":
+            return False
+        a = int(x["start"][:2]) * 60 + int(x["start"][3:])
+        z = int(x["end"][:2]) * 60 + int(x["end"][3:]) if x.get("end") else a + 180
+        said = json.loads(self.store.meta(f"stand:{u}") or "{}").get(x["date"], {}).get("v", ())
+        return any(v[4] is not None and a <= v[4] < (z if z > a else z + 1440) for v in said)
+
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
         today, said, want, n, known, named, twice, wings, vows, tag, pool = now().date().isoformat(), {}, {}, 0, {}, {}, set(), {}, {}, {}, None
@@ -626,8 +636,9 @@ class Engine:
                     there = _lit([x for x in here if at_hall(spot, place(x))])
                     if there := [x for x in there if x["date"] == day] or there:  # 更正.txt 里搬走的那场，跟留在那天的比，先算留下的
                         x = there[0]
-                        if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))) and self._open(x, bill[x["id"]]):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
-                            join(x, [clean_group(free[u][0]) for u in us])
+                        if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
+                            if new := us if self._open(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x)]:
+                                join(x, [clean_group(free[u][0]) for u in new])
                     elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * len(us):  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
                         continue
                     elif len(us) > 1:
@@ -651,7 +662,7 @@ class Engine:
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 full = city not in ("上海", "北京", "广州", "成都") and any(x.get("city") == city and x.get("status") != "cancelled" and len({*x["lineup"]}) >= 5 for x in here)  # 那天城里已经有一场阵容齐的拼盘：多出来一两家只写了城市的，多半也是去那里
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > 7 and city in _BIG and bill[x["id"]] and _OWN_DAY.search(x["title"])) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
                     want[day, city, None] = [*free.values(), *lost.values()]
             for (day, city, at), who in want.items():
                 spot, part = (stage_at(at) or (None,))[0], wing(at)  # 「MAO Livehouse 中大二号馆」：场馆、哪个馆分开记
@@ -1861,7 +1872,7 @@ class Engine:
             pin = {*re.findall(r"wb:\d+", self.store.meta(f"top:{u}") or "")}  # 置顶那条常写着往后的行程，写了多久都要读
             for i, p in enumerate(posts):
                 fresh = now() - p["at"] < dt.timedelta(days=21) and maybe_show(p["text"])
-                key = f"glance:{p['id']}#{PARSER if fresh else f'w{WAY}'}"
+                key = f"glance:{p['id']}#{f'{PARSER}.{EAR}' if fresh else f'w{WAY}'}"
                 if left and p["long"] and (fresh or p["id"].rpartition(":")[0] in pin) and self.store.is_new(key):
                     left -= 1
                     self._rest(0.4, 1)
@@ -2376,6 +2387,8 @@ class Engine:
             self.soft("认成员", self.cast.learn, p)
             if p["uid"] in teams:  # 主页锁着、只能搜到的，早就看过的那条也要记下行程
                 self.soft("记行程", self.cast.route, p)
+                if p["uid"] in self.cast.soon and not p["long"] and self.store.met(p["id"]):  # 新的一条下面会听；早就看过的，听法改进以后也要再听
+                    self.soft("听帖", self.cast.hear, p)
         self.soft("记名字", self.meet, posts)
         for p in reversed(posts):
             if p.get("made") and p["at"] - p["made"] > dt.timedelta(days=1) and not self.store.met(p["id"]):

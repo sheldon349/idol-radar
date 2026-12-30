@@ -1335,6 +1335,12 @@ class ShowsAudited(unittest.TestCase):
         e, = parse_post("某某乌托邦Vol.1\n📅日期:2027年1月10日\n📍地点:MaskStage\n出演团体:\n甲团Alpha\n乙团Beta\n丙团Gamma\n无料入场\n免费入场", dt.datetime(2026, 12, 28, 20))
         self.assertEqual((e["city"], e["lineup"]), ("北京", ["甲团Alpha", "乙团Beta", "丙团Gamma"]))
 
+    def test_a_block_for_each_day(self):
+        """「Day 1 / 演出地址 / 演出时间:12月31日」：地址写在日期前面，也是这一天的；「萌趣场」就是萌趣厂。"""
+        text = "【某某剧场本周演出情报】\nDay 1\n🎟️演出地址:聚一场/武汉市某某广场5楼\n🎤演出时间:12月31日(周四)20:55-21:15\n\nDay 2\n🎟️演出地址:武汉MAO Livehouse\n🎤演出时间:1月1日(周五)16:40-16:57"
+        self.assertEqual([(d[5:], c, h) for d, c, h in trips(text, dt.date(2026, 12, 30))], [("12-31", "武汉", None), ("01-01", "武汉", "MAO Livehouse")])
+        self.assertEqual([*parser.stages("上海 萌趣场")], [*parser.stages("上海 萌趣厂")])
+
     def test_two_days_on_one_line(self):
         """行程里两天写在一行：「1月23-24日 广州」「1.16/17 上海」「1.23/1.24合肥」，每天都去；「2027.2.27.合肥」后面多个点。"""
         at = dt.date(2026, 12, 28)

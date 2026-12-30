@@ -1145,6 +1145,16 @@ Gara@Garaaaa ，13:00-14:00&19:00-20:00，棋牌室1号桌
         self.assertEqual(len(e.store.events()), 1)
         self.assertEqual(len(e.store.events()[0]["sources"]), 2)
 
+    def test_a_group_on_the_list_is_heard_again(self):
+        """名单里的团（按账号翻的）：早就看过的帖，这几天要演就再听一遍，听法改进以后才补得上；没取全文的长帖不听。"""
+        e = engine(); wb, p = mock.Mock(), post(text="🔍掉落书页:莫莫、琉璃", author="甲团_official", uid="77", id="wb:7:0")
+        e._take_posts(wb, [p], "uid:77", e.role_of)
+        with mock.patch.object(e.cast, "hear") as hear:
+            e._take_posts(wb, [p], "uid:77", e.role_of); hear.assert_not_called()
+            e.cast.soon = {"77": {"names": ["甲团"], "days": [], "near": True, "at": ""}}
+            e._take_posts(wb, [{**p, "long": True}], "uid:77", e.role_of); hear.assert_not_called()
+            e._take_posts(wb, [p], "uid:77", e.role_of); hear.assert_called_once()
+
     def test_first_scan_is_silent(self):
         e = engine()
         wb = mock.Mock()

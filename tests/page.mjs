@@ -94,6 +94,21 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   const m={7:{m:[],t:{'2027-01-23':[[900,960,'平','',865,885],[1060,1180,'终','',865,885]]}}},P=page(state(show({who:{甲团:'7'}})),m,{now:'2027-01-23T12:00:00'});  // 分两段特典的，只写一遍
   assert.equal(P.detail(P.S.events[0]).split('<i>演出</i>').length,2)}
 
+// 只写了几点上台、没说特典的：另列「演出时间」，不冒出「特典」；写明没有特典的写「无特典」
+{const play=[null,null,'','',865,885],no=[null,null,'无','',865];
+  const h=words({},play,[1060,1180,'','',900]);assert.match(h,/演出时间14:25–14:45甲团特典时间17:40–19:40乙团/);
+  assert.doesNotMatch(words({},play).replace(/切换内容|终特/g,''),/特典/);
+  assert.match(words({},no),/演出时间14:25甲团无特典/);
+  const tt=[{pic:'x',rows:[{n:'甲团',a:865,b:885},{n:'乙团',a:885,b:905}]}];
+  assert.doesNotMatch(words({tt},play),/特典|演出时间/);assert.match(words({tt},no),/甲团正在演出无特典/)}
+// 来演的团都写明没有特典：演完就结束，不列终特
+{const f=(...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'2027-01-23':[x]}}])),P=page(state(show({tt:null,who:{甲团:'7',乙团:'8'},lineup:['甲团','乙团'],start:'14:00',end:'16:00'})),m,{now:'2027-01-23T16:30:00'});return [P.over(P.S.events[0]),/终特/.test(P.detail(P.S.events[0]))]},no=[null,null,'无','',null];
+  assert.deepEqual([f(no,no),f(no)],[[true,false],[false,true]])}
+// 同一天赶两场、来的人不一样：看哪一场，列的就是那一场的人和衣装
+{const m={7:{m:[['1','甲一','','红',''],['2','甲二','','蓝',''],['3','甲三','','黄','']],s:{'2027-01-23':{h:[0,1,2],m:[[860,{h:[0,1],w:'打歌服'}],[1290,{h:[0,1,2],w:'中华风'}]]}}}},who={甲团:'7'};
+  const f=o=>{const P=page(state(show({who,lineup:['甲团'],...o})),m,{now:'2027-01-23T12:00:00'}),c=P.castOf(P.S.events[0],'甲团');return c.list.map(x=>x.n).join('')+(c.wear||'')};
+  assert.deepEqual([f({tt:null,start:'14:00',end:'17:00'}),f({tt:null,start:'21:00',end:'23:30'}),f({tt:[{pic:'x',rows:[{n:'甲团',a:1295,b:1310}]}],start:'14:00'}),f({tt:null,start:'14:00',end:'23:30'})],['甲一甲二打歌服','甲一甲二甲三中华风','甲一甲二甲三中华风','甲一甲二甲三'])}
+
 // 总表上一行写了两段：「前特 2楼 21:15–23:15 & 平特 5楼 1:00–2:00」，两段都写出来；团自己又说了一遍的不重复
 {const tt=[{pic:'x',rows:[{n:'甲团',a:1130,b:1150,pa:1000,pb:1100,p:'前特 2楼',pc:[1170,1230,'平特 5楼']},{n:'乙团',a:1150,b:1180}]}];
   for(const x of [[],[1170,1230,'平','5楼',1130]])assert.match(words({tt},x),/甲团.*前特 16:40–18:20，\s*2楼平特 19:30–20:30，\s*5楼/),assert.equal(words({tt},x).split('19:30–20:30').length,2);

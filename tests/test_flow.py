@@ -1260,6 +1260,23 @@ class Flow(unittest.TestCase):
             e.homes.known[who.lower()] = f"90000000{i}"
             e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", at=at, url=f"https://weibo.com/90000000{i}/V{i}"))
 
+    def test_her_party_is_not_everybodys(self):
+        """成都有一家自己的周年公演，还没说在哪、只写了自己；同一天另外八个团的行程都写着成都：另占一个位。只多出来几个团的，说不准是不是去那里。"""
+        def held(n, title="己方 三周年公演"):
+            e = eng(); e.store.upsert({**BLANK, "title": title, "date": D(9).isoformat(), "city": "成都", "lineup": ["己方"]}, src("主催"))
+            self.going(e, {x + "团": "成都" for x in "甲乙丙丁戊己庚辛"[:n]})
+            return [len(x["lineup"]) for x in self.settled(e) if x.get("act") == engine.MET and x["date"] == D(9).isoformat()]
+        self.assertEqual([held(8), held(6), held(8, "某某之夜")], [[8], [], []])
+
+    def test_her_hour_tells_which_show(self):
+        """萌趣厂那天有一场，阵容只写了一家；另一个团自己写的上台时间正好在它开演以后、结束以前：去的就是这一场。"""
+        def held(say):
+            e = eng(); e.store.upsert({**BLANK, "title": "某某之夜", "date": D(9).isoformat(), "city": "上海", "venue": "萌趣厂", "start": "19:00", "end": "21:00", "lineup": ["己方"]}, src("主催"))
+            e.homes.known["甲团"] = "900000001"; p = post(text=f"{D(9).month}.{D(9).day}\n演出地点:上海 萌趣厂\n演出时间:{say}", author="甲团", uid="900000001", id="wb:51:0", url="https://weibo.com/900000001/V1")
+            e.cast.route(p); e.cast.hear(p); e.settle_plans()
+            return next(x["lineup"] for x in e.store.events() if x["title"] == "某某之夜")
+        self.assertEqual([held("19:00-19:15"), held("14:00-14:15")], [["己方", "甲团"], ["己方"]])
+
     def test_one_hall_does_not_speak_for_the_whole_city(self):
         """成都一天不止一场：只有丁团写了场地，别家只写了城市，不能说都在那里；丁团也照样列着。小城市两家的，多半就是同一处。"""
         where = "成都 天府红7F胜记冰室"

@@ -2306,7 +2306,7 @@ _AT_HALL = re.compile(r"新?世界树(?:剧场)?|又又(?:中心)?|聚[一八五
 
 _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("新世界树剧场", "上海", r"世界[树樹]|(?<![\u4e00-\u9fff])新世界(?![\u4e00-\u9fff]|\s*12\s*夜剧)"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\W{0,2}[8八]"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\W{0,2}[5五]"),
-    ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yyt(?![a-z])"), ("萌趣厂", "上海", "萌趣厂"),
+    ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yyt(?![a-z])"), ("萌趣厂", "上海", "萌趣[厂场]"),
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
@@ -2484,6 +2484,16 @@ def _rows(text: str) -> list[str]:
     return [f"{m[1]}{m[3].rstrip()} {m[2]} {m[4].lstrip()}".rstrip() if m else l for m, l in zip(turned, out)] if sum(map(bool, turned)) > 1 else out
 
 
+def _by_the_day(lines: list[str]) -> list[str]:
+    """「Day 1 / 演出地址:… / 演出时间:12月31日」一段一天，地址写在日期上面的：把日期那行提到段首，下面几行才归得到这一天。"""
+    heads = [i for i, l in enumerate(lines) if re.match(r"\W*day\s*\d(?!\d)", l, re.I)]
+    for a, b in zip(heads, [*heads[1:], len(lines)]) if len(heads) > 1 else ():
+        when = [i for i in range(a + 1, b) if _TRIP.match(lines[i])]
+        if len(when) == 1 and any(re.match(r"\W*(?:(?:演出|活动)?(?:地点|地址|场地)\s*[:|]|📍)", l) or "📍" in l[:3] for l in lines[a + 1:when[0]]):
+            lines = [*lines[:a + 1], lines[when[0]], *lines[a + 1:when[0]], *lines[when[0] + 1:]]
+    return lines
+
+
 def _redone(rows: list[tuple], lines: list[str], ref: dt.date, today: dt.date) -> bool:
     """旧置顶改过、又不知道是哪天改的：没写年份，最近的一行离发帖那天也有两个月，却都排在今天前后。"""
     if not 60 < (today - ref).days < 365 or len({r[1:3] for r in rows}) < 2 or any(r[0] for r in rows) or any(len(l) < 40 and re.search(r"(?<!\d)20[2-9]\d(?!\d)", l) and re.search(r"行程|日程|演出|活动|schedule", l, re.I) for l in lines):
@@ -2568,7 +2578,7 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = F
 def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None, str]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地, 场地是哪家店、哪个馆（没写是空的）]。「1.3 广州」「12.31🏷粤发LIVE」。没写年份的从写的那天（ref）算，往后两个月从今天（today）算。一天跑两个场地的，那天有两项。
     stale：只知道是哪天发的，不知道后来改没改过，见 _redone。"""
-    gone, rows, part, last, lines, ticks, blank, fore, year = False, [], 0, 0, _rows(text), 0, [], set(), None
+    gone, rows, part, last, lines, ticks, blank, fore, year = False, [], 0, 0, _by_the_day(_rows(text)), 0, [], set(), None
     for i, line in enumerate(lines):
         if x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?\W*", line):  # 「2027:」单独一行，下面几行都是那一年的
             if rows and year is None and all(not r[0] and 9 <= r[1] for r in rows) and int(x[1]) > ref.year:

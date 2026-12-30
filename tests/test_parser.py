@@ -629,6 +629,13 @@ class Merge(unittest.TestCase):
         self.assertEqual((e["title"], e["date"], e["city"], {e["venue"][:4]}), ("Starry SH 冬日大特典会", "2027-01-01", "上海", {"又又中心"}))
         self.assertEqual(parse_post("第一次参加特典会\n2027.1.1\n又又中心", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True), [])
 
+    def test_the_name_is_above_the_day(self):
+        """团体通告一段一场：日期上面一行「『某某·新次元嘉年华』➡️…」是这一场的名字；「📍演出地点:(in.金华)某某公社」括号里是城市。"""
+        day = lambda name, d, at: f"———🎤演出预告🎤———\n{name}\n⏰演出日期:{d}\n📍演出地点:{at}\n⭐出席成员:甲甲、乙乙\n🕑演出时间:19:20-20:00\n🕒特典时间:20:15开始\n\n"
+        got = lambda *a: [(e["date"], e["title"], e["city"], e["venue"], e["start"]) for e in feasts(day(*a), dt.date(2026, 12, 30), "甲团", {})]
+        self.assertEqual(got("『某拖61工社·新次元嘉年华』➡️4 【跨年来 - 某某文化】 网页链接", "2027.01.01", "(in.金华)永康市某拖61公社"), [("2027-01-01", "某拖61工社·新次元嘉年华", "金华", "永康市某拖61公社", "19:20")])
+        self.assertEqual([got(x, "2027.01.01", "(in.金华)某拖61公社")[0][1] for x in ("【本周行程安排】", "【1.1 周五】", "———")], ["甲团 某拖61公社演出"] * 3)
+
     def test_the_place_is_called_the_hall(self):
         """团体行程里写「🏤会场:」的，跟「地点:」一样算。"""
         day = lambda d, t, at: f"【某某之夜】网页链接\n🗓️日期:{d}\n⏰演出时间:{t}\n🏤会场:{at}\n\n"
@@ -638,7 +645,7 @@ class Merge(unittest.TestCase):
     def test_the_stage_in_the_mall(self):
         """「天府红7F胜义冰室」「天府红购物中心7F」是同一个台子；单独写的「扩列」是重庆那家。"""
         at = dt.date(2026, 12, 29)
-        for hall in ("天府红7F胜义冰室", "天府红7F 勝記冰室", "天府红购物中心7F", "天府红冰室"):
+        for hall in ("天府红7F胜义冰室", "天府红7F 勝記冰室", "天府红购物中心7F", "天府红冰室", "(四)成都 冰室"):
             self.assertEqual(trips(f"一年的最后一秒一定要在一起!\n时间:12.31\n地点:{hall}\n电切见plq", at), [("2026-12-31", "成都", "胜记冰室")])
         self.assertEqual(trips("时间:12.31\n地点:天府红不歪LIVE", at), [("2026-12-31", "成都", "不歪艺术空间")])
         self.assertEqual(trips("时间:12.31\n地点:重庆扩列space", at), [("2026-12-31", "重庆", "扩列Space")])

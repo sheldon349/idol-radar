@@ -1153,6 +1153,8 @@ class Keeping(unittest.TestCase):
         self.assertEqual(rows(), {"7": {"琉璃": ["", "飞行"], "小夜": ["乙团Beta", "支援"]}, "8": {}})
         self.cast.sort(self.post("成员：\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha"))  # 同一条改过了
         self.assertEqual(rows()["7"], {"小夜": ["乙团Beta", "兼任"]})
+        self.cast.sort(self.post("成员：\n❤️@莫莫Momo_甲团Alpha\n飞行成员💙@琉璃Ruri_甲团"))  # 她后来在账号后面加了几个字
+        self.assertEqual(rows()["7"]["琉璃"], ["", "飞行"])
 
     def test_a_member_whose_own_group_has_no_show_now(self):
         """账号写着另一个团、那个团的名单上也有她：那个团近期没有场次，也标出兼任。"""
@@ -1444,6 +1446,18 @@ class Keeping(unittest.TestCase):
         self.cast.keep("8", [her(51, "甲"), her(52, "乙")])
         self.assertEqual((len(self.cast.tell({"乙团Beta": "8"})["8"]["m"]), "p8" in self.cast.faces()), (2, False))
 
+    def test_the_three_days_are_not_a_person(self):
+        """「出席成员:三日💛🩵」：三天都是她们，「三日」不是谁的名字。"""
+        text = "【12.31/1.1-2】\n出席成员:三日❤️💙\n演出时间:\n12.31 19:10-19:30\n1.1 16:20-16:40\n"
+        self.assertEqual({d: finish(g, CREW) for d, g in seats(text, AT, CREW, ["甲团"]).items() if d in ("2026-12-31", "2027-01-01")}, {d: {"h": ["1", "2"]} for d in ("2026-12-31", "2027-01-01")})
+
+    def test_the_name_is_at_the_end_of_her_account(self):
+        """名单上写「咔嚓」，她的账号是「kazami_一口咔嚓酱」；公告里 @ 的「云羽kumoha-UFO」，她后来在后面加了几个字。"""
+        crew = [*CREW, {"u": "5", "a": "kazami_一口咔嚓酱", "n": "kazami", "r": "", "c": "紫"}]
+        self.assertEqual(finish({"here": ["1"], "plus": ["咔嚓"]}, crew), {"h": ["1", "5"]})
+        crew = [*CREW[:2], {**CREW[2], "a": "云羽Kumoha-UFO宇宙无敌"}]
+        self.assertEqual(finish({"here": ["1", "3"], "guest": ["乙乙"], "fly": {"云羽Kumoha-UFO": "https://weibo.com/7/A"}}, crew), {"h": ["1", "3"], "g": ["乙乙"]})
+
     def test_who_is_at_which_half_of_the_meet(self):
         """「前特时间:…(仅莫莫 琉璃参加 剧场门口)」「后特时间:…(无莫莫 琉璃 A桌)」：谁只参加哪一段，各在哪里。"""
         text = f"{self.md()}\n演出时间:21:05-21:25\n前特时间:19:20-20:50(仅琉璃 莫莫参加 特典区域剧场门口)\n后特时间:21:35-23:05(无琉璃 莫莫 特典区域A桌)\n演出成员:莫莫 琉璃 云羽"
@@ -1470,6 +1484,7 @@ class Keeping(unittest.TestCase):
         self.assertEqual(sorted(finish({"dots": ["❤", "💛", "🩶", "💜"]}, crew)["h"]), ["1", "2", "3", "4"])
         self.assertEqual(finish({"dots": ["🧸", "❄", "🕊", "🎐"]}, crew, {"1", "2", "3", "4"}), {"h": ["1", "2", "3", "4"]})
         self.assertNotIn("h", finish({"dots": ["🧸", "❄", "🕊"]}, crew, {"1", "2", "3", "4"}))
+        self.assertEqual(finish({"dots": ["🧸", "❄", "🕊", "🎐"]}, crew, idle={"5"}), {"h": ["1", "2", "3", "4"]})
 
     def test_two_kinds_of_pink_and_signs(self):
         crew = [her(1, "不渝", c="红"), her(2, "愛咪", c="粉"), her(3, "小乱", c="粉"), her(4, "噜噜", c="水")]

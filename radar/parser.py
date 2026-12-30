@@ -186,6 +186,7 @@ def normalize(s: str) -> str:
     s = re.sub(r"(?m)^([^\w\n]*(?:演出|活动)?(?:时间|日期|地[点址]|场地|票价|[入开]场|开演))[ \t]*[\u2600-\u27bf\U0001F300-\U0001FAFF\ufe0f]+[ \t]*:", r"\1:", s)  # 「地点🧭:某某商场」
     s = re.sub(r"(?m)^([^\w\n]*(?:演出|活动)?)(地點|時間|會場)(?=[ \t]*:)", lambda m: m[1] + _OLD[m[2]], s)  # 只有小标题是繁体字
     s = re.sub(r"(?m)^([^\w\n]*(?:演出|活动|公演)?)(?:会场|会場|(?<=活动)场所)(?=[ \t]*:[ \t]*[^\s:])", r"\1地点", s)  # 「🏤会场:某区某路 某某5号馆」
+    s = re.sub(r"(?mi)^([^\w\n]*(?:演出|活动)?(?:地[点址]|场地)[ \t]*:[ \t]*)\(in[. \t]*([\u4e00-\u9fff]{2,4})\)[ \t]*(?=\S)", r"\1\2·", s)  # 「📍演出地点:(in.某市)某某公社」
     s = re.sub(r"(?m)^([^\w\n]*?)[—–-]+[ \t]*((?:演出|活动|出席|参演|公演)?(?:时间|日期|地[点址]|场地|票价|人员|成员|团体|服装|曲目))[ \t]*[—–-]+[ \t]*:", r"\1\2:", s)  # 「—地点—:某某中心」
     s = re.sub(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)0(?=[ \t]*[&/\n])", r"\1:\2", s)  # 「18:400」手滑多打了一个 0
     s = re.sub(r"\A\s*(?:地下偶像相关|starlink偶像计划)[ \t]*\n(?=[^\n]*\w)", "", s)  # 发在话题里自带的一行
@@ -2317,6 +2318,7 @@ _DONE = re.compile(r"已经?(?:结束|完成|举办|演|落幕|收官)|完结|�
 _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定|upcoming|next|schedule|行程一览|(?:行程|日程|课程|活动)安排", re.I)
 _FEAST = re.compile(r"生日\s*(?:特别)?\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
 _STINT = re.compile(r"^(?:\W*(?:演出|出演|上台|登场|表演|公演)时间|[^\w⏰🕐-🕧]*[⏰🕐-🕧]\W*?)\s*[:|]?\s*((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)(?:\s*[-~–—至到]+\s*((?:[01]?\d|2[0-3]):[0-5]\d))?")
+_NAMED_ABOVE = re.compile(r"\W*[『【「]\s*(?!(?:近期|本周|本场|演出|活动|行程)|.*(?:行程|情报|预告|日程|安排|通知|公告|周[一二三四五六日天末]|\d\s*[月.]\s*\d))([^『』【】「」\n]{4,30}?)\s*[』】」]")  # 日期上面一行「『某某·新次元嘉年华』➡️…」：这一场的名字
 _STINT_AT = [re.compile(rf"^(?:{x})\s*[:|]?\s*(\S.{{1,40}}?)\s*$") for x in (r"\W*(?:演出|出演|活动|公演)?(?:地点|地址|场地)", r"[^\w📍🏠]*[📍🏠]\W*?")]
 _FIXED = re.compile(r"(?P<who>(?<=@)[\w·\-]{1,30}|[^\s,。!！?~:;、/&@()\[\]【】「」『』《》<>]{1,16}?)\s*(?:20\d\d)?\s*(?P<what>生日\s*sp|生[诞誕]\s*(?:祭|sp|公演))\W{0,3}(?:定档|定于|将于|将在|于|在)\W{0,3}(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])", re.I)
 
@@ -2364,7 +2366,7 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yytp?(?![a-z])"), ("CAVE ART VENUE", "上海", r"cave\s*art|(?<!by )(?<!coven )(?:^|(?<=[^a-z]))cave(?![a-z]|\s*洞穴)"), ("萌趣厂", "上海", "萌趣[厂场]"),
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
-    ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|天府[红紅]冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
+    ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|(?:天府[红紅]|成都市?\s*)冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
     ("九序音乐中心", "深圳", "九序"), ("原鼓LIVE", "深圳", "原鼓(?!励)"), ("南岸Livehouse", "苏州", r"南岸\s*live|苏州\W{0,3}南岸"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live|^\W*hou\W*$|kk\s*one(?![a-z])"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
     ("MAO Livehouse", None, "(?:^|[^a-z])mao(?=live|(?![a-z]))|^(?!.*mao).*中大[一二]号?(?:馆|(?=\\s|$))"))]  # 地偶常去的场地，各家的写法
@@ -2886,7 +2888,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             spot = spot[0] or spot[1]
             if spot and _FEAST.search(rest) and (re.search(r"(?:one|two)\s*-?\s*man|专场|公演", rest, re.I) or stages(spot[1]) and spot.string == next((l for l in below if re.search(r"\w", l)), None)):
                 seat[id(m)] = re.split(r"\s*[(\[]", spot[1])[0], find_city(spot[1]) or venue_city(spot[1]), slot and slot.groups()  # 自己的专场，下面几行写了在哪、几点
-            told = next((x[1] for x in (re.match(r"[^\w📍🏠⏰🕐-🕧📅📆🎫]*(?:(?:演出|活动)(?:名称?)?|[^\w\s📍🏠⏰🕐-🕧📅📆🎫]+)\s*[:|]\s*((?!.*(?:\d:\d\d|成员|[衣服]装|特典|时间|地[点址]))[^\n@]{3,30})$", l) for l in below[:4]) if x), None) if slot and spot else None  # 「💫:某某青年局」
+            told = next((x[1] for x in (re.match(r"[^\w📍🏠⏰🕐-🕧📅📆🎫]*(?:(?:演出|活动)(?:名称?)?|[^\w\s📍🏠⏰🕐-🕧📅📆🎫]+)\s*[:|]\s*((?!.*(?:\d:\d\d|成员|[衣服]装|特典|时间|地[点址]))[^\n@]{3,30})$", l) for l in below[:4]) if x), None) or (x[1] if i and (x := _NAMED_ABOVE.match(lines[i - 1])) and not bad_title(x[1]) else None) if slot and spot else None  # 「💫:某某青年局」
             if slot and spot and re.search(r"(?m)^\W*(?:出席|参演|出演|演出|参加)(?:成员|阵容|人员)|演出(?:时间|地点)", text) and not re.search(r"取消|延期|直播|线上|待[定公]|未定|\bdm\b", " ".join([rest, *(l for l in below if not re.match(r"\W*(?:特典|[平终終后後前]特|[物贩販]|(?:演出|特典|本场|本日)?[服衣][装裝])[^\n:]{0,6}:\W*(?:待|未)", l))]), re.I):
                 slots.append((m, slot.groups(), told, re.split(r"\s*[(\[](?![^()]{0,12}店\))", spot[1])[0], find_city(rest) or next(filter(None, map(find_city, [l for l in below if re.match(r"\W*(?:📍|🏠|地点)", l)])), None) or find_city(spot[1]) or venue_city(spot[1])))  # 「演出时间|13:30-14:00」「演出地点|某某会客厅」：时间地点都定了
             if len(rest) <= 16 and not _FEAST.search(rest) and (stages(rest) or find_city(rest)) and (x := next((l for l in lines[i + 1:i + 3] if re.search(r"\w", l)), "")) and len(x) <= 40 and _FEAST.search(x) and not _TRIP.match(x) and norm_name(short) in norm_name(x):

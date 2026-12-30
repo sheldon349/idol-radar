@@ -25,7 +25,7 @@ from pathlib import Path
 from . import hand, pics, sources
 from .cast import EAR, EAR_AT, WAY, Cast
 from .debut import marked
-from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
@@ -1139,6 +1139,10 @@ class Engine:
                 e["lineup"] = [clean_group(post["author"])]  # 名字里写着自己团名的专场，写了好几天的也算：至少有自己
             elif not e["lineup"] and len(found) == 1:
                 e["lineup"] = beside(post["text"], post["author"])
+        aid = helpers(post["text"], post["at"].date()) if "助演" in post["text"] else []
+        for e in found if aid else ():
+            if (me := clean_group(post["author"])) not in aid and e["lineup"] in ([me], aid):  # 自己的周年，「助演团队:@某团」：来助演的也上台，主角是自己
+                e["lineup"] = [me, *aid]
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])

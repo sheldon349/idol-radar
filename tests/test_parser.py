@@ -492,6 +492,12 @@ class Own(unittest.TestCase):
 
     AT = dt.datetime(2026, 12, 25, 16)
 
+    def test_each_kind_of_ticket_has_its_own_sale_time(self):
+        """「开票时间」下面一种票一行、票名打头的：那是开票，不是又一场。"""
+        text = "甲团 新年 KTV/桌游 off 会\n📅 时间|2027.01.03\n⏰ 开场|14:00\n📍 地点|人民广场附近\n🎫 票务信息\n▪️ 优先票|¥168(限 10 张)\n▪️ 普通票|¥218(限 10 张)\n\n⏳ 开票时间\n▪️ 优先票|2026.12.30 19:00【请先确认积分】\n▪️ 普通票|2026.12.30 19:30\n\n🛒 购买渠道:见评论区\n\n📌 温馨提示\n· 当天 off 会结束后再安排转场"
+        for keep in (True, False):
+            self.assertEqual([(e["date"], e["start"], e["sale_at"], len(e["prices"])) for e in parse_post(text, self.AT, own=True, keep_schedule=keep)], [("2027-01-03", "14:00", "2026-12-30T19:00", 2)])
+
     def test_a_free_show_beside_a_ticketed_one(self):
         """一条帖子两场：前一场卖票、有购票链接，后一场无料入场。链接只算前一场的。"""
         text = ("「某某花·叁拾贰」\n\n📍演出地点:DDC黄昏黎明俱乐部(北京市朝阳区神路街39号地下一层)\n⏰演出时间:2027.1.3(星期日)10:35 (入场) / 10:45(开场)\n🎫:未雨票 ￥77 / 现世票 ￥97\n\n🌺出演阵容:\n甲团 / 乙团 / 丙团\n\n"
@@ -602,6 +608,10 @@ class Merge(unittest.TestCase):
         b = dict(a, title="春意渐浓Harumeku第一次漫展拼盘", venue="萌卡动漫展(长沙红星国际会展中心)", start=None)
         self.assertTrue(same_event(a, b) and same_event(b, a))
         self.assertFalse(same_event(a, dict(b, date="2099-01-01")))
+        c = dict(a, title="萌卡动漫展 偶像拼盘", start=None)  # 漫展那边改了名字，还是同一场
+        self.assertTrue(same_event(c, b) and same_event(b, c))
+        self.assertFalse(same_event(dict(c, title="米卡动漫展 偶像拼盘"), b))
+        self.assertFalse(same_event(c, dict(b, city="武汉")))
 
     def test_a_grand_meet_is_a_show(self):
         """「大特典会」也是一场活动的名字；一个人说「参加特典会」不是。"""

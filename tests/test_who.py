@@ -22,6 +22,8 @@ class Pick(unittest.TestCase):
         self.assertEqual(pick("StarXross", [user(6, "申夜Shinya_StarXross", why="偶像团体StarXross成员"), user(7, "StarX_Official", why="偶像团体StarXross")]), "7")
         self.assertEqual(pick("心率研究所", [user(8, "橹穆_心率研究所", "@心率研究所DOKISPEED", "77.6万", "娱乐博主"), user(9, "心率研究所DOKISPEED", why="偶像团体心率研究所DOKISPEED")]), "9")
         self.assertEqual(pick("青隙透过", [user(10, "青隙透過_official", why="AzureRift偶像团体")]), "10")
+        self.assertEqual(pick("NinjaBlade", [user(14, "NinjaBlade", "独立音乐厂牌创始人。独立音乐人。", "3.2万"), user(15, "绯音_NinjaBlade", why="忍者刀NINJABLADE 偶像团体成员"), user(16, "時雨_NinjaBlade", why="忍者刀NINJABLADE 偶像团体成员"),
+                                             user(17, "忍者刀NinjaBlade_Official", "天津偶像团体「忍者刀(NinjaBlade)」", "3906", "天津偶像团体 忍者刀NINJABLADE")]), "17")  # 同名的音乐厂牌粉丝再多也不是她们
         self.assertEqual(pick("冽序RASiN", [user(11, "二丿Nino_冽序RASiN"), user(13, "冽序RASiN_", "合作请私信", "850")]), "13")
 
     def test_members_carry_the_groups_name(self):

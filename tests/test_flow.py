@@ -1345,6 +1345,16 @@ class Flow(unittest.TestCase):
             found = rows(*titles); eng()._own_bill(found, {"author": "永昼Eternal_Official", "text": ""})
             self.assertEqual([x["lineup"] for x in found], want)
 
+    def test_who_helps_out_at_her_own_show(self):
+        """「甲团 1st Anniversary」下面写着「【助演团队】:@乙团」：那是请来助演的，不是演出名；几天都是她们俩。"""
+        text = f"🌌甲团Alpha 1st Anniversary🌟\n\n🧱➕关抽三人平分126\n\n【助演团队】:\n@乙团__Official \n【免费入场】\n\n⏰{D(3).month}月{D(3).day}日·Live 时间:\n【19:50】:入场\n【20:00】:演出开始\n🏠地点:成都市成华区完美文创公园4号仓\n\n⏰{D(4).month}月{D(4).day}日·Live 时间:\n【19:20】:入场\n【19:30】:演出开始\n地点:📍北京·声花LiveHouse"
+        e, p = eng(), post(text=text, author="甲团Alpha-Official", uid="777")
+        found = engine.read_post(p, "团体"); e._own_bill(found, p)
+        self.assertEqual([(x["title"], x["lineup"], x["city"], x["open"], x["start"]) for x in found], [("甲团Alpha 1st Anniversary", ["甲团Alpha", "乙团"], "成都", "19:50", "20:00"), ("甲团Alpha 1st Anniversary", ["甲团Alpha", "乙团"], "北京", "19:20", "19:30")])
+        p["text"] = text.replace("@乙团__Official ", "@乙团__Official \n@丙团_Official")
+        found = engine.read_post(p, "团体"); e._own_bill(found, p)
+        self.assertEqual({tuple(x["lineup"]) for x in found}, {("甲团Alpha", "乙团", "丙团")})
+
     def going(self, e, rows, n=9, cut="近期行程"):
         """几个团各发一条行程：{团: 那一行写什么}，日子都是同一天。编号跟着团名走。几条算同一时刻发的：先后差一秒，团名的顺序就会变。"""
         at = post()["at"]

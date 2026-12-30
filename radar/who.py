@@ -114,6 +114,8 @@ def _best(name: str, users: list[dict]) -> tuple | None:
             s = 1
         else:
             continue
+        if s == 1 and official and re.search(rf"偶像(?:团体|组合)(?!成员).{{0,8}}{x}", why, re.I):  # 官方号、认证也写着是这个团的「忍者刀NinjaBlade_Official」，比恰好同名的音乐厂牌「NinjaBlade」可靠
+            s = 3
         best = max(best or (0,), (s, idol, official, fans, u["uid"]))
     return best
 

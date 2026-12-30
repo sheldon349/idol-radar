@@ -322,9 +322,9 @@ def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
                 continue  # 「早鸟票11月25日20:00放出」「门票将于11月25日 20:00上线」
             if re.fullmatch(r"\W*(?:特典会?|物[贩販]|[平终終]特)(?:时间|期间|日期|安排)?\W*", line[: m.start()]) and (at := _mk_date(m, ref)) and {at, at - dt.timedelta(days=1)} & {x for _, x in out}:
                 continue  # 「特典会时间:2027.01.01 24:00-2:00(凌晨)」：演出是哪天前面写过了
-            if len(label) <= 14 and re.search(r"(?:售卖|贩[售卖]|申请|报名|开票|预售|售票|抽奖|开奖|截止)(?:(?:时间|期间|日期)(?:\s*[&/及和与]\s*(?:方式|平台|渠道|链接))?)?\W*$", label) and re.fullmatch(r"\W*(?:\d{1,2}[日号]\W*)?", line[: m.start()]):
+            if len(label) <= 14 and re.search(r"(?:售卖|贩[售卖]|申请|报名|开票|预售|售票|抽奖|开奖|截止)(?:(?:时间|期间|日期)(?:\s*[&/及和与]\s*(?:方式|平台|渠道|链接))?)?\W*$", label) and re.fullmatch(r"\W*(?:\d{1,2}[日号]\W*|[^\W\d]{0,8}票\W*)?", line[: m.start()]):
                 under = True
-                continue  # 「预售时间」单独一行，日期写在下一行；「开票时间:」下面「19日:2026/12/10 19:00」一天一行的，几行都是
+                continue  # 「预售时间」单独一行，日期写在下一行；「开票时间:」下面「19日:2026/12/10 19:00」一天一行、「优先票|2026.12.30 19:00」一种票一行的，几行都是
             if _PERK_HEAD.match(label) and not re.search(r"\w", line[: m.start()]) and _mk_date(m, ref) in {x for _, x in out}:
                 under = True
                 continue  # 「特典时间:」下面「12.18 23:10-24:30」：那天的演出前面写过了，这是特典会几点
@@ -1118,7 +1118,7 @@ def find_city(*parts: str | None) -> str | None:
 
 
 _LINEUP_HEAD = re.compile(
-    r"^\W*(?:day\s*\d+\s*)?(?:[当本两双]日|本[次场期]的?|所有|全部)?(?:第[一二三四五六七八九十\d]+弹)?(?:参演|出演|演出|登场|出席|参与|参加|活动|派对|地偶|地下|女子|乐队|偶像|嘉宾|特邀|团队(?=阵容|名单)|团体(?=阵容|名单))*(?:团体|团队|阵容|小?偶像|嘉宾|艺人|人员|名单|者)(?:如下)?(?:/环节)?"
+    r"^\W*(?:day\s*\d+\s*)?(?:[当本两双]日|本[次场期]的?|所有|全部)?(?:第[一二三四五六七八九十\d]+弹)?(?:参演|出演|助演|演出|登场|出席|参与|参加|活动|派对|地偶|地下|女子|乐队|偶像|嘉宾|特邀|团队(?=阵容|名单)|团体(?=阵容|名单))*(?:团体|团队|阵容|小?偶像|嘉宾|艺人|人员|名单|者)(?:如下)?(?:/环节)?"
     r"\s*(?:一览|名单|官宣|公开)?(?:\s*[及和与&]\s*(?:演出|出演|登场)?(?:时间表?|排期|顺序|特典))?(?:\([^)\n]*\))?(?!\s*[×✕✖])(?:(?:[^\w@×✕✖]+|(?=@))(?P<rest>.*))?$"
     r"|^(?:[^\s:,。@]{2,8}(?:参演|参与|出演)|特邀[^\s:,。@]{1,6})(?:团体|团队|阵容|偶像)\s*:(?P<rest3>.*)$"
     r"|^\W*(?:day\s*\d+\s*)?(?:(?:参演|出演|line\s*-?\s*up)(?!\s*(?:成员|人员|日期|时间|地[点址]|场[地次馆]))\s*[:|】\]]?|(?:cast|act|idol)\s*(?:[:|】\]]|$)|(?:groups?|guests?)\s*:)\s*(?P<rest2>.*)$",
@@ -1474,7 +1474,7 @@ def _same_name(a: str, b: str) -> bool:
 
 
 _HEADING = re.compile(
-    r"^(?:新|今[日晚]|明[日晚]|当日|最新|重磅|重要|官宣|事[务務]所|活動|速報|情報|紧急|本次|主办|主催|自主|day\d*|活动|演出|公演|出演|参演|登场|团体|团队|阵容|嘉宾|票务|票价|购票|门票|开票|售票|时间|地点|"
+    r"^(?:新|今[日晚]|明[日晚]|当日|最新|重磅|重要|官宣|事[务務]所|活動|速報|情報|紧急|本次|主办|主催|自主|day\d*|活动|演出|公演|出演|参演|助演|登场|团体|团队|阵容|嘉宾|票务|票价|购票|门票|开票|售票|时间|地点|"
     r"场地|特典会?|注意|事项?|福利|抽奖|关抽|live|event|info|new|mc|off会|全[员体]|协力|入场|流程|timetable|lineup|act|dj|周边|及|和|与|单独|顺序|按|"
     r"参与|参加|出席|成员|人员|衣装|服装|地址|[电留团]切|内容|方式|策划|执行|名单|行程|日程|揭晓|首批|特别嘉宾|免票|[初一二三四五六]宣|最?[终終]宣|"
     r"地偶|独家|平台|早鸟|速递|快讯|上线啦?|统宣|歌单|大?披露|お知らせ|情报|信息|解禁|告知|预告|公开|通知|公告|详情|官博|链接|票务信息|一览|介绍|决定|更新|速报|宣传|延期|取消|变更|须知|说明|安排|速览|公布)+$", re.I)
@@ -1718,6 +1718,16 @@ def own_bill(text: str, me: str, title: str, known=lambda n: None) -> tuple[list
 
 
 _RUNS = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]+|[A-Za-z][A-Za-z' ]+")
+
+
+def helpers(text: str, ref: dt.date) -> list[str]:
+    """自己的专场请了谁来助演：「【助演团队】:」下面一行一个 @。写在日期前面的，几天都来；写在某一天里的，只有一天才算得清。"""
+    text = normalize(text)
+    m = re.search(r"(?m)^[^\w\n]*(?:特邀|本场)?助演(?:团[队体]|嘉宾|阵容|组合|艺人)?[^\w\n@]*(?:\n[^\w\n@]*)?((?:@[^\s@]{2,40}[^\w\n@]*(?:\n[^\w\n@]*(?=@))?)+)", text)
+    days = find_event_dates(text, ref)
+    if not m or len({d for _, d in days}) > 1 and m.start() > days[0][0]:
+        return []
+    return split_names("\n".join(re.findall(r"@[^\s@]+", m[1])))
 
 
 def beside(text: str, me: str) -> list[str]:
@@ -3950,8 +3960,11 @@ def same_event(a: dict, b: dict) -> bool:
         return True  # 同一天、同一位的生诞，不管后来给公演起了什么名字
     if any(len(t) >= 4 and v != t and v.startswith(t) for t, v in ((ta, vb), (tb, va))):
         return True  # 团体说自己在「某某漫展(会展中心)」有演出，就是漫展的那一场
-    if a.get("city") and a["city"] == b.get("city") and len(x := fair_name(a)) >= 2 and x == fair_name(b):
-        return True  # 同城同一天的同一个漫展，各家写的名字长短不一
+    if a.get("city") and a["city"] == b.get("city"):
+        if len(x := fair_name(a)) >= 2 and x == fair_name(b):
+            return True  # 同城同一天的同一个漫展，各家写的名字长短不一
+        if any(is_fair(e.get("venue") or "") and len(k := fair_name(f)) >= 2 and to_fair(e["venue"], k, f["city"]) for e, f in ((a, b), (b, a))):
+            return True  # 团体写在「某某漫展(会展中心)」的那一场；漫展那边已经改叫「某某漫展 偶像拼盘」了
     if ta and tb and (ta == tb or (min(len(ta), len(tb)) >= 5 and (ta in tb or tb in ta))):
         return True
     if any(len(x) >= 2 and x == norm_name(re.split(r"[|~:]", t["title"])[0]) for x, t in ((ta, b), (tb, a))):

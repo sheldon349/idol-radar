@@ -154,6 +154,14 @@ _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 _TOWER = {"又又中心", "聚一场5号馆"}  # 5号馆就在又又中心里，说的是一处
 
 
+_DAY_WORD = re.compile(r" \d{1,2}\.\d{1,2}$")  # 「甲团 12.31」
+
+
+def _by_day(word: str, posts: list[dict]) -> list[dict]:
+    """按日子搜到的长帖，摘要里看不见日子，全文里也有。"""
+    return [{**p, "dated": True} for p in posts] if _DAY_WORD.search(word) else posts
+
+
 def _half(name: str) -> list[str]:
     """「时隙TIMESLOT」：正文里常常只写中文那一半，搜全名漏掉一多半，用这一半再搜。"""
     n = unicodedata.normalize("NFKC", name)
@@ -1871,7 +1879,7 @@ class Engine:
             left = 3  # 读法改进以后长帖要重取一遍，分几回取完
             pin = {*re.findall(r"wb:\d+", self.store.meta(f"top:{u}") or "")}  # 置顶那条常写着往后的行程，写了多久都要读
             for i, p in enumerate(posts):
-                fresh = now() - p["at"] < dt.timedelta(days=21) and (maybe_show(p["text"]) or u in self.cast.soon and now() - p["at"] < dt.timedelta(days=7))  # 近期要演的团：开头是一片花边、一句招呼，哪天、谁出席写在后面
+                fresh = now() - p["at"] < dt.timedelta(days=21) and (maybe_show(p["text"]) or p.get("dated") or u in self.cast.soon and now() - p["at"] < dt.timedelta(days=7))  # 近期要演的团：开头是一片花边、一句招呼，哪天、谁出席写在后面
                 key = f"glance:{p['id']}#{f'{PARSER}.{EAR}' if fresh else f'w{WAY}'}"
                 if left and p["long"] and (fresh or p["id"].rpartition(":")[0] in pin) and self.store.is_new(key):
                     left -= 1
@@ -1916,8 +1924,8 @@ class Engine:
             if self.tape.asked("timeline"):
                 self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
             mark(hours=2)
-            got = [(w, own(wb.search(w))) for w in words]
-            if w := next((w for w, posts in got if fresh(posts)), None):
+            got = [(w, _by_day(w, own(wb.search(w)))) for w in words]
+            if w := next((w for w, posts in got if fresh(posts) and not _DAY_WORD.search(w)), None):
                 self.store.meta(f"word:{u}", w)
             self.store.meta(f"words:{u}", str(int(self.store.meta(f"words:{u}") or 0) + 1))
             return sorted({p["id"]: p for _, posts in got for p in posts}.values(), key=lambda p: p["at"], reverse=True)
@@ -1946,7 +1954,7 @@ class Engine:
                     break
                 best = best or posts
         self._rest(0.4, 1)
-        return self._other_words(best, u, name, tried, lambda w: own(wb.search(w)))
+        return self._other_words(best, u, name, tried, lambda w: _by_day(w, own(wb.search(w))))
 
     def _other_words(self, posts: list[dict], u: str, name: str, tried: set[str], find) -> list[dict]:
         """同一个搜法每回搜到的都是那几条：每回再换一个说法。先找说过日子、正式公告还没见到的那一场。"""
@@ -1954,11 +1962,20 @@ class Engine:
         due = [f"{name} {int(e['date'][:4])}.{int(e['date'][5:7])}.{int(e['date'][8:])}" for e in self.store.events() if e.get("plan") and e["date"] <= (t + dt.timedelta(days=60)).isoformat()
                and any(f"/{u}/" in (s["url"] or "") for s in e["sources"])]
         words = [*dict.fromkeys(due), *_half(name), name, *(f"{name} {w}" for w in ("行程", "解禁", "出席成员", "远征")), name, *(f"{name} {w}" for w in ("电切", "时间表", "无料", "门票", "Live行程"))]  # 只搜团名的，新帖最多，一轮搜两次
+        days = [f"{name} {w}" for w in self._days_ahead(u)]  # 隔一回按日子搜：「甲团 12.31」。只写了日子和场地的置顶帖，别的说法都搜不到
+        words = [w for i, x in enumerate(words) for w in (x, *days[i % len(days):][:1])] if days else words
         turn = int(self.store.meta(f"words:{u}") or 0)
         turn = next((turn + i for i in range(len(words)) if words[(turn + i) % len(words)] not in tried), turn) % len(words)
         self.store.meta(f"words:{u}", str(turn + 1))
         more = find(words[turn])
         return sorted({p["id"]: p for p in [*more, *posts]}.values(), key=lambda p: p["at"], reverse=True)
+
+    def _days_ahead(self, u: str) -> list[str]:
+        """往后一周里这个团要演的日子、周末和跨年，最近的三天，写成「12.31」。"""
+        t = now().date() + dt.timedelta(days=now().hour > 20)
+        days = {d for n in range(8) if (d := t + dt.timedelta(days=n)).weekday() > 4 or (d.month, d.day) in ((12, 31), (1, 1), (5, 1), (10, 1))}
+        days |= {d for x in self.cast.soon.get(u, {}).get("days", ()) if t <= (d := dt.date.fromisoformat(x)) < t + dt.timedelta(days=8)}
+        return [f"{d.month}.{d.day}" for d in sorted(days)[:3]]
 
     def _discover(self, post: dict, kind: str, trusted: bool, titles: list[str]) -> None:
         """发了场次的账号就是潜在主催。揭示板收录过的、简介写明是主办方的直接加入名单，其余放进候选。"""

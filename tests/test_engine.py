@@ -10,7 +10,7 @@ from unittest import mock
 
 from radar import sources
 from radar.__main__ import lan_ips
-from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org, _half
+from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_config, same_org, _by_day, _half
 from radar.parser import find_city, is_fair, own_bill
 from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
@@ -371,11 +371,11 @@ class Pipeline(unittest.TestCase):
         wb = mock.Mock(profile=mock.Mock(return_value={"name": "某团_Official"}), full_text=lambda p: {**p, "text": "某团 本周行程\n出席成员:全员"}, timeline=mock.Mock(side_effect=sources.Locked("要登录")))
         wb.search.side_effect = lambda w: [say, {**say, "uid": "9", "id": "wb:6:0"}] if w == "某团_Official" else [{**say, "uid": "9", "id": "wb:7:0"}, {**say, "id": "wb:8:0", "at": now() - dt.timedelta(days=90)}]
         e.store.meta("glance:72", (now() + dt.timedelta(days=3)).isoformat())  # 早先的规矩：锁着的放三天
-        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear:
+        with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear") as hear, mock.patch.object(e, "_days_ahead", return_value=["12.31"]):
             self.assertEqual((e.rota(), e.glance(wb, "72"), e.rota()), (["72"], 2, []))
             with mock.patch("radar.engine.now", return_value=now() + dt.timedelta(hours=4)):
                 self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 2))
-        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团 特典时间", "某团mou 特典", "某团_Official", "某团 出席成员"])  # 每回再换一个说法
+        self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团 特典时间", "某团mou 特典", "某团_Official", "某团mou 12.31"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_a_locked_page_under_another_spelling(self):
@@ -690,9 +690,27 @@ class Pipeline(unittest.TestCase):
     def test_more_ways_to_search(self):
         """主页锁着的团：每回换一个说法搜，只搜团名的隔几回就有一次。"""
         e, asked = engine(), []
-        for _ in range(12):
+        for _ in range(24):
             e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
         self.assertEqual((asked[0], asked.count("甲团") >= 2, {"甲团 解禁", "甲团 远征", "甲团 门票", "甲团 行程"} <= set(asked)), ("甲团", True, True))
+
+    def test_searching_by_the_day(self):
+        """「【近期演出】12.31成都 1.1成都」：置顶帖里只有日子和城市，隔一回按「甲团 12.31」搜。搜到的长帖摘要里看不见日子，也取全文。"""
+        e, asked = engine(), []
+        with mock.patch("radar.engine.now", return_value=dt.datetime(2026, 12, 30, 14, 0)):
+            self.assertEqual(e._days_ahead("77"), ["12.31", "1.1", "1.2"])
+            e.cast.soon = {"77": {"names": ["甲团"], "days": ["2026-12-30", "2027-02-01"]}}
+            self.assertEqual(e._days_ahead("77"), ["12.30", "12.31", "1.1"])
+            for _ in range(6):
+                e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
+        self.assertEqual(asked[1::2], ["甲团 12.30", "甲团 12.31", "甲团 1.1"])
+        e.cast.soon, day = {}, now().date() + dt.timedelta(days=2)
+        p = post(text="来自某地的地下偶像团体 ...全文", author="甲团", uid="77", id="wb:8:0", long=True, secs=9 * 86400)
+        wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": f"来自某地的地下偶像团体\n【近期演出】\n{day.month}.{day.day}成都\n{(day + dt.timedelta(days=1)).month}.{(day + dt.timedelta(days=1)).day}成都"}))
+        with mock.patch("radar.engine.time.sleep"):
+            e._listen(wb, "77", _by_day("甲团 特典", [p])); self.assertEqual(wb.full_text.call_count, 0)
+            e._listen(wb, "77", _by_day("甲团 12.31", [p]))
+        self.assertEqual({k: v[0] for k, v in json.loads(e.store.meta("trip:77"))["days"].items()}, {day.isoformat(): "成都", (day + dt.timedelta(days=1)).isoformat(): "成都"})
 
     def test_an_old_post_is_heard_again(self):
         """回头读一条早就看过的行程：不当新帖，特典时间照新的读法再记一遍。"""
@@ -709,9 +727,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(_half("时隙TIMESLOT"), ["时隙 特典时间", "时隙 出席成员"])
         self.assertEqual([_half(n) for n in ("幻夢", "Aunova", "星JQ", "Re:Comi!")], [[]] * 4)
         e, asked = engine(), []
-        for _ in range(4):
+        for _ in range(6):
             e._other_words([], "77", "时隙TIMESLOT", {"时隙TIMESLOT 特典"}, lambda w: asked.append(w) or [])
-        self.assertEqual(asked[:3], ["时隙 特典时间", "时隙 出席成员", "时隙TIMESLOT"])
+        self.assertEqual(asked[:5:2], ["时隙 特典时间", "时隙 出席成员", "时隙TIMESLOT"])
 
     def test_the_time_everybody_shares(self):
         """「特典时间:16:30-18:00 统一后特」跟着那条原帖存，场次本身不多一个字段；原帖改掉了就跟着没有。"""

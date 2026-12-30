@@ -1346,6 +1346,20 @@ class ShowsAudited(unittest.TestCase):
         at = dt.date(2026, 12, 1)
         self.assertEqual([str(d) for _, d in parser.find_event_dates(parser.normalize("行程1:12月31日(周四)|某某之夜\n行程2:1月2日|某某 Fes"), at)], ["2026-12-31", "2027-01-02"])
         self.assertTrue(parser.maybe_show("某团|本周活动预告\n\n行程1:12月31日(周四)|某某之夜"))
+
+    def test_the_next_stage(self):
+        """歌单最后一行「Next Stage:1.3 武汉 in 元气幻界」「THE NEXT 1.1武汉」：下一场在哪。没写在哪的不算行程。"""
+        at = dt.date(2026, 12, 30)
+        for text, day in (("歌单\n1.某某歌\n\nNext Stage:1.3 武汉 in 元气幻界\n#某某#", ("2027-01-03", "武汉", "元气幻界")), ("💥 セトリ💥\n\n2026.12.26\nSE.\n1.某某歌\n\n💥THE NEXT 1.1武汉💥", ("2027-01-01", "武汉", None)),
+                          ("Next Live 12月31日晚 广州", ("2026-12-31", "广州", None)), ("Next Stage ▸ 12.31", None)):
+            self.assertEqual(parser.trips(text, at), [day] if day else [])
+
+    def test_a_space_after_the_year(self):
+        """「————2026 12.31 in杭州———」：年份后面空一格。行里别的「2025 2.0」不是日子。"""
+        text, at = "————2026 12.31 in杭州———\n\n『2026杭州某某年会』\n出席成员:全员", dt.date(2026, 12, 30)
+        self.assertEqual(parser.trips(text, at), [("2026-12-31", "杭州", None)])
+        self.assertIn("2026杭州某某年会", parser.outings(text, at)[12, 31])
+        self.assertEqual(parser.find_event_dates(parser.normalize("STARRY FES 2025 2.0\n生日:2009 9.23"), at), [])
         for text in ("场地1:12.5元", "活动1:12.5元", "演出1:12.05.30", "开场12:05"):
             self.assertEqual(parser.normalize(text), text)
 

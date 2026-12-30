@@ -237,7 +237,7 @@ class Leaving(unittest.TestCase):
         cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); cast.soon = {"7": {"names": ["甲团Alpha"], "near": True, "at": now().date().isoformat(), "days": [now().date().isoformat()]}}
         acc = {n: {"uid": u, "name": n, "bio": "", "why": "", "face": "f"} for u, n in (("1", "莫莫Momo_甲团Alpha"), ("2", "琉璃Ruri_甲团Alpha"), ("3", "云羽Kumoha_甲团Alpha"), ("4", "可可Koko_甲团Alpha"))}
         open_ = {"莫莫Momo_甲团Alpha": "1", "琉璃Ruri_甲团Alpha": "1", "云羽Kumoha": "1"}
-        wb = mock.Mock(**{"resolve.return_value": None}); wb.users.side_effect = lambda q: [x for n, x in acc.items() if q in open_ and n.startswith(q)]
+        wb = mock.Mock(**{"resolve.return_value": None, "search.return_value": []}); wb.users.side_effect = lambda q: [x for n, x in acc.items() if q in open_ and n.startswith(q)]
         p = {"id": "wb:1:0", "uid": "7", "author": "甲团Alpha_Official", "text": "「成员名录」\n\n⟢ No.01|@莫莫Momo_甲团Alpha\n⟢ No.02|@琉璃Ruri_甲团Alpha\n⟢ No.03|@云羽Kumoha_甲团Alpha\n⟢ No.04|@可可Koko_甲团Alpha", "at": now(), "url": "u", "pics": [], "mentions": [], "long": False}
         cast._pinned(wb, "7", [p], lambda: None)
         self.assertEqual([m["n"] for m in cast.crew("7")], ["莫莫", "琉璃", "云羽"])
@@ -267,7 +267,7 @@ class Leaving(unittest.TestCase):
         self.assertEqual([m["n"] for m in roster(long, [user(1, "狼牙·暗夜", bio="这里是暗夜 兽圈一名成员 多多关照"), user(2, "花月赤靡_暗夜MainSO", "暗夜MainSO偶像团体成员"), user(3, "伊法EvA_暗夜", bio="暗夜MainSO 成员 🚫dm")])], ["花月赤靡", "伊法"])
         cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None), Path("nowhere")); wb = mock.Mock(); wb.users.return_value = [user(1, "心动档案_小菟Hinata"), user(2, "心动档案_空空")]
         self.assertEqual([u["uid"] for u in cast._look(wb, "心动档案_Hinata", lambda: None)], ["1"])
-        wb.users.return_value, wb.resolve.return_value = [user(3, "花梨Karin_星屑Hoshi")], None
+        wb.users.return_value, wb.resolve.return_value, wb.search.return_value = [user(3, "花梨Karin_星屑Hoshi")], None, []
         self.assertEqual([cast._look(wb, x, lambda: None) for x in ("Rin_星屑Hoshi", "Kari_星屑Hoshi")], [[], []])  # 名字只是碰巧含在队友的名字里
 
     def test_a_former_member_leaves_the_page(self):
@@ -1760,7 +1760,7 @@ class Keeping(unittest.TestCase):
         self.assertEqual(sorted(finish({"dots": ["❤", "🐰"]}, self.cast.crew("7"))["h"]), ["1", "3"])
         self.cast.keep("7", [*self.cast.crew("7"), her(8, "旧名", c="绿"), her(9, "旧人二", c="橙")])
         wb.users.side_effect = lambda q: []
-        wb.resolve.return_value = None
+        wb.resolve.return_value, wb.search.return_value = None, []
         self.cast._pinned(wb, "7", [self.post(p["text"].replace("\n\n特典", "\n💚@新名_甲团Alpha\n\n特典"), at=now(), id="b")], lambda: None)
         self.assertEqual([m["n"] for m in self.cast.crew("7")][-2:], ["可可", "旧名"])  # 搜不到「新名」，绿色的那位多半就是她
         self.cast.keep("7", [her(1, "莫莫", "Momo"), her(2, "琉璃", "Ruri", c="紫"), her(9, "旧人二")])
@@ -1771,7 +1771,7 @@ class Keeping(unittest.TestCase):
         """青、银、金没有自己的心：表上那一行没画心、或者她还没有颜色，都照样读。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
         self.cast.keep("7", [her(1, "莫莫", "Momo", c="青"), her(2, "琉璃", "Ruri", c="银"), her(3, "云羽", "Kumoha")])
-        self.cast._pinned(mock.Mock(**{"users.return_value": [], "resolve.return_value": None}), "7", [self.post("【成员微博】\n❤️@可可Koko_甲团Alpha\n🐰@莫莫Momo_甲团Alpha\n🤍@琉璃Ruri_甲团Alpha\n🐱@云羽Kumoha_甲团Alpha\n\n特典规则", at=now())], lambda: None)
+        self.cast._pinned(mock.Mock(**{"users.return_value": [], "resolve.return_value": None, "search.return_value": []}), "7", [self.post("【成员微博】\n❤️@可可Koko_甲团Alpha\n🐰@莫莫Momo_甲团Alpha\n🤍@琉璃Ruri_甲团Alpha\n🐱@云羽Kumoha_甲团Alpha\n\n特典规则", at=now())], lambda: None)
         self.assertEqual([(m["n"], m["c"], m.get("s", "")) for m in self.cast.crew("7")], [("莫莫", "青", "🐰"), ("琉璃", "银", "🤍"), ("云羽", "", "🐱")])
         self.assertEqual(self.cast._admit(mock.Mock(), "7", [("云羽Kumoha_甲团Alpha", "金")], lambda: None), 1)
         self.assertEqual(self.cast.crew("7")[2]["c"], "金")
@@ -1782,7 +1782,7 @@ class Keeping(unittest.TestCase):
         self.cast._save("part:7", {"1": ["支援", "", self.day]})
         say = lambda i, a: {**self.post(f"甲团Alpha 部员披露\n支援成员 @{a}\n姓名-某某\n担当色-白色", at=now(), id=f"wb:{i}:0"), "uid": "7"}
         for i, m in enumerate(CREW[:2]):
-            self.cast.roll(mock.Mock(**{"users.return_value": [], "resolve.return_value": None}), say(i, m["a"]))
+            self.cast.roll(mock.Mock(**{"users.return_value": [], "resolve.return_value": None, "search.return_value": []}), say(i, m["a"]))
         self.assertEqual([m["c"] for m in self.cast.crew("7")][:2], ["白", "蓝"])
 
     def test_a_new_group_introduced_one_by_one(self):
@@ -2858,8 +2858,29 @@ class Keeping(unittest.TestCase):
 
     def test_an_account_in_the_other_script(self):
         """成员表上 @ 的是「LOVE浮遊中」，她的账号写「LOVE浮游中」：是同一个账号。"""
-        wb = mock.Mock(**{"resolve.return_value": None}); wb.users.return_value = [user(5, "小丙Hei_LOVE浮游中"), user(6, "小丁_LOVE浮遊中")]
+        wb = mock.Mock(**{"resolve.return_value": None, "search.return_value": []}); wb.users.return_value = [user(5, "小丙Hei_LOVE浮游中"), user(6, "小丁_LOVE浮遊中")]
         self.assertEqual([[u["uid"] for u in self.cast._look(wb, a, lambda: None)] for a in ("小丙hei_LOVE浮遊中", "小戊_LOVE浮遊中")], [["5"], []])
+
+    def test_an_account_found_by_what_she_wrote(self):
+        """搜用户搜不到的：她自己发的微博搜得到；改了名字、简介里还写着原来那个团的，也是她。"""
+        wb = mock.Mock(**{"resolve.return_value": None})
+        wb.users.side_effect = lambda q: [user(5, "小丙Hei_丁团", bio="乙团Beta /_丁团 紫担"), user(6, "小丙Hei", bio="路过")] if q == "小丙Hei" else []
+        wb.search.side_effect = lambda q: [{"uid": "9", "author": "路人", "text": f"@{q}"}, {"uid": "8", "author": "小戊Bo_乙团Beta", "text": "晚安"}]
+        wb.profile.side_effect = lambda u: {"uid": u, "name": "小戊Bo_乙团Beta", "bio": "", "why": "", "face": ""}
+        look = lambda a: [u["uid"] for u in self.cast._look(wb, a, lambda: None)]
+        self.assertEqual([look(a) for a in ("小丙Hei_乙团Beta", "小戊Bo_乙团Beta", "小己Ki_乙团Beta")], [["5"], ["8"], []])
+
+    def test_a_table_that_names_most_of_them(self):
+        """名单里才两位，官号没置顶的那条「成员档案新公开」一行一位写着五个：照表补齐，不在表上的不算。只差一两位的、某一场的出席名单，不照着加。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        accounts = {a: user(i, a, bio="来自某地") for i, a in enumerate(("莫莫aian_", "琉璃-Ruzuki", "云羽-Yukii", "可可minto-", "小戊MIYA"), 11)}
+        wb = mock.Mock(**{"resolve.return_value": None, "search.return_value": []}); wb.users.side_effect = lambda q: [accounts[q]] if q in accounts else []
+        rows = "\n".join(f"{h}角色{i}❄️@{a}" for i, (h, a) in enumerate(zip("💜💛💙💚💖", accounts)))
+        two = [her(13, "云羽", "", a="云羽-Yukii"), her(20, "路过", "KaImo", a="路过KaImo")]
+        for head, crew, want in (("❥成员档案新公开", two, ["11", "12", "13", "14", "15"]), ("明天见\n出席名单如下", two, ["13", "20"]), ("❥成员档案新公开", [her(11 + i, a[:2], "", a=a) for i, a in enumerate([*accounts][:4])], ["11", "12", "13", "14"])):
+            self.cast.keep("7", crew)
+            got = self.cast.roll(wb, self.post(f"大家好\n\n{head}\n\n{rows}\n\n商务合作请联系官号", at=now(), id=head + str(len(crew)), mentions=[*accounts]))
+            self.assertEqual((sorted(m["u"] for m in self.cast.crew("7")), bool(got)), (want, len(want) == 5))
 
     def test_on_the_roster_and_on_the_list(self):
         """官号的成员表上有、我们没收进来的那位，近期的名单里也有她那颗心：记下来去找她的账号。名单上没有她的，不找。"""
@@ -2868,7 +2889,7 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙🩷💛🤍")); roster_()
         self.assertEqual({k: x[:2] for k, x in self.cast._load("lost").items()}, {"7|小丙Hei_甲团Alpha": ["白", 0]})
         self.assertIn(("lost", "7|小丙Hei_甲团Alpha"), self.cast.due())
-        wb = mock.Mock(**{"resolve.return_value": None}); wb.users.return_value = [user(5, "小丙Hei_甲团Alpha")]
+        wb = mock.Mock(**{"resolve.return_value": None, "search.return_value": []}); wb.users.return_value = [user(5, "小丙Hei_甲团Alpha")]
         self.cast.do(wb, "lost", "7|小丙Hei_甲团Alpha"); roster_()
         self.assertEqual(([(m["n"], m["c"]) for m in self.cast.crew("7")][-1], self.cast._load("lost")), (("小丙", "白"), {}))
 
@@ -2913,7 +2934,7 @@ class Keeping(unittest.TestCase):
         self.assertEqual([ask(x) for x in ("@云羽Kumoha_甲团Alpha", "@小戊_乙团Beta", "飞行嘉宾:@小己_甲团Alpha")], [{}] * 3)
         self.cast.sort(self.post("全员新视觉公开\n\n" + "\n".join(f"{h}@{m['a']}" for h, m in zip("❤💙🩷💛", CREW)) + "\n💜@小丙Hei_甲团Alpha", id="wb:3:0", url="https://weibo.com/7/v"))
         self.assertEqual(ask("@小丙Hei_甲团Alpha"), {"7|小丙Hei_甲团Alpha": ["紫", 0]})
-        wb = mock.Mock(**{"resolve.return_value": None}); wb.users.return_value = [user(5, "小丙Hei_甲团Alpha")]
+        wb = mock.Mock(**{"resolve.return_value": None, "search.return_value": []}); wb.users.return_value = [user(5, "小丙Hei_甲团Alpha")]
         self.cast.do(wb, "lost", "7|小丙Hei_甲团Alpha")
         self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")][-1], ("小丙", "紫"))
 

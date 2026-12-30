@@ -39,6 +39,11 @@ const state=(...events)=>({now:'2027-01-23T15:00:00+08:00',events,homes:{},cast:
   const later=[...Array(20)].map((_,i)=>see(build(row(3),`2027-01-23T${hm(i*2)}:00`)).join(' / ')).filter((x,i,l)=>x!==l[i-1]);assert.deepEqual(later,[' / top p r l o|k0 p o|k1 p r l ; a','fin / top p r l o|k0 p o ; b','fin|fin / top p r l o u ; a b c','fin|fin|fin / ']);
   const l=row(4);l[0].end='22:00';assert.deepEqual(see(build(l,'2027-01-23T15:05:00')),['','top p r l o u|连着演完的 p v w|fin|fin|k0 p r l o u ; a b c'])}
 
+// 尾巴只挂在过节的那天：今天，加上明天的另一个节日（挂它自己的东西）；别的日子是平常的卡片
+{const days=now=>{const P=page(state(...['12-31','01-01','01-03','01-04','02-14'].map((d,i)=>show({id:i+1,date:(i?'2027-':'2026-')+d}))),{m:{}},{now});P.city='';P.view='events';P.drawEvents();return P.$('list').innerHTML.split('<div class="day">').slice(1).map(x=>/class="tw[abc ]*?( n)?"/.exec(x)?.[0].replace(/.* n"$|.*"$/,m=>m.endsWith(' n"')?'换':'有')||'-').join('')};
+  const key=t=>{const d=new Date(t+288e5).toISOString().slice(5,10);return d==='12-31'?'夜':/^01-0[123]$/.test(d)?'元':d==='02-14'?'情':''};globalThis.fete=Object.assign(()=>'',{key,next:t=>key(t+864e5)===key(t)?'':key(t+864e5)});
+  assert.deepEqual(['2026-12-31T09:00:00','2027-01-03T09:00:00','2027-01-04T09:00:00','2027-02-14T09:00:00'].map(days),['有换---','有--','--','有']);delete globalThis.fete}
+
 // 卡片上只写场馆叫什么：省名、整段括号、括号里的门牌都不带
 {const h=(city,venue)=>{const P=page(state(show({city,venue})),{m:{}},{now:'2027-01-22T15:00:00'});return P.hall(P.S.events[0])};
  assert.equal(h('黄石','湖北省黄石市交通路步行街'),'交通路步行街');

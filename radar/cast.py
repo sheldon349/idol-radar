@@ -1532,6 +1532,7 @@ def first_words(p: dict) -> dict | None:
     return {k: v for k, v in p.items() if k not in ("said", "via")}
 
 
+_MEMBERS = re.compile(r"(?:成员|メンバー|\bmembers?)[^\n@]{0,6}(?:档案|名单|介绍|一览|阵容|指路|微博|账号|公开|披露|解禁|リスト|集结)|(?:正式|现役|团体|全体)成员|现体制|(?m:^\W*成员\W*$)", re.I)  # 成员表的标题
 _ROLL = re.compile(r"成员\s*(?:微博|介绍|名单|一览|账号|阵容)|现(?:役|体制)|メンバー|\bmembers?\b", re.I)
 
 
@@ -3377,6 +3378,8 @@ class Cast:
                 self.route(p)
             if one := not p.get("said") and introduced(p["text"]):
                 self._admit(wb, home, [(*one[:2], stage_name(p["text"]))], rest)
+            elif not p.get("said") and not p.get("via") and len(self.crew(home)) > 1:  # 没置顶的成员表
+                self.roll(wb, {**p, "long": False}, rest)
             if says(p) or named(p):
                 hers.append(p)
             else:
@@ -3547,7 +3550,14 @@ class Cast:
                     self.store.forget(f"roll:{p['id']}")
                     self.store.meta(f"seek:{home}|{norm_name(one[0])}", "")
             return 0
-        if p.get("via") or p.get("said") or p.get("long") or home not in self.soon or len(self.crew(home)) > 1 or len(enrolled(p["text"], sides(*self.soon[home].get("names", ()), p["author"]))) < 3 or not self.store.is_new(f"roll:{p['id']}"):
+        if p.get("via") or p.get("said") or p.get("long") or home not in self.soon or len(rows := enrolled(p["text"], sides(*self.soon[home].get("names", ()), p["author"]))) < 3:
+            return 0
+        if len(crew := self.crew(home)) > 1:  # 名单里才两三位、官号的成员表上还有一大半没收进来：也照表补齐。一两位没收的，等出席名单里见到了再找
+            have = {_plain_id(a) for m in crew for a in (m["a"], m.get("k")) if a} | {_key(m["n"] + (m.get("r") or "")) for m in crew}
+            need = [a for a, *_ in rows if _plain_id(a) not in have and _key(re.split(r"[_\-]", a)[0]) not in have]
+            if len(need) * 2 < len(rows) or now() - p["at"] > dt.timedelta(days=45) or not _MEMBERS.search(p["text"][:p["text"].find("@")]):
+                return 0
+        if not self.store.is_new(f"roll:{p['id']}"):
             return 0
         try:
             return len(self._enrol(wb, home, p, set(), rest))
@@ -4086,12 +4096,19 @@ class Cast:
         if not found and len(cut(name)) == 2:  # 「洛珩Roen_某团」整个搜不出来，只搜「洛珩Roen」就有
             for x in cut(name):
                 rest()
-                if u := [u for u in wb.users(x) if u["name"] == name][:1]:
+                more = wb.users(x)
+                if u := [u for u in more if u["name"] == name][:1]:
                     return u
+                her, team = map(_key, cut(name))
+                if len(her) > 3 and len(team) > 2 and len(near := [u for u in more if _key(cut(u["name"] + "_x")[0]) == her and _has(team, f"{u.get('why') or ''} {u.get('bio') or ''}")]) == 1:  # 「漓央Rio_甲团」后来改成「漓央Rio_乙团」，简介里还写着甲团
+                    return near
         if len(old := cut(name)) == 2 and len(near := [u for u in found if len(new := cut(u["name"])) == 2 and any(_key(old[i]) == _key(new[i]) and len(_key(old[1 - i])) > 2 and _has(_key(old[1 - i]), new[1 - i]) for i in (0, 1))]) == 1:  # 「某团_Hinata」后来改成「某团_小菟Hinata」
             return near
         rest()
-        if uid := self.uids.get(name) or wb.resolve(name):
+        if uid := self.uids.get(name) or next((p["uid"] for p in wb.search(name) if p["author"] == name and str(p["uid"]).isdigit()), None):  # 搜用户搜不到，她自己发的微博搜得到
+            return [u] if (u := {**wb.profile(uid), "uid": str(uid)}).get("name") == name else []
+        rest()
+        if uid := wb.resolve(name):
             rest()
             if (u := {**wb.profile(uid), "uid": uid}).get("name") == name:
                 return [u]

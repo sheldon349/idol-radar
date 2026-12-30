@@ -2255,6 +2255,15 @@ class Keeping(unittest.TestCase):
         for line, want in (("*支援成员莫莫仅参与甲团Alpha演出环节", {"1": ""}), ("莫莫不参与甲团特典会,仅参与团切环节", {"1": ""}), ("莫莫不参与平特特典", None), ("莫莫不参与乙团特典会", None)):
             self.assertEqual(read(f"12.26\n演出成员:莫莫、琉璃、云羽、可可\n{line}")["2026-12-26"].get("o"), want, line)
 
+    def test_everybody_named_one_by_one(self):
+        """「全员出席!」下面一行一位点了名：成员表上还没写进去的那位也来。只写「全员」的，她来不来说不准。"""
+        crew = [{**m, "a": f"{m['n']}_甲团Alpha"} for m in CREW]
+        read = lambda t: finish(next(iter(seats(t, AT, crew, ["甲团Alpha"]).values())), crew, {"1", "2", "3"})
+        head = "12.27 广州\n出席成员:全员出席!\n"
+        self.assertEqual(read(head)["q"], ["4"])
+        self.assertFalse(read(head + "💿@莫莫_甲团Alpha\n🌬️@琉璃_甲团Alpha\n🩸@云羽_甲团Alpha\n🎱@可可_甲团Alpha").get("q"))
+        self.assertEqual(read(head + "💿@莫莫_甲团Alpha\n🌬️@琉璃_甲团Alpha\n🩸@云羽_甲团Alpha\n@可可_甲团Alpha 状态待定")["q"], ["4"])
+
     def test_hearts_after_the_time(self):
         """「演出时间&出席成员:」下一行时间、爱心连着写。"""
         got, = seats("出席场次:12.26\n地点:某某剧场\n演出时间&出席成员:\n12:50-13:10 ❤️ 💙 💛+飞行🩵", AT, CREW, ["甲团Alpha"]).values()

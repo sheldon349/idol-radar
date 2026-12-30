@@ -849,7 +849,17 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     for d, two in _twice(text, at, crew, names).items():
         if d in out:
             out[d]["two"] = two
+    if any(g.get("all") for g in out.values()) and len(hers := _each_named(text, crew)) > 1:
+        for g in out.values():
+            if g.get("all"):
+                g["come"] = [*dict.fromkeys([*g.get("come", ()), *(u for u in hers if u not in g.get("away", ()))])]
     return out
+
+
+def _each_named(text: str, crew: list[dict]) -> list[str]:
+    """「全员出席」下面一行一位「💿@甲」：点到的是哪几位。带着「支援」「暂休」这些字的行不算。"""
+    of = {norm_name(n): m["u"] for m in crew if (n := m.get("a"))}
+    return [*dict.fromkeys(u for l in text.split("\n") if "@" in l and not re.search(r"\w", re.sub(r"@[^\s@,，、:：/|]+", "", l)) for n in re.findall(r"@([^\s@,，、:：/|]+)", l) if (u := of.get(norm_name(n))))]
 
 
 _EACH_DAY = re.compile(r"(?m)^\W*(?:连续)?([两二三四2-4])\s*[天日]\s*(?:均|都|的)?\s*(?=(?:出席|出勤|出演|参演|登场|参加)(?:成员|人员|名单|阵容)\s*:)")

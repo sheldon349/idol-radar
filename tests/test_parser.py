@@ -1092,6 +1092,14 @@ class Details(unittest.TestCase):
         e = self.one("【星屑偶像祭 Vol.3】\n📅2027年1月9日(六)\n开场/开演 13:30-20:00\n📍广州·喜邻里商业中心5F")
         self.assertNotEqual(e["start"], "20:00")
 
+    def test_a_badge_lets_you_in(self):
+        """「时尚精品潮流小吧唧:38R」：主办的开演公告里只有这一个价钱，买它入场。团体卖的周边、生日吧唧不是票价。"""
+        head = "甲甲 × 乙乙 年末特別公演\n📅 2026.12.31(木)\n📍 某某购物中心7F 某某剧场\n\n%s\n\n▍出演阵容\n@甲甲团\n@乙乙团\n@丙丙团\n@丁丁团\n@戊戊团"
+        at = dt.datetime(2026, 12, 30, 23)
+        for line, want in (("时尚精品潮流小吧唧:38R", [{"name": "票价", "price": 38}]), ("🎫58元\n小吧唧:38R", [{"name": "票价", "price": 58}]), ("无料观演!\n小吧唧:38R", []), ("生日大脸吧唧:15r", []),
+                           ("镜面吧唧:15r/枚", []), ("小吧唧:38R\n爱心徽章:20R", [])):
+            self.assertEqual([e["prices"] for e in parse_post(head % line, at, own=True, keep_schedule=True)], [want], line)
+
     def test_points_are_not_a_price(self):
         self.assertEqual([p["price"] for p in self.one("【星屑偶像祭】\n📅2027年1月9日 19:00\n预售票125\n普通票2000积分兑换")["prices"]], [125])
 

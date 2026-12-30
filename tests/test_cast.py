@@ -2750,6 +2750,29 @@ class Keeping(unittest.TestCase):
         self.assertEqual(card("Momo", "紫色💜", day - dt.timedelta(days=9)), {**was, "莫莫": "水"})  # 更早的一张
         self.assertEqual(card("Momo", "紫色💜", day + dt.timedelta(days=9)), {**was, "莫莫": "紫"})
 
+    def test_the_guest_was_announced_first(self):
+        """后发的「嘉宾名单」先听到了，里面只有请来谁、穿什么；早先那条有完整的出席名单，照样记下。"""
+        early = self.post(f"{self.md()}\n出席:❤️莫莫💙琉璃🩷云羽\n服装:私服", at=now() - dt.timedelta(days=2), url="https://weibo.com/7/list")
+        late = self.post(f"生日sp嘉宾解禁\n{self.md()}\n飞行嘉宾:@小己_乙团Beta\n服装:女仆装", url="https://weibo.com/7/guest")
+        self.cast.hear(late)
+        self.assertEqual({*self.cast._load("seat:7")[self.day]}, {"wear", "t", "k", "fly"})
+        for p in (early, late), (early, late):
+            [self.cast.hear(x) for x in p]
+            got = self.cast._load("seat:7")[self.day]
+            self.assertEqual((got["here"], got["wear"], [*got["fly"]]), (["1", "2", "3"], "女仆装", ["小己_乙团Beta"]))
+
+    def test_lent_to_another_group_for_the_day(self):
+        """「无本番 莫莫、琉璃✈️乙团」：自己团那天不演，这两位去了乙团。"""
+        for i, line in enumerate(("成都 无本番 莫莫、琉璃✈️乙团 ", "🈚️本番❤️💙✈️@乙团 ")):
+            self.cast._save("seat:7", {}), self.cast._save("seat:8", {})
+            self.cast.hear(self.post(f"本周情报\n参演:{self.md()}{line}\n特典时间:平特+终特", url=f"https://weibo.com/7/{i}"))
+            self.assertEqual([*self.cast._load("seat:8")[self.day]["fly"]], ["莫莫Momo_甲团Alpha", "琉璃Ruri_甲团Alpha"], line)
+            self.assertNotIn(self.day, self.cast._load("seat:7"))
+        self.cast._save("seat:8", {})
+        for line in ("无本番 莫莫、小己✈️乙团", "成都 莫莫✈️丙丙团", "无本番 琉璃生日SP"):
+            self.cast.hear(self.post(f"参演:{self.md()} {line}"))
+            self.assertEqual(self.cast._load("seat:8"), {}, line)
+
     def test_a_new_member_on_the_list(self):
         """「出席成员:@甲团Alpha_小丙」，她刚来、我们还没收进来：记下来去找她。飞来的、别家的、毕业了的不找。"""
         ask = lambda who: (self.cast.hear(p := self.post(f"{self.md()}\n出席成员:@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha\n{who}\n演出时间:20:15-20:30")), self.cast.sort(p), {k: x[:2] for k, x in self.cast._load("lost").items()})[2]

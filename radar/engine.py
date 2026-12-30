@@ -1573,7 +1573,7 @@ class Engine:
 
     def to_visit(self) -> list[tuple[tuple, str, str]]:
         """该回头看的原帖。今明两天的看时间表换没换，还没有购票链接的看评论区贴了没有；快开票的看得最勤。"""
-        first = lambda u: min((k[:10] for k in MEND.get(u.rpartition("/")[2], {}) if k[:10] >= now().date().isoformat()), default="9" if self.store.meta(f"visit:{u.rpartition('/')[2]}") else "8")  # 越快要演的越先看，然后是从没看过的
+        first = lambda u: (bool(self.store.meta(f"visit:{u.rpartition('/')[2]}")), min((k[:10] for k in (*MEND.get(u.rpartition("/")[2], {}), *self.cast.soon.get(u.split("/")[3], {}).get("days", ())) if k[:10] >= now().date().isoformat()), default="9"))  # 从没看过的先看，然后是越快要演的
         self._new_leads()
         near = {u for u, x in self.cast.soon.items() if any(d <= (now() + dt.timedelta(days=4)).date().isoformat() for d in x.get("days", ()))}
         seen = lambda u, k: (at := self.store.meta(f"visit:{u.rpartition('/')[2]}")) and not (k == "团体" and at < EAR_AT and u.split("/")[3] in near)
@@ -2058,9 +2058,9 @@ class Engine:
         return sum(self._listen(wb, u, posts) for u, posts in new.items())
 
     def _edition(self, u: str, at: dt.datetime) -> str:
-        """这条长帖按哪一版读法听过了。四天内就要演的团，这一周发的帖，听法每改进一次都再听一遍。"""
+        """这条长帖按哪一版读法听过了。四天内就要演的团，这一周发的帖，听法每改进一次都再听一遍；听的时候还不知道成员的，成员查到以后再听一遍。"""
         edge = (now() + dt.timedelta(days=4)).date().isoformat()
-        return f"{PARSER}.{EAR}" + f".{EAR_AT}" * (now() - at < dt.timedelta(days=7) and any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ())))
+        return f"{PARSER}.{EAR}" + "~" * (u in self.cast.soon and not self.cast.crew(u)) + f".{EAR_AT}" * (now() - at < dt.timedelta(days=7) and any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ())))
 
     def _listen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> int:
         """一个团自己发的几条帖：长的取全文，出席成员、特典时间、行程都听一遍，自己办的大场收进来。"""

@@ -634,6 +634,13 @@ class Pipeline(unittest.TestCase):
         e.more = [("https://weibo.com/71/SEAT", "团体")]; e.store.meta("visit:SEAT", "2026-12-20T10:00:00"); self.assertEqual(e.to_visit(), [])
         e.cast.soon = {"71": {"names": ["甲团"], "days": [now().date().isoformat()]}}
         self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/71/SEAT"])  # 听法改进以前看过，这几天又要演的，再看一遍
+        with mock.patch("radar.engine.LEADS", [["https://weibo.com/71/SEAT", "团体"], ["https://weibo.com/9/NEW", "团体"]]), mock.patch("radar.engine.MEND", {"SEAT": {now().date().isoformat(): {}}}):
+            e.more = []; e.to_visit(); e.store.meta("visit:SEAT", "2026-12-20T10:00:00")
+            self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/9/NEW", "https://weibo.com/71/SEAT"])  # 从没看过的排在再看一遍的前面
+        e.cast.soon["72"] = {"names": ["乙团"], "days": [(now().date() + dt.timedelta(days=1)).isoformat()]}
+        with mock.patch("radar.engine.LEADS", [["https://weibo.com/72/A", "团体"], ["https://weibo.com/71/SEAT", "团体"]]):
+            e.to_visit(); [e.store.meta(f"visit:{k}", "2026-12-20T10:00:00") for k in ("A", "SEAT")]
+            self.assertEqual([x[1] for x in e.to_visit()], ["https://weibo.com/71/SEAT", "https://weibo.com/72/A"])  # 今天演的排在明天演的前面
         e.store.meta("visit:SEAT", now().isoformat()); self.assertEqual(e.to_visit(), []); e.cast.soon = {}
         e.store.meta("visit:LEAD", now().isoformat())  # 从别处顺路看过，那时候还读不懂；写进线索表，就照现在的读法再看一遍
         with mock.patch("radar.engine.LEADS", [["https://weibo.com/9/LEAD", "主催"]]):
@@ -724,6 +731,21 @@ class Pipeline(unittest.TestCase):
                 e._listen(mock.Mock(), "77", [dict(say)])
                 e.converge()
                 self.assertEqual([(x["title"], x["lineup"]) for x in e.store.events() if x["date"] == d.isoformat() and not x.get("plan")], [("平行线动漫游戏嘉年华·郑州站 地下偶像", want)], repr(line))
+
+    def test_a_long_post_heard_before_the_crew_was_known(self):
+        """听那条长帖的时候还没查到成员，名单记不下来；成员查到以后，同一条再取一次全文听一遍。"""
+        d, wb = DAY, mock.Mock()
+        e = engine(); e.homes.known["某某团"] = "77"; e.cast.soon = {"77": {"names": ["某某团"], "days": [d.isoformat()], "near": True, "at": ""}}
+        full = f"情报\n{d.month}.{d.day}\n出席成员:❤️💙\n某某剧场"
+        wb.full_text.side_effect = lambda p: {**p, "text": full, "long": False}
+        say = lambda: e._listen(wb, "77", [post(text=full[:12] + " ...全文", long=True, author="某某团_official", uid="77", id="wb:6:0", url="https://weibo.com/77/B")])
+        with mock.patch("radar.engine.time.sleep"):
+            say(), say()
+            self.assertEqual((wb.full_text.call_count, e.cast._load("seat:77")), (1, {}))
+            crew = [{"u": "1", "a": "莫莫_某某团", "n": "莫莫", "r": "", "c": "红", "p": "x"}, {"u": "2", "a": "琉璃_某某团", "n": "琉璃", "r": "", "c": "蓝", "p": "x"}]
+            with mock.patch.object(e.cast, "crew", return_value=crew):
+                say(), say()
+        self.assertEqual((wb.full_text.call_count, e.cast._load("seat:77")[d.isoformat()]["dots"]), (2, ["❤", "💙"]))
 
     def test_a_group_names_the_show_she_is_in(self):
         """「『2026某某线文化年会』/ 出席成员… / 汇报时间…」：主办没列全阵容，团自己的情报写着这一场的全名，算上她。"""
@@ -885,7 +907,8 @@ class Pipeline(unittest.TestCase):
 
     def test_a_mini_program_link_in_the_comments(self):
         """在微信小程序里买票，评论里贴了「#小程序://某某计划/8fq…」：记下来，页面上点一下就复制。"""
-        for words, want in (("#小程序://某某计划/8fqneIlYQwUr", "#小程序://某某计划/8fqneIlYQwUr"), ("普通票传送门 #小程序://某某计划/8fqneIlYQwUr", "#小程序://某某计划/8fqneIlYQwUr"), ("生日T恤预售 #小程序://某某计划/8fqneIlYQwUr", None)):
+        for words, want in (("#小程序://某某计划/8fqneIlYQwUr", "#小程序://某某计划/8fqneIlYQwUr"), ("普通票传送门 #小程序://某某计划/8fqneIlYQwUr", "#小程序://某某计划/8fqneIlYQwUr"), ("生日T恤预售 #小程序://某某计划/8fqneIlYQwUr", None),
+                            ("购入链接:#小程序://微店买买/某某场ShowTime时尚精品***/KmEedYc9yyLa", "#小程序://微店买买/某某场ShowTime时尚精品***/KmEedYc9yyLa")):  # 商品名夹在中间的，后面那串编号也要
             e = engine(); ev, day = self.show(e); e.store.patch(ev["id"], ticket_url=None, shop=None, ticket_hint=None); wb = mock.Mock()
             wb.original.return_value = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3, secs=4 * 86400)
             wb.comments.return_value = [{"text": words, "at": now(), "links": [], "pics": [], "url": "https://weibo.com/1/HOST"}]

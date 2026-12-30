@@ -597,6 +597,23 @@ def _bare_name(w: str) -> str:
     return re.sub(rf"^(?:{_FLY.pattern}|练习生|研修生)(?=\w)", "", w)
 
 
+_LENT = re.compile(r"[🈚无無]\s*本番\W{0,3}?\s*([^\n✈🛫🛩@]{1,40}?)\s*[✈🛫🛩]\s*@?([\w·\-]{2,24})")
+
+
+def lent(p: dict, crew: list[dict]) -> list[tuple[str, list[str], str]]:
+    """「12.31 成都 无本番 薄荷猫、七鱼✈️某团」「12.31🈚️本番💙💖✈️@某团」：自己团那天不演，这几位去了别的团 → [(哪天, 她们的账号, 哪个团)]。"""
+    out = []
+    for line in unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", "").split("\n"):
+        if not (m := _LENT.search(line)) or not (day := next((d for x in _DAY.finditer(line) if x.end() <= m.start() and (d := _date(x, p["at"]))), None)):
+            continue
+        hearts = {_heart(h) for h in re.findall(_HEART, m[1])}
+        hearts = {h if any(x["c"] == h for x in crew) else next((x["c"] for x in crew if x["c"] and h and _near(x["c"], h)), h) for h in hearts}  # 水色的她排名单时用的是 💙
+        her = [x["a"] for x in crew if x["a"] and (x["c"] in hearts if hearts else any(_key(n) in {_key(w) for w in re.split(r"[\s、,，/&+和]+", m[1])} for n in (x["n"], x["r"]) if n))]
+        if len(her) == (len(hearts) or len([w for w in re.split(r"[\s、,，/&+和]+", m[1]) if w])):
+            out.append((day.isoformat(), her, m[2]))
+    return out
+
+
 def _flights(s: str, guest: bool) -> list[tuple[str, bool]]:
     """把一行名单分成自家成员和飞行嘉宾两半。「粥舟(飞行)」只算这一个人。"""
     if guest:
@@ -2985,6 +3002,13 @@ class Cast:
         at, today, n = p["at"].isoformat(), (now().date() - dt.timedelta(days=1)).isoformat(), 0
         if feted := {f"{home}|{d}": name for d, g in got.items() if (name := g.pop("fete", "")) and d >= today}:
             self._save("fetes", {**{k: x for k, x in self._load("fetes").items() if k[-10:] >= today}, **feted})  # 是哪一场，见 plan
+        for d, her, team in lent(p, crew):
+            if d >= today and (h := self.homes.of(clean_group(team))) and h != home:
+                got.pop(d, None)
+                there = self._load(f"seat:{h}")
+                was = there.get(d) or {"t": at, "k": p["url"]}
+                there[d] = {**was, "fly": {**was.get("fly", {}), **dict.fromkeys(her, p["url"])}}
+                self._save(f"seat:{h}", there)
         bare = lambda g: not g.keys() & {"here", "plus", "dots", "all", "guest"}  # 只说谁来不了，没有列名单
         whole = not re.search(r"全文\W*$", p["text"])
         for d, g in got.items():
@@ -2997,11 +3021,13 @@ class Cast:
             had, new = book.get(d), {**g, "t": at, "k": p["url"]}
             if d < today:
                 continue
-            only = lambda x: not x.keys() - {"wear", "t", "k"}
+            only = lambda x: not x.keys() - {"wear", "t", "k", "fly"}  # 先听到的是「请来了谁」：后听到的名单照记
             fly = {a: x for a, x in ((had or {}).get("fly") or {}).items() if x != p["url"]}  # 飞行嘉宾的公告里只说了请来谁、来哪几场：跟名单放在一起
             if not g.keys() - {"wear", "guest", "at", "nick"} and g.get("guest"):
                 fly |= dict.fromkeys(g["guest"], p["url"])
                 new = {**(had or {**{k: v for k, v in new.items() if k not in ("guest", "at", "nick")}}), "fly": fly}
+                if had and at > had["t"] and g.get("wear"):
+                    new["wear"] = g["wear"]
                 if new != had:
                     book[d], n = new, n + 1
                 continue

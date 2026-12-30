@@ -133,5 +133,6 @@
 "RylPvrpyS": {"2027-01-02": {"start": "15:00", "end": "21:00"}},
 "Rylynrvlp": {"2026-12-31": {"add": {"title": "文三未来次元跨年夜", "city": "杭州", "venue": "0101park(西湖区文三路)", "start": "20:10", "end": "20:40", "lineup": ["月令时Mirage"]}}},
 "Ryng4bZ6m": {"2027-01-02": {"title": "偶像乌托邦 Air live & Sweetix 周周生日SP・毕业"}},
+"RyolnulHx": {"2026-12-31": {"fill": {"prices": [{"name": "票价", "price": 38}]}}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

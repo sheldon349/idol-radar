@@ -2131,7 +2131,8 @@ def _seek(text: str) -> str | None:
 _QUOTE = r"[“「『\"【]([^“”「」『』\"【】\n]{2,20})[”」』\"】]"
 _MINI = re.compile(rf"小程序(?:商城)?[^\w\n“「『\"【]{{0,3}}(?:(?:VX|微信|[薇威]信)?\s*(?:搜索?|检索)[^\w\n“「『\"【]{{0,3}})?{_QUOTE}|(?:VX|微信|[薇威]信)\s*(?:搜索?|检索)?[^\w\n“「『\"【]{{0,4}}{_QUOTE}\s*(?:微信)?小程序"
                    r"|小程序搜索?\s*:?\s*(\w[^\s,，。;；()]{1,19})(?=[^\w\n]*$)|(?:(?:购票|售票|票务)(?:方式|渠道|平台|通道)?|渠道)\s*:[^\w\n]*(\w[^\s:,，/()]{1,15}?)(?:微信)?小程序(?=[^\w\n]*(?:$|/|或))", re.I | re.M)
-MINI = re.compile(r"#小程序://[^\s/#]{1,30}/[\w-]{6,40}")  # 在微信里发出来就能点开的短链接
+MINI = re.compile(r"#小程序://[^\s/#]{1,30}/(?:[^\n/#]{1,60}/)?[\w-]{6,40}(?!\S*/)")  # 在微信里发出来就能点开的短链接；中间可能夹着商品名：「#小程序://微店买买/某某场时尚精品***/KmEe」
+_BADGE = re.compile(r"(?m)^[^\w\n]*(?![^\n]*(?:盲盒|生日|大脸|应援|毕业|[/一][个枚套张]))[^\W\d]{0,10}(?:吧唧|徽章)\W{0,3}:\W{0,3}(\d{2,3})[ \t]*(?:[rR]|元|米)[^\w\n]*$")  # 「时尚精品潮流小吧唧:38R」：买它入场
 
 
 def find_mini(text: str) -> str | None:
@@ -3526,6 +3527,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             e["ticket_hint"] = "会员可入场"
         elif not e["prices"] and not e["ticket_hint"] and not e["tags"][:1] == ["免费"] and (m := _DRINK.search(block if len(blocks) > 1 else text)):
             e["ticket_hint"] = f"购{m[1]}{m[2]}入场"
+        elif own_post and not e["prices"] and e["tags"][:1] != ["免费"] and e["venue"] and len(e["lineup"]) > 4 and len(some := _BADGE.findall(block)) == 1:
+            e["prices"] = [{"name": "票价", "price": int(some[0])}]
         if whole_first and ((ds[0] - blocks[0][2]).days > 1 or "见" in block) and not (day or name or find_venue(block) or re.search(_TIME, block) or find_prices(block) or find_lineup(block)
                 or re.search(r"同|待定|待公布|待通知|(?:%s)(?!\W*(?:再|不)?见)" % "|".join(CITIES), block)):
             continue  # 前面那场时间场地写得清清楚楚，这一天什么都没写：「下次见 12.27」只是预告，不是同名的另一场

@@ -676,6 +676,24 @@ class Flow(unittest.TestCase):
             with mock.patch("radar.engine.LEADS", [[url, "团体", "重读"]]), mock.patch.object(e, "ingest_post", side_effect=AssertionError):
                 e.visit(wb, url, "团体")
 
+    def test_a_line_of_her_schedule_is_the_show_there(self):
+        """「活动:跨年夜 地点:扩列 演出时间:21:15-21:30」：那天在那里、名单里有她们的那一场，不另立一张；后两天写着成都，也不借给这一天。"""
+        a, b = D(3), D(4); w = lambda d, act, at, t, k: f"📅日期:{d.year}年{d.month:02d}月{d.day:02d}日\n🎫活动:{act}\n🎫详情:\n🏝️地点:{at}\n⏰演出时间:{t}\n⏰物贩时间:{k}\n👸出席成员:💛🖤🩷\n👗本场衣装:豹纹\n\n"
+        p = dict(text=w(a, "跨年夜‼️", "扩列", "21:15-21:30", "平特") + w(b, "", "成都", "", ""), author="甲团Alpha", uid="8", id="wb:8:0", url="https://weibo.com/8/A")
+        for venue, names, want in (("扩列Space", ["乙团", "丙团", "甲团Alpha"], ["跨年活动"]), ("扩列Space", ["乙团", "丙团", "丁团"], ["跨年夜", "跨年活动"]), ("坚果NUTS", ["乙团", "丙团", "甲团Alpha"], ["跨年夜", "跨年活动"]), (None, ["乙团", "丙团", "甲团Alpha"], ["跨年夜", "跨年活动"])):
+            for late in (0, 1):
+                e = eng(); e.homes.known["甲团alpha"] = "8"; e.cfg["weibo"]["accounts"].append({"name": "甲团Alpha", "uid": "8", "role": "团体"})
+                put = lambda: e.store.upsert({**BLANK, "date": a.isoformat(), "city": "重庆", "title": "跨年活动", "venue": venue, "lineup": names}, src("团体", 5, author="别的团"))
+                late or put(); e.ingest_post(post(**p), "团体"); late and put(); e.dedupe()
+                self.assertEqual(sorted(x["title"] for x in e.store.events() if x["date"] == a.isoformat()), sorted(want), (venue, names, late))
+                self.assertEqual({x["city"] for x in e.store.events() if x["date"] == a.isoformat()}, {"重庆"})
+
+    def test_a_bare_line_of_one_group_does_not_push_the_city_out(self):
+        """八个团都写着成都：其中一个团另发了一行「跨年夜」，没说几点、没有票价、没有阵容，占的位照旧；主催发的、团少的，还是说不准。"""
+        for kind, n, want in (("团体", 8, 2), ("主催", 8, 1), ("团体", 6, 1)):
+            e = eng(); e.store.upsert({**BLANK, "title": "跨年夜", "date": D(9).isoformat(), "city": "成都", "venue": "某小馆", "lineup": []}, src(kind))
+            self.going(e, {x + "团": "成都" for x in "甲乙丙丁戊己庚辛"[:n]}); self.assertEqual(len(self.settled(e)), want, (kind, n))
+
     def test_read_once_more_with_the_new_names(self):
         """早先照旧读法收下的，名字写成了栏目名：「重读」以后换成新的读法。"""
         e, day, url = eng(), D(9), "https://weibo.com/8/A"; m = f"{day.month}.{day.day}"

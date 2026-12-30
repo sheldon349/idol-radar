@@ -22,7 +22,7 @@ from functools import partial
 
 from pathlib import Path
 
-from . import hand, sources
+from . import hand, pics, sources
 from .cast import EAR, EAR_AT, WAY, Cast
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, stage_at, stages, ticket_links, tt_talk, venue_city, wing
@@ -670,7 +670,7 @@ class Engine:
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 full = city not in ("上海", "北京", "广州", "成都") and any(x.get("city") == city and x.get("status") != "cancelled" and len({*x["lineup"]}) >= 5 for x in here)  # 那天城里已经有一场阵容齐的拼盘：多出来一两家只写了城市的，多半也是去那里
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > 7 and city in _BIG and bill[x["id"]] and _OWN_DAY.search(x["title"])) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > 7 and city in _BIG and (bill[x["id"]] and _OWN_DAY.search(x["title"]) or {s["kind"] for s in x["sources"]} == {"团体"} and not (x.get("start") or x.get("open") or x["prices"]))) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
                     want[day, city, None] = [*free.values(), *lost.values()]
             for (day, city, at), who in want.items():
                 spot, part = (stage_at(at) or (None,))[0], wing(at)  # 「MAO Livehouse 中大二号馆」：场馆、哪个馆分开记
@@ -977,6 +977,10 @@ class Engine:
                     kept.append(e)
                 else:
                     kept[i] = self.store.absorb(kept[i], e)
+                    n += 1
+            for e in kept:
+                if not e.get("starred") and len(host := self._hosts_of(e, kept)) == 1:
+                    self.store.absorb(host[0], e)
                     n += 1
         return n
 
@@ -1742,7 +1746,20 @@ class Engine:
         if not hits and kind == "团体" and e["venue"] and not e["start"]:
             quoted = {norm_name(t) for t in re.findall(r"[「『《]([^「」『』《》\n]{2,30})[」』》]", post["text"])}
             hits = [x for x in day if not x.get("plan") and x.get("status") != "cancelled" and x.get("city") == e["city"] and norm_name(x["title"]) in quoted and (same_spot(x, e) or at_hall(x.get("venue"), e["venue"]))]
+        if not hits and kind == "团体":
+            hits = self._hosts_of({**e, "sources": [{"kind": kind, "author": post["author"]}]}, day)
         return hits[0]["id"] if len(hits) == 1 and not any(same_event(x, e) for x in day) else None
+
+    def _hosts_of(self, e: dict, day: list[dict]) -> list[dict]:
+        """团在自己的行程里写「活动:跨年夜 地点:某某 演出时间:21:15-21:30」：那天在那里、名单里有她们的那一场。自己的专场、生诞，写了开演和票价的，不算。"""
+        who = {s["author"] for s in e["sources"]}
+        if {s["kind"] for s in e["sources"]} != {"团体"} or len(who) > 1 or not e.get("venue") or e.get("plan") or any(e.get(k) for k in ("start", "open", "prices", "status")) or born(e["title"]) or _ALONE.search(e["title"]):
+            return []
+        me = norm_name(clean_group(who := who.pop()))
+        if me in norm_name(e["title"]) or any(norm_name(n) != me for n in e["lineup"]):
+            return []
+        return [x for x in day if x.get("id") != e.get("id") and not x.get("plan") and x.get("status") != "cancelled" and x.get("city") == e["city"] and len(bill := [*x["lineup"], *self._drawn(x["id"])]) > 2 and self._me(who, bill, True)
+                and same_spot({"venue": x.get("venue") or x.get("lent") or pics.place(x, self.store)}, e)]  # 场地只写在海报上的，也认得出
 
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""

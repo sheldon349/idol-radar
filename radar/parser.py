@@ -2990,7 +2990,7 @@ def _own_city(block: str, before: list[str]) -> str | None:
     names = "|".join(CITIES)
     line = re.sub(r"@\S+|(?:来自|活跃[在于]|出身)[^\n,。]{0,8}|(?<=[^\s\d日号)\]】])[ \t]*[(【](?:%s)[)】]" % names, "", block.split("\n")[0])
     above = next((l for l in before[::-1] if not _DATE.search(l)), "")
-    return find_city(find_venue(block)) or find_city(line) or (find_city(above) if _STOP.fullmatch(above) else None)
+    return find_city(hall := find_venue(block)) or (stage_at(hall) or (None, None))[1] or find_city(line) or (find_city(above) if _STOP.fullmatch(above) else None)
 
 
 def _same_day(text: str, dates: list[tuple[int, dt.date]]) -> dict[int, str]:

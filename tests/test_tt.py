@@ -975,6 +975,23 @@ class Shelf(unittest.TestCase):
         self.assertEqual([(i[0], i[2], i[3]) for i in items], [(x, n, [(x + 40) % 1440, (x + 160) % 1440]) for n, x in acts])
         self.assertEqual({i[4] for i in items}, {"平特 5楼"})
 
+    def test_the_desk_between_the_kind_and_the_hours(self):
+        """「11:00-11:15 甲 平特 谷多星A 11:45-13:45」：摊位写在平特和时间中间；字母没读准的（B 像「日」、D 像「·」「0」），照「同一桌同一时间只有一组」补回来。"""
+        hm, rows, names = lambda x: f"{x // 60}:{x % 60:02d}", [[[1085, 40, 1288, 78], "MEET INFO", 1.0]], ("光祈Hikiori", "风铃祈愿", "白兔狸藻", "無理GENOME", "胧月", "Faelune", "SunnyPetit", "恋时青空", "Angelic", "绮幻人形", "青苔法则", "Solstella")
+        for i, (n, desk) in enumerate(zip(names, ("A", "日", "C", "·", "E", "F", "A", "日", "C", "0", "E", "F"))):
+            y, at, meet = 100 + 36 * i, 660 + 15 * i, 705 + 15 * i + 40 * (i // 6)
+            rows += [[[203, y, 384, y + 30], f"{hm(at)} - {hm(at + 15)}", 1.0], [[600, y, 760, y + 30], n, 1.0], [[966, y, 1030, y + 30], "平特", 1.0], [[1070, y, 1173, y + 30], "谷多星" + desk, 1.0], [[1217, y, 1398, y + 30], f"{hm(meet)} - {hm(meet + 120)}", 1.0]]
+        for i, n in enumerate(("LAMENTiS", "月匙Moon-Key", "G-FO4CE")):
+            y, at = 532 + 36 * i, 840 + 20 * i
+            rows += [[[203, y, 384, y + 30], f"{hm(at)} - {hm(at + 20)}", 1.0], [[600, y, 760, y + 30], n, 1.0], [[966, y, 1030, y + 30], "终特", 1.0], [[1090, y, 1153, y + 30], "场内", 1.0], [[1217, y, 1398, y + 30], "21:50 - 23:50", 1.0]]
+        items = tt.read_tables(rows, [1600, 2217])[0]["items"]
+        self.assertEqual([(i[2], i[3], i[4]) for i in items[:12]], [(n, [705 + 15 * i + 40 * (i // 6), 825 + 15 * i + 40 * (i // 6)], "平特 谷多星" + "ABCDEF"[i % 6]) for i, n in enumerate(names)])
+        self.assertEqual([i[3:] for i in items[12:]], [[[1310, 1430], "终特 场内"]] * 3)
+        for r in rows:  # 那一格写的是一个个不同的团，就不是摊位
+            if r[1].startswith("谷多星"):
+                r[1] = "甲乙丙丁戊己庚辛壬癸子丑"[(r[0][1] - 100) // 36] + "某团"
+        self.assertEqual({i[4] for i in tt.read_tables(rows, [1600, 2217])[0]["items"][:12]}, {"平特"})
+
     def test_the_last_groups_share_the_hours_below(self):
         """前面的组写着平特几点，后面的只写「场内后特」；表底那一栏写着「演后终特 18:50-20:50」。"""
         hm, rows = lambda x: f"{x // 60}:{x % 60:02d}", [[[629, 1018, 975, 1090], "2027·01.02", 1.0]]

@@ -20,6 +20,8 @@ _FLOOR = re.compile(r"\W*(?:B?\d{1,2} ?(?:楼|層|层|F)|[一二三四五六七�
 _REST = re.compile(r"大合影|合影|合照|入场|入場|开场|開場|\bopen\b|\bstart\b|特典|[平终終前后後]特(?!别)|特点会|物贩|物販|签到|检票(?!口)|休息|换气|拍摄|换场|转场|抽奖|抽獎|红包|问答|互动|互换|混团|游戏|清场|散场|布置|饮品|甜点|自由活动|彩排|^(?:跨年|新年|圣诞|平安夜|元旦)\s*SP$|^(?:跨年|新年|\W)*倒(?:计时|數)|环节|随机.{0,4}舞|随舞|宅舞|大合唱|返场|安可|(?<![a-z])encore(?![a-z])|好运|最后的歌声|^[?？][\s?？]*[?？]$", re.I)  # 「？？？」是主办留的神秘环节
 _FAIR = re.compile(r"\W*(?:[终終]?特典[会會]?|[终終]特)(?:时间|時間|环节|環節)?\W*")
 _ROUND = re.compile(r"\W*(?:[终終](?:演[后後]?|场|場|[后後])?|演出?[后後])?的?(?:特典?|物[贩販])[会會]?(?:时间|時間|环节|環節)?\W*")  # 一整行写的是「终演特典时间」「特典会」
+_DESK = re.compile(r"([^\W\d_a-zA-Z]{2,}?)(?:[A-Za-z]\d?|[^\W_]|\W{1,2})?$")  # 「谷多星A」：地方，后面跟着一个字母
+_LIKE_LETTER = {"日": "B", "曰": "B", "8": "B", "0": "D", "口": "D", "O": "D", "Q": "D"}
 _KIND = re.compile(r"\W*(平|前|[终終](?=演|[后後])|(?=演[后後]))(?:行|演|[后後])*的?特(?:典[会會]?)?\W*")  # 名字右边写着「平行特典」「终演后特典」
 _SIDE = re.compile(r"[场場][内外]\s*[终終后後]特(?:典会?)?")
 _LAST = re.compile(r"返场|安可|(?<![a-z])encore(?![a-z])|倒(?:计时|数|數)", re.I)
@@ -278,6 +280,8 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
                     where[-1] = f"{where[-1]} {q['text'].strip()}"
                 elif (_PERK.search(q["text"]) or _ZONE.fullmatch(q["text"].strip())) and not _name(q):
                     where.append(re.sub(r"(?<=[特典]) [12]$", "", q["text"]))  # 「终特 19:20」断开了，多出来一个 1
+                elif where and _spot(q, lines[p["n"]][k + 1:], ps):  # 「平特 谷多星A 11:45-13:45」：哪一桌写在平特和时间中间
+                    where.append(q["text"].strip())
                 elif _name(q) and q["text"] not in name:
                     break
             if not name and len(where) == 1 and _FAIR.fullmatch(where[0]) and (p["b"] is None or (p["b"] - p["a"]) % 1440 >= 45) and not any("a" in q and q["x"] > p["x"] for q in lines[p["n"]]):
@@ -287,6 +291,7 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
             items.append([p["a"], p["b"], name, [perk["a"], perk["b"], *also] if perk else None, " ".join(where)])  # 名字没认出来的先留着，对阵容时再补
         items = _in_order(_mend(items))
         _share(items, spans, ps)
+        _desks(items)
         items += _encore(items, c[-1], lines, side, width)
         if sum(bool(i[2]) and not _FAIR.fullmatch(i[2]) for i in items) >= max(3, 0.5 * len(items)):
             over = lambda q: q["y"] < c[0]["y"] and q["x"] < c[0]["r"] + width * .12 and q["r"] > c[0]["x"] - width * .06
@@ -299,6 +304,35 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
     if dim := sorted({p["text"] for p in ps if "text" in p and p["c"] < CLEAR}):
         out = [{**t, "dim": dim} for t in out]
     return out
+
+
+def _spot(q: dict, rest: list[dict], ps: list[dict]) -> bool:
+    """这一格是特典在哪一桌：右边紧跟着特典时间，上下好几行都是同一个地方（只差最后一个字母）。"""
+    if not (rest and rest[0].get("perk") and rest[0].get("b") is not None and 1 < len(s := q["text"].strip()) <= 8 and (m := _DESK.match(s))):
+        return False
+    return sum("text" in z and abs(z["x"] - q["x"]) < 2 * q["h"] and z["text"].strip().startswith(m[1]) for z in ps) > 2
+
+
+def _desks(items: list) -> None:
+    """一列「谷多星A、谷多星日、谷多星C、谷多星·」：最后的字母有几行没读准（B 像「日」、D 像「0」）。同一桌同一时间只有一组，照这个补回来，补不出的只留地方。"""
+    rows = [(i, i[4][:2], i[4][3:]) for i in items if i[3] and i[3][1] is not None and re.match("[平终前]特 ", i[4])]
+    for stem in sorted({m[1] for _, _, s in rows if (m := re.fullmatch(r"([^\W\d_a-zA-Z]{2,})[A-Z]", s))}):
+        mine = [(i, k, s[len(stem):].strip()) for i, k, s in rows if s.startswith(stem) and len(s) < len(stem) + 3]
+        sure = {id(i): z for i, _, z in mine if re.fullmatch("[A-Z]", z) and z not in "OQ"}
+        if len({*sure.values()}) < 2 or len(sure) < 3 or len(sure) == len(mine):
+            continue
+        letters, learned = [chr(c) for c in range(65, ord(max(sure.values())) + 1)], {}
+        for turn in range(3):
+            for i, _, z in mine:
+                if id(i) in sure:
+                    continue
+                busy = {sure[id(j)] for j, _, _ in mine if id(j) in sure and j[3][0] < i[3][1] and i[3][0] < j[3][1]}
+                free = [c for c in letters if c not in busy]
+                c = _LIKE_LETTER.get(z) or learned.get(z) or (free[0] if turn and len(free) == 1 else "")
+                if c in free:
+                    sure[id(i)] = learned[z] = c
+        for i, k, _ in mine:
+            i[4] = f"{k} {stem}{sure.get(id(i), '')}"
 
 
 def _again(line: list[dict]) -> list:

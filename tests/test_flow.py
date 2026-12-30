@@ -650,6 +650,19 @@ class Flow(unittest.TestCase):
         self.assertEqual({x["title"]: sorted(x["lineup"]) for x in e.store.events()}, {"2026杭州某某线文化年会": ["乙团Beta", "戊团", "甲团Alpha"], "某某线 Oneman Live 专场": ["己团"]})
         self.assertEqual(e.converge(), 0)
 
+    def test_the_name_below_the_city(self):
+        """「———2026.12.31 in杭州———」隔一行才是「『某某年会』」：跟置顶那条「12.31 杭州 跨年」先听哪条都一样，去的是年会。"""
+        day = D(9); d = f"{day.month}.{day.day}"
+        week = dict(text=f"【本周活动预告】\n————{day.year}.{d} in杭州———\n\n『2026杭州某某线文化年会』\n出席成员:\n【汇报时间】00:25-00:40", id="wb:91:0", url="https://weibo.com/900000001/P1", secs=10800)
+        top = dict(text=f"💡近期行程💡\n{d} 杭州 跨年\n1.30 上海", id="wb:92:0", url="https://weibo.com/900000001/P2", secs=3600)
+        for says in ((week, top), (top, week)):
+            e = eng(); e.homes.known["甲团alpha"] = "900000001"
+            e.store.upsert({**BLANK, "date": day.isoformat(), "city": "杭州", "start": "14:00", "title": "2026杭州某某线文化年会", "venue": "某某会议室", "lineup": ["戊团"]}, src("主催"))
+            for s in says:
+                e.cast.route(post(author="甲团Alpha", uid="900000001", **s))
+            e.converge()
+            self.assertEqual([sorted(x["lineup"]) for x in e.store.events()], [["戊团", "甲团Alpha"]], says[0]["id"])
+
     def test_two_halls_on_the_same_day(self):
         """「1.9(聚8➕新世界)」：两处都算她去的，已经写进一处的，另一处照样补；老存档里一天只有一项的照旧。"""
         e, day = eng(), D(9); d = day.isoformat()

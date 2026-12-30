@@ -430,11 +430,11 @@ def _twin_hearts(text: str) -> dict[str, str]:
 def _short(word: str, crew: list[dict]) -> list[str]:
     """「猫七噗肘bu」一个字一位成员：每一段都得对上不同的人，三位起才算。"""
     k, out = _key(word), []
-    if len(k) > 4 and not k.isascii():  # 「猪杏芯铥苏好莓桐」：连着写的，一个字就是一位，有一两位对不上也认得出来
+    if len(k) > 3 and not k.isascii():  # 「猪杏芯铥苏好莓桐」：连着写的，一个字就是一位，有一两位对不上也认得出来
         one = {c: hit[0]["u"] for c in k if len(hit := [m for m in crew if c == m.get("k")] or [m for m in crew if _key(m["n"]).startswith(c)] or [m for m in crew if c in _key(m["n"])]) == 1}
-        if len(set(one.values())) == len(one) >= max(4, len(k) - 1):
-            rest = [m["u"] for m in crew if m["u"] not in one.values()]
-            return [*one.values(), *(rest if len(rest) == 1 and len(k) == len(crew) == len(one) + 1 else ())]  # 五个字、五位成员，只差一位：「夸」就是她
+        last = len({*k}) == len(k) == len(crew) == len(one) + 1  # 四个字、四位成员，只差一位：「灵雨兔月」的「兔」就是她
+        if len(set(one.values())) == len(one) >= (3 if last else max(4, len(k) - 1)):
+            return [*one.values(), *(m["u"] for m in crew if last and m["u"] not in one.values())]
     while k:
         for n in range(min(len(k), 4), 0, -1):
             p = k[:n]
@@ -3617,7 +3617,8 @@ class Cast:
             days = {}
             book = {d: g for d, g in self._load(f"seat:{h}").items() if d >= today}
             for d, g, a in [(d, x, a) for d, g in book.items() for x, a in ((g, None), *(({**{k: g[k] for k in ("t", "k", "gone", "come", "else", "nick", "at") if k in g}, **x}, a) for a, x in g.get("two", ())))]:
-                f, off = finish(g, crew, self.up(h)), {m["u"] for m in crew if (z := self.napping(h, m["u"])) and z[0] <= d and (not z[1] or d <= z[1]) and d not in (z[2:] or [[]])[0] and not (g.get("all") and z[0] == z[1] and z[3:] and g.get("t", "") > z[3])}  # 只记了那一天不来的，官号后来又说「全员」：来
+                then = [m for m in crew if self.bye.get(f"{h}|{m['u']}", "9") >= d or m["u"] in g.get("here", ())]  # 那天以前就毕业了的，名单上的颜色说的不是她
+                f, off = finish(g, then if len(then) >= len(g.get("dots") or ()) else crew, self.up(h)), {m["u"] for m in crew if (z := self.napping(h, m["u"])) and z[0] <= d and (not z[1] or d <= z[1]) and d not in (z[2:] or [[]])[0] and not (g.get("all") and z[0] == z[1] and z[3:] and g.get("t", "") > z[3])}  # 只记了那一天不来的，官号后来又说「全员」：来
                 f["q"] = [u for u in f.get("q", ()) if not (g.get("all") and self.part(h).get(u, "")[:1] == ["飞行"]) and u not in off]  # 正在暂休的，网页上写「暂休」，不算说不准
                 if g.get("all"):  # 「全员出席」：暂休的不在里面，点了名的才算来
                     f["h"] = [u for u in f.get("h", ()) if u not in off or u in g.get("here", ())]

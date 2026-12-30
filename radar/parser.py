@@ -2757,8 +2757,9 @@ _PLAIN = re.compile(r"(?:地下|女子|少女)?偶像|地偶|idol|联合|主[办
 def billed(what: str) -> tuple[str, bool]:
     """行程那行写的活动名，和它一眼看上去是不是活动名：「1.30 福州音企only」「(六)长沙VOLT FES 3.0V」。场地、日期的尾巴、栏目标题都不是；看不准的（False）要有两个团写得一样才用。"""
     s, towns = re.split(r"[\t\n]|网页链接|https?:|[📍🏠※]|\s@(?!\s)|\.{3}|…|—{2}|-{3}|#", what)[0], "|".join(CITIES)
-    if "\n" in what and re.fullmatch(rf"\W*(?:(?:周|星期)?[一二三四五六日天]\W+|(?:周|星期)[一二三四五六日天]\W*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W+)?(?:{towns})市?\W*", s, re.I):  # 「1月3日(SUN.)广州」下一行才是「Mini Starry Fes In GZ」：一眼看上去是活动名的才算
-        name = billed(what.split("\n", 2)[1]) if len(what.split("\n", 2)[1]) < 40 else ("", False)
+    if "\n" in what and re.fullmatch(rf"\W*(?:(?:周|星期)?[一二三四五六日天]\W+|(?:周|星期)[一二三四五六日天]\W*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W+)?(?:in\s*)?(?:{towns})市?\W*", s, re.I):  # 「1月3日(SUN.)广州」「12.31 in杭州———」下一行才是「Mini Starry Fes In GZ」：一眼看上去是活动名的才算
+        line = next((x for x in what.split("\n")[1:] if re.search(r"\w", x)), "")
+        name = billed(line) if len(line) < 40 else ("", False)
         return name if name[1] else ("", False)
     s = re.sub(r"^\W*(?:活动|演出|公演|企划)(?:名称?)?\s*[:：|]\s*", "", s)  # 「活动:The Asphalt World」
     s = re.sub(rf"^(\W*[<《「【][^<>《》「」【】]+[>》」】])\s*(?:{towns}).*$", lambda m: m[1] if _BILLED.search(m[1]) else m[0], s)  # 「<VOLT FES 3.0V>长沙 达丰空间」：括起来的就是活动名，后面是地点

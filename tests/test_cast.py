@@ -547,6 +547,9 @@ class Attendance(unittest.TestCase):
         crew = [her(1, "猫猫"), her(2, "稚七"), her(3, "bubu"), her(4, "噗"), her(5, "肘肘"), her(6, "夏夏")]
         self.assertEqual(who("12.27\n出席成员：猫七bu噗肘", crew)["2026-12-27"]["h"], ["猫猫", "稚七", "bubu", "噗", "肘肘"])
         self.assertEqual(who("12.27\n出席成员：猫夏天", crew)["2026-12-27"], {"p": ["猫夏天"]})  # 有一段对不上，就还是一个人的名字
+        ice = [her(1, "纯奈"), her(2, "天灵灵"), her(3, "诗雨"), her(4, "凛月")]  # 四位成员写了四个字，三个对得上，剩下的「兔」就是纯奈的小名
+        self.assertEqual({*who("12.27\n出席成员:灵雨兔月", ice)["2026-12-27"]["h"]}, {"纯奈", "天灵灵", "诗雨", "凛月"})
+        self.assertEqual(who("12.27\n出席成员:灵雨兔花", ice)["2026-12-27"], {"p": ["灵雨兔花"]})
 
     def test_other_ways_to_list_the_members(self):
         sea = [her(1, "TOTO"), her(2, "火山火山"), her(3, "金水金水"), her(4, "南秋", "Minami")]
@@ -1053,6 +1056,15 @@ class Keeping(unittest.TestCase):
         self.cast.bye["7|3"] = self.day
         got = self.cast.tell({"甲团Alpha": "7"})["7"]
         self.assertEqual((got["z"], got["b"]), ({1: [self.day, "", []]}, {2: self.day}))
+
+    def test_colours_after_her_last_day(self):
+        """两位粉色，一位今天毕业：明天名单上的 🩷 就是另一位，不用再说「说不准」。毕业那天和以前照旧说不准。"""
+        self.cast.keep("7", [*CREW, her(5, "桃果", "Momoka", "粉")])
+        for last, h, q in ((now().date().isoformat(), [0, 4], None), (self.day, [0], [2, 4])):
+            self.cast.bye["7|3"] = last
+            self.cast._save("seat:7", {self.day: {"here": [], "dots": ["❤", "🩷"], "plus": [], "guest": [], "k": "https://weibo.com/7/a"}})
+            got = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
+            self.assertEqual((sorted(got["h"]), got.get("q") and sorted(got["q"])), (h, q), last)
 
     def test_everyone_but_the_one_on_leave(self):
         """写「全员出席」：暂休中的不算来；名单上点了她的名，才算来。"""

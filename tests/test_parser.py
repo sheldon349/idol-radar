@@ -1176,6 +1176,33 @@ class Details(unittest.TestCase):
         [e] = parse_post(text % "19:00-20:30 演出\n20:30-22:00 特典会", at, own=True); self.assertEqual((e["start"], e["end"]), ("19:00", "20:30"))
         self.assertEqual(parser.find_times("甲团Alpha\n14:00-14:20 演出\n14:40-16:00 后特"), (None, None))  # 团体自己上台的二十分钟
 
+    def test_the_ticket_of_the_day_before(self):
+        """「凭12.31切 可免费入场」「12.31 VIP票同样享有1.1优先入场」：说的是另一天的票，不是又有一场。"""
+        text = "甲团&乙团包饺子OFF会\n📅时间:2027.01.01\nOpen:18:45 | Start:19:00\n📍场地:上海某某路1599号B2 某某展示空间\n凭12.31切 可免费入场\n12.31 VIP票同样享有1.1优先入场及优先物贩"
+        self.assertEqual([(e["date"], e["start"]) for e in parse_post(text, dt.datetime(2026, 12, 30, 20, 38), own=True)], [("2027-01-01", "19:00")])
+        days = lambda s: [d.isoformat()[5:] for _, d in parser.find_event_dates(parser.normalize(s), dt.date(2026, 12, 30))]
+        self.assertEqual([days(s) for s in ("12.31 VIP票 298元", "12.31门票已开售", "12.31当日切可入场", "1.2 切片蛋糕试吃")], [["12-31"], days("12.31门票已开售"), [], ["01-02"]])
+
+    def test_the_same_party_said_twice(self):
+        src = lambda who: [{"kind": "团体", "author": who, "url": who + "1"}]
+        a = {"title": "甲团 × 乙团 Special off会", "date": "2027-01-01", "city": "上海", "lineup": ["甲团", "乙团"], "sources": src("甲团_Official")}
+        b = {"title": "甲团&乙团包饺子OFF会", "date": "2027-01-01", "start": "19:00", "city": "上海", "venue": "某某展示空间", "lineup": [], "sources": src("甲团_Official")}
+        self.assertTrue(parser.same_event(a, b))
+        self.assertFalse(parser.same_event(a, {**b, "sources": src("丙团")}))
+        self.assertFalse(parser.same_event(a, {**b, "title": "甲团 新年演出"}))
+        self.assertFalse(parser.same_event({**a, "start": "13:00"}, b))
+
+    def test_the_name_of_the_show_under_the_date(self):
+        """「【1月2日·周六】」下一行「📍某某乌托邦」是活动名，再往下「演出地点|」才是在哪；「1️⃣ 『某某乌托邦』」也是。两个团写得一样，就是这一场的名字。"""
+        a = "📣某团本周行程🌙\n\n【1月1日·周五】\n📍某某山跨年夜\n🔘演出时间|20:10-20:40\n🔘演出地点|西湖区文三路某某park\n\n【1月2日·周六】\n📍某某乌托邦AirIdol\n🔘演出时间|14:45-15:05\n🔘特典时间|平特\n🔘演出地点|杭州市拱墅区小河路488号迷笛live"
+        b = "1.2&1.3活动预告\n————————\n1️⃣ 『某某乌托邦 AirIdol』\n时间:2027年1月2日\n地点:杭州市拱墅区迷笛LIVE\n演出时间:14:50-15:10\n————————————\n2️⃣ 『怪奇大作战』\n时间:2027年1月3日\n地点:浙江省台州市椒江区某某路6号黄色潜水艇Max\n演出时间:17:10-17:30"
+        at = dt.date(2026, 12, 30)
+        self.assertIn(("2027-01-02", "杭州", "迷笛"), parser.trips(a, at))
+        self.assertIn(("2027-01-02", "杭州", "迷笛"), parser.trips(b, at))
+        self.assertEqual(parser.one_bill([parser.billed(parser.outings(x, at)[1, 2]) for x in (a, b)]), ("某某乌托邦 AirIdol", 2))
+        for line in ("·周六】\n📍杭州市拱墅区小河路488号", "·周六】\n📍聚一场8号馆", "\n出席成员:全员", "周六\n🔘演出时间|14:45"):
+            self.assertEqual(parser.billed(line), ("", False), line)
+
     def test_a_trip_to_japan(self):
         """「JADX首次日本远征」：吉祥寺在东京，票价是日元；自己家特典券写的「80元」不相干。国内的场次照旧。"""
         at = dt.datetime(2026, 12, 17, 12); text = "【🐲甲团首次日本远征解禁🐲】\n\n🕐 2026/12/30(水)\n「某某 大忘年会 2026」\n📍 %s\n⏰ OPEN23:30 / START23:45\n🎫 VIP ¥5,000(囲み写メ付き&優先入場)\n一般 ¥1,000、女性 ¥0、当日 ¥2,900\n※各1D別\n🔗 网页链接\n\n特典券价格调整\n有签特典券:80元"

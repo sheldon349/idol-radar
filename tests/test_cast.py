@@ -1003,6 +1003,25 @@ class Keeping(unittest.TestCase):
     def post(self, text, **o):
         return {"id": "1", "uid": "7", "author": "甲团Alpha_Official", "text": text, "at": now(), "url": "https://weibo.com/7/a", "mentions": [], "long": False, **o}
 
+    def test_back_in_the_preview_of_the_week(self):
+        """暂休通知没写到哪天；一周以后「本周放映预告」下面一行一位又点到她：回来了。旁边标着 💤 的没回来；普通帖子里 @ 到的不算。"""
+        rest = lambda: self.cast._load("naps")["7|2"][1]
+        ats = lambda *s: "\n".join(f"🎞️@{n}_甲团Alpha {h}" for n, h in zip(("莫莫Momo", "琉璃Ruri", "云羽Kumoha"), s))
+        week = lambda head, body, **o: self.post(f"🌇 | about\n\n{head}\n\n{body}\n\n1.2 ✨某某现场\n演出时间:18:10-18:30", at=AT, **o)
+        self.cast._save("naps", {"7|2": ["2026-09-06", "", [], "2026-09-06T21:18:58"]})
+        for p in (week("🎥 本周放映预告", ats("❤️", "💙 💤", "🩷")), week("今天的合照", ats("❤️", "💙", "🩷")), week("🎥 本周放映预告", ats("❤️", "💙", "🩷"), made=AT - dt.timedelta(days=60))):
+            self.cast.nap(p)
+            self.assertEqual(rest(), "")
+        self.cast.nap(week("🎥 本周放映预告", ats("❤️", "💙", "🩷")))
+        self.assertEqual(rest(), "2026-12-24")
+        self.cast._save("naps", {"7|2": ["2026-12-20", "", [], "2026-12-22T21:18:58"]})  # 刚说的暂休，预告的格式还没改
+        self.cast.nap(week("🎥 本周放映预告", ats("❤️", "💙", "🩷")))
+        self.assertEqual(rest(), "")
+
+    def test_two_accounts_of_the_same_member(self):
+        self.cast.keep("7", [*CREW, her(9, "琉璃", "Ruri"), her(10, "琉璃", "Lapis"), her(11, "小新", ""), her(12, "小新", "")])
+        self.assertEqual([m["u"] for m in self.cast.crew("7")], ["1", "2", "3", "4", "10", "11", "12"])
+
     def test_the_old_version_of_an_edited_post(self):
         """改过的那一版听过以后，搜索里还会一直搜到旧的那一版：不再听。"""
         p = lambda n, h, text: {**self.post(text, at=AT + dt.timedelta(hours=h), id=f"wb:9:{n}"), "url": "https://weibo.com/7/x"}
@@ -1713,6 +1732,24 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.do(wb, "crew", "8"), 2)
         self.assertEqual([(m["n"], m["r"]) for m in self.cast.crew("8")], [("猫猫", "Kitana"), ("前星", "Kirarin")])
 
+    def test_one_letter_each_on_every_day(self):
+        """「1.3 参与成员:莫云可」，最后「参加成员:」下面把几天来的人合起来 @ 一遍：每天各来了谁，听那一天写的。"""
+        ats = "\n".join(f"@{n}_甲团Alpha" for n in ("莫莫Momo", "琉璃Ruri", "云羽Kumoha", "可可Koko"))
+        text = "【演出情报】\n12.31\n参与成员:%s\n演出 21:45-22:05\n\n1.3\n参与成员:%s\n演出 19:00-19:20\n\n参加成员:\n" + ats + "\n\n本场特典将安排电切"
+        come = lambda *a: [sorted(x["h"]) for x in who(text % a).values()]
+        self.assertEqual(come("莫琉云可", "莫云可"), [sorted(ALL), sorted(["莫莫", "云羽", "可可"])])
+        self.assertEqual(come("琉可云", "莫云可"), [sorted(["琉璃", "云羽", "可可"]), sorted(["莫莫", "云羽", "可可"])])
+        self.assertEqual(come("莫琉云可", "莫琉云可"), [sorted(ALL)] * 2)
+
+    def test_on_stage_only_because_of_her_plans(self):
+        text = "1.2(周六)\n演出时间:18:00-18:20\n出席成员:全员出席,%s不参与特典环节"
+        for s in ("🩷Kumoha因行程原因", "云羽因身体原因", "🩷Kumoha", "@云羽Kumoha_甲团Alpha 由于行程原因"):
+            self.assertEqual({k: who(text % s)["2027-01-02"][k] for k in ("h", "o")}, {"h": ALL, "o": {"3": ""}}, s)
+
+    def test_the_theme_beside_the_day(self):
+        wear = lambda s: who(f"【某团电切更新】\n{s}\n【本次活动莫莫|琉璃|云羽|三位参与】")["2027-01-03"].get("w") or ""
+        self.assertEqual([wear("【1.3日洋装主题】"), wear("【1.3日】")], ["洋装主题", ""])
+
     def test_accounts_that_end_in_the_groups_initials(self):
         """NoraNeko 的成员都叫「某某_NRNK」；搜不到账号的直接打开主页；观众起的「某某_乙团」不算。"""
         wb = mock.Mock()
@@ -1796,6 +1833,15 @@ class Keeping(unittest.TestCase):
         old = [[900, 990, "平", "场外A", 860], [None, None, "终", "", 860]]
         self.assertEqual(joined([[910, 1000, "", "", None]], old), [[910, 1000, "平", "场外A", 860], [None, None, "终", "", 860]])
         self.assertEqual(joined([[1200, 1320, "终", "", None]], old), [[900, 990, "平", "场外A", 860], [1200, 1320, "终", "", 860]])
+
+    def test_no_perks_at_the_other_show_of_the_day(self):
+        """一天两场：一条两场都说了（第二场「无特典」），后来又单发一条第一场的，第二场的照留。同一场改口说没有特典的，听后来的。"""
+        first, both = [[1110, 1215, "", "6馆C桌", 1205]], [[1110, 1200, "", "", 1205], [None, None, "无", "", 1335]]
+        self.assertEqual(joined(first, both), [*first, both[1]])
+        self.assertEqual(joined(both, first), [[1110, 1200, "", "6馆C桌", 1205], both[1]])
+        self.assertEqual(joined([both[1]], first), [*first, both[1]])
+        for a in (None, 1205, 1225):
+            self.assertEqual(joined([[None, None, "无", "", a]], first), [[None, None, "无", "", a]])
 
     def test_one_of_two_posts_is_edited(self):
         """周行程写了两场，当天那条只写了一场：当天那条改了时间，或者按新读法重听一遍，周行程补进来的还在；周行程自己改了，也只换它说的。"""

@@ -361,6 +361,19 @@ def _again(text: str, at: dt.datetime, start: dt.date) -> str:
     return ""
 
 
+def again(p: dict, crew: list[dict]) -> list[str]:
+    """「本周放映预告」下面一行一位「🎞️@甲 💜」「🎞️@乙 ❤️」，再往下才是哪天在哪：这一周来的是这几位。旁边标着暂休、毕业的不算。"""
+    text = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", "")
+    if not (m := re.search(r"(?m)^[^\n@]{0,12}(?:[本这下]周|近期|接下来)[^\n@]{0,8}(?:预告|行程|日程|情报|安排|演出|活动)[^\n@]{0,6}$", text)) or ((p.get("made") or p["at"]) - p["at"]).days < -8:
+        return []
+    of, out = {norm_name(x["a"]): x["u"] for x in crew if x.get("a")}, []
+    for l in filter(str.strip, text[m.end():].split("\n")):
+        if not (x := re.fullmatch(rf"[^\w@]*@([^\s@]+)[^\w@]*", l)) or not (u := of.get(norm_name(x[1]))):
+            break
+        out += [] if re.search("[💤😴🛌]", l) else [u]
+    return out if len(out) > 2 else []
+
+
 def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
     """官号的暂休、回归通知：{uid: [哪天起, 哪天止]}，没写的留空。只说今天来不了的、成员表上的「(暂休)」不在这里。"""
     text, out = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", ""), {}
@@ -866,6 +879,7 @@ def _nth_wear(text: str, at: dt.datetime) -> tuple[str, dict[str, str]]:
 def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dict[str, dict]:
     """官号的演出情报：哪一天谁出席、谁缺席、请了哪位飞行嘉宾、穿什么。"""
     text, only = _only_on(_initials(_even(text, at), crew), at, crew)
+    text = re.sub(r"(?m)^\W*【\s*((?:1[0-2]|0?[1-9])[./月](?:3[01]|[12]\d|0?[1-9]))日?\s*([^\W\d][^】\n\d,，:]{0,8}主题)\s*】\W*$", r"\1\n衣装:\2", text)  # 「【1.3日洋装主题】」
     text, nth = _nth_wear(text, at)
     text, both = _both_days(text, at, crew, names)
     out = _seats(text, at, crew, names)
@@ -891,7 +905,8 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
 
 def _initials(text: str, crew: list[dict]) -> str:
     """「两日出席人员:甲乙丙丁」是四位各取一个字，下面逐个列着「🔮@甲甲_某团」「飞行成员:」「🌧️@乙乙」：换成没标着飞行、支援的那几个账号。"""
-    for m in [*re.finditer(r"(?m)^(\W*(?:[两二三四2-4]\s*[天日]|本[场次日周])?\s*(?:出席|出勤|出演|参演)(?:成员|人员|名单|阵容)\s*:)[ \t]*([\u4e00-\u9fff]{3,8})\W*$", text)][::-1]:
+    known, rows = {norm_name(x["a"]) for x in crew if x.get("a")}, []
+    for m in [*re.finditer(r"(?m)^(\W*(?:[两二三四2-4]\s*[天日]|本[场次日周])?\s*(?:出席|出勤|出演|参演|参与|参加)(?:成员|人员|名单|阵容)\s*:)[ \t]*([\u4e00-\u9fff]{3,8})\W*$", text)][::-1]:
         ats, ours, extra = [], [], False
         for l in text[m.end():].split("\n"):
             extra = extra or bool(_GUEST.match(l.strip()))
@@ -899,7 +914,13 @@ def _initials(text: str, crew: list[dict]) -> str:
             ours += [] if extra else now_
         hit = {next(iter(who)) for c in m[2] if len(who := {a for a in ats if c in a}) == 1}
         if ours and len({*ats}) == len(m[2]) and len(hit) >= len(m[2]) - 1 and not _find(m[2], crew):
-            text = text[:m.start()] + m[1] + " ".join(f"@{a}" for a in ours) + text[m.end():]
+            text = text[:m.start()] + m[1] + " ".join(f"@{a}" for a in dict.fromkeys(ours)) + text[m.end():]
+            rows.append({*ours})
+        elif len(hit) == len(m[2]) and all(norm_name(a) in known for a in hit) and not _find(m[2], crew):  # 「1.3 参与成员:甲乙丙」，全文最后「参加成员:」下面 @ 了四位：那天来的是这三位
+            text = text[:m.start()] + m[1] + " ".join(f"@{a}" for a in dict.fromkeys(ats) if a in hit) + text[m.end():]
+            rows.append(hit)
+    if len(rows) > 1 and any(x != rows[0] for x in rows) and (m := re.search(r"(?m)^\W*(?:出席|出勤|出演|参演|参与|参加)(?:成员|人员|名单|阵容)\s*:?[ \t]*\n((?:[^\w\n]*@[^\n]+\n?|\s*\n){2,})", text)) and {*re.findall(r"@([\w·\-]+)", m[1])} == {a for x in rows for a in x}:
+        text = text[:m.start()] + text[m.end():]  # 几天各写了谁来，最后又合起来列一遍：不是最后那天的名单
     return text
 
 
@@ -1007,7 +1028,7 @@ def _seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
             day, more = None, None
         prev = line or prev
         for m in re.finditer(r"\s*不参[与加](?:本场|当天|当日|(?P<of>[^\W\d_]{2,14}?)(?=的?特典))?(?:演出(?:结束)?[后後])?的?特典|\s*[仅只](?:参[与加]|出席)\s*(?:[「『【]?[\w.!·\- ]{2,24}?[」』】]?的?)?(?:演出|舞台|表演)(?:演出)?(?:环节|部分)(?!.{0,6}特典)", line) if day else ():  # 「@某某 不参与本场特典环节」「*支援成员莫莫仅参与甲团演出环节」：她会上台
-            if (not m["of"] or any(x in _key(m["of"]) for x in mine)) and (hers := _these(line[:m.start()], crew, mine)):  # 「不参与平特特典」「不参与乙团特典」：另说
+            if (not m["of"] or any(x in _key(m["of"]) for x in mine)) and (hers := _these(line[:m.start()], crew, mine) or _these(re.sub(r"\s*(?:因为?|由于)[^,，。:;；\n@]{0,16}$", "", line[:m.start()]), crew, mine)):  # 「🩷莫莫因行程原因不参与特典环节」；「不参与平特特典」「不参与乙团特典」：另说
                 got = out.setdefault(day, {"here": [], "away": [], "plus": [], "guest": [], "dots": []})
                 got["come"], got["else"] = [*got.get("come", ()), *hers], {**got.get("else", {}), **dict.fromkeys(hers, "")}
         if day and (m := _HER_DAY.search(line)):
@@ -1863,6 +1884,10 @@ def only_on(v: list) -> bool:
 
 def joined(new: list[list], old: list[list]) -> list[list]:
     """当天又发了一条「特典 16:10-18:10」：时间听新的，几点上台、在哪办，新的没写就用原来的；没提到的那一段照留。"""
+    far = lambda v, rows: v[2] == "无" and v[4] is not None and (on := [o[4] for o in rows if o[4] is not None]) and all(abs(v[4] - a) >= 60 for a in on)  # 一天两场，没有特典的是另外那一场
+    if none := [v for rows, rest in ((new, old), (old, new)) for v in rows if far(v, rest)]:
+        rest = [[v for v in rows if v not in none] for rows in (new, old)]
+        return [*joined(*rest)[:3], *none][:4]
     if old and new and any(v[2] == "无" for v in (*new, *old)):  # 说了这天没有特典、后来又写了时间，或者倒过来：听后发的
         return new if any(v[2] == "无" for v in new) or not all(map(only_on, new)) else old
     if old and new and all(map(only_on, new)):  # 后来的一条只说了几点上台：原来只有一场的，特典照旧，上台听新的
@@ -2264,7 +2289,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-30T12:38"  # 这一版是什么时候上线的：那以前看过的线索帖，快要演的再看一遍
+EAR_AT = "2026-12-30T20:50"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -2335,6 +2360,13 @@ def _tour(p: dict) -> list[tuple[str, str, str | None, str]]:
 
 _IN_TALK = re.compile(r"(?m)^[^\n]*(?:特典|[平终前]特)[^\n]{0,16}(?:评论|留言)[^\n]*$")
 _MEET_AT = re.compile(r"(?:特典|[平终前]特)[^\n]{0,24}\d{1,2}[:.]\d\d|^\W*\d{1,2}:\d\d\s*[-~–—至到]+\s*\d{1,2}:\d\d")
+
+
+_TOWER = {"又又中心", "聚一场5号馆"}  # 5号馆就在又又中心里，说的是一处
+
+
+def _tower(h: str) -> str:
+    return "又又中心" if h in _TOWER else h
 
 
 class Cast:
@@ -2478,9 +2510,15 @@ class Cast:
     def nap(self, p: dict) -> None:
         """官号发的暂休、回归通知。"""
         home, had = str(p["uid"]), self._load("naps")
-        if p.get("via") or p.get("said") or not (got := resting(p, self.rows(home))):
+        if p.get("via") or p.get("said"):
             return
-        at, new, still = p["at"].isoformat(), dict(had), anyway(p) if len(got) == 1 else []
+        at, eve = p["at"].isoformat(), (p["at"].date() - dt.timedelta(days=1)).isoformat()
+        if back := {f"{home}|{u}" for u in again(p, self.rows(home)) if (z := had.get(f"{home}|{u}")) and not z[1] and z[0] <= eve and dt.datetime.fromisoformat(z[3]) < p["at"] - dt.timedelta(days=7)}:  # 没说歇到哪天，一周以后的预告里又有她
+            had = {k: [z[0], eve, *z[2:]] if k in back else z for k, z in had.items()}
+            self._save("naps", had)
+        if not (got := resting(p, self.rows(home))):
+            return
+        new, still = dict(had), anyway(p) if len(got) == 1 else []
         for u, (a, b) in got.items():
             old = new.get(f"{home}|{u}")
             if old and old[3] > at:
@@ -2501,6 +2539,8 @@ class Cast:
         return [x[2], "", []] if x[0] == "暂休" else None
 
     def keep(self, home: str, crew: list[dict]) -> None:
+        named = [(_key(m["n"]), _key(m.get("r") or "")) for m in crew]
+        crew = [m for i, m in enumerate(crew) if not all(named[i]) or named[i] not in named[:i]]  # 一个团里中文名、英文名都一样的两个号，是同一个人：留先收进来的
         if crew != self.crew(home):
             self._save(f"crew:{home}", crew)
             self.at = None
@@ -2858,6 +2898,12 @@ class Cast:
         vague = bare | only
         alias = self._alias(p["uid"], {d: x for d, x in got.items() if d in had and had[d][0] == x[0] and had[d][2] != x[2]}, had, only, bare)
         for d, x in got.items():
+            if d in days and x[2] != (o := days[d])[2] and x[0] == o[0]:  # 一天赶两处：一条把两处都列了，另一条只说其中一场的，听列全了的那条
+                here, there = ({*map(_tower, filter(None, (s[1], *s[4:])))} for s in (x, o))
+                if here and here < there:
+                    continue
+                if there and there < here:
+                    days = {k: v for k, v in days.items() if k != d}
             if d >= today and (d not in days or x[3] >= days[d][3] and (x[1] or not days[d][1] or x[0] != days[d][0]) or x[1] and not days[d][1]):
                 wings = {**wings, d: {**(wings.get(d, {}) if d in had and had[d][0] == x[0] else {}), **new.get(d, {})}}  # 后来只写「MAO」的，前面写明过哪个馆就还是那个
                 days[d], bare = x, bare | {d} if d in only else bare - {d}

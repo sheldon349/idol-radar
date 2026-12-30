@@ -338,6 +338,8 @@ def find_event_dates(text: str, ref: dt.date) -> list[tuple[int, dt.date]]:
             around = line[max(0, m.start() - 14): m.end() + 16]
             if re.search(r"[可能于]在?\s*$", line[: m.start()]) and "领取" in line[m.end():]:
                 continue  # 「凭本场记录可在1.1的活动领取…」
+            if re.search(r"[凭憑]\s*$", line[: m.start()]) or re.match(r"[日号]?\s*(?:当[日天]的?\s*)?(?:切(?![片糕])|[^\W\d_]{0,6}票(?:根)?\s*(?:同样|也[可能享]))", line[m.end():]):
+                continue  # 「凭12.31切可免费入场」「12.31 VIP票同样享有1.1优先入场」：说的是另一天的票
             if _NOT_EVENT_DATE.search(around) or re.search(r"(?:售卖|贩售|销售|申请|报名|开票|预售|售票|上架|下架)(?:(?:时间|期间)?\s*:|时间|期间)", line[: m.start()]):
                 continue
             if m.group("m3") and not _short_date_ok(line, m):
@@ -2646,7 +2648,8 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
                 rest = "?"
             elif not re.search(r"\w", _WEEKDAY.sub("", rest)):  # 日期单独一行，地点写在下面几行里
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
-                rest += next((x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,60}?)\s*$", l) or _there(l) for l in below) if x), "")
+                at = [x[1] for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍)\s*(.{2,60}?)\s*$", l) or _there(l) for l in below) if x]
+                rest += next((x for x in at if stages(x) or find_city(x)), at[0] if at else "")  # 「📍某某之夜」是这一场的名字，再往下「演出地点|某市某馆」才是在哪
             elif len(rest) <= 40 and not stages(rest):  # 「1月3日(日) 广州」下面一行「📍SD Livehouse(南馆)」；「12月31日(四) 某某FES」下面一行「地点:广州·MAO」
                 below = lines[i + 1:next((j for j in range(i + 1, min(i + 9, len(lines))) if _TRIP.match(lines[j])), i + 9)]
                 rest = rest[:26] + (next((" " + _brief(x[1]) for x in (re.search(r"(?:(?:地点|地址|场地)\s*[:|]?|📍|^\W{0,2}@\s)\s*(.{2,34}?)\s*$", l) or _there(l) for l in below) if x and (stages(x[1]) or not find_city(rest) and find_city(x[1]))),
@@ -2794,6 +2797,10 @@ def billed(what: str) -> tuple[str, bool]:
         line = next((x for x in what.split("\n")[1:] if re.search(r"\w", x)), "")
         name = billed(line) if len(line) < 40 else ("", False)
         return name if name[1] else ("", False)
+    if "\n" in what and re.fullmatch(r"\W*(?:(?:周|星期)[一二三四五六日天]|(?:活动|演出)?(?:预告|情报|安排|详情))?\W*", s):  # 「1月2日·周六】」「1.2&1.3活动预告」，活动名在下一行：「📍某某乌托邦」「1️⃣ 『某某乌托邦』」。拿不准的，两个团写得一样才用
+        line = next((x.strip() for x in what.split("\n")[1:] if re.search(r"\w{2}", x)), "")
+        if x := re.fullmatch(r"(?:📍|[^\w\n]*\d?\W*?[《「『【])\s*([^\n《》「」『』【】:@]{4,24}?)\s*[》」』】]?", line):
+            return ("", False) if stages(x[1]) or find_city(x[1]) and re.search(r"[区路号]", x[1]) else billed(x[1])
     s = re.sub(r"^\W*(?:活动|演出|公演|企划)(?:名称?|详情|内容|信息)?\W{0,3}[:：|]\s*", "", s)  # 「活动:The Asphalt World」「活动详情🔎:」
     if re.match(r"\W*(?:[待后稍]\W?[后续]?(?:通知|公布|公开|更新|定|官宣|揭晓)|敬请期待|未定|未公开|保密|tb[acd](?![a-z]))", s, re.I):
         return "", False
@@ -3970,6 +3977,8 @@ def same_event(a: dict, b: dict) -> bool:
     if (g := _goods(a)) and g == _goods(b) and not ((x := set(stages(a.get("venue") or ""))) and (y := set(stages(b.get("venue") or ""))) and not x & y):
         return True  # 卖的是同一张票
     la, lb = {norm_name(x) for x in a["lineup"]}, {norm_name(x) for x in b["lineup"]}
+    if all(re.search(r"(?i)off\s*会", x["title"]) for x in (a, b)) and {s["author"] for s in a.get("sources") or () if s["kind"] == "团体"} & {s["author"] for s in b.get("sources") or () if s["kind"] == "团体"}:
+        return True  # 同一个团先说「甲×乙 Special off会」，后来又发「甲&乙包饺子OFF会」：一天只办一回
     who = feted(a["title"], b["title"])
     if who and not (la and lb and not la & lb and va and vb and va not in vb and vb not in va):
         return True  # 同一天、同一位的生诞，不管后来给公演起了什么名字

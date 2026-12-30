@@ -10,7 +10,7 @@ function page(state,cast,{now,hash='',ls={}}={}){
   const document={documentElement:Object.assign(Object.create(null),{dataset:{cloud:'https://github.com/x/y',ver:'v'},classList:{contains:()=>false,toggle(){},add(){},remove(){}},style:{setProperty(){}}}),hidden:false,getElementById:id=>els[id]??=chain(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>chain(),fonts:{}};
   const localStorage={getItem:k=>ls[k]??null,setItem:(k,v)=>ls[k]=v},sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
   const RealDate=Date;class D extends RealDate{constructor(...a){a.length?super(...a):super(D.t)}static now(){return D.t}}D.t=now?RealDate.parse(now+'+08:00'):RealDate.now();
-  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,tower,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
+  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {turn(v){tab=v},perksOf,get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,tower,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
   return G(state,cast,{document,location:{hash,hostname:'x',protocol:'https:',href:'https://x/',pathname:'/',search:''},localStorage,sessionStorage,navigator:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari',maxTouchPoints:5},matchMedia:()=>({matches:false}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},IntersectionObserver:class{observe(){}disconnect(){}},Date:D,performance:{now:()=>5000},history:{pushState(){},replaceState(){}},CSS:{escape:x=>x},fetch:async()=>({}),scrollTo(){},scrollY:0,innerHeight:800,innerWidth:400});
 }
 
@@ -81,11 +81,15 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
 {const t=(n,at)=>({pic:'',hall:n,rows:[{a:840,b:860,n:'甲团'}],...at&&{at}}),f=(...x)=>page(state(show({tt:[t('一厅',x[0]),t('二厅',x[1])]})),{m:{}});
   let P=f(['11:10','11:40'],['11:30','12:00']);assert.match(P.detail(P.S.events[0]),/入场 11:10，开演 11:40/);P=f();assert.doesNotMatch(P.detail(P.S.events[0]),/<p class="mt">入场/)}
 
-// 主办还没出时间表：各团自己公布的上台时间写在她们的特典前面；出了时间表就不另外写
-const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'2027-01-23':[x]}}])),P=page(state(show({who:{甲团:'7',乙团:'8'},...e})),m,{now:'2027-01-23T12:00:00'});return P.detail(P.S.events[0]).replace(/<[^>]*>/g,'')};
+// 时间表上没有的团：自己公布的上台时间写在她们的特典前面；时间表上有的就不另外写
+const words=(e,...t)=>words1('tt',e,...t),words1=(v,e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'2027-01-23':[x]}}])),P=page(state(show({who:{甲团:'7',乙团:'8'},...e})),m,{now:'2027-01-23T12:00:00'});P.turn(v);return P.detail(P.S.events[0]).replace(/<[^>]*>/g,'')};
 {const t=[[1060,1180,'','',865,885],[1090,1180,'终','',950]];
   assert.match(words({},...t),/17:40–19:40甲团演出 14:25–14:45平特18:10–19:40乙团演出 15:50终特/);
-  assert.doesNotMatch(words({tt:[{pic:'x',rows:[{n:'丙团',a:840,b:860}]}]},...t),/演出 1/);
+  assert.match(words1('all',{tt:[{pic:'x',rows:[{n:'丙团',a:840,b:860}]}]},...t),/17:40–19:40甲团演出 14:25–14:45平特18:10–19:40乙团演出 15:50终特/);
+  assert.doesNotMatch(words1('all',{tt:[{pic:'x',rows:[{n:'甲团',a:865,b:885},{n:'乙团',a:950,b:970}]}]},...t),/演出 1/);
+  // 时间表上印着她的特典，她自己只写了另一个时间、没说是平特还是终特：听时间表的；她把表上那段也写了的，两段都是
+  {const tt=[{pic:'x',rows:[{n:'甲团',a:900,b:920,pa:950,pb:1070,p:'C区'}]}],f=(...m)=>{const P=page(state(show({who:{甲团:'7'},tt})),{7:{m:[],t:{'2027-01-23':m}}},{now:'2027-01-23T12:00:00'});return P.perksOf(P.S.events[0]).of(tt[0].rows[0]).map(x=>x[0])};
+    assert.deepEqual([f([1170,1290,'','',900,920]),f([1170,1290,'终','',900,920]),f([950,1070,'','',900,920],[1170,1290,'','',900,920])],[[950],[950,1170],[950,1170]])}
   // 几点散场没公布：没写平特还是终特的，跟同场写明的、同一时间的一样；时间不同的、有人写了平特的照旧
   for(const [x,y,want] of [[[1320,1440,'','',1175],[1320,1440,'终','',1115],'终特'],[[1320,1440,'','',1175],[1330,1440,'终','',1115],'平特'],[[1320,1440,'','',1175],[1320,1440,'平','',1115],'平特'],[[1320,1440,'平','',1175],[1320,1440,'终','',1115],'平特']])
     assert.match(words({open:null,start:null,end:null},x,y),new RegExp(`甲团演出 19:35${want}`));

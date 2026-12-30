@@ -1387,6 +1387,9 @@ class Flow(unittest.TestCase):
         self.assertFalse(held(one % "22:15-22:30", start="13:00"))
         two = [f"{day}\n演出时间:20:25-20:45\n特典时间:18:30-20:00\n演出地点:又又中心\n出席成员:全员", f"{day}\n演出地点:1933老场坊\n演出时间:22:15-22:30\n出席成员:全员"]
         self.assertTrue(held(*two))
+        self.assertTrue(held(one % "22:15-22:30", two[0].replace("又又中心", "聚一场5号馆")))  # 后来又单发一条其中一场的
+        self.assertTrue(held(two[0].replace("又又中心", "聚一场5号馆"), one % "22:15-22:30"))
+        self.assertTrue(held(*two, f"{day}\n上海 又又中心&1933老场坊"))
         self.assertFalse(held(two[0], two[1].replace("演出时间:22:15-22:30\n", "")))
 
     def test_her_party_is_not_everybodys(self):

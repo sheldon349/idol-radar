@@ -23,7 +23,7 @@ from functools import partial
 from pathlib import Path
 
 from . import hand, pics, sources
-from .cast import EAR, EAR_AT, WAY, Cast
+from .cast import _TOWER, EAR, EAR_AT, WAY, Cast
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
@@ -152,7 +152,6 @@ _IDOL = re.compile(r"偶像|地偶|idol|女团|主催|团体", re.I)
 _PLACE = re.compile("粤[发發]live")  # 粤发LIVE 就在喜邻里
 
 
-_TOWER = {"又又中心", "聚一场5号馆"}  # 5号馆就在又又中心里，说的是一处
 
 
 _DAY_WORD = re.compile(r" \d{1,2}\.\d{1,2}$")  # 「甲团 12.31」
@@ -486,7 +485,7 @@ class Engine:
 
     def _both_told(self, u: str, x: dict, w: tuple) -> bool:
         """写了在这里的那一条，几点上台也写了（一天赶两个场地的，各写了一个）：这一场的阵容早就公布了，也还是有她。"""
-        return not x.get("start") and x.get("status") != "cancelled" and "lineup" not in hand.fixed(x) and len(self._on_at(u, x["date"], w[2])) == len({w[1], *w[4:]})
+        return not x.get("start") and x.get("status") != "cancelled" and "lineup" not in hand.fixed(x) and any(len(self._on_at(u, x["date"], k)) == len({w[1], *w[4:]}) for k in ((w[2], None) if w[4:] else (w[2],)))  # 两处分开两条写的，合起来数
 
     def _on_at(self, u: str, day: str, url: str | None = None) -> set[int]:
         """她那天几点上台：写在 url 这一条里的；没给 url，就是那天写过的全部。"""
@@ -1985,6 +1984,11 @@ class Engine:
             return self._unheard(word, ex)
         return sum(self._listen(wb, u, posts) for u, posts in new.items())
 
+    def _edition(self, u: str, at: dt.datetime) -> str:
+        """这条长帖按哪一版读法听过了。四天内就要演的团，这一周发的帖，听法每改进一次都再听一遍。"""
+        edge = (now() + dt.timedelta(days=4)).date().isoformat()
+        return f"{PARSER}.{EAR}" + f".{EAR_AT}" * (now() - at < dt.timedelta(days=7) and any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ())))
+
     def _listen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> int:
         """一个团自己发的几条帖：长的取全文，出席成员、特典时间、行程都听一遍，自己办的大场收进来。"""
         try:
@@ -1992,7 +1996,7 @@ class Engine:
             pin = {*re.findall(r"wb:\d+", self.store.meta(f"top:{u}") or "")}  # 置顶那条常写着往后的行程，写了多久都要读
             for i, p in enumerate(posts):
                 fresh = now() - p["at"] < dt.timedelta(days=21) and (maybe_show(p["text"]) or p.get("dated") or u in self.cast.soon and now() - p["at"] < dt.timedelta(days=7))  # 近期要演的团：开头是一片花边、一句招呼，哪天、谁出席写在后面
-                key = f"glance:{p['id']}#{f'{PARSER}.{EAR}' if fresh else f'w{WAY}'}"
+                key = f"glance:{p['id']}#{self._edition(u, p['at']) if fresh else f'w{WAY}'}"
                 if left and p["long"] and (fresh or p["id"].rpartition(":")[0] in pin) and self.store.is_new(key):
                     left -= 1
                     self._rest(0.4, 1)
@@ -2512,7 +2516,7 @@ class Engine:
         self.soft("旧帖的图", self.keep_pics, posts)
         self.heed(posts)
         teams = {*self.homes.known.values(), *self.cast.soon}
-        left, heard = 3 * channel.startswith("uid:"), lambda p: f"glance:{p['id']}#{PARSER}.{EAR}"
+        left, heard = 3 * channel.startswith("uid:"), lambda p: f"glance:{p['id']}#{self._edition(p['uid'], p['at'])}"
         for i, p in enumerate(posts):
             if left and p["long"] and p["uid"] in self.cast.soon and self.store.met(p["id"]) and now() - p["at"] < dt.timedelta(days=21 if maybe_show(p["text"]) else 7) and self.store.is_new(heard(p)):  # 早就看过的长帖，读法改进以后再取一遍全文听
                 left -= 1

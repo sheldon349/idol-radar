@@ -708,6 +708,16 @@ class Shelf(unittest.TestCase):
         rows[1][1] = None
         self.assertEqual([ends([B, 1140, 1200, "", 1040, True, z])[1] for z in (1060, 1065)], [1060, None])  # 下一组 17:40 就上台了
 
+    def test_the_line_at_the_bottom_of_the_table(self):
+        """时间表最下面一行小字「open: 12: 00 start: 12: 30」「某市某区某路488号迷笛Live」，左右两角「2026」「1226」：入场、开演、场地都有了。"""
+        ev = {**self.events[0], "city": "杭州", "venue": None, "open": None, "start": None}
+        says = lambda *a: self.says(self.a, "WELCOME", *ev["lineup"], "open: 12: 00 start: 12: 30", "杭州市拱墅区小河路488号迷笛Live", *a)
+        says("2026", "1226")
+        self.assertEqual([pics.place(ev, self.store), pics.doors(ev, self.store)], ["迷笛Live(拱墅区小河路488号)", ("12:00", "12:30")])
+        says("2026", "1227")
+        self.assertEqual(pics.doors(ev, self.store), (None, None))
+        self.assertIsNone(pics.place({**ev, "city": "上海"}, self.store))
+
     def test_where_it_is_from_the_poster(self):
         ev = {**self.events[0], "city": "沈阳", "venue": None}; name = ev["title"]
         place = lambda **kw: pics.place({**ev, **kw}, self.store)

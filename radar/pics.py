@@ -213,6 +213,11 @@ _CUTS = r"(?:应援|拍立得|宿题|主题切|生写)"
 _SHOP = re.compile(rf"{_CUTS}\W{{0,3}}(?:贩售|販售)|(?:贩售|販售)(?:开始|启动|中)\W{{0,8}}{_CUTS}|{_CUTS}[^\n]{{0,8}}(?:共\s*\d+\s*张|[¥￥]\s*\d+)")  # 「生日应援拍立得 贩售开始」：卖周边的图
 
 
+def _split_day(lines: list[str], ev: dict) -> bool:
+    """左下角一个「2027」、右下角一个「0102」：年份和日子分开印着的，就是这一天。"""
+    return not find_days(lines) and {ev["date"][:4], ev["date"][5:].replace("-", "")} <= {x.strip() for x in lines}
+
+
 def proof(ev: dict, n: dict) -> tuple | None:
     """图上找得到这一场的日子、名字或者阵容，才算是这一场的图：越小越合适；找不到是 None。"""
     _, m, d = map(int, ev["date"].split("-"))
@@ -222,7 +227,7 @@ def proof(ev: dict, n: dict) -> tuple | None:
         return None
     named = _named(ev["title"], [s["author"] for s in ev["sources"] if s.get("author")], text)
     many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))
-    if not days and re.search(rf"(?<!\d)0?{m}[/1l|]?0?{d}[/1l|]?{ev['date'][:4]}(?!\d)", " ".join(lines)):  # 斜线读成了 1：「1/9/2027」→「119/2027」
+    if not days and re.search(rf"(?<!\d)0?{m}[/1l|]?0?{d}[/1l|]?{ev['date'][:4]}(?!\d)", " ".join(lines)) or _split_day(lines, ev):  # 斜线读成了 1：「1/9/2027」→「119/2027」
         days = {(m, d)}
     was = tuple(map(int, d0.split("-")[1:])) if (d0 := (ev.get("old") or {}).get("date")) and re.fullmatch(r"[\d-]{10}", d0) else None
     moved = (m, d) not in days and was in days  # 改期前印的海报：封面照用，上面的时间不能当真
@@ -301,10 +306,10 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
         if one := _that_day(w, m, d):
             got.setdefault(fit[-1], set()).add(one[:2])
             continue
-        if find_days(w) != {(m, d)}:  # 几天写在一张图上：「【1月1日】演出13:00~13:30」
+        if find_days(w) != {(m, d)} and not _split_day(w, ev):  # 几天写在一张图上：「【1月1日】演出13:00~13:30」
             got.setdefault(fit[-1], set()).update((None, x[1].zfill(5)) for l in w if find_days([l]) == {(m, d)} and (x := re.search(rf"演出\W{{0,3}}{_CLOCK}", l)))
             continue
-        text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", re.sub(r"(?i)(?<!\d)0pen", "OPEN", x))) for x in w).replace("丨", "|")
+        text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", re.sub(r"(?i)(?<!\d)0pen", "OPEN", re.sub(r"(?<!\d)(\d{1,2}):\s+([0-5]\d)(?!\d)", r"\1:\2", x)))) for x in w).replace("丨", "|")
         text = _WHOLE_SHOW.sub(lambda x: f"开演 {x[1]}" if (lambda a, b: 60 < (b[0] * 60 + b[1] - a[0] * 60 - a[1]) % 1440 <= 720)(*([*map(int, t.split(":"))] for t in x.groups()[:2])) else x[0], text)  # 演一个多钟头以上的，写的是整场，前面那个就是开演（跨年的演过零点：「21:00-00:30」）；二十分钟的是一个团上台
         if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)):
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
@@ -612,7 +617,7 @@ def place(ev: dict, store) -> str | None:
             continue
         w = _wrote(n)
         said, roads = {v for x in w if (m := _SPOT.fullmatch(x)) and (v := clean_venue(m[1]))}, {x for x in w if _ADDR.fullmatch(x)}
-        halls = {h for x in w if len(x) <= 14 for h, c in stages(x).items() if c and c == ev.get("city")} if not said and not venue else ()  # 海报上单独写着「扩列」：认得的场地，又在这座城市
+        halls = {h for x in w if len(x) <= 14 or _ADDR.fullmatch(x) for h, c in stages(x).items() if c and c == ev.get("city")} if not said and not venue else ()  # 海报上单独写着「扩列」：认得的场地，又在这座城市
         name = venue or (next(iter(said or halls)) if len(said or halls) == 1 and not fit[-1] else None)
         if not name or not venue and ev.get("city") and find_city(name) not in (None, city):
             continue
@@ -620,7 +625,10 @@ def place(ev: dict, store) -> str | None:
             continue  # 「12.26 聚一场5号馆」「12.27 某某小剧场」：写在另一天底下的
         near = {x for i, y in enumerate(w) if (k := plain_key(name)) and k in plain_key(y) for x in w[max(0, i - 1):i + 4]}
         if len(roads) == 1 and roads <= near and not re.search("[)）]$", name) and find_city(*roads) in (None, city) and not (venue and _mapped(ev, store)):
-            road = re.sub(rf"^(?:[\u4e00-\u9fff]{{2,8}}?(?:省|自治区))?(?:{city}市)?", "", roads.pop()).replace(name, "")
+            road = roads.pop()
+            if not venue and (x := re.search(rf"(?i){re.escape(name)}\s*live(?:\s*house)?(?![a-z])", road)):  # 「某某路488号迷笛Live」
+                name = x[0]
+            road = re.sub(rf"^(?:[\u4e00-\u9fff]{{2,8}}?(?:省|自治区))?(?:{city}市)?", "", re.sub(re.escape(name), "", road, flags=re.I))
             if road := re.sub(r"[()]+", " ", road).strip():
                 return f"{name}({road})"
         if not venue:

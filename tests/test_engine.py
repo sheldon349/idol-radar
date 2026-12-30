@@ -446,6 +446,21 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual(wb.full_text.call_count, want, (channel, ear))
         self.assertEqual({c.args[0]["text"] for c in hear.call_args_list}, {"轰趴OFF会\n22:00 特典会"})
 
+    def test_long_posts_of_the_coming_days_after_every_change(self):
+        """四天内就要演的团，这一周发的长帖，听法每改进一次（EAR_AT）都再取一遍全文听；还早的、发了很久的，等大改版。"""
+        for ahead, secs, want in ((2, 0, 2), (9, 0, 1), (2, 9 * 86400, 1)):
+            for way in ("glance", "polled"):
+                e, day = engine(), now().date() + dt.timedelta(days=ahead)
+                say = post(text=f"某团 {day.month}.{day.day} 演出情报 ...全文", long=True, author="某团_Official", uid="71", id="wb:9:0", secs=secs)
+                e.cast.soon = {"71": {"names": ["某团"], "days": [day.isoformat()], "near": True, "at": ""}}; e.store.meta("seeded:uid:71", "1")
+                wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": f"某团 {day.month}.{day.day} 演出情报\n出席成员:全员"}), timeline=lambda u: [dict(say)])
+                way == "polled" and e.store.is_new("wb:9:0")
+                with mock.patch("radar.engine.time.sleep"), mock.patch.object(e.cast, "hear"):
+                    for ver in ("2026-12-30T10:00", "2026-12-30T10:00", "2026-12-30T20:00"):
+                        with mock.patch("radar.engine.EAR_AT", ver):
+                            e.glance(wb, "71") if way == "glance" else e._take_posts(wb, [dict(say)], "uid:71", lambda _: "团体")
+                self.assertEqual(wb.full_text.call_count, want, (way, ahead, secs))
+
     def test_a_long_post_that_opens_with_frills(self):
         """长帖露出来的一段只有花边、招呼，日子和出席成员都在后面：近期要演的团一周内发的照取全文，隔得久的、近期没有演出的不取。"""
         for soon, days, want in ((True, 0, 1), (True, 9, 0), (False, 0, 0)):

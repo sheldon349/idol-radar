@@ -426,6 +426,7 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     mine.sort(key=lambda x: at.get(x[0], ""), reverse=True)  # 时间表改过的，后贴出来的才算数
     mine.sort(key=lambda x: x[0] not in host)
     dated = [x for x in mine if any((m, d) in t["dates"] for t in x[1])]
+    both = lambda x, rows: sum(bool(match(r["n"], x["lineup"])) for r in rows if not r.get("rest"))
 
     def add(some: list) -> None:
         for p, ts in some:
@@ -433,6 +434,8 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
             for rows in fit(ts, ev, p not in others, groups, read_tables(n["fine"], n["size"]) if n.get("fine") else ()):
                 if any(_STAGED.fullmatch(r["n"]) for r in rows) and not any(r["n"] in ev["lineup"] or told(r["n"], groups) for r in rows):
                     continue  # 「前特」「演出」「后特」各几点：说的是整场，没有写哪个团
+                if p not in host and not any(t["dates"] for t in ts) and (own := both(ev, rows)) * 2 < len(rows) and any(x["date"] != ev["date"] and both(x, rows) > 2 * own for x in events):
+                    continue  # 团体一条行程写了三天，附的是第一天那场的时间表，图上没写日子：名单上的团多半在别的日子那一场
                 key = {(r["a"], r["n"]) for r in rows}
                 if i := next((i for i, k in enumerate(seen) if len(key & k) * 2 > min(len(k), len(key)) or older(k, key)), -1) + 1:
                     if not older(seen[i - 1], key) or len(key & seen[i - 1]) * 2 > len(key):

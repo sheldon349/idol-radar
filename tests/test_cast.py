@@ -393,6 +393,12 @@ class Attendance(unittest.TestCase):
         self.assertEqual(list(who(text)), ["2026-12-31"])
         self.assertEqual(list(stands("新年的第一天\n上台时间:15:00-15:20\n特典时间:15:40-17:00", AT)), ["2027-01-01"])
         self.assertEqual(list(stands("12.30\n上台时间:15:00-15:20\n特典时间:15:40-17:00\n最后一天也要见面", AT)), ["2026-12-30"])
+        text = "明日活动行程如下图\n\n地点:1933老场坊1号楼4F\n演出时间21:30-21:45\n特典时间19:00-21:00(本次为前特,演出前半小时结束特典,请各位准备好计划时间)\n演出衣装:王道系\n\n参演成员:琉璃、云羽"
+        day = (AT + dt.timedelta(days=1)).date().isoformat()  # 「明日活动行程」：说的是发帖的第二天
+        self.assertEqual([x[:3] + x[4:] for x in stands(text, AT)[day]], [[1140, 1260, "前", 1290]])
+        self.assertEqual(list(who(text)), [day])
+        got = who("12.31\n演出时间21:30-21:45\n本次甲团Alpha参演成员阵容为:@琉璃_甲团Alpha @云羽_甲团Alpha 携手飞行Support members@丁丁_乙团Beta @戊戊_乙团Beta 共同演绎不同曲目")["2026-12-31"]
+        self.assertEqual((got.get("h"), got.get("g")), (["琉璃", "云羽"], ["丁丁_乙团Beta", "戊戊_乙团Beta"]), got)
 
     def test_january_with_one_digit(self):
         """「261231广州【…】」下面写「27101广州【…】」：2027 年 1 月 01 日。"""
@@ -1664,7 +1670,7 @@ class Keeping(unittest.TestCase):
                            ("⛈️12.26 聚8场 🪞一代目打歌服网页链接\n🕯️祷告时间:18:40-20:10 场外走廊B", {"2026-12-26": [[1120, 1210, "", "场外走廊B", None]]}),
                            ("见面区域在五楼特典区域M\n见面时间:16:50-18:50☁️\n团切拍摄时间为特典会的前10分钟", {"2026-12-24": [[1010, 1130, "", "", None]]}),
                            ("📅演出日期:2026·12·26\n🎤演出时间:14:25-14:50\n🕐特典时间:19:30-23:00", {"2026-12-26": [[1170, 1380, "", "", 865]]}),
-                           ("明日特典时间:16:10-18:10", {}), ("12.27\n每场特典前15-20分钟为团切时间\n特典券预售 13:00-15:00", {}),
+                           ("明日特典时间:16:10-18:10", {"2026-12-25": [[970, 1090, "", "", None]]}), ("今天特典时间:16:10-18:10\n明天也要来玩哦", {"2026-12-24": [[970, 1090, "", "", None]]}), ("12.27\n每场特典前15-20分钟为团切时间\n特典券预售 13:00-15:00", {}),
                            ("12.27 双日\nday2 平特 16:20-17:50", {}), ("12.27 特典券 30元 12:00-13:00", {}), ("昨天的平特 13:00-15:00", {})):
             self.assertEqual(stands(text, at), want, text)
 
@@ -2238,6 +2244,31 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.napping("7", "2")[:2], ["2027-02-01", "2027-03-31"])
         self.cast.nap({"uid": "7", "text": "成员琉璃将于3月1日正式回归", "at": dt.datetime(2027, 2, 20, 9)})
         self.assertEqual(self.cast.napping("7", "2")[:2], ["2027-02-01", "2027-02-28"])
+
+    def test_a_cast_line_with_the_names_cut_to_one_letter(self):
+        """「Date/时间:26-12-26」「Cast:莫琉云可+支援@某某 +✈️@某某」；「*支援成员莫莫仅参与甲团演出环节」是上台不参加特典。"""
+        read = lambda t: {d: finish(g, CREW) for d, g in seats(t, AT, CREW, ["甲团Alpha"]).items()}
+        got = read("Date/时间:26-12-26\nVenue/地点:广州某某\n\nCast:莫琉云可+支援@小满_乙团 +✈️@阿紫_丙团\nCostume:打歌服\n\nDate/时间:27-01-02\nCast:莫云可+支援@小满_乙团")
+        self.assertEqual({d: ("".join(sorted(g.get("h", ()))), g.get("g")) for d, g in got.items()}, {"2026-12-26": ("1234", ["小满_乙团", "阿紫_丙团"]), "2027-01-02": ("134", ["小满_乙团"])})
+        got = read("12.26\n特典时间:2026-12-27 00:00-02:00\n出席成员:全员")
+        self.assertEqual([*got], ["2026-12-26"])
+        for line, want in (("*支援成员莫莫仅参与甲团Alpha演出环节", {"1": ""}), ("莫莫不参与甲团特典会,仅参与团切环节", {"1": ""}), ("莫莫不参与平特特典", None), ("莫莫不参与乙团特典会", None)):
+            self.assertEqual(read(f"12.26\n演出成员:莫莫、琉璃、云羽、可可\n{line}")["2026-12-26"].get("o"), want, line)
+
+    def test_a_member_who_left_without_a_word(self):
+        """没发毕业公告，账号名、简介都去掉了团名，两个月里每场点名都没有她：不在团里了。只缺一半的不算；认证还写着这个团的，是休息。"""
+        self.cast.soon["7"], wb = {"names": ["甲团Alpha"], "days": [], "near": False, "at": ""}, mock.Mock()
+        day = lambda n: (now() + dt.timedelta(days=n)).date()
+        self.cast._save("seat:7", {day(n).isoformat(): {"here": ["1", "3", "4"], "t": "", "k": ""} for n in (1, 2, 3)})
+        gone = {"uid": "2", "name": "琉璃的日常", "bio": "吃饭睡觉", "why": ""}
+        post = lambda n, who: {"id": f"wb:{n}:0", "uid": "7", "author": "甲团Alpha", "text": "".join(f"{day(-7 * n + i):%m.%d}\n出席成员:{who}\n演出时间:15:00-15:20\n" for i in (1, 2)), "at": now() - dt.timedelta(days=7 * n), "long": False, "mentions": []}
+        for she, posts, want in ((gone, [post(n, "莫莫、云羽、可可") for n in range(1, 6)], 1),
+                                 (gone, [post(n, "莫莫、云羽、可可") for n in range(1, 3)], 0),
+                                 (gone, [post(n, "莫莫、云羽、可可" + "、琉璃" * (n == 5)) for n in range(1, 6)], 0),
+                                 ({**gone, "why": "女子偶像团体甲团Alpha成员"}, [post(n, "莫莫、云羽、可可") for n in range(1, 6)], 0)):
+            wb.profile.return_value, wb.search.side_effect = she, lambda q: posts if "出席" in q else []
+            self.cast.bye.clear()
+            self.assertEqual((self.cast._bye(wb, "7", lambda: None), self.cast.left("7", "2")), (want, bool(want)), (she, len(posts)))
 
     def test_a_cut_off_search_comes_back_the_next_day(self):
         self.cast.soon["7"], wb = {"names": ["甲团Alpha"], "days": [], "near": False, "at": ""}, mock.Mock()

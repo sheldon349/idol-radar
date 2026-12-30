@@ -894,6 +894,7 @@ def _seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
     text = re.sub(r"(?m)^(\W*?)[\[【]\s*((?:出席|出勤|出演|参演|登场|参加|参与|缺席)(?:成员|人员|メンバー))\s*[】\]]\s*?[:|]?|^(\W*(?:出席|出勤|出演|参演|登场|参加|参与)(?:成员|人员|メンバー))[ \t]*\n(?=[ \t]*(?:" + _HEART + r"|@))",
                   lambda m: f"{m[1] or ''}{m[2] or m[3]}:", text)  # 「【出席成员】甲、乙」「⌖ 出演成员」下一行才是名单：补上冒号
     text = re.sub(rf"(?m)^(\W*(?:本[场日次周])?(?:出席|出勤)(?:阵容|名单))[ \t]*(?=\n[ \t]*(?:{_HEART}|@))", r"\1:", text)  # 「🎤本次出席阵容」下面一行一位
+    text = re.sub(r"(?m)^(\W*(?:演出|舞台|上台)时间)[ \t]*[&和与/][ \t]*((?:出席|参演|出演)成员)[ \t]*:?[ \t]*\n?[ \t]*(\d{1,2}:\d\d\s*[-~–—]\s*\d{1,2}:\d\d)[ \t]*(?=\S)", r"\1:\3\n\2:", text)  # 「演出时间&出席成员:」下一行「12:50-13:10 🩷❤️💚+飞行🩵」
     text = _OWN_LABEL.sub(lambda m: f"出席成员:{m[1]}" if len(ws := re.sub(rf"{_ICON}|\ufe0f", " ", m[1]).split()) > 1 and all(_find(w, crew) for w in ws) or not ws and len(re.findall(_HEART, m[1])) > 1 else m[0], text)
     text = _date_first(_apart(text), lambda m: (x := _date(m, at)) and near(x))
     text = "\n".join(l if _RANGE.match(l) or _SELL.match(l) else _ACROSS.sub(lambda m: _each(m, at), l) for l in text.split("\n")) if (across := _ACROSS.search(text)) else text

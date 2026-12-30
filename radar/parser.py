@@ -3190,6 +3190,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         return []
     if re.search(r"(?m)^[^\w\n]*投放(?:时间|地点|日期)\W*:|(?:易拉宝|花篮|应援物?)[^\n]{0,12}投放", text) and _signals(text) < 3:
         return []  # 粉丝的生日应援：「易拉宝*1、小卡*60 投放时间:4.12」
+    if _MERCH_HEAD.search("\n".join([l for l in text.split("\n") if re.search(r"\w", l)][:2])) and not re.search(r"门票|票价|购票|秀动|微博购|入场|开[演场]|(?<![a-z])(?:open|start)(?![a-z])|(?:演出|活动)(?:时间|地点)", text, re.I):
+        return []  # 「2nd One Man Live 周边情报」：几点上架、哪天在物贩摊位抽一番赏
     if _REPORT.search(text) and _signals(text) < 3 and not (own and _enlisting(text, distinct)) or not keep_schedule and (_FAN_LOG.search(text) or re.search(r"个人应援|无料领取|行程记录|应援公告", text)):
         return []  # 返图、粉丝发的应援帖，里面的时间不是演出时间
 
@@ -3662,7 +3664,8 @@ def is_organizer_bio(bio: str) -> bool:
     return bool(_ORG_BIO.search(bio)) and not _NOT_ORG_BIO.search(bio) and not is_overground(bio)
 
 
-_GOODS = re.compile(r"团T|T恤|周边|宿题|(?<![a-z])(?:merch|goods)(?![a-z])|通贩|贩售|物贩|写真集|应援物|[年季月]卡|Official Goods|"
+_MERCH_HEAD = re.compile(r"(?:周[边邊]|物[贩販])\W{0,2}(?:情[报報]|信息|内容|解禁|公开|[贩販]售|预售|通[贩販]|上架|一览|介绍|开催|開催)")
+_GOODS = re.compile(r"一番[赏賞]|扭蛋(?!机?姬)|盲盒|团T|T恤|周边|宿题|(?<![a-z])(?:merch|goods)(?![a-z])|通贩|贩售|物贩|写真集|应援物|[年季月]卡|Official Goods|"
                     r"(?:特典|切奇|拍立得|合影|入场|购票|观演)\S{0,6}\s*(?:安排|公告|须知|说明|规则|规定|流程|预约|提醒|通知|价目|一览)", re.I)  # 卖周边、卖年卡、讲特典会怎么排的帖子，不是演出
 
 

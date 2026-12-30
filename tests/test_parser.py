@@ -492,6 +492,13 @@ class Own(unittest.TestCase):
 
     AT = dt.datetime(2026, 12, 25, 16)
 
+    def test_news_about_merchandise_is_no_show(self):
+        """「2nd One Man Live 周边情报」：晚上八点上架，专场那天在物贩摊位抽一番赏。同一条里也写了演出的，演出照收。"""
+        text = "*☆.|2nd One Man Live 周边情报| ‧🎼\n\n🛍周边内容:\n👕2nd OM T 恤|88 元(XL/3XL )\n🪧 成员立牌|40 元\n\n⏰上架时间:\n2026.12.30日 20:00\n\n———\n\n🎟 甲团 ✨幸运一番赏 VOL2.0\n\n将于 1 月 2 日 One Man Live 物贩摊位 幸运开启!\n🎁50¥/抽,抽完即止"
+        for kw in ({"own": True}, {"own": True, "keep_schedule": True}):
+            self.assertEqual(parse_post(text, self.AT, **kw), [])
+        self.assertEqual([(e["date"], e["start"]) for e in parse_post("【演出情报及周边情报解禁】\n甲团 2nd One Man Live\n\n2027.1.2\nOPEN 13:00 START 13:30\n地点:MAO Livehouse\n门票:预售票98\n\n周边:T恤 88元", self.AT, own=True)], [("2027-01-02", "13:30")])
+
     def test_plans_come_in_many_shapes(self):
         rows = parse_plan("【近期活动预告】\n2026年\n12月27日 偶像回响 Idol Echo Live Vol.38\n\n2027年\n01月09日 偶像回响 Idol Echo Live Vol.39\n01月23日 MoonArc Fes2.0\n01月24日-01月25日 外出\n02月06日 未定", self.AT, "某主催")
         self.assertEqual([(e["date"], e["title"]) for e in rows][:3], [("2026-12-27", "偶像回响 Idol Echo Live Vol.38"), ("2027-01-09", "偶像回响 Idol Echo Live Vol.39"), ("2027-01-23", "MoonArc Fes2.0")])

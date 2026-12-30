@@ -2255,6 +2255,11 @@ class Keeping(unittest.TestCase):
         for line, want in (("*支援成员莫莫仅参与甲团Alpha演出环节", {"1": ""}), ("莫莫不参与甲团特典会,仅参与团切环节", {"1": ""}), ("莫莫不参与平特特典", None), ("莫莫不参与乙团特典会", None)):
             self.assertEqual(read(f"12.26\n演出成员:莫莫、琉璃、云羽、可可\n{line}")["2026-12-26"].get("o"), want, line)
 
+    def test_hearts_after_the_time(self):
+        """「演出时间&出席成员:」下一行时间、爱心连着写。"""
+        got, = seats("出席场次:12.26\n地点:某某剧场\n演出时间&出席成员:\n12:50-13:10 ❤️ 💙 💛+飞行🩵", AT, CREW, ["甲团Alpha"]).values()
+        self.assertEqual("".join(sorted(finish(got, CREW)["h"])), "124")
+
     def test_a_member_who_left_without_a_word(self):
         """没发毕业公告，账号名、简介都去掉了团名，两个月里每场点名都没有她：不在团里了。只缺一半的不算；认证还写着这个团的，是休息。"""
         self.cast.soon["7"], wb = {"names": ["甲团Alpha"], "days": [], "near": False, "at": ""}, mock.Mock()

@@ -1792,6 +1792,21 @@ class Keeping(unittest.TestCase):
             f = self.cast.face(name[1:]); self.assertEqual((f["u"], f["n"], f["r"]), want)
         self.assertEqual(self.cast.do(wb, "face", "7|+Someone"), 0)
 
+    def test_a_guest_one_fan_wrote_beside_the_group(self):
+        """一个人的帖里同时 @ 了官号、队友和她：算数；只 @ 了她的，要两个人以上。"""
+        wb = mock.Mock(**{"resolve.return_value": None, "timeline.return_value": []})
+        wb.users.side_effect = lambda q: [user(41, "小霖_Ame")] if q == "小霖_Ame" else []
+        wb.search.side_effect = lambda q: [self.post("合影", uid="900", mentions=["小霖_Ame"])]
+        self.assertEqual(self.cast.do(wb, "face", "7|+小霖"), 0)
+        wb.search.side_effect = lambda q: [self.post("❤️💙 飞行嘉宾", uid="900", mentions=["莫莫Momo_甲团Alpha", "琉璃Ruri_甲团Alpha", "小霖_Ame"])]
+        self.assertEqual((self.cast.do(wb, "face", "7|+小霖"), self.cast.face("小霖")["u"]), (1, "41"))
+
+    def test_a_graduate_back_as_a_guest(self):
+        wb = mock.Mock(**{"resolve.return_value": None, "timeline.return_value": [], "search.return_value": [], "users.return_value": []})
+        wb.profile.side_effect = lambda u: user(int(u), {"51": "别的名字", "52": "秋凪求职中_休息版"}[u])
+        self.cast.bye.update({"7|51": "2026-10-01", "7|52": "2026-12-18", "8|53": "2026-12-18"})
+        self.assertEqual((self.cast.do(wb, "face", "7|+秋凪"), self.cast.face("秋凪")["u"], self.cast.face("秋凪")["n"]), (1, "52", "秋凪"))
+
     def test_nicknames_in_a_list(self):
         crew = [*CREW, {**her(5, "斎", "ITSUKI"), "k": "咬"}]
         for word, want in (("莫琉云可咬", ["1", "2", "3", "4", "5"]), ("咬", ["5"]), ("练习生莫莫", ["1"])):
@@ -3132,6 +3147,8 @@ class Keeping(unittest.TestCase):
         self.cast.sort(self.post("成员:\n" + "\n".join(f"{h}@{m['a']}" for h, m in zip("❤💙🩷💛", CREW)) + "\n🤍@小丙Hei_甲团Alpha"))
         self.assertEqual(json.loads(self.store.meta("lost:7"))["m"], [["小丙", "Hei", "白"]])
         g = lambda: self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]["g"]
+        self.assertEqual([x[1:4] for x in g()], [["夏小米", "Natsumi", "橙"], ["yoyo", "", ""]])  # 三个汉字以上、所有团里只有一位这么叫：没同台过也是她
+        self.cast.keep("10", [her(81, "夏小米", "Xia", "蓝", a="夏小米_丙团")])
         self.assertEqual([x[1:4] for x in g()], [["夏小米", "", ""], ["yoyo", "", ""]])
         self.cast.mates = {("7", self.day): {"7", "9"}}
         self.assertEqual([x[1:4] + x[5:] for x in g()], [["夏小米", "Natsumi", "橙", "乙团Beta"], ["yoyo", "", "", ""]])

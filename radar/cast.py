@@ -4143,6 +4143,8 @@ class Cast:
         mine, near = sides(*self.soon.get(home, {}).get("names", ())), self.mates.get((home, day), set())
         find = lambda near: {u: h for h, u in self.names.get(_key(name), ()) if h != home and (h in near or mine & sides(*self.soon.get(h, {}).get("names", ())))} if len(_key(name)) > 1 else {}
         hits = find(near) or {u: h for u, h in find({h for (own, _), some in self.mates.items() if own == home for h in some}).items() if len(_key(name)) > 2 and _key((self.her(u) or {}).get("n") or "") == _key(name)}
+        if not hits and re.fullmatch(r"[\u4e00-\u9fff]{3,}", name) and len(all_ := {u: h for h, u in self.names.get(_key(name), ())}) == 1:  # 三个汉字以上的艺名，所有团里只有一位这么叫
+            hits = {u: h for u, h in all_.items() if h != home and _key((self.her(u) or {}).get("n") or "") == _key(name)}
         if len(hits) != 1:
             return None
         (u, h), = hits.items()
@@ -4312,14 +4314,21 @@ class Cast:
             near, hit = {home, *(m["u"] for m in self.crew(home))}, lambda a: len(k) > 1 and k in _key(a) and not _OFFICIAL.search(a) and not _FAN.search(a)
 
             def tagged(posts: list[dict]) -> set[str]:
-                """官号、队友，或者两个以上的人 @ 过的账号里，名字对得上的。"""
-                by = [(a, str(p["uid"])) for p in posts for a in p.get("mentions") or () if hit(a) and a != p["author"]]
+                """官号、队友，或者两个以上的人 @ 过的账号里，名字对得上的。一条里还 @ 了官号、队友两个以上的，一个人说的也算。"""
+                ours = {norm_name(a) for a in (*names, *(m["a"] for m in self.crew(home)))}
+                with_us = lambda p: len(p.get("mentions") or ()) < 9 and sum(norm_name(a) in ours or self.homes.of(a) == home for a in p["mentions"]) > 1
+                by = [(a, home if with_us(p) else str(p["uid"])) for p in posts for a in p.get("mentions") or () if hit(a) and a != p["author"]]
                 return {a for a, u in by if u in near or len({v for b, v in by if b == a}) > 1}
             said = tagged(self.read.get(home, ())) | set(filter(hit, self.met.get(home, ())))
             if not said and len(k) > 1:
                 rest()
                 said = tagged(wb.search(f"{names[0]} {name}"))
             u = next(iter(self._look(wb, said.pop(), rest)), None) if len(said) == 1 else None
+            for x in [x.partition("|")[2] for x in self.bye if x.startswith(f"{home}|")][:5] if own and not u and len(k) > 1 else ():  # 从这个团毕业了的人又回来帮忙：账号还是那个，名字多半改过
+                rest()
+                if (v := wb.profile(x)) and v.get("uid") and _key(v["name"]).startswith(k):
+                    u = v
+                    break
             if u and not split(unicodedata.normalize("NFKC", u["name"]), mine)[1]:  # 账号叫「某某某某世界Koe」，名单里写的是 koe
                 her = called(re.split(r"[_\-]", u["name"].strip("_-"))[0])
                 u = {**u, **dict(zip("nr", her if k in map(_key, her) and len(her[0]) < 6 else plain(name)))}

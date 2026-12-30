@@ -2153,7 +2153,7 @@ def ticket_links(text: str, links: list[str] | None) -> list[str]:
             return False
         if any(map(_TICKET_WORD.search, said)):
             return True
-        if any(map(_GOODS_WORD.search, said)):
+        if any(map(_GOODS_WORD.search, said)) or re.search(r"^https?://(?:shop\d+\.v\.)?weidian\.com/?(?:\?|$)", u):  # 「GOODS MENU 微店关注:某团」：是整家店的首页，不是哪一张票
             return False
         return bool(_TICKET_WORD.search(text)) or bool(name) and not _GOODS_WORD.search(text)
     return [u for u in dict.fromkeys(links) if ok(u)]
@@ -3155,6 +3155,9 @@ def _day_cells(text: str, days: list[dt.date], ref: dt.date) -> list[str]:
     return ["\n".join(rows[i][j] if i in rows else l for i, l in enumerate(lines)) for j in range(len(days))] if rows else []
 
 
+_GOODS_NAME = re.compile(r"(?m)^\W*(?:购票|門票|门票|票务|售票)(?:方式|链接|通道|平台|入口)?\W*:\W*(?=[^\n]*[\u4e00-\u9fff]{2}·)(?![^\n]*网页链接)\S")  # 微博购的链接显示成商品名「北京·某某」
+
+
 def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, links: list[str] | None = None,
                keep_schedule: bool = False, own: bool = False) -> list[dict]:
     """一条帖子 → 0..n 个场次。宁可漏报闲聊，也不把返图、招募当成场次。
@@ -3438,6 +3441,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
             e["ticket_url"] = mine[0] if mine else pages[0] if shared else None
         elif len(blocks) > 1 and "免费" in e["tags"] and not e["prices"] and find_prices(text):
             e["ticket_url"] = None  # 「无料入场」的那一场，跟卖票的那一场写在同一条帖子里：链接是卖票那场的
+        elif len(blocks) > 1 and e["ticket_url"] and (asks := [m.start() for m in _GOODS_NAME.finditer(text)]) and (lo := text.find(block)) >= 0 and all(text.find(blocks[0][1]) <= p < text.rfind(last) for p in asks) and not any(lo <= p < lo + len(block) for p in asks):
+            e["ticket_url"] = None  # 一周的行程，「购票方式:北京·某某in北京」只写在 12 月 31 日那一段里：不是另一天天津那场的
         key = (e["date"], e["day"], e["start"], name if names else None)
         if len(blocks) > 1 and not day and name and find_venue(block):
             clear.setdefault(e["date"], set()).add(key)

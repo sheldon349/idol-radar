@@ -500,6 +500,18 @@ class Own(unittest.TestCase):
         got = {e["title"]: (e["ticket_url"], e["tags"]) for e in parse_post(text, self.AT, links=[link], own=True, keep_schedule=True)}
         self.assertEqual(got, {"某某花·叁拾贰": (link, []), "登楼·第十一层": (None, ["免费"])})
 
+    def test_the_front_page_of_a_shop_sells_goods(self):
+        """置顶里「微店关注:某团 网页链接」是整家店的首页；旁边写着门票的才是买票的。"""
+        front, item = "https://weidian.com/?userid=1840169713&p=iphone", "https://weidian.com/item.html?itemID=1"
+        self.assertEqual([ticket_links(t, [u]) for t, u in (("SCHEDULE\n01/24(日)广州封箱\nGOODS MENU\n微店关注:某某Moon-Key 网页链接", front), ("1.24 广州封箱\n🎫门票:网页链接", front), ("1.24 广州封箱\n购买链接:某某Moon-Key 网页链接", item))], [[], [front], [item]])
+
+    def test_the_ticket_line_belongs_to_its_own_day(self):
+        """一周行程：「购票方式:北京·某某夜in北京」只写在 12 月 31 日那一段，1 月 3 日天津那场不挂这条链接。写在最后面的，两天都算。"""
+        one = "🗓️ 2026.12.31(周四)\n✧【某某偶像之夜 in 北京】\n📍 北京 · 幸会剧场\n⏰ 演出时间:20:45-21:00\n{}\n🗓️ 2027.1.3(周日)\n✧ 【映津湾Special Vol.02】\n📍 梦歌音乐现场\n【天津市河东区津塘路154号】\n⏰ 演出时间:15:25~15:50\n{}"
+        link, buy = "http://apps.weibo.com/linkcard/2017845002:shop_sc_weibo_110040287116300003998329", "🎫 购票方式:北京·某某偶像之夜in北京\n"
+        read = lambda *a: [e["ticket_url"] for e in parse_post(one.format(*a), self.AT, links=[link], own=True)]
+        self.assertEqual((read(buy, ""), read("", "\n" + buy)), ([link, None], [link, link]))
+
     def test_the_link_below_a_ticket_heading(self):
         """「🎫:」这一段里先写 VIP 送合影，再写「购买链接:」：是买票的链接。抬头是电切的，不是。"""
         text = "【某某拼盘 Vol.12.0】\n\n⏰演出时间:\n2027.1.1(周五)|Open 13:45 & Start 14:00\n\n{}\n购饮料券即可入场观演\nVIP福利(优先物贩+任选一位成员五寸合影)\n购买链接:网页链接\n\n📍演出地址:厦门市某某商业广场2楼"

@@ -1101,6 +1101,16 @@ Gara@Garaaaa ，13:00-14:00&19:00-20:00，棋牌室1号桌
         self.assertEqual({x["city"]: (x.get("ticket_url"), x["shop"]) for x in e.store.events()}, {"武汉": ("https://b23.tv/Ws1b", "会员购"), "广州": (None, "会员购")})
         self.assertEqual((e.gateless(), e.sent), ({}, []))
 
+    def test_a_convention_sells_one_pass_for_all_its_days(self):
+        """漫展头一天有会员购的链接，后来才收的第二天跟着带上；别的城市、别的展不带。"""
+        e = engine()
+        for i, (title, day, city, link, src) in enumerate((("某某动漫嘉年华·广州站 地下偶像", 0, "广州", "https://show.bilibili.com/platform/detail.html?id=1", "A"), ("某某动漫嘉年华·广州站 地下偶像", 1, "广州", None, "A"),
+                                                            ("某某动漫嘉年华·武汉站 地下偶像", 1, "武汉", None, "A"), ("另一个动漫展 地下偶像", 3, "广州", None, "B"))):
+            e.store.upsert({"title": title, "day": None, "date": (DAY + dt.timedelta(days=day)).isoformat(), "city": city, "start": "11:00", "open": None, "venue": "展馆", "prices": [], "lineup": [], "tags": [], "ticket_url": link, "shop": "会员购" if link else None},
+                           {"kind": "主催", "author": "某某动漫嘉年华", "url": f"https://weibo.com/71/{src}", "at": now().isoformat(), "delay": 0})
+        e.dedupe()
+        self.assertEqual([(x["city"], bool(x.get("ticket_url")), x.get("shop")) for x in sorted(e.store.events(), key=lambda x: x["id"])], [("广州", True, "会员购"), ("广州", True, "会员购"), ("武汉", False, None), ("广州", False, None)])
+
     def test_only_her_shows(self):
         text = "【霜降之夜 地下偶像拼盘】\n📅" + f"{(now() + dt.timedelta(days=20)):%Y年%m月%d日} 19:00\n📍广州·粤發Live\n预售票:58元\n参演团体:\n@霜降\n@月蚀誓"
         for kw in ({"author": "STAR_TOWN星计划"}, {"author": "DreamFlyer偶像事务所"}, {"bio": "广州男子地下偶像团体 持续招募中"}, {"bio": "上海地下偶像男团"},

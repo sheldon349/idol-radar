@@ -957,7 +957,18 @@ class Engine:
         with self.store.lock:  # 对的时候别让另一边改
             n = self._dedupe()
             self.store.evenings()
+            self._one_pass()
             return n
+
+    def _one_pass(self) -> None:
+        """漫展连开几天，是同一个购票页：后来才收的那一天，跟着别的天带上链接。"""
+        days = [e for e in self.store.events() if is_fair(e["title"]) and "免费" not in (e.get("tags") or [])]
+        for e in days:
+            if e.get("ticket_url") or e.get("hand"):
+                continue
+            near = lambda x: x["title"] == e["title"] and x.get("city") == e.get("city") and abs((dt.date.fromisoformat(x["date"]) - dt.date.fromisoformat(e["date"])).days) <= 3
+            if x := next((x for x in days if near(x) and shop_url(x.get("ticket_url")) not in (None, "秀动") and {s["url"] for s in x["sources"]} & {s["url"] for s in e["sources"]}), None):
+                self.store.patch(e["id"], ticket_url=x["ticket_url"], shop=x.get("shop"))
 
     def _drawn(self, i: int) -> list[str]:
         """只写在时间表、海报上的阵容。"""
@@ -1151,7 +1162,7 @@ class Engine:
                 took = {k: v for k, v in took.items() if v and k != "status" and (not ev.get(k) and fits(ev, k, v) or k == "lineup" and len(v) > len(ev[k]))}
             if ev.get("guests") and "lineup" in took:  # 原帖里还没有写的那几弹
                 took["lineup"] = [*took["lineup"], *(n for n in ev["guests"] if norm_name(n) not in set(map(norm_name, took["lineup"])))]
-            if not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and (len(own) == 1 and "网页链接" in p["text"] or len(found) > 1 and "免费" in e["tags"] and not e["prices"] or ev["ticket_url"] not in ticket_links(p["text"], p["links"])):
+            if not e["ticket_url"] and ev.get("ticket_url") in (p.get("links") or []) and (len(own) == 1 and "网页链接" in p["text"] or len(found) > 1 and "免费" in [*e["tags"], *(ev.get("tags") or [])] and not ev["prices"] or ev["ticket_url"] not in ticket_links(p["text"], p["links"])):
                 took.update(ticket_url=None, shop=e["shop"])  # 链接是同一条帖子里另一场的，或者卖的是周边
             if e["end"]:
                 took["end"] = e["end"]

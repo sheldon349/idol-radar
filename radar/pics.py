@@ -143,7 +143,7 @@ _FARE = re.compile(r"\W*((?:预售|现场|普通|优先|早鸟|单人|双人|双
 
 
 _TICKET, _FREE = re.compile(r"\W*(?:TICKETS?|票价|门票)\W*", re.I), re.compile(r"\W*FREE\W*", re.I)
-_GRATIS = re.compile(r"\W*(?:(?:全场|本场|演出|普通|普票|票价|门票)\W*|¥?0\W*)?(?:(?:无料|無料|免费)(?:入[场場])|入[场場](?:无料|無料|免费))\W*")
+_GRATIS = re.compile(r"\W*(?:免票(?:入[场場]|[观觀][演看]|[参參]加)?|(?:全场|本场|演出|票价|票價|门票|門票)\W*免[费費])\W*|\W*(?:(?:全场|本场|演出|普通|普票|票价|门票)\W*|¥?0\W*)?(?:(?:无料|無料|免费)(?:入[场場])|入[场場](?:无料|無料|免费))\W*")
 _COST = re.compile(r"\W*([1-9]\d{1,2})\s*[Rr元]\W*")
 _PAID = re.compile(r"(?<!VIP)(?:普通票?|普票|单人票|预售票?|现场票?|当日票?|早鸟票?|门票|票价)\W{0,3}[1-9]\d{1,2}(?![\d:.张分日])|¥\s*[1-9]\d|会员|漫展.{0,3}票|[凭持购].{0,3}票入[场場]", re.I)
 
@@ -850,6 +850,23 @@ _TILL = re.compile(r"(?:特典会?|特典會|[终終后後]特|物[贩販]会?)\
 _NOT_BONUS = re.compile(r"[平前]特|平行|券|须知|优先|免单|入场|区域|流程")
 
 
+def fill_in(ev: dict, tt: list[dict], stage: dict, groups: list[str]) -> None:
+    """时间表上没有、自己写了几点上台的团：表上同一时刻是个没见过的名字，就是她们（图上的「ЯИX」读成了「XNR」）；那段时间表上正好空着的，补一行。"""
+    acts = [r for t in tt for r in t["rows"] if not r.get("rest")]
+    for n, (sole, on) in stage.items():
+        if match(n, [whose(r["n"]) for r in acts]):
+            continue
+        odd = [r for r in acts for a, b in on if r["a"] == a and (not b or not r.get("b") or abs(r["b"] - b) <= 5) and not match(whose(r["n"]), ev["lineup"]) and not told(whose(r["n"]), groups) and not _SOLO.search(r["n"])]
+        if len(odd) == 1:
+            odd[0]["n"] = n
+        elif sole and len(tt) == 1 and len(on) == 1 and acts and on[0][1]:
+            a, b = on[0]
+            if 5 <= b - a <= 60 and min(r["a"] for r in acts) - 60 <= a <= max(r.get("b") or r["a"] for r in acts) + 60 and all(b <= r["a"] or a >= (r.get("b") or r["a"] + 5) for r in acts):
+                tt[0]["rows"].append(new := {"a": a, "b": b, "n": n})
+                tt[0]["rows"].sort(key=lambda r: r["a"])
+                acts.append(new)
+
+
 def after(ev: dict, tt: list[dict], store=None, own: list = ()) -> list | None:
     """台上演完接着的终特：[几点开始, 几点结束]，没写结束的是 None。先看时间表上那一行，再看图上别处写的，再跟各团自己发的对一遍。
     own：[团名, 开始, 结束, 平/终/前, 几点上台, 那天是不是只有这一场]。"""
@@ -1199,11 +1216,12 @@ class Pics:
     def finish(self) -> None:
         self.side.join(75)
 
-    def dress(self, e: dict, events: list[dict], groups: list[str], own: list = ()) -> dict:
+    def dress(self, e: dict, events: list[dict], groups: list[str], own: list = (), stage: dict | None = None) -> dict:
         """网页上这一场要用的：封面、有没有大图、时间表、最后一组几点下台。"""
         said, e = e["lineup"], {**spelled(e, groups), "front": self.front(e)}
         from . import posters
         c, tt = cover(e, self.store), timetable(e, self.store, events, groups)
+        fill_in(e, tt, {n: x for n, x in (stage or {}).items() if n not in (e.get("out") or ())}, groups)
         for t, r in ((t, r) for t in tt for r in t["rows"] if not r.get("rest") and not r.get("b")):  # 表上写着「21:15-end」，那个团自己写了「演出时间:21:15-21:35」；跟下一组撞上的不算
             if off := next((x[6] for x in own if x[4] == r["a"] and x[6:] and 5 <= (x[6] or 0) - r["a"] <= 60 and x[6] <= min((o["a"] for o in t["rows"] if o["a"] > r["a"]), default=1e9) and match(whose(r["n"]), [x[0]])), None):
                 r["b"] = off

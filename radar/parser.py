@@ -748,8 +748,8 @@ def only_goods(text: str) -> bool:
     return any(w.upper() != "CD" for w in _GOODS_WORD.findall(text)) and not re.search(_TICKET + r"|秀动|showstart", text, re.I) and not _TICKET_WORD.search(text)
 
 
-def find_sale_time(text: str, ref: dt.datetime) -> str | None:
-    """开票时间 → 「2026-12-25T20:00」。只认同时写了钟点的。"""
+def find_sale_time(text: str, ref: dt.datetime, bare: bool = False) -> str | None:
+    """开票时间 → 「2026-12-25T20:00」。只认同时写了钟点的。bare：没写哪天的「晚上22:00开票」，还没到点的就是发的那天。"""
     if only_goods(text):
         return None
     lines = text.split("\n")
@@ -792,6 +792,8 @@ def find_sale_time(text: str, ref: dt.datetime) -> str | None:
         elif re.search(r"明[天日晚]", line):
             day = ref.date() + dt.timedelta(days=1)
         elif re.search(r"今[天日晚]", line):
+            day = ref.date()
+        elif bare and (h, mi) > (ref.hour, ref.minute):
             day = ref.date()
         else:
             continue

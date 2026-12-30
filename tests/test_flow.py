@@ -1166,6 +1166,11 @@ class Flow(unittest.TestCase):
             self.assertEqual((y["id"], page(e), any("1933" in c for c in changes)), (x["id"], want, False))
         self.assertEqual((e.converge(), len(e.store.events()), page(e)), (0, 1, "聚一场8号馆"))
 
+        for rows, want in (({"甲团": "成都 不歪艺术空间", "乙团": "成都 不歪艺术空间mini厅"}, "不歪艺术空间"), ({"甲团": "成都 不歪艺术空间"}, None), ({"甲团": "成都 不歪艺术空间", "乙团": "成都 天府红7F胜记冰室"}, None)):  # 几个团凑出来的「某地 拼盘演出」：两个团写了同一处才算
+            e = eng(); self.going(e, {**{x + "团": "成都" for x in "丙丁戊己庚辛壬癸"}, **rows})
+            x = next((x for x in self.settled(e) if x.get("act") == engine.MET and x["date"] == D(9).isoformat() and "丙团" in x["lineup"]), {})
+            self.assertEqual((x.get("venue") or x.get("lent")), want, rows)
+
         e, d = eng(), D(9)  # 生日预告先借了场地，行程后来改成没定的，跟着撤回
         e.homes.known["甲团"] = "900000001"
         e.store.upsert({**BLANK, "title": "甲团 小夏生日SP", "date": d.isoformat(), "city": "上海", "lineup": ["甲团"], "plan": ["甲团"], "act": "900000001"}, src("团体"))

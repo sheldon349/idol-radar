@@ -908,11 +908,23 @@ class Pipeline(unittest.TestCase):
             wb.comments.return_value = [says]
             with mock.patch("radar.engine.time.sleep"):
                 e.visit(wb, "https://weibo.com/1/HOST", "主催")
-                self.assertEqual((e.store.events()[0]["ticket_hint"], e.sent), (want, []), words)
+                self.assertEqual((e.store.events()[0]["ticket_hint"], [x for x in e.sent if not x[0].startswith("开票时间")]), (want, []), words)
+                self.assertEqual(len(e.sent), words == "明晚8点开票")
                 if want:
                     wb.comments.return_value = [says, {**says, "text": "门票 网页链接", "links": ["https://k.youshop10.com/a"], "pics": []}]
                     e.visit(wb, "https://weibo.com/1/HOST", "主催")
                     self.assertEqual([e.store.events()[0][k] for k in ("ticket_hint", "ticket_url")], [None, "https://k.youshop10.com/a"])
+
+    def test_the_sale_hour_is_in_the_comments(self):
+        """帖子里没写几点开票，发帖人在评论里补了「晚上22:00开票」「12月30日20:00开票」：没写日期的就是发的那天，已经过了的不算；只说摄影票的不算。"""
+        at = now().replace(hour=9, minute=0, second=0, microsecond=0); d = (at + dt.timedelta(days=1)).date()
+        for words, want in (("晚上22:00开票@某某 辛苦转转", f"{at.date()}T22:00"), (f"{d.month}月{d.day}日20:00开票", f"{d}T20:00"), ("8:00开票", None), ("摄影票22:00开售", None), ("大家22:00见", None)):
+            e = engine(); ev, day = self.show(e); e.store.patch(ev["id"], sale_at=None); wb = mock.Mock()
+            wb.original.return_value = post(text=TEXT.replace(DAY.strftime("%Y.%m.%d"), day.strftime("%Y.%m.%d")), id="wb:1:0", bid="HOST", url="https://weibo.com/1/HOST", talk=3, secs=4 * 86400)
+            wb.comments.return_value = [{"text": words, "at": at, "links": [], "pics": [], "url": "https://weibo.com/1/HOST"}]
+            with mock.patch("radar.engine.time.sleep"):
+                e.visit(wb, "https://weibo.com/1/HOST", "主催")
+            self.assertEqual(e.store.events()[0].get("sale_at"), want, words)
 
     def test_a_mini_program_link_in_the_comments(self):
         """在微信小程序里买票，评论里贴了「#小程序://某某计划/8fq…」：记下来，页面上点一下就复制。"""

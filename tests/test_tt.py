@@ -697,9 +697,23 @@ class Shelf(unittest.TestCase):
         self.assertEqual([self.shelf.face(p).read_bytes()[:3] for p in (whole, cut)], [b"xxx", b"cut"])
         self.assertEqual([u.split("/")[-2] for u in self.got[:2]], ["orj360", "mw2000"])
 
+    def test_their_own_hours_fill_the_table(self):
+        """团自己写了几点上台、时间表上没有的：同一时刻是个没见过的名字，就是她们；那一段空着，补一行。撞上别人的、那天还有别的场的、说了不来的不动。"""
+        self.learn(self.a, [cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, t) for i, t in enumerate(("17:00-17:15", "17:20-17:35", "18:00-18:15", "18:20-18:35"))] + [cell(400, 200 + 60 * i, n) for i, n in enumerate((A, B, "XNR", C))])
+        def rows(stage, **kw):
+            ev = {**self.events[0], **kw}
+            got = self.shelf.dress(ev, [ev], [A, B, C, D], (), stage)
+            return [(r["n"], r["a"], r["b"]) for r in got["tt"][0]["rows"]]
+        plain = rows({})
+        self.assertEqual([n for n, *_ in plain], [A, B, "XNR", C])
+        self.assertEqual([n for n, *_ in rows({D: (False, [(1080, 1095)])})], [A, B, D, C])  # 两处跑场也认：同一时刻
+        self.assertEqual(rows({D: (True, [(1060, 1075)])}), [*plain[:2], (D, 1060, 1075), *plain[2:]])
+        for stage, kw in (({D: (True, [(1050, 1070)])}, {}), ({D: (False, [(1060, 1075)])}, {}), ({D: (True, [(1060, None)])}, {}), ({D: (True, [(1300, 1320)])}, {}), ({A: (True, [(1060, 1075)])}, {}), ({D: (True, [(1060, 1075)])}, {"out": {D: "u"}})):
+            self.assertEqual(rows(stage, **kw), plain, stage)
+
     def test_one_price_or_free_on_the_poster(self):
         ev = {**self.events[0], "prices": [], "tags": []}
-        for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),
+        for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("免票",), [], True), (("票价:免费",), [], True), (("学生免票",), [], False), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),
                                   (("TICKET", "39R", "无料入场"), [], True), (("无料场",), [], False), (("特典无料入场",), [], False), (("FREE",), [], False), (("预售68", "学生", "无料入场"), [], False),
                                   (("TICKET", "VIP", "128元"), [], False), (("凭漫展门票", "免费入场"), [], False), (("仅限会员", "无料入场"), [], False)):
             self.says(self.a, "2026.12.26", *ev["lineup"], *lines)

@@ -131,8 +131,9 @@
 "QgyVOvZ2a": {"2027-01-24": {"drop": {"ticket_url": "https://weidian.com/?userid=1840169713&p=iphone&wfr=BuyercopyURL&share_relation=4fdea6182c1a265c_744395235_1", "shop": "微店"}}},
 "RylN9eHOy": {"2027-01-01": {"add": {"title": "MAG动漫游戏嘉年华·南宁站 地下偶像", "city": "南宁", "venue": "南宁国际会展中心B区B1展厅"}, "title": "MAG动漫游戏嘉年华·南宁站 地下偶像", "venue": "南宁国际会展中心B区B1展厅", "start": "15:30", "end": "16:10", "lineup": ["NezMax!", "无尽夏SUMMERL∞P"], "ticket_hint": "凭漫展门票入场", "rows": [[930, 950, "NezMax!"], [950, 970, "无尽夏SUMMERL∞P"], [985, 1050, "特典会"]], "pic": "008IphX0gy1ikizr43ztrj30wr0ifqgs"}},
 "RylPvrpyS": {"2027-01-02": {"start": "15:00", "end": "21:00"}},
-"Rylynrvlp": {"2026-12-31": {"add": {"title": "文三未来次元跨年夜", "city": "杭州", "venue": "0101park(西湖区文三路)", "start": "20:10", "end": "20:40", "lineup": ["月令时Mirage"]}}},
+"Rylynrvlp": {"2026-12-31": {"start": "20:00", "end": "24:00", "add": {"title": "文三未来次元跨年夜", "city": "杭州", "venue": "0101park(西湖区文三路)", "start": "20:00", "end": "24:00", "lineup": ["月令时Mirage"]}}},
 "Ryng4bZ6m": {"2027-01-02": {"title": "偶像乌托邦 Air live & Sweetix 周周生日SP・毕业"}},
 "RyolnulHx": {"2026-12-31": {"fill": {"prices": [{"name": "票价", "price": 38}]}}},
+"Ryndv4GyH": {"2027-01-01": {"title": "ReNus&云梦 包饺子OFF会"}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

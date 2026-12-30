@@ -26,7 +26,7 @@ from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup, to_come
+from .parser import _FROM_TO, _RUNS, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come
 from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
@@ -595,7 +595,8 @@ class Engine:
 
             def borrow(x: dict) -> dict:
                 """主办还没说在哪，来的团的行程里连场地也写了：「12.31(1933)」。那天还有别的场、写了两个场馆的团不算，几个团说得不一样的不算。只记在 lent，网页上先写着，海报和主办说了就听他们的。"""
-                at = {wings.get((x["date"], u, w[1]), w[1]) for u, w in said.get((x["date"], x.get("city")), {}).items() if w[1] and not w[4:] and (x["date"], u) not in twice and [x["id"]] == [y["id"] for y in _lit([y for y in live if y["date"] == x["date"] and y.get("act") != MET and u in team[y["id"]]])]}
+                told = {u: wings.get((x["date"], u, w[1]), w[1]) for u, w in said.get((x["date"], x.get("city")), {}).items() if w[1] and not w[4:] and (x["date"], u) not in twice and [x["id"]] == [y["id"] for y in _lit([y for y in live if y["date"] == x["date"] and (y is x or y.get("act") != MET) and u in team[y["id"]]])]}
+                at = {*told.values()} if x.get("act") != MET or len(told) > 1 else ()  # 几个团凑出来的「某地 拼盘演出」：至少两个团写了同一处才算
                 at = next(iter(at)) if len(at := _one_place({s: [] for s in at})) == 1 else None
                 x["venue"], new = at, {"lent": at} if at != x.get("lent") else {}
                 x.update(new)
@@ -606,7 +607,7 @@ class Engine:
                 if (her := _solo(x) and x.get("base")) or x.get("base") or not x.get("city"):  # 官宣没写在哪座城市（或者只是照主催常在的城市猜的），来的团自己的行程里写了
                     if len(at := {city for (day, city), who in said.items() if day == x["date"] and ({x["act"]} if her else team[x["id"]]) & {*who}}) == 1:
                         x.update(new := {"city": at.pop(), "base": None})
-                if x.get("act") != MET and x.get("status") != "cancelled" and x.get("city") and not x.get("venue"):
+                if x.get("status") != "cancelled" and x.get("city") and not x.get("venue") and (x.get("act") != MET or not x.get("base")):
                     new |= borrow(x)
                 if new:
                     self.store.patch(x["id"], **new)
@@ -1699,6 +1700,10 @@ class Engine:
                     e.get("shop") or self.store.patch(e["id"], shop=shop)
             if len(rows) == 1 and (code := next((m[0] for t in (p["text"], *(c["text"] for c in says)) for l in t.split("\n") if (m := MINI.search(l)) and not only_goods(l) and (is_sale(t) or len(t) < 60)), None)):
                 self.store.patch(rows[0]["id"], mini=code)
+            if len(rows) == 1 and not rows[0].get("sale_at") and "免费" not in (rows[0].get("tags") or []) and "sale_at" not in hand.fixed(rows[0]) and (at := next((t for c in says if (t := find_sale_time(c["text"], c["at"].replace(tzinfo=None), True)) and t > c["at"].isoformat()[:16]), None)):
+                self.store.patch(rows[0]["id"], sale_at=at)  # 「晚上22:00开票」只写在评论里
+                if at > now().isoformat():
+                    self.notify_event("updated", [f"开票时间：{at.replace('T', ' ')}"], {**rows[0], "sale_at": at}, {"kind": kind, "author": p["author"], "url": url})
             links = {u: c["text"] for c in says[::-1] if now() - c["at"] < dt.timedelta(days=120) for u in ticket_links(c["text"], c["links"]) if shop_url(u) and not (only_goods(p["text"]) and only_goods(p["text"] + c["text"]))} | {u: "" for u in ticket_links(p["text"], p.get("links")) if shop_url(u)}
             new = {u for x in (*says, p) for u in x.get("links") or [] if now() - x["at"] < dt.timedelta(days=1)}
             self._sell(rows, links, {"kind": kind, "url": url}, new)

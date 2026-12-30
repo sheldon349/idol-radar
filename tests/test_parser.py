@@ -3,7 +3,7 @@ import json
 import unittest
 
 from radar import parser
-from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fairs, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name)
+from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fairs, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name, venue_city)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -139,9 +139,19 @@ class RealPost(unittest.TestCase):
         self.assertEqual((e["day"], e["date"], e["open"], e["start"]), ("DAY1", "2026-12-31", "15:45", "16:00"))
         self.assertIsNone(e["city"])  # 发布于上海，实际在广州：没写就不猜
 
+    def test_the_day_of_the_draw_is_no_title(self):
+        """「🧱➕🍎抽1位50r / 『1.8手动开』」：哪天开奖，不是演出名；「中原区」在郑州。"""
+        text = "○SameNa✘心跳闪耀vol.5○\n 🐴年封箱🧨\n⏰ 2027.01.24\n📍 某某馆|中原区岗坡路与华山路交叉口\n\n🧱➕🍎抽1位50r偶活金\n『%s』"
+        for x in ("1.8手动开", "1.8号开", "1月8日晚8点开奖", "1.8 20:00准时开"):
+            e, = parse_post(text % x, dt.datetime(2026, 12, 30, 18), own=True)
+            self.assertEqual((e["title"], e["date"]), ("SameNa✘心跳闪耀vol.5", "2027-01-24"), x)
+        for v, c in (("中原区岗坡路与华山路交叉口TZ HOUSE", "郑州"), ("TZ HOUSE", "郑州"), ("鹿城区车站大道789号", "温州"), ("徐汇滨江区域", None), ("朝阳区神路街39号", None)):
+            self.assertEqual(venue_city(v), c, v)
+
     def test_prices(self):
         self.assertEqual({p["name"]: p["price"] for p in self.events[0]["prices"]},
                          {"预售票": 98, "现场票": 108, "VIP票": 368})
+        self.assertEqual({p["name"]: p["price"] for p in find_prices("💛TICKET\n莫莫kiki生日票358元:优先入场+限定生日短袖t恤\n预售票:90 元\n当日票:120元\n本场支持积分兑换(生日票8000积分兑换,普通票2000积分兑换)")}, {"生日票": 358, "预售票": 90, "当日票": 120})
 
     def test_lineup(self):
         l = self.events[0]["lineup"]

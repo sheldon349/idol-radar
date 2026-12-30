@@ -234,9 +234,31 @@ class Pool(list):
 
     def _part(self, x: str, sure: bool) -> str | None:
         """「夜明序曲」是「夜明序曲Liora」：只读出了中文或者外文那一半；没把握的，只读出开头一截也算。"""
-        head = lambda k: k.startswith(x) and (_load(x) >= 6 and not x.isascii() and _wide(x[-1]) != _wide(k[len(x)]) or not sure and _load(x) >= (6 if x.isascii() else 9))
+        head = lambda k: k.startswith(x) and (_load(x) >= (9 if x.isascii() else 6) and _wide(x[-1]) != _wide(k[len(x)]) or not sure and _load(x) >= (6 if x.isascii() else 9))
         got = [k for k in self.at if len(k) > len(x) and (head(k) or k.endswith(x) and len(x) >= 6 and _wide(x[0]) != _wide(k[-len(x) - 1]))]
         return self.at[self.same.get(got[0], got[0])] if got and len({self._team(k) for k in got}) == 1 else None
+
+    def several(self, line: str) -> list[str]:
+        """「狂言绮语TakeBlue 银河药剂SHINEMOON」：几个团名挤在一行里，从空格、中英文交界的地方拆开，清清楚楚认得两个以上的才算。"""
+        bits = [b for w in line.split() for b in re.findall(r"[\u3040-\u30ff\u3400-\u9fff]+|[^\u3040-\u30ff\u3400-\u9fff]+", w)]
+        out, i = [], 0
+        while i < len(bits):
+            for j in range(min(len(bits), i + 4), i, -1):
+                x = "".join(bits[i:j])
+                if _load(k := key(tidy(x))) >= 5 and (got := self.exact(x) or self._part(k, True)):
+                    out.append(got)
+                    i = j - 1
+                    break
+            i += 1
+        return out if len(out) > 1 else []
+
+    def halved(self, x: str, y: str) -> bool:
+        """x 是 y 里中文或者外文的那一半：「Mirage」和「月令时Mirage」。"""
+        a, b = key(tidy(x)), key(tidy(y))
+        if a in self.uid and b not in self.uid:  # 「某某-甲团」是甲团的一个人
+            return False
+        i = b.find(a) if 2 < len(a) < len(b) else -1
+        return i == 0 and _wide(a[-1]) != _wide(b[len(a)]) or i > 0 and i + len(a) == len(b) and _wide(a[0]) != _wide(b[i - 1])
 
     def _team(self, k: str) -> str:
         return self.uid.get(k) or self.same.get(k, k)

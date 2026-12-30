@@ -1354,6 +1354,10 @@ class Flow(unittest.TestCase):
         p["text"] = text.replace("@乙团__Official ", "@乙团__Official \n@丙团_Official")
         found = engine.read_post(p, "团体"); e._own_bill(found, p)
         self.assertEqual({tuple(x["lineup"]) for x in found}, {("甲团Alpha", "乙团", "丙团")})
+        for who, want in (("🤡SPECIAL GUEST🃏\n@般若海岸", ["甲团Alpha", "般若海岸"]), ("GUEST:@琦琦kiki-MISOLOGY", ["甲团Alpha"]), ("GUEST\n@乙团_official\n@丙团", ["甲团Alpha", "乙团", "丙团"])):
+            p["text"] = f"莫莫生诞 Special 甲团Alpha Oneman Live\n{D(3):%Y.%m.%d}\n📍上海·MAO Livehouse\nOPEN 12:30\nSTART 13:00\n\n{who}\n\n预售票:90元"
+            found = engine.read_post(p, "团体"); e._own_bill(found, p)
+            self.assertEqual([x["lineup"] for x in found], [want], who)
 
     def going(self, e, rows, n=9, cut="近期行程"):
         """几个团各发一条行程：{团: 那一行写什么}，日子都是同一天。编号跟着团名走。几条算同一时刻发的：先后差一秒，团名的顺序就会变。"""

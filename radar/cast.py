@@ -1550,6 +1550,9 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(r"(?<![\d.])(?<!\d:)(1[3-9]|2[0-4])\.([0-5]\d)(?=\s*[-~–—]+\s*(?:1[3-9]|2[0-7]):[0-5]\d)", r"\1:\2", text)  # 「18.40-20:10」
     text = re.sub(r"(?<![\d.])((?:1\d|2[0-4]):[0-5]\d\s*[-~–—]+\s*)(1[3-9]|2[0-7])\.([0-5]\d)(?![\d.])", r"\1\2:\3", text)
     text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
+    text = re.sub(r"\b(?:after\s*meet(?:ing)?|meet(?:ing)?\s*time)\b(?=\W{0,3}\d{1,2}[:.]\d\d)", "特典", text, flags=re.I)  # 「After Meet 17:10~18:40 A桌」
+    if not re.search(r"特典(?!券)|[平终前后]特|物[贩販]|见面", text):  # 「⏰演出:17:40-18:00」下一行「🎁互动:18:15-19:45」：换个说法的特典
+        text = re.sub(r"(?m)^([^\n]*(?:演出|表演)(?:时间)?\W{0,3}\d{1,2}:\d\d[^\n]*\n[^\w\n]*)互动(?=(?:时间|环节)?\W{0,3}\d{1,2}:\d\d\s*[-~–—]+\s*\d{1,2}:\d\d)", r"\1特典", text)
     text = re.sub(rf"(?m)^([^\d\n]*)((?:{_THEN}){{2,}})[ \t]*$", lambda m: m[1] + " ".join(f"{x[2]}特{x[1]}" for x in re.finditer(_THEN, m[2]) if x[2]), text)  # 「22:45-23:00特调 23:05-23:55平特 0:30-2:30终特」：哪一种写在时间后面
     text = re.sub(r"(?m)^(\W*(?:特典会?|物贩)(?:时间)?\W{1,3})(?=.*[平终前后]\s*\(\s*\d)([^\n]*)$", lambda m: m[1] + re.sub(r"([平终前后])(?=\s*\(\s*\d{1,2}:\d\d)", r"\1特", m[2]), text)  # 「特典:平(21:10-22:00C区)+后(0:30-2:30)」
     text = _AT_DESK.sub(lambda m: f"{m[1]}特典:{m[3]} {m[4]}" if 45 <= (int(m[6]) * 60 + int(m[7]) - int(m[4][:-3]) * 60 - int(m[4][-2:])) % 1440 <= 240 and not re.search(r"特|[贩販]|演|舞|台|场|门", m[2] or "") else m[0], text)
@@ -1764,6 +1767,11 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     for v in out.values():
         if len(v) == 2 and v[0][2] == "平" and not v[1][2] and v[0][1] and v[1][0] and v[1][4] is not None and v[1][0] - v[0][1] >= 60:  # 「平特时间:16:20-17:30」下面又写「特典时间:20:50-22:50」：隔了很久的那一段是终特
             v[1][2] = "终"
+    for m in _NO_PERK.finditer(text) if any(out.values()) else ():  # 一天两场，「第二场 / 演出时间:22:15-22:30 / 特典时间:无特典」：没有特典的是后面那一场
+        d = next((x.isoformat() for y in reversed([*_DAY.finditer(text[:m.start()])]) if (x := _date(y, at))), None)
+        on = re.findall(r"(?m)^\W*(?:演出|上台|出演|本番)(?:时间)?\W{0,3}(\d{1,2}):([0-5]\d)", text[:m.start()])
+        if on and out.get(d) and None not in (had := [v[4] for v in out[d]]) and (a := clock(*on[-1])) not in had:
+            out[d].append([None, None, "无", "", a])
     return {**{d: [[None, None, "无", "", int(next(iter(on))) if len(on := (ends or {}).get(d, ())) == 1 else None]] for d in _no_perk(text, at) if not out.get(d)}, **{d: v[:4] for d, v in out.items() if v}}
 
 

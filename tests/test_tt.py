@@ -493,6 +493,17 @@ class Shelf(unittest.TestCase):
             self.says(self.a, *head, *rows)
             self.assertEqual(pics.bill(ev, self.store, pool), [], rows)
 
+    def test_names_squeezed_into_one_line(self):
+        """「狂言绮语TakeBlue 银河药剂SHINEMOON」：一行挤着几个团；中文名下面一行才是外文名的，是一个团；「at 13:00pm」是开演。"""
+        homes = {"月令时Mirage": "1", "Mirage": "2", "忍者刀": "3", "NinjaBlade": "3", "银烁花火": "4"}
+        pool = Pool({**{n: 9 for n in ("狂言绮语", "TakeBlue", "银河药剂StarPotion", "SHINEMOON", "四号拉芙", "SweetQuartet甜蜜四重奏", *homes)}, "NinjaBlade": 2, "森森Moriri-银烁花火": 2}, homes.get)
+        ev, head = {**self.events[0], "lineup": [], "start": None, "open": None}, ["December 26th", "at 13:00pm", self.events[0]["title"]]
+        self.says(self.a, *head, "狂言绮语TakeBlue 银河药剂SHINEMOON", "四号拉芙", "SweetQuartet", "忍者刀", "月令时", "甜蜜四重奏", "NINJABLADE MIRAGE", "银烁花火", "森森Moriri-银烁花火")
+        self.assertEqual(pics.bill(ev, self.store, pool), ["狂言绮语", "TakeBlue", "银河药剂StarPotion", "SHINEMOON", "四号拉芙", "SweetQuartet甜蜜四重奏", "忍者刀", "月令时Mirage", "银烁花火", "森森Moriri-银烁花火"])
+        self.assertEqual(pics.doors(ev, self.store), (None, "13:00"))
+        for line in ("今天TakeBlue很好看", "HAPPY NEW YEAR", "TakeBlue专场"):
+            self.assertEqual(pool.several(line), [], line)
+
     def test_one_name_under_the_heading(self):
         """海报上「参演团体」下面只认得一个团：不补，也不能出错（出错那一场就从网页上掉了）；下面一行才写主办名字的，不当成来演的；自己的专场上排着的是成员。"""
         pool = Pool({n: 9 for n in ("甲团Alpha", "乙团Beta", "丙团Gamma", "小梨Liz", "夏夏Moa")}, lambda n: None)

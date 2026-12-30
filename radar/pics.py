@@ -24,7 +24,7 @@ from pathlib import Path
 from . import sources
 from .parser import CITIES, born, clean_group, clean_venue, find_cam, find_city, find_end, find_perk, find_times, norm_name, relight, split_names, stages
 from .store import MEND, now
-from .pool import gap, key as plain_key
+from .pool import gap, key as plain_key, tidy
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
 
 log = logging.getLogger("radar")
@@ -253,7 +253,7 @@ _OVER = re.compile(rf"{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n){_CLO
 _SPAN = re.compile(rf"(?<![\d:]){_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _SHOW = re.compile(rf"演出\W{{0,3}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _DOOR = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
-_ONLY = re.compile(rf"{_START}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
+_ONLY = re.compile(rf"(?:{_START}|(?m:^)\W*at(?=[ \t\d]))\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)  # 「January 23th / at 13:00pm」
 _WHOLE_SHOW = re.compile(rf"(?:{_START}|live\s*时间)\W{{0,4}}{_CLOCK}\s*[-~–—]+\s*{_CLOCK}", re.I)  # 「演出时间:16:00-17:20」：从几点到几点
 _FORE = re.compile(rf"(?m)(?:^|[)\]】日号])\W{{0,3}}{_CLOCK}[ \t]*(?:入场|进场|检票)(?!结束|截止|完毕|顺序|口)")  # 「10:35 入场」：时间写在前面，后面跟着的是别的时间
 
@@ -547,9 +547,15 @@ def _names(ev: dict, n: dict, groups: list[str]) -> list[str]:
     for l0, l in zip(["", *lines], lines):  # 「主办:」单独一行的，下面一行是主办的名字
         for x in () if _THANKS.search(l) or len(l0) < 10 and _THANKS.search(l0) and not re.search(r"[:：]\s*\w", l0) else re.split(r"\s{2,}|[/|｜·•、,，]", l):
             x = x.strip(" -—_*★☆♡.:：")
-            if 2 <= len(x) <= 30 and (hit := groups.near(x)) and not (spot and plain_key(hit) in spot):
-                out.append(hit)
-    return out if len(out := list(dict.fromkeys(out))) > 2 else []
+            for hit in [h] if (h := groups.near(x) if 2 <= len(x) <= 30 else None) else groups.several(x):
+                if not (spot and plain_key(hit) in spot):
+                    out.append(hit)
+    kin: dict[str, list[str]] = {}
+    for x in dict.fromkeys(out):  # 「月令时」下面一行「Mirage」、「忍者刀」下面一行「NinjaBlade」：是一个团，留常见的写法
+        if not any(x != y and groups.halved(x, y) for y in out):
+            kin.setdefault(groups.team(x), []).append(x)
+    out = [max(xs, key=lambda x: groups.n[plain_key(tidy(x))]) for xs in kin.values()]
+    return out if len(out) > 2 else []
 
 
 def bill(ev: dict, store, groups: list[str]) -> list[str]:

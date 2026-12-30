@@ -1139,7 +1139,7 @@ class Engine:
                 e["lineup"] = [clean_group(post["author"])]  # 名字里写着自己团名的专场，写了好几天的也算：至少有自己
             elif not e["lineup"] and len(found) == 1:
                 e["lineup"] = beside(post["text"], post["author"])
-        aid = helpers(post["text"], post["at"].date()) if "助演" in post["text"] else []
+        aid = helpers(post["text"], post["at"].date()) if re.search("助演|guest", post["text"], re.I) else []
         for e in found if aid else ():
             if (me := clean_group(post["author"])) not in aid and e["lineup"] in ([me], aid):  # 自己的周年，「助演团队:@某团」：来助演的也上台，主角是自己
                 e["lineup"] = [me, *aid]

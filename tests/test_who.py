@@ -147,6 +147,21 @@ class Find(unittest.TestCase):
         self.assertEqual((self.homes.seek(wb, k), self.homes.hers("小夜生日SP", eid), self.homes.hers("小夜生日SP", eid + 1)), (1, "4", None))
         self.assertNotIn(k, self.homes.due())
 
+    def test_the_star_from_the_rosters_of_the_same_show(self):
+        """寿星先在同场各团的成员名单里找；同一条帖子里那天还有别的场，那几个团也算。同场的团变了，再找一次。"""
+        e = self.store.events()[0]
+        k, url, wb = f"小夜生日sp@{e['id']}", "https://weibo.com/3/Same", mock.Mock()
+        src = [{"author": "某主催", "kind": "主催", "url": url}]
+        self.store.patch(e["id"], lineup=["甲团", "小夜生日SP"], sources=src)
+        self.homes.want()
+        self.homes.peers, wb.users.return_value = lambda who, teams: "9" if "丁团" in teams else None, []
+        self.assertEqual((self.homes.seek(wb, k), k in self.homes.due()), (0, False))
+        self.store.upsert({**e, "title": "另一场拼盘", "venue": "别的场地", "lineup": ["丁团", "戊团"], "start": "20:00"}, src[0])
+        self.homes.lack = None
+        self.assertIn(k, self.homes.due())
+        self.assertEqual(self.homes.stars[k], ("小夜", ["甲团", "丁团", "戊团"]))
+        self.assertEqual((self.homes.seek(wb, k), self.homes.hers("小夜生日SP", e["id"])), (1, "9"))
+
     def test_a_mention_names_the_star(self):
         eid = self.store.events()[0]["id"]
         self.store.patch(eid, lineup=["甲团", "小夜生日SP"])

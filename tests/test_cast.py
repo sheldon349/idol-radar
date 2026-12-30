@@ -2250,6 +2250,41 @@ class Keeping(unittest.TestCase):
         self.assertEqual(finish({"dots": ["🩹", "🪶", "🕷"], "guest": ["蛛蛛"]}, crew)["h"], ["2", "3"])
         self.assertEqual(finish({"dots": ["🩹", "🪶", "🕷"]}, [{k: v for k, v in m.items() if k != "s" or m["n"] != "丁"} for m in crew])["h"], ["2", "3", "4"])
 
+    def test_the_birthday_star_is_on_a_roster(self):
+        """「琉璃生日SP」：同场各团的名单上叫琉璃的那一位；两个团都有同名的，不猜。「甲团-周周生日SP」只看甲团，「甲团周年SP」是整个团。"""
+        self.cast.homes.of = lambda n: {"甲团Alpha": "7", "乙团": "8"}.get(n)
+        self.cast.keep("7", CREW); self.cast.keep("8", [her(11, "琉璃", "Lapis"), her(12, "小昼", "Hiru")])
+        for who, teams, want in (("云羽", ["甲团Alpha", "乙团"], "3"), ("Hiru", ["甲团Alpha", "乙团"], "12"), ("小昼Hiru", ["乙团"], "12"), ("琉璃", ["甲团Alpha", "乙团"], None), ("甲团Alpha-琉璃", ["甲团Alpha", "乙团"], "2"),
+                                 ("Alpha二周年", ["甲团Alpha", "乙团"], "7"), ("某某", ["甲团Alpha"], None), ("云羽", ["没见过的团"], None)):
+            self.assertEqual(self.cast.starring(who, teams), want, who)
+
+    def test_members_sign_with_three_letters(self):
+        """「SCM-甲乙团」的成员账号写「某某_SCM」；全是字母的团名不拆出三个字母来。"""
+        self.assertIn("scm", sides("SCM-甲乙团"))
+        for g, k in (("NEO Dream", "neo"), ("极恶NEO", "neo"), ("甲乙SYN-TAR", "tar")):
+            self.assertNotIn(k, sides(g), g)
+        got = roster(["SCM-甲乙团"], [user(1, "莫莫Momo_SCM"), user(2, "琉璃Ruri_SCM"), user(3, "路人SCMusic")], {"莫莫Momo_SCM", "琉璃Ruri_SCM", "路人SCMusic"})
+        self.assertEqual([m["n"] for m in got], ["莫莫", "琉璃"])
+
+    def test_the_newest_official_photo_names_everybody(self):
+        """名单上不到三位：搜「团名 公式照」，官号最近那条一行一位、各带一颗心，照它收。旧的那条上有人已经退出。"""
+        self.cast.keep("7", []); self.cast.homes.known = {}
+        line = lambda *who: "✧ 甲团Alpha新公式照披露 ✧\n\n%s\n\n🧱+关,抽3位送「团体公式照拍立得*1」" % "\n".join(f"{h}@{a}" for h, a in who)
+        a, b, c, d = ("🤍", "莫莫Momo_甲团Alpha"), ("🩷", "琉璃Ruri_甲团Alpha"), ("💜", "云羽Kumoha_甲团Alpha"), ("💚", "可可Koko_甲团Alpha")
+        us, wb = {x: user(20 + i, x) for i, (_, x) in enumerate((a, b, c, d))}, mock.Mock()
+        wb.search.side_effect = lambda w: [self.post(line(a, b, c, d), at=now() - dt.timedelta(days=120), id="wb:1:0"), self.post(line(a, b, c), at=now() - dt.timedelta(days=60), id="wb:2:0")] if w == "甲团Alpha 公式照" else []
+        wb.users.side_effect, wb.profile.return_value, wb.timeline.return_value = lambda q: [us[q]] if q in us else [], None, []
+        self.cast.do(wb, "crew", "7")
+        self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("莫莫", "白"), ("琉璃", "粉"), ("云羽", "紫")])
+
+    def test_she_becomes_a_flying_member(self):
+        """成员变动公告：「二、琉璃Ruri转为飞行成员」。"""
+        self.cast.keep("7", CREW)
+        self.cast.sort(self.post("【重要公告】\n一、可可Koko正式退出甲团Alpha。\n\n二、琉璃Ruri转为飞行成员。\n因琉璃现阶段需完成外地学业任务，将暂停正式偶像活动"))
+        self.assertEqual({u: x[0] for u, x in self.cast.part("7").items() if x[0]}, {"2": "飞行"})
+        self.cast.sort(self.post("成员云羽即日起转为飞行成员", id="wb:9:0", url="https://weibo.com/7/z"))
+        self.assertEqual({u: x[0] for u, x in self.cast.part("7").items() if x[0]}, {"2": "飞行", "3": "飞行"})
+
     def test_a_namesake_who_got_in_earlier(self):
         """「虚影Shadow」里以前混进来的「某某_ShadowLover」，认证写着「ShadowLover偶像团体成员」：不提虚影的，拿掉。"""
         self.cast.homes.of = lambda n: {"虚影Shadow": "8"}.get(n)

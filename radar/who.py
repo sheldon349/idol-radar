@@ -126,6 +126,7 @@ class Homes:
         self.known.update({norm_name(clean_group(a["name"])): a["uid"] for a in accounts if a.get("uid") and a.get("role") == "团体"})
         self.lack: dict[str, str] | None = None
         self._tails: tuple[int, dict[str, str]] = (-1, {})
+        self.peers = None  # 从同场各团的成员名单里找寿星（cast 接上的）
         self.stars: dict[str, tuple[str, list[str]]] = {}  # 还不知道主页的寿星：「哪一项@第几场」→ (名字, 同场的团)
 
     def _note(self, k: str) -> dict:
@@ -159,12 +160,16 @@ class Homes:
     def want(self) -> dict[str, str]:
         """还不知道主页的团，演出近的在前。"""
         if self.lack is None:
-            self.lack, self.stars, own = {}, {}, {}
+            self.lack, self.stars, own, beside = {}, {}, {}, {}
+            for e in self.store.events():
+                for s in e.get("sources") or ():
+                    beside.setdefault((s.get("url"), e["date"]), []).append(e)
             for e in self.store.events():
                 names = [*(r[0] for r in tt_rows(self.store, e["id"])), *(e.get("lineup") or [])]
                 for n in names:
                     if (who := star(n)) and not self.of(n) and not self.hers(n, e["id"]):
-                        self.stars[f"{norm_name(n)}@{e['id']}"] = who, [x for x in names if not _SOLO.search(x)]
+                        near = [x for s in e.get("sources") or () if s.get("url") for o in beside[s["url"], e["date"]] if o is not e for x in o.get("lineup") or ()]  # 同一条帖子里那天的另一场，有她的团
+                        self.stars[f"{norm_name(n)}@{e['id']}"] = who, [x for x in dict.fromkeys([*names, *near]) if not _SOLO.search(x)]
                 for n in map(_bare, names):
                     if (k := norm_name(n)) and len(k) > 1 and len(n) <= 24 and not is_rest(n) and not _SOLO.search(n) and k not in self.lack and not self.of(n):
                         self.lack[k] = n
@@ -206,7 +211,7 @@ class Homes:
     def due(self) -> list[str]:
         """这回去找谁：有准确账号的先来，找过没找到的过半个月再试。"""
         notes, old = {k: self._note(k) for k in [*self.want(), *self.stars]}, (now() - dt.timedelta(days=15)).isoformat()
-        return sorted((k for k, x in notes.items() if x.get("at", "") < old), key=lambda k: "as" not in notes[k])
+        return sorted((k for k, x in notes.items() if x.get("at", "") < old or k in self.stars and not x.get("uid") and x.get("of") != len(self.stars[k][1])), key=lambda k: "as" not in notes[k])
 
     def _stage(self, wb, uid: str) -> bool:
         """只是名字一样，认证和简介都没提偶像：看看最近发的是不是演出的事。主页锁着的不算错。"""
@@ -218,9 +223,10 @@ class Homes:
 
     def seek(self, wb, k: str) -> int:
         x, name, one = self._note(k), self.want().get(k), self.stars.get(k)
+        of = {"of": len(one[1])} if one else {}  # 同场的团变了，再找一次
         uid = wb.resolve(x["as"]) if x.get("as") else None
         if not uid and one:
-            uid = member(*one, wb.users(f"{one[0]} 偶像团体成员")) or member(*one, wb.users(f"{one[0]} 偶像")) or member(*one, wb.users(one[0]))
+            uid = self.peers and self.peers(*one) or member(*one, wb.users(f"{one[0]} 偶像团体成员")) or member(*one, wb.users(f"{one[0]} 偶像")) or member(*one, wb.users(one[0]))
         elif not uid:
             got = _best(name, users := wb.users(name))
             if (not got or got[0] == 2) and (one := wb.resolve(f"{name}_Official")):  # 有的账号搜不到，但名字猜得到
@@ -231,5 +237,5 @@ class Homes:
         if uid and self.known.get(k) != f"-{uid}":
             self._found(k, uid)
             return 1
-        self.store.meta(f"who:{k}", json.dumps({**x, "at": now().isoformat()}, ensure_ascii=False))
+        self.store.meta(f"who:{k}", json.dumps({**x, "at": now().isoformat(), **of}, ensure_ascii=False))
         return 0

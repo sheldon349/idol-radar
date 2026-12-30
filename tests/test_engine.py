@@ -614,6 +614,14 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(any(x.get("tt_note") for x in e.store.events()))
         self.assertEqual((e.sent, e.store.meta("visit:HOST"), e.store.meta("visit:H2")), ([], None, None))
 
+    def test_late_shows_beside_many_leads(self):
+        """要再看一遍的线索排了一长串，今明两天的场次也先看拖得最久的两场。"""
+        e, leads = engine(), [((True, -1e9, (True, "9")), f"L{i}", "团体") for i in range(9)]
+        old = [((True, -5.0), "A", "主催"), ((True, -3.0), "B", "主催"), ((True, -2.5), "C", "主催"), ((True, -1.2), "D", "主催")]
+        for rows, want in (([((False, -1.5), "N", "主催"), *leads, *old], ["N", "A", "B", "L0", "L1", "L2", "L3"]), ([*leads, old[-1]], [f"L{i}" for i in range(7)]), (old, ["A", "B", "C", "D"])):
+            with mock.patch.object(e, "to_visit", return_value=rows):
+                self.assertEqual([f.args[1] for _, f in e.chores(mock.Mock(), set()) if getattr(f.func, "__name__", "") == "visit"], want)
+
     @mock.patch("radar.engine.LEADS", [])
     def test_ticket_link_in_the_comments(self):
         e = engine()

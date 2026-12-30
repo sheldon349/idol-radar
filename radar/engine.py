@@ -2777,7 +2777,8 @@ class Engine:
             if self.helped:
                 return [x[1:3] for x in [*[x for x in look if not x[0][0]][:6], *[x for x in look if x[0][0] and x[0][1] == -1e9][:3]]]
             first3 = [x for x in look if not x[0][0]][:3]  # 要推送的城市和快开票的先看，也给别处留一个
-            return [x[1:3] for x in [*first3, *(x for x in look if x[0][0])][:7 if any(x[0][1] == -1e9 for x in look) else 5]]
+            late = [x for x in look if x[0][0] and -1e9 < x[0][1] < -2][:2]  # 要再看一遍的线索多的时候，拖得最久的两场也先看
+            return [x[1:3] for x in [*first3, *late, *(x for x in look if x[0][0] and x not in late)][:7 if any(x[0][1] == -1e9 for x in look) else 5]]
 
         def homes() -> list:
             self.homes.lack = None  # 这一轮又多了几场

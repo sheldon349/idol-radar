@@ -73,6 +73,7 @@ def sides(*names: str) -> set[str]:
     for g in names:
         g = _OFFICIAL.sub("", unicodedata.normalize("NFKC", g or ""))
         out |= {s for s in (_key(g), *(_key(w) for w in _RUN.findall(g))) if len(s) >= (3 if g.startswith("_") or s == _key(g) else 4 if s.isascii() else 2)}
+        out |= {_key(m[1] or m[2])} if (m := re.search(r"^([A-Z]{3})[-_·\s]+(?=[\u3040-\u30ff\u4e00-\u9fff])|[\u3040-\u30ff\u4e00-\u9fff][-_·\s]+([A-Z]{3})$", g)) else set()  # 「SCM-生草莓」的成员写「某某_SCM」
     return out - {"and", "the", "偶像", "团体", "official", "idol", "project", "组合", "女团", "偶像团体"}
 
 
@@ -257,6 +258,9 @@ def missing(line: str, crew: list[dict]) -> list[str]:
 
 _PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?(?:[(\[【][^)\]】\n]{0,10}?|\*\s*|[)\]】\s](?=\S{2}成员\W*$))(兼任|飞行|支援|暂休|休养|休止|休团)")
 _PARTS = re.compile(r"^\W*(?:现役|常驻|限定|固定)*(兼任|飞行|支援|暂休|休养)(?:(?:成员|研究员|メンバー)([^\w@]{0,8})(?=@|$)|([\s::】\])]{1,4}))(?=@|$)")
+
+
+_BECOME = re.compile(r"(?:^|(?<=[\s、,，。:“「]))(?:成员)?\s*([^\W\d_][\w·]{0,19}?)(?:[」”]|\s)*(?:即日起|今日起|正式|将)*\s*(?:转为|转成|变更为|调整为|改为)\s*(?:本团的?|团体)?(飞行|兼任|支援)成员")
 
 
 def parts(text: str) -> dict[str, str]:
@@ -2540,6 +2544,7 @@ class Cast:
 
     def __init__(self, store, homes, book: Path = Path(__file__).with_name("cast.json")):
         self.store, self.homes = store, homes
+        homes.peers = self.starring
         self.book = json.loads(book.read_text("utf-8")) if book.exists() else {}
         self.out = set(self.book.pop("out", ()))  # 核对过，已经不在或者从来不在这个团的：「团|成员」
         self.roles = {h: dict(x) for h, x in self.book.pop("parts", {}).items()}  # 核对过的：「团」→ 成员 → 兼任、飞行、支援
@@ -2611,6 +2616,9 @@ class Cast:
         crew = {norm_name(unicodedata.normalize("NFKC", a)): m["u"] for m in self.crew(home) for a in (m.get("k"), m["a"]) if a}  # k：她改过名，旧的那个
         late = lambda a: next(iter(hit)) if len(a) > 5 and len(hit := {u for x, u in crew.items() if x.startswith(a)}) == 1 else None  # 表上 @ 的是「羽璃neki-UFO」，她后来在后面加了几个字
         said = {u: k for a, k in parts(p["text"]).items() if (u := crew.get(norm_name(a)) or late(norm_name(a)))}
+        for who, k in _BECOME.findall(unicodedata.normalize("NFKC", p["text"])):  # 「二、洛洛Raku转为飞行成员」
+            if len(hit := {m["u"] for m in self.crew(home) if _key(who) in {_key(m["n"]), _key(m.get("r") or ""), _key(m["n"] + (m.get("r") or ""))} - {""}}) == 1:
+                said.setdefault(hit.pop(), k)
         day = p["at"].date().isoformat()
         new = {**{u: x if x[1] != p["url"] or u in said else ["", *x[1:]] for u, x in had.items()}, **{u: [k, p["url"], day] for u, k in said.items() if had.get(u, ("", "", ""))[2] <= day}}
         if new != had:
@@ -3696,6 +3704,19 @@ class Cast:
                 if str(p["uid"]) == home:
                     self.roll(wb, p, rest)
             had = self.crew(home)
+        if len(had) < 3:  # 「新公式照披露」一行一位、带着各自的心：最近那一条上的人，账号里现在还写着团名的
+            rest()
+            mine, shots = sides(*names), []
+            for p in wb.search(f"{name} 公式照"):
+                if str(p["uid"]) == home and not (p.get("via") or p.get("said")) and p["at"] > now() - dt.timedelta(days=200):
+                    if p.get("long"):
+                        rest()
+                        p = {**p, **{k: v for k, v in wb.full_text(p).items() if k == "text"}}
+                    if rows := [(a, c) for a, c, _ in enrolled(p["text"], mine) if split(unicodedata.normalize("NFKC", a), mine)[1]]:
+                        shots.append((p["at"], rows))
+            if shots:
+                self._admit(wb, home, max(shots, key=lambda x: x[0])[1], rest)
+                had = self.crew(home)
         users = wb.users(f"{name} 偶像团体成员")
         if len(users) < 4 or len(roster(names, users, own=home)) < 3:
             rest()
@@ -3897,6 +3918,18 @@ class Cast:
             return None
         (u, h), = hits.items()
         return {**m, "t": next(iter(self.soon.get(h, {}).get("names", ())), "")} if (m := self.her(u)) else None
+
+    def starring(self, who: str, teams: list[str]) -> str | None:
+        """「早川生日SP」是谁的：同场各团的名单上叫这个名字的那一位。「某团-周周生日SP」只看那个团；「某团周年SP」是整个团的。"""
+        x, homes = _key(who), {h: sides(t) for t in teams if (h := self.homes.of(t))}
+        for h, names in homes.items():
+            if k := next((k for k in sorted(names, key=len, reverse=True) if len(k) > 2 and x.startswith(k)), None):
+                if not (x := re.sub(r"^[一二三四五六七八九十\d]{0,3}周年$|^(?:oneman|专场)$", "", x[len(k):])):
+                    return h
+                homes = {h: names}
+                break
+        hers = {m["u"] for h in homes for m in self.crew(h) if len(x) > 1 and x in {_key(m["n"]), _key(m.get("r") or ""), _key(m["n"] + (m.get("r") or ""))}}
+        return hers.pop() if len(hers) == 1 else None
 
     def _known(self, name: str, home: str) -> dict | None:
         """名单里的名字、@ 的账号是谁：先看认识的成员，再看以前查过的。写了 home 的是这个团自己的人。"""

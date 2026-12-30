@@ -25,15 +25,15 @@ from .parser import maybe_show
 from .store import CST, now
 
 log = logging.getLogger("radar")
-CREW = 2  # 几台帮手。改了这里，mate.yml 里的 matrix 也要改
-TRUST = False  # 扫描那台要不要把这些事放手交给帮手。先一起看几天，记录没有漏的再打开
+CREW = 3  # 几台帮手。改了这里，mate.yml 里的 matrix 也要改
+TRUST = True  # 帮手都来了，扫描那台就把这些事放手交给她们，自己多看主催；有一台没来，照旧全都自己看
 READS = ("timeline", "search", "users", "profile", "resolve", "original", "full_text", "comments")
 JOBS = {"peek": 1, "visit": 2, "overhear": 1, "glance": 1, "ask_host": 2}  # 帮手做的事，都是 Engine 里的；后面是要带几样东西
 STAMP = {"peek": "peek:", "glance": "glance:", "visit": "visit:"}  # 做这件事的时候会记下时间：扫描那台后来自己又看过的，不拿旧的盖回去
 RESTS = ("home_rest", "cast_rest", "talk_rest")
 ASIDE = {"search": "search", "users": "search", "comments": "comments"}  # 搜索、评论常常单独被拦：各歇各的，主页照看
 FRESH, REST = 12 * 60, 30 * 60  # 多久没交记录算没来；被微博拦了歇多久
-SEND, FETCH = 120, 45  # 隔多少秒交一次、取一次
+SEND, SOON, FETCH = 120, 15, 45  # 隔多少秒交一次；看到新场次的，隔这么久就能交；隔多少秒取一次
 AGAIN = 330  # 同一件至少隔多少秒
 BLANK = 8  # 连着这么多家主页打得开、里面却是空的，当作被拦了
 KEEP, MOST = 500, 64 << 20  # 扫描那台一直没来取的，最多留几件；一份记录解开最多多大
@@ -276,9 +276,10 @@ def keeps(engine, do: str):
 def listen(engine, wb, i: int, jobs: list, until: float, send=lambda rest: None, shut: dict | None = None) -> float:
     """一件件看，看过的添进 jobs，隔一阵交一次。被拦了的，返回歇到什么时候。"""
     ear, strikes, met, idle, sent, last = Ear(wb, shut=shut), 0, {}, 0, time.time(), max(acked(engine.store, i), jobs[-1]["n"] if jobs else 0)
-    todo = iter(())
+    todo, had = iter(()), len(engine.queue)
     while time.time() < until:
-        if time.time() - sent > SEND:
+        if time.time() - sent > (SOON if len(engine.queue) > had else SEND):
+            had = len(engine.queue)
             engine.soft("交记录", send, 0)
             sent = time.time()
         job = engine.soft("排活", next, todo, None)

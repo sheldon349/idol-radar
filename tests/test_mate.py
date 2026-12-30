@@ -238,6 +238,22 @@ class Mate(unittest.TestCase):
         self.assertEqual((rest, sorted({x["n"] for x in out}) == [x["n"] for x in out]), (0, True))
         self.assertEqual(out[0]["got"][0][0], "timeline:6000000101")
 
+    def test_news_is_handed_in_at_once(self):
+        """看到新场次的，马上交上去，不等到点。"""
+        e, clock, sent, out = self.engine(), [10 ** 9], [], []
+
+        def glance(ear, u):
+            ear.timeline(u)
+            clock[0] += 20
+            if u.endswith("2"):
+                e.queue.append({"id": 1, "state": "new"})
+
+        rounds = iter([[str(6000000000 + k) for k in range(5)]])
+        chores = lambda ear, lost: iter([("补全详情", partial(glance, ear, u)) for u in next(rounds, [])])
+        with mock.patch.object(e, "chores", side_effect=chores), mock.patch.object(mate.time, "time", side_effect=lambda: clock[0]), mock.patch.object(mate.time, "sleep", side_effect=RuntimeError):
+            self.assertRaises(RuntimeError, mate.listen, e, Weibo(timeline=lambda u: [post(u)]), 0, out, 10 ** 9 + 900, lambda rest: sent.append(len(out)))
+        self.assertEqual((sent, len(out)), ([3], 5))
+
     def test_strangers_are_not_written_down(self):
         """搜出来的帖子里，路过的人写的既不看也不记。"""
         e = self.engine()

@@ -302,6 +302,25 @@ class Attendance(unittest.TestCase):
         self.assertEqual([wear(f"12.31\n出席成员:全员\n👗【服装关键词】:{x}")["2026-12-31"] for x in ("❤️➕🤍", "❤️❤️❤️", "🎁", "主题服装", "T")], ["红/白", "红色系", "🎁", None, "T恤"])
         self.assertEqual([wear(f"12.31\n出席成员:全员\n服装:{x}")["2026-12-31"] for x in ("🔴", "红色系小裙子(如p5)", "cosplay(详见成员微博)", "演出黑金打歌服,私服特典")], ["红色系", "红色系小裙子", "cosplay", "黑金打歌服"])
 
+    def test_the_dress_said_before_the_day(self):
+        """名单、服装写在前面，日期写在后面，全文只说一天：穿什么也记到那天。「记录服装」是切记录时穿的那身。"""
+        wear = lambda t: {d: g.get("w") for d, g in who(t).items()}
+        self.assertEqual(wear("来和我们一起跨年吧\n出席成员:莫莫、琉璃\n服装:中华风\n\n日期:12月31日(周四)\n地点:某某剧场"), {"2026-12-31": "中华风"})
+        self.assertEqual(wear("出席人员:❤️💙\n出席衣装:公式服\n\n⏰活动时间:2026.12.31 20:00-22:00\n甲团:21:35-22:00"), {"2026-12-31": "公式服"})
+        self.assertEqual(wear("12.31\n活动:某某跨年live\n记录服装:红色打歌服\n参与成员:❤️💙"), {"2026-12-31": "红色打歌服"})
+        self.assertEqual(wear("出席成员:莫莫、琉璃\n服装:中华风\n\n12.31 广州\n1.1 上海"), {"2026-12-31": None, "2027-01-01": None})  # 两天，说不准是哪天
+        self.assertIsNone(wear("12.25\n出席成员:全员\n服装:圣诞\n\n12.26\n出席成员:全员")["2026-12-26"])  # 昨天那场穿的，不是今天的
+
+    def test_a_row_a_day_beside_the_label(self):
+        """「参演:12.31🈚️本番💙💗✈️@某团」下面一天一行，衣装的日子写在后面的括号里：各是各的。"""
+        got = who("甲团本周情报\n参演:12.31🈚️本番❤️💙✈️@NiceQ_official\n1.1❤️💙🩷💛\n1.2❤️🩷莫莫生日sp🎂\n🌸 12.31\n📍地点:某某冰室\n🌸1.1\n📍地点:某某空间\n🌸 1.2\n📍地点:某某冰室\n👗衣装:jk(12.31)🆕\n粉彩学院偶像(1.1)🆕\n私服猫猫主题(1.2)🆕\n电切见评")
+        self.assertEqual({d: (g.get("h"), g.get("p"), g.get("w")) for d, g in got.items()}, {"2026-12-31": (["莫莫", "琉璃"], None, "jk"), "2027-01-01": (["莫莫", "琉璃", "云羽", "可可"], None, "粉彩学院偶像"), "2027-01-02": (["莫莫", "云羽"], None, "私服猫猫主题")})
+
+    def test_the_word_list_is_no_guest(self):
+        """「✨嘉宾名单✨」是下面一长串的标题，没有一位叫「名单」。"""
+        self.assertEqual([g for g in who("12.31琉璃生日歌单+嘉宾大公开\n\n✨嘉宾名单✨\n@琉璃Ruri_甲团Alpha\n@小飘飘").values() if "名单" in str(g)], [])
+        self.assertEqual(who("12.31\n出席成员:全员\n飞行嘉宾名单:@砂糖Shato_乙团")["2026-12-31"]["g"], ["砂糖Shato_乙团"])
+
     def test_two_shows_in_one_day(self):
         """同一天赶两场，各写了谁来、穿什么：分开记。两种粉心各是一位。只有一场写了名单的，不拆。"""
         crew = [*CREW, {**her(5, "蛙蛙", "Kaemi", "粉"), "s": "💖"}]
@@ -1017,6 +1036,13 @@ class Keeping(unittest.TestCase):
         self.cast._save("naps", {"7|2": ["2026-12-20", "", [], "2026-12-22T21:18:58"]})  # 刚说的暂休，预告的格式还没改
         self.cast.nap(week("🎥 本周放映预告", ats("❤️", "💙", "🩷")))
         self.assertEqual(rest(), "")
+
+    def test_the_same_mark_before_everyone(self):
+        """成员表每一行开头都是「🎙️ 01」：不是哪一位的图标，不能盖掉各人的 🍐。"""
+        self.cast.keep("7", [{**m, "s": "🎙"} for m in CREW])
+        self.assertEqual({m.get("s") for m in self.cast.crew("7")}, {""})
+        self.cast.keep("7", [{**m, "s": s} for m, s in zip(CREW, "🍐🎙🎙🎙")])
+        self.assertEqual([m.get("s") for m in self.cast.crew("7")], [*"🍐🎙🎙🎙"])
 
     def test_two_accounts_of_the_same_member(self):
         self.cast.keep("7", [*CREW, her(9, "琉璃", "Ruri"), her(10, "琉璃", "Lapis"), her(11, "小新", ""), her(12, "小新", "")])

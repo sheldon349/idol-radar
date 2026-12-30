@@ -1176,6 +1176,11 @@ class Details(unittest.TestCase):
         [e] = parse_post(text % "19:00-20:30 演出\n20:30-22:00 特典会", at, own=True); self.assertEqual((e["start"], e["end"]), ("19:00", "20:30"))
         self.assertEqual(parser.find_times("甲团Alpha\n14:00-14:20 演出\n14:40-16:00 后特"), (None, None))  # 团体自己上台的二十分钟
 
+    def test_the_doors_in_the_part_of_that_day(self):
+        """团的行程开头列着哪天去哪场，下面一天一段：「【活动时间】」下面一行「19:00开场」是那场开场，「演出时间:19:30-19:45」是她自己上台。"""
+        text = "🎆元旦假期演出情报🎆\n🎆 12.31(Thu.)【某某联合跨年专场】\n🎆 1.1(Fri.) 某某live一月一日元旦晚会\n\n🎆 12.31\n🎆【演出时间】19:30-19:45\n🎆【活动地点】西安·某某购物广场\n\n🎆 1.1\n🎆【活动时间】\n19:00开场\n🎆【活动地点】陕西省西安市某某街33号"
+        self.assertEqual([(e["date"], e["title"], e["start"]) for e in parse_post(text, dt.datetime(2026, 12, 30, 19, 32), own=True)], [("2026-12-31", "某某联合跨年专场", None), ("2027-01-01", "某某live一月一日元旦晚会", "19:00")])
+
     def test_the_ticket_of_the_day_before(self):
         """「凭12.31切 可免费入场」「12.31 VIP票同样享有1.1优先入场」：说的是另一天的票，不是又有一场。"""
         text = "甲团&乙团包饺子OFF会\n📅时间:2027.01.01\nOpen:18:45 | Start:19:00\n📍场地:上海某某路1599号B2 某某展示空间\n凭12.31切 可免费入场\n12.31 VIP票同样享有1.1优先入场及优先物贩"
@@ -2266,6 +2271,12 @@ class Camera(unittest.TestCase):
         at = dt.datetime(2026, 4, 21, 18, 0)
         e = parser.parse_post("【💥活动解禁💥】\n某某 vol.8\n\n🌍时间2026.5.14\nOPEN 13:15\nSTART 13:30\n📍乐活livehouse\n朝阳区-工农大路1128号某某商都A座10F\n——————\n@甲团_Official \n@乙团_official", at, own=True)[0]
         self.assertEqual((e["city"], e["date"]), ("长春", "2026-05-14"))
+
+    def test_no_show_of_their_own_that_day(self):
+        """「12.31 成都 无本番 甲、乙✈️某团」：本团那天不演，是两位去别的团飞行。"""
+        days = lambda t: {x[0]: x[1] for x in trips(t, dt.date(2026, 12, 24))}
+        self.assertEqual(days("开课行程:\n12.31 成都 无本番 甲甲、乙乙✈️某团\n1.1 成都\n1.2 成都 🎂丙丙生日SP"), {"2027-01-01": "成都", "2027-01-02": "成都"})
+        self.assertIn("2026-12-31", days("开课行程:\n12.31 成都 无本番,仅特典\n1.1 成都"))
 
     def test_trips_that_begin_next_month(self):
         rows = parser.trips("未来可公开行程:\n6.1 北京 某某 space 地下偶像拼盘live 网页链接\n6.9 北京\n6.23 天津\n7.13 北京\n7.27 重庆\n7.28 重庆", dt.date(2026, 5, 3))

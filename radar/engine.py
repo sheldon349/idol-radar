@@ -655,6 +655,7 @@ class Engine:
                         spots.setdefault(wings.get((day, u, s), s), []).append(u)
                 spots = _one_place(spots, [place(x) for x in here])
                 spots = dict(sorted(spots.items(), key=lambda s: not any(at_hall(s[0], place(x)) for x in here)))  # 已经有场次的先对：一天跑两处的，才知道还剩哪一处
+                most = max((len({*us}) for us in spots.values()), default=0)
                 for spot, us in spots.items():
                     if not (us := [u for u in dict.fromkeys(us) if u in free]):
                         continue
@@ -664,7 +665,7 @@ class Engine:
                         if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
                             if new := us if self._open(x, bill[x["id"]]) or self._on_shelf(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x) or self._both_told(u, x, said[day, city].get(u, free[u]))]:
                                 join(x, [clean_group(free[u][0]) for u in new])
-                    elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * len(us):  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
+                    elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * most:  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
                         continue
                     elif len(us) > 1:
                         if len(spots) == 1 and city not in ("上海", "北京") and not any(x["city"] == city for x in here):  # 那天全城没有别的演出：只写了城市的，去的多半也是这里
@@ -687,7 +688,7 @@ class Engine:
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 full = city not in ("上海", "北京", "广州", "成都") and any(x.get("city") == city and x.get("status") != "cancelled" and len({*x["lineup"]}) >= 5 for x in here)  # 那天城里已经有一场阵容齐的拼盘：多出来一两家只写了城市的，多半也是去那里
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and not any(k[:2] == (day, city) and k not in lone for k in want) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > 7 and city in _BIG and (bill[x["id"]] and _OWN_DAY.search(x["title"]) or {s["kind"] for s in x["sources"]} == {"团体"} and not (x.get("start") or x.get("open") or x["prices"]))) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and (len(free) > 7 and city in _BIG or not any(k[:2] == (day, city) and k not in lone for k in want)) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > 7 and city in _BIG and (bill[x["id"]] and _OWN_DAY.search(x["title"]) or {s["kind"] for s in x["sources"]} == {"团体"} and not (x.get("start") or x.get("open") or x["prices"]))) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
                     want[day, city, None] = [*free.values(), *lost.values()]
             for (day, city, at), who in want.items():
                 spot, part = (stage_at(at) or (None,))[0], wing(at)  # 「MAO Livehouse 中大二号馆」：场馆、哪个馆分开记

@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from . import hand
-from .parser import KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
+from .parser import KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, feted, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -393,8 +393,8 @@ class Store:
         if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
             old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None, **({"city": new.get("city"), "base": None} if old.get("base") else {}))  # 城市原来是照主催常驻的算的：听公告的
             changes.append("主催已官宣")
-        elif not late and not listed and "title" not in fixed and kinds == {"团体"} and src["kind"] == "主催" and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
-            old["title"] = new["title"]  # 团先发的生日预告，现在正式的公布了
+        elif not late and not listed and "title" not in fixed and kinds == {"团体"} and (src["kind"] == "主催" or same_author and bare and len(new.get("lineup") or ()) >= 3 and feted(old["title"], new["title"]) and not new.get("plan") and norm_name(new["title"]) != norm_name(old["title"])) and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
+            old["title"] = new["title"] + ("・毕业" if old["title"].endswith("・毕业") and "毕业" not in new["title"] else "")  # 团先发的生日预告，现在正式的公布了（自己办的，还是她们自己发）
             if not bare:  # 场地早就写了的，下面不会另说「地点已公布」
                 changes.append("主催已官宣")
         elif not late and not listed and "title" not in fixed and kinds == {"揭示板"} and (src["kind"] == "主催" or src["kind"] == "团体" and [norm_name(n) for n in old["lineup"]] == [norm_name(clean_group(src["author"]))]) and not new.get("plan") and norm_name(new["title"]) != norm_name(old["title"]) and len(norm_name(new["title"])) > len(norm_name(old["title"])):

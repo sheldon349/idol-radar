@@ -425,7 +425,7 @@ _STAGED = re.compile(r"\W*(?:正式|偶像)?(?:演出|公演|舞台|live)\W*", r
 
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
-    ev, out, seen = spelled(ev, groups), [], []
+    ev, out, seen, away = spelled(ev, groups), [], [], set()  # away：别的日子那一场的图
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     _, m, d = map(int, ev["date"].split("-"))
     at, host = posted(ev), {p for s in ev["sources"] if s["kind"] == "主催" or s.get("fresh") for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
@@ -442,8 +442,10 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
             for rows in fit(ts, ev, p not in others, groups, read_tables(n["fine"], n["size"]) if n.get("fine") else ()):
                 if any(_STAGED.fullmatch(r["n"]) for r in rows) and not any(r["n"] in ev["lineup"] or told(r["n"], groups) for r in rows):
                     continue  # 「前特」「演出」「后特」各几点：说的是整场，没有写哪个团
-                if p not in host and not any(t["dates"] for t in ts) and (own := both(ev, rows)) * 2 < len(rows) and any(x["date"] != ev["date"] and both(x, rows, cast(x)) > 2 * own for x in events):
-                    continue  # 团体一条行程写了三天，附的是第一天那场的时间表，图上没写日子：名单上的团多半在别的日子那一场
+                days = {(a, b) for t in ts for a, b in t["dates"]}
+                if p not in host and (own := both(ev, rows)) * 2 < len(rows) and any(x["date"] != ev["date"] and (not days or (int(x["date"][5:7]), int(x["date"][8:])) in days) and both(x, rows, cast(x)) > 2 * own for x in events):
+                    away.add(p)
+                    continue  # 团体一条行程写了三天，附的是第一天那场的时间表，图上没写日子（或者写着「12.31-1.1」）：名单上的团多半在别的日子那一场
                 key = {(r["a"], r["n"]) for r in rows}
                 if i := next((i for i, k in enumerate(seen) if len(key & k) * 2 > min(len(k), len(key)) or older(k, key)), -1) + 1:
                     if not older(seen[i - 1], key) or len(key & seen[i - 1]) * 2 > len(key):
@@ -459,7 +461,7 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     for s in sorted(lines, key=lambda s: RANK.get(s["kind"], 4)):
         for rows in fit([{"dates": [(m, d)], "items": [[a, b, n, None, ""] for a, b, n in s["rows"]]}], ev, True, groups):
             return _as_said(rows, s, out, at, host)
-    return out or _alone(ev, store)
+    return out or _alone(ev, store, away)
 
 
 def swapped(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str]) -> set[str]:
@@ -480,14 +482,14 @@ def swapped(ev: dict, tt: list[dict], store, events: list[dict], groups: list[st
     return set()
 
 
-def _alone(ev: dict, store) -> list[dict]:
+def _alone(ev: dict, store, away: set[str] = frozenset()) -> list[dict]:
     """一两组自己办的场，海报上只写着「甲团 15:00-15:50」一行，不成一张表，也是上台的时间。"""
     acts = ev["lineup"] or [clean_group(s["author"]) for s in ev["sources"] if s["kind"] == "团体"][:1]
     if not 0 < len(acts) < 3:
         return []
     want = _clock(at) if (at := ev.get("start") or ev.get("open")) else None
     for p in of(ev):
-        if not (n := notes(store, p)) or not (fit := proof(ev, n)) or fit[0]:
+        if p in away or not (n := notes(store, p)) or not (fit := proof(ev, n)) or fit[0]:
             continue
         w, rows = _wrote(n), {}
         for i, x in enumerate(w):
@@ -703,7 +705,8 @@ def film(ev: dict, store) -> list[list]:
     own.sort(key=lambda s: RANK.get(s["kind"], 4))
     if fixed := [x["cam"] for s in own if "cam" in (x := MEND.get(s["url"].split("?")[0].rpartition("/")[2], {}).get(ev["date"], {}))]:  # 核对过的
         return fixed[0]
-    on_pic = lambda: next(filter(None, (find_cam("\n".join(x for x in words(notes(store, p)) or () if re.search(r"本场|演出|公演|全场|全程|活动|观众", x))) for s in own for p in s.get("pics") or [])), [])
+    here = lambda s, p: s["kind"] != "团体" or store.told_by(s["url"]) < 2 or proof(ev, notes(store, p))  # 一条行程写了几天的，附着别的日子的海报：那上面的规定不算这场的
+    on_pic = lambda: next((c for s in own for p in s.get("pics") or [] if (c := find_cam("\n".join(x for x in words(notes(store, p)) or () if re.search(r"本场|演出|公演|全场|全程|活动|观众", x)))) and here(s, p)), [])
     had, late = next((s for s in own if s.get("cam")), {}), ev.get("lens") or {}
     return relight(had.get("cam") or on_pic(), late["v"] if late.get("at", "") > (had.get("at") or "") else [])  # 后来补说的盖过原帖
 

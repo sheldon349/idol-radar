@@ -2591,6 +2591,8 @@ _NOT_GOING = re.compile(r"(?:^|[\s【(\[「,|/])\s*(?:(?:因为?|由于)?(?:成�
 
 def not_going(rest: str) -> bool:
     """行程这一行写着整个团不去：「1.16 武汉【身体原因遗憾缺席】」。「(莫莫缺席)」说的是一位成员，团照样去。"""
+    if re.search(r"(?:[无無🈚]\ufe0f?|没有)\s*本番", rest) and re.search(r"✈|🛩|飞行", rest):  # 「12.31 成都 无本番 甲、乙✈️某团」：本团不演，两位去别的团飞行
+        return True
     return bool(_NOT_GOING.search(rest)) and not re.search(r"@|成员\W*[::]", rest)
 
 
@@ -3406,6 +3408,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         go, gs = find_times(whole, mini)
         if not (go or gs) and len(blocks) > 1 and not day and not tbd and not (visit or _SOON.search(block)):
             go, gs = next((x for t in [*kin.get((block, on), []), tail, head] if any(x := find_times("\n".join(l for l in t.split("\n") if not (at := {d for _, d in find_event_dates(l, ref)}) or ds[0] in at), mini))), (None, None))  # 「时间:5月3日 13:30」说的是另一天
+        if not (go or gs) and visit and len(blocks) > 1 and not day and not tbd:  # 开头只列了哪天去哪场，下面那天自己的一段写着「活动时间 / 19:00开场」：她几点上台不算，几点开场算
+            go, gs = next((x for t in kin.get((block, on), []) if any(x := find_times("\n".join(l for l in t.split("\n") if re.search(r"\d:\d\d\s*(?:开场|开演|入场)|(?:开场|开演|入场|(?<![a-z])(?:open|start))\W{0,3}\d", l, re.I)), mini))), (None, None))
         if not (o or s or go or gs):  # 「2027年1月2日(周六) 14:00」
             rows = [block[p:].split("\n")[0] for p, d in find_event_dates(block, ref) if d == ds[0]] or [block.split("\n")[0]]
             hits = [(l, re.search(r"[\s)日号]" + _TIME + r"(?:\s*/\s*" + _TIME + ")?", l)) for l in rows]  # 日子写了两遍的，钟点可能跟在后面那一遍上

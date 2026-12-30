@@ -1363,7 +1363,7 @@ class Flow(unittest.TestCase):
         """几个团各发一条行程：{团: 那一行写什么}，日子都是同一天。编号跟着团名走。几条算同一时刻发的：先后差一秒，团名的顺序就会变。"""
         at = post()["at"]
         for who, line in rows.items():
-            i = "甲乙丙丁戊己庚辛".index(who[0]) + 1
+            i = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰".index(who[0]) + 1
             e.homes.known[who.lower()] = f"90000000{i}"
             e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", at=at, url=f"https://weibo.com/90000000{i}/V{i}"))
 
@@ -1416,6 +1416,12 @@ class Flow(unittest.TestCase):
         self.assertEqual((x["venue"], x["title"], sorted(x["lineup"])), (None, "成都 拼盘演出（名字待公布）", sorted(["甲团", "乙团", "丙团", "丁团"])))
         e = eng(); self.going(e, {"甲团": "成都", "丁团": where}); [x] = self.settled(e)
         self.assertEqual((x["venue"], sorted(x["lineup"])), ("胜记冰室", sorted(["甲团", "丁团"])))
+
+    def test_two_halls_and_the_rest_of_the_city(self):
+        """成都跨年夜：四个团写明在胜记冰室、两个团写明在不歪艺术空间，另外九个团只写了城市：两个馆各列一条，还没说在哪的另列一条，谁都不漏。"""
+        a, b, c = [f"{x}团" for x in "甲乙丙丁"], ["戊团", "己团"], [f"{x}团" for x in "庚辛壬癸子丑寅卯辰"]
+        e = eng(); self.going(e, {**dict.fromkeys(a, "成都 天府红7F胜记冰室"), **dict.fromkeys(b, "成都 不歪艺术空间mini厅"), **dict.fromkeys(c, "成都")}, 9)
+        self.assertEqual({x["venue"]: sorted(x["lineup"]) for x in self.settled(e)}, {"胜记冰室": sorted(a), "不歪艺术空间": sorted(b), None: sorted(c)})
 
     def settled(self, e):
         """跑到不动为止只要一遍：第二遍存档一个字都不改（每五分钟跑一轮，来回改会不停地推送）。"""

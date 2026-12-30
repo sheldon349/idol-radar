@@ -188,6 +188,7 @@ class Reader(unittest.TestCase):
     def test_a_colon_too_thin_to_read(self):
         """照片底下写时间：「14:55-1515」「1515-1535」漏了冒号。「2026-2027」是年份。"""
         self.assertEqual([tt._clean(x) for x in ("14:55-1515", "1515-1535", "1535-16:00", "2026~2027", "0101-0102", "16:00-1745")], ["14:55-15:15", "15:15-15:35", "15:35-16:00", "2026~2027", "0101-0102", "16:00-17:45"])
+        self.assertEqual([tt._clean(x) for x in ("19:30-202PON_official", "19:30-202@某某", "19:30-23某团_official", "19:30-202场内")], ["19:30-20:20", "19:30-20:20", "19:30-23某团_official", "19:30-202场内"])  # 最后一位被微博水印压住了
 
     def test_three_photos_set_left_and_right(self):
         """三组的小海报：照片左右错开，名字和时间贴在各自的照片底下。"""
@@ -780,6 +781,16 @@ class Shelf(unittest.TestCase):
             two = {**event(id=2, date="2027-01-01", start=None, lineup=lineup, sources=src(A)), "prices": []}
             self.assertEqual([len(pics.timetable(x, self.store, [one, two], names)) for x in (one, two)], [1, want], lineup)
 
+    def test_a_table_that_names_both_days(self):
+        """「2026.12.31-2027.1.1」跨年专场的时间表，附在甲团写了两天的行程里：元旦那场只公布了甲团，不能把整张表、连甲团那一行搬过去。"""
+        names = [A, B, C, D, "戊团Epsilon", "己团Zeta"]
+        self.learn(self.a, [cell(400, 10, "2026.12.31-2027.1.1"), cell(400, 40, "演出时间表")] + [x for i, n in enumerate(names) for x in (cell(100, 200 + 60 * i, n), cell(400, 200 + 60 * i, f"{19 + i // 2}:{30 * (i % 2):02d}-{19 + i // 2}:{30 * (i % 2) + 20}"))])
+        src = lambda who, kind="团体": [{"kind": kind, "author": who, "url": who, "pics": [self.a]}]
+        one = {**event(id=1, date="2026-12-31", start=None, lineup=names, sources=src(B)), "prices": []}
+        for kind, want in (("团体", 0), ("主催", 1)):  # 主催自己两天一起贴的，照旧
+            two = {**event(id=2, date="2027-01-01", start=None, title="元旦晚会", lineup=[], sources=src(A, kind)), "prices": []}
+            self.assertEqual([len(pics.timetable(x, self.store, [one, two], names)) for x in (one, two)], [1, want], kind)
+
     def test_who_is_missing_from_the_days_timetable(self):
         dress = self.two("断月Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")
         day = lambda d, *names: [cell(400, 40, d)] + [cell(x, 200 + 60 * i, t) for i, n in enumerate(names) for x, t in ((100, f"13:{15 * i:02d}-13:{15 * i + 14:02d}"), (400, n))]
@@ -1324,6 +1335,15 @@ class OldShows(unittest.TestCase):
         self.assertEqual(film(), [[0, "全场禁止摄影"]])
         with mock.patch.dict(MEND, {"AAA": {x["date"]: {"cam": []}}}):
             self.assertEqual(film(), [])
+
+    def test_the_rule_on_the_poster_of_another_day(self):
+        """甲团一条行程写了两天，附着第二天那场的海报（没写日子，写着「话剧演出中全程禁止录像」）：第一天那场不算有这条规定。"""
+        src = {**self.src("团体", "33/CCC"), "author": "甲团", "pics": ["p" * 32]}
+        self.e.store.meta("pic:" + "p" * 32, json.dumps({"v": pics.READER, "eye": pics.EYE, "size": [1000, 1500], "rows": [cell(100, 60 * i, t) for i, t in enumerate(("话剧·天鹅之歌", "Idol:甲团", "话剧演出中全程禁止录像"))]}))
+        day = "2099-02-0{}".format
+        for n, title in ((3, "某某联合跨年专场"), (4, "元旦晚会|话剧·天鹅之歌")):
+            self.e.store.upsert(self.show(day(n), "西安") | {"title": title, "venue": f"第{n}剧场"}, src)
+        self.assertEqual({e["title"]: bool(pics.film(e, self.e.store)) for e in self.e.store.events() if e["city"] == "西安"}, {"某某联合跨年专场": False, "元旦晚会|话剧·天鹅之歌": True})
 
     def test_a_dance_for_everyone(self):
         """「偶像主题随舞」是大家一起跳，不是哪个团。"""

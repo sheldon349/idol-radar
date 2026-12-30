@@ -68,6 +68,17 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(Store._merge(old, new, {"kind": "秀动", "author": "秀动", "url": "u"}), [])
         self.assertEqual(old["venue"], "MAO")
 
+    def test_her_own_birthday_show_gets_its_real_name(self):
+        """团先预告「某某生日SP・毕业」，后来自己发了正式公告（有场地、有阵容）：名字用公告的；已经公布过的，再发别的说法不改。"""
+        src = lambda u: {"kind": "团体", "author": "甲团_Official", "url": u, "at": "2026-12-30T20:43:00"}
+        blank = {"day": None, "open": None, "start": None, "end": None, "city": "杭州", "venue": None, "prices": [], "lineup": ["甲团"], "tags": ["生诞"], "sources": [{**src("a"), "at": "2026-12-12T12:12:00"}]}
+        new = {**blank, "title": "某某企划 Air live&甲团周周生日sp", "venue": "某某Live", "lineup": ["乙团", "丙团", "丁团"]}
+        old = {**blank, "title": "甲团 周周生日SP・毕业"}
+        Store._merge(old, new, src("b")); self.assertEqual(old["title"], "某某企划 Air live&甲团周周生日sp・毕业")
+        for more in ({"venue": "某某Live"}, {"title": "甲团 三周年"}):
+            old = {**blank, "title": "甲团 周周生日SP", **more}; was = old["title"]
+            Store._merge(old, new, src("b")); self.assertEqual(old["title"], was)
+
     def test_an_added_address_is_not_a_new_venue(self):
         src = {"kind": "主催", "author": "甲", "url": "a"}
         def told(a, b):

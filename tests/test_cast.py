@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -457,6 +458,43 @@ class Attendance(unittest.TestCase):
             self.assertEqual((who(long), stands(long, AT)), (who(text), stands(text, AT)), days)
         self.assertEqual([*seats("【12.25-12.27日情报公开】\n2026.12.25\n出席成员:莫莫\n2026.12.26\n演出地点:某某", AT, CREW, ["甲团"])], ["2026-12-25"])
         self.assertEqual([*seats("12.30-12.31福利\n12.30图1\n出席成员:莫莫\n12.31图2", AT, CREW, ["甲团"])], ["2026-12-30"])
+
+    def test_labels_without_a_colon(self):
+        """「【出席成员】❤️💙」「出席成员 莫莫 琉璃」「特典时间 终特」：少写了冒号，或者单独一行；「⌖」每一栏都有，是项目符号，不是谁的记号。"""
+        same = lambda label, x: [f"{label}:{x}", f"{label} {x}", f"【{label}】{x}", f"「{label}」 {x}", f"✦ {label}\n{x}"]
+        for x, want in (("❤️💙", ["莫莫", "琉璃"]), ("莫莫 琉璃", ["莫莫", "琉璃"])):
+            for line in same("出席成员", x):
+                self.assertEqual(who(f"12.31 上海\n{line}\n服装:中华风")["2026-12-31"]["h"], want, line)
+        for x in ("终特", "20:00-21:30", "平特+终特", "平特 20:00-21:30"):
+            rows = [stands(f"12.31 上海\n演出时间:18:00-18:20\n{line}\n特典地点:场外A", AT, ["甲团"]) for line in same("特典时间", x)]
+            self.assertTrue(rows[0]); self.assertEqual(rows, rows[:1] * 5, x)
+        text = "⌖ 演出时间\n12.31 12:00-12:20\n\n⌖ 特典时间\n12:40-13:40\n\n⌖ 演出地点\n南京·某某\n\n⌖ 出演成员\n❤️💙\n\n⌖ 演出服装\n圣诞风\n\n⌖ 电切链接"
+        self.assertEqual((who(text)["2026-12-31"]["h"], who(text)["2026-12-31"]["w"]), (["莫莫", "琉璃"], "圣诞风"))
+        self.assertEqual(stands(text, AT, ["甲团"]), {"2026-12-31": [[760, 820, "", "", 720]]})
+        self.assertEqual(seats(text, AT, [], ["甲团"])["2026-12-31"]["dots"], ["❤", "💙"])
+
+    def test_the_hours_written_another_way(self):
+        """「18点20分」「1820-1950」「18.20」「18:20至19:50」，中间夹着看不见的字符：都是 18:20-19:50。"""
+        text = "12.31 上海\n演出时间:17:40-18:00\n特典时间:18:20-19:50(平特E区)\n出席成员:❤️💙\n\n1.1 上海\n演出时间:16:00-16:20\n特典时间:\n16:40-18:10\n后特时间:预计20:30"
+        want = stands(text, AT, ["甲团"])
+        self.assertEqual(want, {"2026-12-31": [[1100, 1190, "平", "E区", 1060]], "2027-01-01": [[1000, 1090, "", "", 960], [1230, None, "终", "", 960]]})
+        clock = r"(\d\d):(\d\d)"
+        for how in (r"\1点\2分", r"\1點\2", r"\1时\2分", r"\1\2", r"\1.\2", r"\1 : \2", "\\1\u200b:\\2", "\\1:\\2\xa0"):
+            self.assertEqual(stands(re.sub(clock, how, text), AT, ["甲团"]), want, how)
+        for how in ("至", " 到 ", " ~ "):
+            self.assertEqual(stands(re.sub(r"(?<=:\d\d)-", how, text), AT, ["甲团"]), want, how)
+        self.assertEqual(stands(text.replace("\n", "\r\n"), AT, ["甲团"]), want)
+        for line, want in (("特典时间:晚上8点半-10点", [1230, 1320]), ("特典时间:约22.00", [1320, None]), ("特典时间:00.00-", [1440, None]), ("特典时间:12.15-15.15", [735, 915])):
+            self.assertEqual(stands(f"12.31 上海\n{line}", AT, ["甲团"])["2026-12-31"][0][:2], want, line)
+        self.assertEqual(stands("12.31 上海\n特典时间:平特17:00开始+终特(特到20点)", AT, ["甲团"])["2026-12-31"][0], [1020, None, "平", "", None])  # 「到20点」说的是终特
+
+    def test_other_dashes_between_the_hours(self):
+        """「15:40−16:10」「15:40──16:10」「15:40 to 16:10」；每一行之间都空了一行。"""
+        text = "12.31 上海\n演出时间:15:00-15:20\n特典时间:15:40-16:10\n出席成员:❤️💙\n服装:中华风\n\n1.1 上海\n演出时间:16:00-16:20\n特典时间:16:40-18:10\n出席成员:❤️"
+        want = stands(text, AT, ["甲团"]); self.assertEqual(want, {"2026-12-31": [[940, 970, "", "", 900]], "2027-01-01": [[1000, 1090, "", "", 960]]})
+        for dash in ("‑", "−", "‐", "──", "――", "ー", " to ", "直到", " − "):
+            self.assertEqual(stands(re.sub(r"(?<=:\d\d)-", dash, text), AT, ["甲团"]), want, dash)
+        self.assertEqual(stands(text.replace("\n", "\n\n"), AT, ["甲团"]), want)
 
     def test_her_own_word_for_the_line_up(self):
         """「沙龙成员」「振翼成员」是团里自己的叫法：后面全是自己人就是出席名单，不去抄后面那天的；「🐦‍🔥」少了连接符还是一个图标。"""

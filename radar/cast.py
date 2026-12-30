@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import CITIES, billed, clean_group, days_off, fete, is_other, is_overground, mall_only, norm_name, outings, short_day, trip_rows, vowed
+from .parser import CITIES, billed, clean_group, close_up, days_off, fete, is_other, is_overground, mall_only, norm_name, outings, short_day, trip_rows, vowed
 from .pics import notes, words
 from .sources import Blocked, Locked
 from .store import now
@@ -846,12 +846,50 @@ _ROW_DAY = re.compile(r"(?m)^([^\w\n]*)(3[01]|[12]\d|0?[1-9])([日号號])?(?=\s
 _ICON_THEN = re.compile(r"(时间|時間|时段|日期|日程|地[点址]|位置|场地|区域|成员|衣装|服装)[ \t]*[\u2300-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff\ufe0f]{1,4}[ \t]*:")  # 标签和冒号中间夹着小图标
 
 
+_TIMED = re.compile(r"时间|时段|特典|物[贩販]|[平終终前后後]特|上台|舞台|登台|演出|出演|本番|开场|开演|入场|见面|互动|汇报|live|[🎤🎶🎵🎙⏰⏱⏲⌚⌛⏳🕐-🕧📷📸]", re.I)
+_FOUR = re.compile(r"(?<!\d)(?<!\d[.:/])([01]\d|2\d)([0-5]\d)([ \t]*[-~–—至到]+[ \t]*)([01]\d|2\d)([0-5]\d)(?![\d.:/年月日元])")
+_OCLOCK = re.compile(r"((?:上午|中午|下午|傍晚|晚上?)?)[ \t]?(?<!\d)(?<!\d[.:/])(?<![^\d\s点點时時分半][至到])([01]?\d|2[0-9])(?:[点點時时]([0-5]\d)分?|[点點](半)|[点點]整?(?![\d个位数钟要]))")
+_LABELLED = re.compile(r"((?:时间|时段|特典会?|物[贩販]|[平終终前后後]特|[⏰🕐-🕧📷📸])\ufe0f?[】」\]]?[ \t]*[:|]?[ \t]*(?:(?:预计|大约|约)为?|[于为是~-])?[ \t]*)(1\d|2\d|00)[.]?([0-5]\d)(?![\d.:/年月日元%])")  # 「特典时间:1630」「终特17.00」
+
+_DOTTED = re.compile(r"(?<![\d¥￥])(?<!\d[.:/])(?:(1[3-9]|2[0-5]|00)[.]([0-5]\d)|(1[0-2]|0[1-9])[.](00|3[2-9]|[45]\d))(?![\d.:/年月日%]|[ \t]*(?:元|块|rmb|r(?![a-z])))", re.I)  # 「平特16.20开始」「后特00.30」：不会是日子的
+
+
+def _noon(m: re.Match) -> str:
+    """「20:30-10:00」：后一个是晚上十点。"""
+    return f"{m[1]}:{m[2]}{m[3]}{int(m[4]) + 12}:{m[5]}" if 0 < (int(m[4]) + 12) * 60 + int(m[5]) - int(m[1]) * 60 - int(m[2]) <= 240 else m[0]
+
+
+def _same_hours(text: str) -> str:
+    """钟点先写成一样的：看不见的字符去掉；写着时间、特典的那几行里，「1820-1950」「18点20分」「晚上8点半」「18:20至19:50」都写成 18:20-19:50。"""
+    text = re.sub("[\u200b-\u200d\u2060\ufeff](?![\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff])", "", re.sub("\r\n?|[\u2028\u2029]", "\n", text)).replace("\xa0", " ")
+    out, timed = [], False
+    for line in text.split("\n"):
+        if _TIMED.search(line) or timed and re.match(r"[^\w\n]*(?:\d|[平終终前后後]特)", line):  # 「演出时间:」单独一行，几点写在下一行
+            line = _FOUR.sub(lambda m: m[0] if m[1] + m[2] in ("2026", "2027", "2028") else f"{m[1]}:{m[2]}-{m[4]}:{m[5]}", line)
+            line = _OCLOCK.sub(lambda m: f"{int(m[2]) + 12 * (m[1][:1] in ('下', '傍', '晚') and int(m[2]) < 12)}:{m[3] or ('30' if m[4] else '00')}", line)
+            line = re.sub(r"(?<=:[0-5]\d)[ \t]*[至到][ \t]*(?=\d{1,2}:[0-5]\d)", "-", re.sub(r"(?<!\d)(?<!\d[.:/])([01]?\d|2\d)[ \t]?:[ \t]?([0-5]\d)(?![\d:])", r"\1:\2", line))
+            line = _DOTTED.sub(lambda m: f"{m[1] or m[3]}:{m[2] or m[4]}", line)
+            line = re.sub(r"(?<!\d)(?<!\d[.:/])(1[0-2]|0[1-9])[.]([0-5]\d)(?=[ \t]*[-~–—至到]+[ \t]*(?:1\d|2\d|0\d):[0-5]\d)", r"\1:\2", line)  # 「12.15-15.15」：后一个是钟点，前一个也是
+            line = _LABELLED.sub(lambda m: m[0] if m[2] in "10 11 12" and 0 < int(m[3]) < 32 or m[2] + m[3] in ("2026", "2027", "2028") else f"{m[1]}{m[2]}:{m[3]}", line)
+            line = re.sub(r"(?<!\d)(?<!\d:)(1[3-9]|2[0-3]):([0-5]\d)([ \t]*[-~–—]+[ \t]*)(0?[1-9]|1[01]):([0-5]\d)(?![\d:])", _noon, line)
+        timed = bool(re.search(r"时间[^\w\n]*$", line)) or timed and not line.strip()
+        out.append(line)
+    return "\n".join(out)
+
+
+_BULLET = re.compile(r"(?m)^[ \t]*([^\w\s【「『\[(《])\ufe0f?[ \t]*(?=(?:出席|参演|出演|演出|特典|活动|公演|舞台|上台|登台|电切)?(?:&|和|及)?(?:特典)?(时间|地[点址]|成员|[服衣]装|链接|票价|日期))")
+_PERK_BELOW = re.compile(r"(?m)^([^\w\n]*特典会?时间)[ \t]*:[ \t]*\n[ \t]*(?=\d{1,2}:[0-5]\d|[平終终前后後]特|[平終终前]\W|(?:演出|终演|表演)(?:结束)?之?[后後])")  # 「特典时间」单独一行，几点写在下一行
+_BARE_LABEL = re.compile(r"(?m)^([^\w\n]*?)[「【『\[(<〈《]?[ \t]*((?:出席|参演|出演|参加|到场|登场|演出)(?:成员|人员)|(?:特典会?|演出|上台|舞台|登台|出演)时间)(?:[ \t]*[」】』\])>〉》][ \t]*:?|[ \t]+(?=[^\s:|])|[ \t]*$)")  # 「【出席成员】❤️💙」「特典时间 终特」：少写了冒号
 _LONG_SPAN = re.compile(r"(?<![\d.:/\-])(?:20)?2\d\s*([./-])\s*(1[0-2]|0?[1-9])\s*\1\s*(3[01]|[12]\d|0?[1-9])\s*[-~–—]+\s*(?:(?:20)?2\d\s*\1\s*)?(1[0-2]|0?[1-9])\s*\1\s*(3[01]|[12]\d|0?[1-9])(?![\d:.]|\s*[-~–—]\s*\d)")  # 「2026.12.31-2027.1.1」「2026-12-31~2027-01-01」
 
 
 def _even(text: str, at: dt.datetime) -> str:
     """两种读法先做的整理：全角换半角，「〜」当「~」；「12.25-27」下面只写几号的「25❤️💛」「28出席:❤️」，补上月份。"""
-    text = unicodedata.normalize("NFKC", text).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
+    text = unicodedata.normalize("NFKC", _same_hours(unicodedata.normalize("NFKC", text))).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
+    said = set(_BULLET.findall(text))
+    if bullets := {c for c, _ in said if len({k for x, k in said if x == c}) > 2}:  # 「⌖ 演出时间」「⌖ 出演成员」「⌖ 演出服装」：每一栏都用的项目符号，不是谁的记号
+        text = _BULLET.sub(lambda m: "" if m[1] in bullets else m[0], text)
+    text = _PERK_BELOW.sub(r"\1:", _BARE_LABEL.sub(r"\1\2:", text))
     text = _LONG_SPAN.sub(lambda m: f"{int(m[2])}.{int(m[3])}-{int(m[4])}.{int(m[5])} ", text)
     text = re.sub(r"(?m)(?<![\d\-])((?:20)?2\d)-(0?[1-9]|1[0-2])-(3[01]|[12]\d|0?[1-9])(?=\s*(?:\([^)\n]{1,5}\)|(?:星期|周).)?\s*$)", r"\1.\2.\3", text)  # 「Date/时间:26-12-31」单独一行；「特典时间:2027-1-1 00:00-02:00」说的是零点以后
     text = re.sub(r"(?<=\d) :(?=\d\d)", ":", _ICON_THEN.sub(r"\1:", text))  # 「20 :10」；「特典时间⏰:」
@@ -1733,7 +1771,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     day = on = off = said = None  # off：几点下台；said：上一行只写了「特典时间：」，时间在这一行
     ahead, place = False, ""  # ahead：先写特典、后写上台的写法；place：先写了特典地点
     keep = None  # 上一行「终特 1.1 20:00-22:00」，这一行只写「1.2 19:40-22:00」：说的是同一件事
-    text = _NEXT_DAY.sub(lambda m: f"{m[1]}{m[2]}:{m[3] or ('30' if m[4] else '00')}", _laps(_till(_even(text, at).replace("\ufe0f", ""))))  # 「22:35-次日1:00」
+    text = _NEXT_DAY.sub(lambda m: f"{m[1]}{m[2]}:{m[3] or ('30' if m[4] else '00')}", _laps(_till(_even(close_up(text), at).replace("\ufe0f", ""))))  # 「22:35-次日1:00」
     if len(only := {x for m in _DAY.finditer(text) if (x := _date(m, at)) and x >= at.date()}) == 1:  # 「物贩:当日(17:30-18:30)」：全文只说了一天，就是那天
         text = re.sub(r"当[日天](?=\W{0,3}\d{1,2}:\d\d)", f"{min(only).month}.{min(only).day} ", text)
     text = re.sub(rf"(?m)(?:{'|'.join(re.escape(unicodedata.normalize('NFKC', n)) for n in names)})(?:的微博视频)?[ \t]*$", "", text) if any(names) else text  # 写在最后面的自己的名字
@@ -2463,7 +2501,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-31T03:27"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-31T04:49"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 

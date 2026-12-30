@@ -130,7 +130,30 @@ _SHORT_DAY = re.compile(rf"(?m)^([^\w\n]*)2([6-9])([1-9])([0-2]\d|3[01])(?=[ \t]
 
 def short_day(s: str) -> str:
     """「261231广州【…】」下面接着「27101广州【…】」：一月写成一位的 2027.1.01。"""
-    return _SHORT_DAY.sub(r"\g<1>202\2.\3.\4 ", s)
+    s = _LONG_DASH.sub("-", _ODD_DASH.sub("-", _SHORT_DAY.sub(r"\g<1>202\2.\3.\4 ", s)))
+    doors = {(x[2], x[4]) for r in (_DOOR_THEN, _THEN_DOOR) for x in r.finditer(s)}
+    sure = len(doors) > 1 and all(b[1] in "05" for _, b in doors)  # 入场、开演各写了一个，都是整五分：是钟点，不是日子
+    return _THEN_DOOR.sub(lambda m: _door_time(m, sure), _DOOR_THEN.sub(lambda m: _door_time(m, sure), s))
+
+
+def close_up(s: str) -> str:
+    """每一行之间都空了一行的：空行去掉一半。"""
+    return re.sub(r"[ \t]*\r?\n[ \t]*\r?\n", "\n", s) if s.count("\n") > 7 and not re.search(r"\S[ \t]*\r?\n[ \t]*\S", s) else s
+
+
+_DOOR = r"(?:open|start|(?<![a-z])end(?![a-z])|结束|終演|终演|开场|開場|开演|開演|入场|入場|进场|進場|检票|檢票)"
+_DOOR_THEN = re.compile(rf"(?i)({_DOOR}(?:时间|時間|time)?[ \t]*[:：|/]?[ \t]*)(1\d|2[0-3])([.。]?)([0-5]\d)()(?![\d:：.。年月日%元]|/\d|[ \t]*[-~–—][ \t]*\d{{1,2}}[./月])")  # 「OPEN 16.45 / START 17.00」「开演 1430」
+_THEN_DOOR = re.compile(rf"(?i)((?<![\d¥￥])(?<!\d[:：./]))(1\d|2[0-3])([.。]?)([0-5]\d)([ \t]*[(（]?(?:正式)?{_DOOR})")  # 「1245入场 1250开场」
+
+
+def _door_time(m: re.Match, sure: bool) -> str:
+    """12.31、10.11 也可能是日子，2027 是年份：分不清的不动。"""
+    h, dot, mi = int(m[2]), m[3], int(m[4])
+    return m[0] if h < 13 and 0 < mi < 32 and dot and not sure or not dot and h == 20 and 20 <= mi < 30 else f"{m[1]}{m[2]}:{m[4]}{m[5]}"
+
+
+_ODD_DASH = re.compile(r"(?<=\d)[ \t]*[\u2010-\u2012\u2212\ufe63][ \t]*(?=\d)")  # 「11:50‑12:10」「15:40−16:10」：看着是短横线，其实是别的字符
+_LONG_DASH = re.compile(r"(?<=\d[:：][0-5]\d)[ \t]*(?:[\u2500\u2501\u2015\u2e3a\u30fc\u4e00\u3030\u223c\u2053]+|to|till|until|直到)[ \t]*(?=(?:[01]?\d|2\d)[:：][0-5]\d)", re.I)  # 「19:00──21:00」「19:00 to 21:00」
 
 
 _LABEL = re.compile(r"(时间|日期|日程|地点|地址|场地|票务|票价)[ \t]*[\u2300-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff\ufe0f]{1,4}[ \t]*:")  # 「时间⏰: 2026.12.31」「地点📍:某某」：标签和冒号中间夹着小图标
@@ -138,7 +161,7 @@ _LABEL = re.compile(r"(时间|日期|日程|地点|地址|场地|票务|票价)[
 
 @functools.lru_cache(4096)  # 同一条帖子要给十几处看，每处都先整理一遍
 def normalize(s: str) -> str:
-    s = short_day(s)
+    s = short_day(close_up(s))
     if len(re.findall("[點會時開場進價門當優劵參團體辦賣預舉賓陣於為與]", s)) > 3:  # 有几个繁体字才算，别去动日文名
         s = re.sub(r"(开场|开演)\s*/\s*(?=\d{1,2}:\d{2})", r"\1 ", _OLD_WORD.sub(lambda m: _OLD[m[0]], s))  # 「上半部开场 / 11:45」
     s = s.replace("\u200b", "").replace("\ufeff", "").replace("\xa0", " ").replace("\u3000", " ")
@@ -2546,14 +2569,14 @@ def _turn(line: str) -> list[str]:
 _CITY_FIRST = re.compile(rf"^(\W*)({'|'.join(CITIES)})市?\s*((?:(?:20)?2\d\s*[年./\-]\s*)?(?:1[0-2]|0?[1-9])\s*[月./]\s*(?:3[01]|[12]\d|0?[1-9])(?!\d|\s*[:%.]|\s*[-~–]\s*\d+:)\s*[日号]?)(.*)$")
 
 
-_NUMBERED = re.compile(r"^\W*【[^】\n]{0,4}(?:关卡|场次|行程|演出|活动|公演|stage|day|vol\.?|no\.?|第)[^】\n]{0,5}】\s*(?=20\d\d\s*[年./\-]\s*\d{1,2}\s*[月./\-]\s*\d{1,2}\s*日?\s*(?:$|[(周星]))", re.I)  # 「【关卡015】2027.01.01」：每场一个编号
+_STAGE_NO = re.compile(r"^\W*【[^】\n]{0,4}(?:关卡|场次|行程|演出|活动|公演|stage|day|vol\.?|no\.?|第)[^】\n]{0,5}】\s*(?=20\d\d\s*[年./\-]\s*\d{1,2}\s*[月./\-]\s*\d{1,2}\s*日?\s*(?:$|[(周星]))", re.I)  # 「【关卡015】2027.01.01」：每场一个编号
 
 
 def _rows(text: str) -> list[str]:
     """行程一天一行：「12.06长春、12.16长春」拆开；「13.31 成都」夹在 12.27 和 1.1 中间，只能是 12.31；「深圳12.19 某某中心」一行行都把城市写在前面的，换成日期在前。"""
     out = []
     for line in (x for l in normalize(text).split("\n") for x in _turn(l)):
-        line = _NUMBERED.sub("", line)
+        line = _STAGE_NO.sub("", line)
         each = re.split(r"[、,;|/\s]+(?=(?:20\d\d\s*[年./\-]\s*)?\d{1,2}\s*[月./]\s*\d)", line.strip())
         out += each if len(each) > 1 and all(map(_DAY_CITY.fullmatch, each)) else [line]
     for i, line in enumerate(out):
@@ -2779,7 +2802,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
     out, bare, seen, wings = {}, {}, None, {}
     for y, mo, d, rest, n in rows:
         was, seen = seen, (mo, d)
-        if only not in (None, n) and n != soon and not y or len(rest) > 60 or rest[:1] in "~-–至到" or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线|《[^》]{2,}》|个人音乐会|(?i:off)\s*会|线下聚会|签售|(?<!偶像)见面会|漫展", rest):  # 「1.3 广州 某某《…》个人音乐会」：去的是别处
+        if only not in (None, n) and n != soon and not y or len(rest) > 60 or re.match(r"[~\-–]\s*(?:\d|$)|[至到]", rest) or re.search(r"取消|延期|特典券|截止|开票|开奖|抽|贩售|发售|拍立得|投放|应援|直播|线上|上线|《[^》]{2,}》|个人音乐会|(?i:off)\s*会|线下聚会|签售|(?<!偶像)见面会|漫展", rest):  # 「1.3 广州 某某《…》个人音乐会」：去的是别处
             continue
         try:
             day = dt.date(int(y) % 100 + 2000, mo, d) if y else _near(mo, d, ref)

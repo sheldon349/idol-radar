@@ -1974,6 +1974,29 @@ class Feasts(unittest.TestCase):
                 self.assertEqual([d for d, *_ in trips(say("2026某团【行程表】", *days), ref)], want, (ref, days))
                 self.assertEqual([e["date"] for e in feasts(say("2026某团【行程表】", *days), ref, "某团")], [d for d in want if d == "2027-01-13"], (ref, days))
 
+    def test_a_dash_between_the_day_and_the_hall(self):
+        """「1231-聚8场」「~2027.1.16~门空间」「2026年12月31日~星期四~」：日期后面的横线只是隔开；「12.31-1.2」才是一段日子。"""
+        ref = dt.date(2026, 12, 28)
+        for text in ("12.31-聚一场8号馆网页链接", "1231-聚一场8号馆", "~2026.12.31~\n📍地点:聚一场8号馆", "☀️2026年12月31日~星期四☀️\n📍演出场地:聚一场8号馆(上海市黄浦区)"):
+            self.assertEqual(trips(text, ref), [("2026-12-31", "上海", "聚一场8号馆")], text)
+        lines = "【本周行程】\n12.31 上海 聚一场8号馆\n演出时间:15:00\n特典时间:16:00\n1.2 杭州\n📍地点:杭州MAO Livehouse\n演出时间:15:00\n特典时间:16:00\n1.3 南京"
+        self.assertEqual(trips(lines.replace("\n", "\n\n"), ref), trips(lines, ref))  # 每一行之间都空了一行
+
+    def test_a_song_in_angle_brackets(self):
+        """「✨ 甲甲 Idol Live Vol.18」下面的《某某》是唱的歌，不是场名。"""
+        e, = parse_post("甲甲 Idol Live Vol.18 情报公开\n《落日小夜曲》\n📅2027.1.9\nOPEN 12:00 / START 12:30\n📍广州·粤發Live\n甲团/乙团/丙团", dt.datetime(2026, 12, 25, 12), own=True)
+        self.assertIn("甲甲 Idol Live Vol.18", e["title"])
+
+    def test_doors_without_a_colon(self):
+        """「OPEN 16.45 / START 17.00」「1645入场 1700开场」「开演 1700」；「开演 12.31」是日子，「start 2027」是年份。"""
+        at, form = dt.datetime(2026, 12, 25, 12), "【霜降之夜】\n📅2027.1.9\n{}\n📍广州·粤發Live\n甲团/乙团/丙团"
+        for line in ("OPEN 16.45 / START 17.00", "1645入场 1700开场", "入场 1645 开演 1700", "开场时间:16.45 开演时间:17.00", "open 1645\nstart 1700", "⏰ 时间:16.45入场|17.00正式开演", "16.45(入场) / 17.00(开场)", "1645 open 1700 start", "OPEN 1645/START 1700"):
+            e, = parse_post(form.format(line), at, own=True)
+            self.assertEqual((e["open"], e["start"]), ("16:45", "17:00"), line)
+        self.assertEqual([parser.normalize(x) for x in ("开演 12.31 广州", "start 2027", "入场 10.11", "开场 2027.1.9", "12.27 入场 12.28 开演")], ["开演 12.31 广州", "start 2027", "入场 10.11", "开场 2027.1.9", "12.27 入场 12.28 开演"])
+        e, = parse_post(form.format("Open 10.15 Start 10.30 End 18.00"), at, own=True)
+        self.assertEqual((e["open"], e["start"], e["end"]), ("10:15", "10:30", "18:00"))
+
     def test_last_years_number_in_a_list(self):
         """年底、一月的行程表把年份写成了去年：按今年的算。真去过的、星期对得上去年的不动。"""
         for ref in (dt.date(2026, 12, 28), dt.date(2027, 1, 4)):

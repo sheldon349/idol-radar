@@ -1,3 +1,5 @@
+import ast
+import collections
 import json
 import tempfile
 import unittest
@@ -7,6 +9,23 @@ from unittest import mock
 from radar import check, cloud
 
 ROOT = check.HERE.parent
+
+
+class Names(unittest.TestCase):
+    """同一个文件里起了两回的名字，后一个会悄悄盖掉前一个：规则白写了，测试也白测了。"""
+
+    def test_every_name_is_used_once(self):
+        for f in sorted([*(ROOT / "radar").glob("*.py"), *(ROOT / "tests").glob("*.py")]):
+            tree, twice = ast.parse(f.read_text("utf-8")), []
+            for node in [tree, *(x for x in ast.walk(tree) if isinstance(x, ast.ClassDef))]:
+                names = collections.Counter()
+                for x in node.body:
+                    if isinstance(x, (ast.FunctionDef, ast.ClassDef)) and not getattr(x, "decorator_list", None):
+                        names[x.name] += 1
+                    elif isinstance(x, ast.Assign):
+                        names.update({y.id for t in x.targets for y in ast.walk(t) if isinstance(y, ast.Name)})
+                twice += [n for n, k in names.items() if k > 1]
+            self.assertEqual(twice, [], f.name)
 
 
 class Check(unittest.TestCase):

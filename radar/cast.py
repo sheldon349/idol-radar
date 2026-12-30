@@ -1609,6 +1609,20 @@ _NEXT_DAY = re.compile(r"((?:1[2-9]|2\d)[:.]\d\d[ \t]*[-~–—至到]+[ \t]*)(?
 _AT_DESK = re.compile(r"(?m)^(\W*)(?:([\u4e00-\u9fff]{2,6})[ \t]*:[ \t]*)?(场[外内]\S{0,3}?[A-Za-z]\d?区?)[ \t]*:?[ \t]*(\d{1,2}:\d\d)(?=(\s*[-~–—]+\s*(\d{1,2}):(\d\d))\W*$)")  # 「课后补习:场外走廊D 18:40~20:10」：标签是团自己取的名字，在桌边待一个多钟头的就是特典
 
 
+# 「演出地址:」下面一天一行，后面另起一行「特典时间:平特+终特」没写是哪天：每天都是
+_MEET_EACH = re.compile(r"(?m)^[^\n\d]*(?:地[点址]|场地)[^\n\d]*:[^\n\d]*\n((?:[^\w\n]*\d{1,2}[./月]\d{1,2}(?![\d.])[^\n:]*\n){2,4})(?:[^\w\n]*(?:\([^\n]*\))?[^\w\n]*\n){0,3}[^\w\n]*((?:特典会?|物贩)(?:时间|安排)?\W{0,2}:)[^\w\n]*([^\n\d][^\n]*)(?=\n(?!\W*\d{1,2}[./月]\d)|\Z)")
+
+
+def _day_by_day(m: re.Match) -> str:
+    """每天一行「日期 演出时间:… 特典时间:…」；几点上台在前面「演出时间:」底下按天写着的，一起带上。"""
+    head, out = m.string[:m.start()], []
+    head = head[head.rfind("演出时间"):] if "演出时间" in head else ""
+    for d in re.findall(r"(?m)^[^\w\n]*(\d{1,2}[./月]\d{1,2})", m[1]):
+        on = re.search(rf"(?m)^[^\w\n]*{re.escape(d)}[ \t日]+(\d{{1,2}}:\d\d[ \t]*[-~–—]+[ \t]*\d{{1,2}}:\d\d)[^\w\n]*$", head)
+        out += [f"{d} 演出时间:{on[1]}", f"{m[2]}{m[3]}"] if on else [f"{d} {m[2]}{m[3]}"]
+    return "\n".join(out)
+
+
 def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, dict] | None = None) -> dict[str, list]:
     """官号的演出情报里，自己哪天几点到几点特典：[开始, 结束, 平/终/前, 在哪, 几点上台]，没写的留空；只写了「终特」的，开始也是空的。names 是这个团的名字。ends：给一个空的，记下哪天几点上台的、几点下台。"""
     out: dict[str, list] = {}
@@ -1640,6 +1654,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = _DOTS.sub(lambda m: f"{m[1]}:{m[2]}-{m[3]}:{m[4]}" if (int(m[3]) - int(m[1])) * 60 + int(m[4]) - int(m[2]) >= 10 else m[0], text)
     text = re.sub(r"(?<![\d.])(?<!\d:)(1[3-9]|2[0-4])\.([0-5]\d)(?=\s*[-~–—]+\s*(?:1[3-9]|2[0-7]):[0-5]\d)", r"\1:\2", text)  # 「18.40-20:10」
     text = re.sub(r"(?<![\d.])((?:1\d|2[0-4]):[0-5]\d\s*[-~–—]+\s*)(1[3-9]|2[0-7])\.([0-5]\d)(?![\d.])", r"\1\2:\3", text)
+    text = _MEET_EACH.sub(_day_by_day, text)
     text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
     text = re.sub(r"\b(?:after\s*meet(?:ing)?|meet(?:ing)?\s*time)\b(?=\W{0,3}\d{1,2}[:.]\d\d)", "特典", text, flags=re.I)  # 「After Meet 17:10~18:40 A桌」
     if not re.search(r"特典(?!券)|[平终前后]特|物[贩販]|见面", text):  # 「⏰演出:17:40-18:00」下一行「🎁互动:18:15-19:45」：换个说法的特典
@@ -2312,7 +2327,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-30T22:12"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-30T22:32"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 

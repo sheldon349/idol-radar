@@ -632,7 +632,7 @@ class Merge(unittest.TestCase):
     def test_the_stage_in_the_mall(self):
         """「天府红7F胜义冰室」「天府红购物中心7F」是同一个台子；单独写的「扩列」是重庆那家。"""
         at = dt.date(2026, 12, 29)
-        for hall in ("天府红7F胜义冰室", "天府红7F 勝記冰室", "天府红购物中心7F"):
+        for hall in ("天府红7F胜义冰室", "天府红7F 勝記冰室", "天府红购物中心7F", "天府红冰室"):
             self.assertEqual(trips(f"一年的最后一秒一定要在一起!\n时间:12.31\n地点:{hall}\n电切见plq", at), [("2026-12-31", "成都", "胜记冰室")])
         self.assertEqual(trips("时间:12.31\n地点:天府红不歪LIVE", at), [("2026-12-31", "成都", "不歪艺术空间")])
         self.assertEqual(trips("时间:12.31\n地点:重庆扩列space", at), [("2026-12-31", "重庆", "扩列Space")])
@@ -1876,6 +1876,21 @@ class Feasts(unittest.TestCase):
         self.assertEqual(said("1.9 无锡Pnpn一岁啦!🎂", "-Punipuni-"), [("Punipuni 一周年", "无锡", [])])
         self.assertEqual(said("1.9 无锡 一周年🎂", "甲团Alpha"), [("甲团Alpha 一周年", "无锡", [])])
         self.assertEqual(said("1.9 无锡 小蓝🎂", "甲团Alpha"), [("甲团Alpha 小蓝 生诞", "无锡", ["生诞"])])
+
+    def test_one_show_told_in_full_under_a_weekly_heading(self):
+        """「本周的活动情报」底下只有一场，名字、地址、OPEN / START 都写全了：就是一场。写了两场的、没写全的，还是行程。"""
+        t = "本周的活动情报 全员出席\n🍚新年中华衣装🍚\n\n🎀甲团Alpha一周年纪念Live · 新年场🎀\n📅时间:1.2(周六)\n📍地址:海口市琼山区某某里19栋\n⏰Open 15:10 / Start 15:30\n\n活动一:红包派送中"
+        at = dt.datetime(2026, 12, 29, 23, 57)
+        self.assertEqual([(e["title"], e["date"], e["city"], e["open"], e["start"]) for e in parse_post(t, at, own=True)], [("甲团Alpha一周年纪念Live · 新年场", "2027-01-02", "海口", "15:10", "15:30")])
+        self.assertEqual(parse_post(t.replace("⏰Open 15:10 / Start 15:30", "演出时间:16:00-16:20"), at, own=True), [])
+        self.assertEqual(parse_post(t.replace("活动情报", "行程"), at, own=True), [])
+        known = {"甲团alpha": "甲团Alpha"}.get
+        self.assertEqual(own_bill(t, "乙团Beta", "甲团Alpha一周年纪念Live · 新年场", lambda n: known(norm_name(n))), (["甲团Alpha", "乙团Beta"], "甲团Alpha一周年纪念Live · 新年场"))
+        self.assertEqual(own_bill("", "乙团Beta", "一周年纪念Live", lambda n: known(norm_name(n))), (["乙团Beta"], "乙团Beta 一周年纪念Live"))
+
+    def test_when_the_cheki_sale_ends_is_no_title(self):
+        t = "—演出情报—\n【12.31电切演出日12点下架,1.1-2电切演出日0点下架】\n出席成员:三日💛💙\n演出时间:\n12.31 19:10-19:30\n演出地址: 🎀衣装:\n12.31 成都 不歪艺术空间 自搭jk\n1.1 成都 不歪艺术空间 新年服"
+        self.assertEqual([e["title"] for e in parse_post(t, dt.datetime(2026, 12, 30, 22, 21), own=True) if "切" in e["title"]], [])
 
     def test_her_hours_are_set_though_the_meet_is_not(self):
         """「演出地点:福州 宝龙广场」「演出时间:15 : 00开始」「特典时间:待定」：没定的只是特典。演出地点只写了城市的，等说清楚。"""

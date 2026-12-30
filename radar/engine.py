@@ -1900,7 +1900,17 @@ class Engine:
                 new(p) or (self._comes(p), self._takes_back(p))
             return [p for p in posts if p["uid"] == u and not p.get("said")]
 
-        if (self.store.meta(f"shut:{u}") or "") < now().isoformat():
+        fresh = lambda posts: any(now() - p["at"] < dt.timedelta(days=21) for p in posts)
+        if self.tape and (words := self.tape.asked("search")):  # 照记录做：帮手搜了哪几个词就用哪几个，两边各自轮到哪个搜法不要紧
+            if self.tape.asked("timeline"):
+                self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
+            mark(hours=2)
+            got = [(w, own(wb.search(w))) for w in words]
+            if w := next((w for w, posts in got if fresh(posts)), None):
+                self.store.meta(f"word:{u}", w)
+            self.store.meta(f"words:{u}", str(int(self.store.meta(f"words:{u}") or 0) + 1))
+            return sorted({p["id"]: p for _, posts in got for p in posts}.values(), key=lambda p: p["at"], reverse=True)
+        if self.tape and self.tape.asked("timeline") or (self.store.meta(f"shut:{u}") or "") < now().isoformat():
             try:
                 return own(wb.timeline(u))
             except sources.Locked:
@@ -1919,7 +1929,7 @@ class Engine:
                     self._rest(0.4, 1)
                 tried.add(word)
                 posts = own(wb.search(word))
-                if any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
+                if fresh(posts):
                     self.store.meta(f"word:{u}", word)
                     best = posts
                     break

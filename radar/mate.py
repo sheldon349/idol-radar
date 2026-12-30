@@ -136,6 +136,10 @@ class Tape(_Wb):
         for key, *said in got:
             self.book.setdefault(key, []).append(said)
 
+    def asked(self, how: str) -> list[str]:
+        """这一类她问过哪几样，照先后。"""
+        return [k.partition(":")[2] for k in self.book if k.startswith(how + ":")]
+
     def _ask(self, how: str, what):
         said = self.book.get(_key(how, what))
         if not said:

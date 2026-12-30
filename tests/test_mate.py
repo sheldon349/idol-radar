@@ -339,6 +339,28 @@ class Mate(unittest.TestCase):
             e.glance(wb, GROUP)
             self.assertEqual([what for how, what in wb.asked if how == "full_text"], ["B2", "B3"])
 
+    def test_a_locked_page_found_by_other_words(self):
+        """主页锁着的团靠搜：两边各自轮到哪个搜法不一样，也照帮手搜到的听。"""
+        e, wb = self.engine(), Weibo(timeline=sources.Locked("锁着"), search=lambda w: [post(GROUP, abs(hash(w)) % 10 ** 6, "1.9 演出情报 出席成员")])
+        e.homes.known["甲团"] = GROUP
+        got, ear = [], mate.Ear(wb)
+        ear.start(lambda p: True)
+        with mock.patch.object(e.cast, "hear", side_effect=lambda p, *a, **k: got.append(p["bid"])):
+            e.glance(ear, GROUP)
+            seen, said = set(got), json.loads(json.dumps(ear.got, default=str))
+            self.assertEqual(len(seen), 2)
+            for turn, shut in ((3, None), (6, (now() + dt.timedelta(days=1)).isoformat())):
+                got.clear()
+                b = self.engine(f"b{turn}")
+                b.homes.known["甲团"] = GROUP
+                b.store.meta(f"words:{GROUP}", str(turn))
+                b.store.meta(f"word:{GROUP}", "甲团 别的说法")
+                shut and b.store.meta(f"shut:{GROUP}", shut)
+                with mock.patch.object(b.cast, "hear", side_effect=lambda p, *a, **k: got.append(p["bid"])):
+                    tape = mate.play(b, self.job("glance", GROUP, got=said))
+                self.assertEqual((set(got), tape.miss, tape.short, b.store.meta(f"words:{GROUP}")), (seen, 0, False, str(turn + 1)))
+                self.assertGreater(b.store.meta(f"shut:{GROUP}"), now().isoformat())
+
     def test_the_time_of_the_look(self):
         """看过的时候是帮手看的时候：同一家主催有一早一晚两份，晚的那份也要做。"""
         e, t = self.engine(), time.time()

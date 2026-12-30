@@ -445,6 +445,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
         return _hm(both[1], both[2]), _hm(both[3], both[4])
     o = re.search(r"(?:(?<![a-z\d])op(?:en)?|开场|入场|进场|检票)(?:时间|\s*time)?\s*[:|/]?\s*" + _TIME, text, re.I)
     s = re.search(_TIME + r"[ \t]*(?:正式|准时)?(?:演出|公演|活动)(?:正式|准时)?开始", text) or re.search(r"(?:(?<![a-z\d])st(?:art?|rat)?|开演|开始|(?:演出|live[ \t]*)时间段?|演出时段|live[ \t]*演出)(?:时间?|\s*time)?\s*[:|/]?\s*" + _TIME, text, re.I)
+    if s and not whole and s[0].startswith("演出时") and (w := re.search(r"活动时间[ \t:]*" + _TIME + r"[ \t]*[-~–—至到]+[ \t]*" + _TIME, text)) and (int(w[3]) - int(w[1])) * 60 + int(w[4]) - int(w[2]) >= 180 and int(w[1]) * 60 + int(w[2]) < int(s[1]) * 60 + int(s[2]) < int(w[3]) * 60 + int(w[4]):
+        s = w  # 「活动时间 15:00-21:00」下一行「演出时间 19:00-20:00」：后面这段是她们自己上台
     if s and not whole and re.search("演出时|live", s[0], re.I) and (end := re.match(r"\s*[-~–—]+\s*" + _TIME, text[s.end():])) \
             and 0 < (int(end[1]) - int(s[1])) * 60 + int(end[2]) - int(s[2]) <= 45:
         s = None  # 「演出时间:15:30-15:50」是团体自己上台的二十分钟，不是整场的开演时间。whole：主催写的，就是整场
@@ -3879,8 +3881,17 @@ def is_fair(name: str) -> bool:
 def fair_name(e: dict) -> str:
     """漫展叫什么：「40th广州萤火虫漫展」「萤火虫动漫游戏嘉年华·广州站 地下偶像」都是「萤火虫」。"""
     t = norm_name(re.split(r"动漫(?:\w{0,3}嘉年华|展|节)|漫展|同人展", unicodedata.normalize("NFKC", e["title"]))[0]) if _FAIR_TITLE.search(e["title"]) else ""
-    t = re.sub(r"第?\d+(?:st|nd|rd|th|届)|20\d\d年?|元旦|新年|跨年|国庆|五一|暑假|寒假|第一次", "", t)
-    return t.replace(e.get("city") or " ", "")
+    return _fair_word(t, e.get("city"))
+
+
+def _fair_word(t: str, city: str | None) -> str:
+    return re.sub(r"第?\d+(?:st|nd|rd|th|届)|20\d\d年?|元旦|新年|跨年|国庆|五一|暑假|寒假|第一次", "", t).replace(city or " ", "")
+
+
+def to_fair(words: str, name: str, city: str | None) -> bool:
+    """行程里那天写的，是不是去这个漫展：「40th广州萤火虫漫展」「1月1日 萤火虫【广州】」「1/1(五)广州元旦萤火虫」。"""
+    t = norm_name(re.sub(r"^\W*(?:周|星期)?[一二三四五六日天]\W+", "", words))
+    return bool(re.search(re.escape(name) + r"(?:sp|\d|[\u4e00-\u9fff]){0,6}?(?:漫展|动漫|嘉年华|同人展)", t)) or _fair_word(re.sub(r"(?:互动|主|副)?舞台", "", t), city) == name
 
 
 def fairs(text: str, ref: dt.date) -> list[tuple[str, str]]:

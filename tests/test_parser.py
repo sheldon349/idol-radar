@@ -2699,6 +2699,13 @@ class OldPosts(unittest.TestCase):
         text = "某某现场 Vol.45\n日期:2026.12.27(星期日)\n时间:OPEN 11:10 START 11:20\n地点:某某现场(北京)\n参演嘉宾:甲团、乙团、丙团\n\n平行特典时间段\n甲团 12:10-14:10\n乙团 13:30-15:30\n丙团 15:20-16:30\n\n位置:公区"
         self.assertEqual(col(host(text), "open", "start", "end"), [("11:10", "11:20", None)])
 
+    def test_the_whole_day_and_her_own_stage(self):
+        """「活动时间 15:00-21:00」下一行「演出时间 19:00-20:00」：开演、结束听整场的，后面一段是她们自己上台。"""
+        for a, b, want in (("15:00-21:00", "19:00-20:00", ("15:00", "21:00")), ("13:30-19:30", "13:30-16:15", ("13:30", "19:30")), ("19:00-20:00", "19:30-21:30", ("19:30", "21:30"))):
+            text = f"1/2(六) 珠海某某响律ACG乐队拼盘\n📍 珠海市香洲区某某广场二期外广场\n活动时间 {a}\n演出时间 {b}"
+            e = parse_post(text, dt.datetime(2026, 12, 30, 17), own=True)[0]
+            self.assertEqual((e["start"], e["end"]), want)
+
     def test_the_time_of_another_day(self):
         text = "【12月26-27日双日活动公开】\n12/26 某某动漫盛典 甲团Idol 特别舞台\n🌟出演团体:甲团、乙团、丙团\n\n12/27 甲团 Idol Party Vol.6\n\n📍地点:广西南宁市兴宁区 人民剧院\n🕐时间:2026年12月27日 13:30-19:30"
         self.assertEqual({e["date"]: e["start"] for e in host(text)}, {"2026-12-26": None, "2026-12-27": "13:30"})

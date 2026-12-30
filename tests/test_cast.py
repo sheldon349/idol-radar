@@ -1401,6 +1401,9 @@ class Keeping(unittest.TestCase):
         self.assertEqual(stands(t, AT, ["甲团"]), {"2026-12-31": [[1350, 1470, "", "三楼", 1545]], "2027-01-02": [[1045, 1165, "", "谷多星C", 1000]]})
         self.assertEqual({d: g["wear"] for d, g in seats(t, AT, CREW, ["甲团"]).items()}, {"2026-12-31": "光", "2027-01-02": "SanderSonII"})
 
+        got = stands("12.27 某某市 某某嘉年华\n演出时间:15:50-16:10\n特典会时段:16:25-17:30(舞台及特典区域如图二所示)", AT, ["甲团"])  # 「如图」不是地方
+        self.assertEqual(got, {"2026-12-27": [[985, 1050, "", "", 950]]})
+
     def test_when_she_takes_a_break(self):
         crew, p = [her(1, "莫莫", "Momo", "红"), her(2, "琉璃", "Ruri", "蓝")], lambda t: {"text": t, "at": dt.datetime(2026, 12, 18, 11)}
         for t, want in (("成员莫莫Momo因学业原因,即日起暂停一切活动", {"1": ["2026-12-18", ""]}), ("成员 琉璃 将于2026年12月27日上海演出结束后暂时停止偶像活动,暂休", {"2": ["2026-12-28", ""]}),
@@ -1444,6 +1447,15 @@ class Keeping(unittest.TestCase):
         self.assertEqual([(m["n"], m["c"], m.get("s", "")) for m in self.cast.crew("7")], [("莫莫", "青", "🐰"), ("琉璃", "银", "🤍"), ("云羽", "", "🐱")])
         self.assertEqual(self.cast._admit(mock.Mock(), "7", [("云羽Kumoha_甲团Alpha", "金")], lambda: None), 1)
         self.assertEqual(self.cast.crew("7")[2]["c"], "金")
+
+    def test_the_colour_she_has_here(self):
+        """别的团来支援的，在这边是另一种颜色：「支援成员 @莫莫… 担当色-白色」。本团的成员已有颜色，不因为一条介绍就改。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast._save("part:7", {"1": ["支援", "", self.day]})
+        say = lambda i, a: {**self.post(f"甲团Alpha 部员披露\n支援成员 @{a}\n姓名-某某\n担当色-白色", at=now(), id=f"wb:{i}:0"), "uid": "7"}
+        for i, m in enumerate(CREW[:2]):
+            self.cast.roll(mock.Mock(**{"users.return_value": [], "resolve.return_value": None}), say(i, m["a"]))
+        self.assertEqual([m["c"] for m in self.cast.crew("7")][:2], ["白", "蓝"])
 
     def test_a_new_group_introduced_one_by_one(self):
         """新团「成员解禁 (2/6)」一条一位：去搜官号的这几条，都收进来；账号里没写团名的，名字照官号写的「Code Name:12」。"""

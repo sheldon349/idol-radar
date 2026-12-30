@@ -1459,7 +1459,7 @@ def _spot_of(s: str) -> str:
     head, _, tail = s.partition(" ")
     if tail and _SPOT.fullmatch(head) and (_wide(s) > 20 or not _SPOT.fullmatch(tail)):  # 「场外C 打歌服1.0」
         s = re.sub(r"[^\w)]+$", "", head)
-    return s if _wide(s) <= 20 and _SPOT.fullmatch(s) and s not in ("区", "特典区") and not re.search(r"成员|全员|结束|开始|待定|小时|注意|时间", s) and not _TRADE.search(s) else ""
+    return s if _wide(s) <= 20 and _SPOT.fullmatch(s) and s not in ("区", "特典区") and not re.search(r"成员|全员|结束|开始|待定|小时|注意|时间|[如见看下附]图|图\s?[一二三四\d]|所示", s) and not _TRADE.search(s) else ""
 
 
 _WHY = re.compile(r"(?:因为?|由于)[^,，。;；!！]{0,8}(?:行程|个人|身体|学业|课业|工作|私人|私事|家)[^,，。;；!！]{0,6}[,，]?")
@@ -3100,7 +3100,7 @@ class Cast:
         """新团、主页锁着的团：路过的微博里正好是官号自己写的成员表，直接照它收进来。一条只介绍一位的「成员解禁 粉色担当 @某某」，她还不在册的也收。"""
         home = str(p["uid"])
         if not (p.get("via") or p.get("said")) and home in self.soon and now() - p["at"] < dt.timedelta(days=45) and (one := introduced(p["text"])):
-            if not any(norm_name(m["a"]) == norm_name(one[0]) and m["c"] for m in self.crew(home)) and self.store.is_new(f"roll:{p['id']}"):
+            if not any(norm_name(m["a"]) == norm_name(one[0]) and m["c"] and (one[1] in ("", m["c"]) or m["u"] not in self.part(home)) for m in self.crew(home)) and self.store.is_new(f"roll:{p['id']}"):
                 try:
                     return self._admit(wb, home, [(*one[:2], stage_name(p["text"]))], rest)
                 except Exception:  # 被拦了：下回再说
@@ -3124,7 +3124,7 @@ class Cast:
             met |= {m["u"]} if m and said else set()
             if m and m["c"] and c in _LIKE and m["c"] in _LIKE[c]:  # 介绍里写的是「青色💚」
                 m["s"], m["c"], new = _BEAT[m["c"]], c, new + 1
-            elif m and c and not m["c"] and all(x["c"] != c for x in crew):
+            elif m and c and (not m["c"] and all(x["c"] != c for x in crew) or c != m["c"] and self.part(home).get(m["u"], [""])[0] in ("飞行", "兼任", "支援")):  # 来支援的「担当色-白色」：她在自己团里是粉色
                 m["c"], new = c, new + 1
             if m or (self.store.meta(k) or "") > (now() - dt.timedelta(days=9)).isoformat():
                 continue

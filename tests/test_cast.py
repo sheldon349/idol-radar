@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import _dress, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
+from radar.cast import _dress, _two, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, stands, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -185,6 +185,8 @@ class Leaving(unittest.TestCase):
             with self.subTest(s):
                 self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
         self.assertEqual(leavers(self.post("乙团将在 2027年1月1日进行现体制的最后一场演出并解散。"), CREW, "7"), {})  # 别人说的不算
+        for s, want in (("甲团Al pha,将在2027年1月2日画上句点。", {m["u"]: "2027-01-02" for m in CREW}), ("莫莫在甲团Alpha的研修将在2027年1月2日画上句号。", {}), ("让我们一起,将在2027年1月2日画上句号", {})):
+            self.assertEqual(leavers({**self.post(s, uid="7"), "author": "甲团Alpha_Official"}, CREW, "7"), want, s)
 
     def test_a_notice_told_only_in_the_picture(self):
         """官号只写「重要公告」，内容全在图上：图读完再听一遍，一句话排成几行的先接起来。"""
@@ -197,6 +199,13 @@ class Leaving(unittest.TestCase):
         for p in (post("【重要公告】"), post("【重要公告】", uid="9"), post("重要公告", pics=()), post("【通知】" + "今天的特典会在正门右侧进行请大家有序排队" * 4)):
             cast.learn(p)
         self.assertEqual([x["u"] for x in cast._load("notices").values()], ["7"])
+        only = lambda text, **o: {**post(text, **o), "author": "甲团Alpha_Official"}
+        for p in (only("甲团 分享图片", uid="8"), only("甲团 今天"), only("甲团", pics=("c" * 30, "d" * 30))):
+            cast.learn(p)
+        self.assertEqual(len(cast._load("notices")), 1)
+        cast.learn(only("甲团", pics=("c" * 30,)))  # 正文只有团名、只有一张图：多半是公告
+        self.assertEqual(len(cast._load("notices")), 2)
+        cast._save("notices", {u: x for u, x in cast._load("notices").items() if x["p"][0][0] != "c"})
         cast.heed(lambda q: None)  # 图还没读
         self.assertEqual(cast.bye, {})
         day = (t + dt.timedelta(days=12)).date()
@@ -666,6 +675,15 @@ class Attendance(unittest.TestCase):
         self.assertEqual(enrolled("粉🐽@心爱_星团 🎂5.20\n黄👑🐰@梦漓_星团 🎂1.2\n紫👾@露子_星团", {"星团"}), [("心爱_星团", "粉", "🐽"), ("梦漓_星团", "黄", "👑"), ("露子_星团", "紫", "👾")])
         self.assertEqual(enrolled("💚银针@银针_星团 🌱\n💙织织@织织_星团 💧\n💜璃梨@璃梨_星团 🎂", {"星团"}), [("银针_星团", "绿", "🌱"), ("织织_星团", "蓝", "💧"), ("璃梨_星团", "紫", "")])
 
+    def test_welcomed_as_a_flying_member(self):
+        """「飞行成员公开 / 小葵 @某某 / 欢迎小葵作为飞行成员加入甲团」：没写颜色，也是正式介绍。"""
+        t = "甲团 飞行成员公开\n小葵 @只是一朵花o\n誕生日:10.19\n\n欢迎小葵作为飞行成员加入甲团✨"
+        self.assertEqual((introduced(t), stage_name(t), parts(t)), (("只是一朵花o", "", "飞行"), "小葵", {"只是一朵花o": "飞行"}))
+        self.assertEqual(parts("欢迎小葵作为新成员加入甲团 @只是一朵花o"), {})
+
+    def test_the_two_halves_of_a_name_on_the_list(self):
+        self.assertEqual([_two(s) for s in ("绯绯Samiru", "小兔", "Koko", "YN桑")], [["绯绯", "Samiru"], ["小兔", ""], ["Koko", ""], ["YN桑", ""]])
+
     def test_one_introduced_with_spaced_letters(self):
         self.assertEqual(introduced("▍M E M B E R\n「S O M E」\n@梦染Some-乙团 (兼任)\nC O L O R : Iris 🌌"), ("梦染Some-乙团", "", "兼任"))
         self.assertEqual(introduced("甲团成员解禁\n昵称:脚脚@莫莫Momo_甲团\n代表色:亮晶晶黄色\n#女团# #水色担当#"), ("莫莫Momo_甲团", "黄", ""))
@@ -850,6 +868,11 @@ class Attendance(unittest.TestCase):
         self.assertNotIn("else", seats("1.3\n出席成员:❤️💙🩷💛\n特典时间:20:50-22:50\n(❤️💙参与特典)", AT, CREW, ["甲团Alpha"])["2027-01-03"])  # 只有这一段：没写别人在哪一段
         got = seats("12.31\n出席成员:❤️💙\n⚠️本场莫莫仅参与甲团团切⚠️\n1.1\n出席成员:❤️💙", AT, CREW, ["甲团Alpha"])
         self.assertEqual([g.get("else") for g in got.values()], [{"1": "~团切"}, None])
+
+    def test_a_guest_only_on_stage(self):
+        """「特邀嘉宾只演出不特典」「飞行成员:@某某 (仅参与演出环节不开设特典)」：她只上台。"""
+        self.assertEqual(who("12.31\n出席成员:❤️💙\n飞行成员:@小雨Rin_乙团 (仅参与演出环节不开设特典)")["2026-12-31"], {"h": ["莫莫", "琉璃"], "g": ["小雨Rin_乙团"], "u": ["小雨Rin_乙团"]})
+        self.assertNotIn("u", who("12.31\n出席成员:❤️💙\n飞行成员:@小雨Rin_乙团\n1.1\n出席成员:❤️💙\n特邀嘉宾只演出不特典哦")["2026-12-31"])
 
     def test_a_name_of_their_own_for_what_they_wear(self):
         """「羽饰衣装」「补习衣装」「特典衣服」「演出服」「穿搭」：叫法不同，说的都是那天穿什么；卖的、新做的不是。"""
@@ -2144,6 +2167,14 @@ class Keeping(unittest.TestCase):
         """「📸平特:20:00-20:50」下一行「💕莫莫平特:19:20-20:50」：后一行说的是她一个人。"""
         self.cast.hear(self.post(f"{self.md()}\n📸平特:20:00-20:50(场外C区)\n💕莫莫平特:19:20-20:50"))
         self.assertEqual([v[:2] for v in self.cast._load("stand:7")[self.day]["v"]], [[1200, 1250]])
+
+    def test_the_page_says_the_guest_only_sings(self):
+        self.cast.hear(self.post(f"{self.md()}\n特邀嘉宾小治 特邀嘉宾只演出不特典哦"))
+        s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
+        self.assertEqual(([x[1] for x in s["g"]], s["u"]), (["小治"], [0]))
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙\n特邀嘉宾小治 特邀嘉宾只演出不特典哦", url="https://weibo.com/7/z", id="wb:z:1"))
+        s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
+        self.assertEqual((s["h"], s["u"]), ([0, 1], [0]))
 
     def test_the_team_in_the_guests_account(self):
         """嘉宾认证没写在哪个团：账号名后半写着、那个团又认得的，写上；这天只写了名字、别的几天写着账号的，是同一位。"""

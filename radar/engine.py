@@ -29,7 +29,7 @@ from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_ti
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
 from .hk import Desk
 from .pool import Pool, people_in
-from .store import CST, MEND, WATCHED, Store, finer, fits, hall, next_sale, now, own_words, shown, unsaid
+from .store import CST, MEND, WATCHED, Store, finer, fits, hall, mend, next_sale, now, own_words, shown, unsaid
 from .tt import all_of_us, match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
@@ -310,7 +310,7 @@ def by_hand(url: str | None) -> set[str]:
     return {k[:10] for k, x in MEND.get((url or "").split("?")[0].rpartition("/")[2], {}).items() if x.get("add", {}).get("title") and "act" not in x["add"]}
 
 
-LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖：[网址, 身份]。读法改好了要再看一遍的，添上或者换掉第三格的记号；记号是「重读」开头的，场次也当新帖再读一遍
+LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖：[网址, 身份]。读法改好了要再看一遍的，添上或者换掉第三格的记号；记号是「重读」开头的，场次也当新帖再读一遍；「拆开」开头的，是以前并错了场，先从那一场里拿出来再读
 
 
 class Engine:
@@ -1569,6 +1569,20 @@ class Engine:
         if new := {x: p["at"].isoformat() for x in p["pics"][:5] if x not in had}:
             self.store.meta("loose", json.dumps(dict(sorted({**had, **new}.items(), key=lambda x: x[1])[-90:])))
 
+    def _split(self, p: dict, url: str, kind: str) -> list[str]:
+        """这条帖子说的是另外一场，以前并错了：从那一场里拿出来，它带过去的购票方式、标签也拿掉。返回它原来的编号。"""
+        out = []
+        with self.store.lock:
+            for e in self.store.events():
+                own, rest = ([s for s in e["sources"] if (s["url"] == url) == x] for x in (True, False))
+                if not own or not rest or e.get("plan"):
+                    continue
+                its = [mend({**x, "sources": own}) for x in read_post(p, kind) if x["date"] == e["date"]]
+                self.store.patch(e["id"], sources=rest, was=(e.get("was") or [])[:-1], tags=[t for t in e.get("tags") or [] if not any(t in (x.get("tags") or ()) for x in its)],
+                                 **{k: None for k in ("ticket_hint", "ticket_url", "shop") if e.get(k) and any(x.get(k) == e[k] for x in its)})
+                out += (e.get("was") or [])[-1:]
+        return out
+
     def visit(self, wb: sources.Weibo, url: str, kind: str) -> int:
         """回头看一条原帖：改过的重读一遍，再看发帖人自己在评论区补了什么。"""
         had = self.store.meta(key := f"visit:{url.rpartition('/')[2]}")
@@ -1587,15 +1601,18 @@ class Engine:
         there = {d for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) for d in (e["date"], *(e.get("moved") or ()))}
         if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or not there and (not had or self.store.meta(f"dated:{url.rpartition('/')[2]}")):  # 核对过有这一场、或是头一次专门来看，库里却没有：当新帖读
             self.store.forget(p["id"])
-        if (mark := next((x[2] for x in LEADS if x[0] == url and x[2:] and x[2].startswith("重读")), None)) and self.store.is_new(f"again:{url}~{mark}"):
+        if (mark := next((x[2] for x in LEADS if x[0] == url and x[2:] and x[2][:2] in ("重读", "拆开")), None)) and self.store.is_new(f"again:{url}~{mark}"):
             self.store.forget(p["id"])
         else:
             mark = None
+        was = self._split(p, url, kind) if mark and mark.startswith("拆开") else []
         met = self.store.met(p["id"])
         if p.get("echo"):  # 要看的是她转发时自己写的那句：「非常抱歉因故无法出席演出」
             self.heed([{**p, "said": p["echo"]}])
         self._take_posts(wb, [p], "visit", lambda _: kind)
-        for i in [e["id"] for e in self.store.events() if any(s["url"] == url and s["kind"] == kind for s in e["sources"]) and not e.get("plan") and not e.get("act")] if mark else ():  # 早先照旧读法收下的那几场，名字、阵容也照新的来
+        if was and len(new := [e for e in self.store.events() if any(s["url"] == url for s in e["sources"])]) == 1:  # 收藏、推送链接还按原来的编号认
+            self.store.patch(new[0]["id"], was=[*(new[0].get("was") or []), *was])
+        for i in [e["id"] for e in self.store.events() if any(s["url"] == url and s["kind"] == kind for s in e["sources"]) and not e.get("plan") and not e.get("act")] if mark and not mark.startswith("拆开") else ():  # 早先照旧读法收下的那几场，名字、阵容也照新的来
             with self.store.lock:
                 if e := next((e for e in self.store.events() if e["id"] == i), None):
                     self.soft("重读", self._reread, p, e, next(s for s in e["sources"] if s["url"] == url and s["kind"] == kind))

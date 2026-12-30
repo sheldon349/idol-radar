@@ -705,6 +705,30 @@ class Flow(unittest.TestCase):
                 with mock.patch("radar.engine.LEADS", [[url, "主催", *mark]]):
                     e.visit(wb, url, "主催"); self.assertEqual([y["title"] for y in e.store.events()], [want], mark)
 
+    def test_one_night_two_shows_stay_apart(self):
+        """三个团一晚赶两场，照行程并进了还没说场地的那场：不能因为两边都有她们就当成一场。早先并错了的，线索表里记「拆开」就分回来。"""
+        e, d = eng(), D(5).isoformat(); names = ["甲团Alpha", "乙团Beta", "丙团Gamma"]
+        blank = {**BLANK, "date": d, "city": "上海", "prices": [{"name": "预售票", "price": 68}]}
+        e.store.upsert({**blank, "title": "某某之夜 in 上海", "venue": "聚一场5号馆", "start": "17:25", "lineup": [*names, "丁团", "戊团"]}, src("主催", 1))
+        e.store.upsert({**blank, "title": "7.in 跨年特别活动", "venue": None, "start": None, "lineup": [], "prices": []}, src("主催", 2))
+        ids = {x["title"]: x["id"] for x in e.store.events()}
+        e.store.patch(ids["7.in 跨年特别活动"], lineup=names, came={n: "https://weibo.com/9/A" for n in names})
+        self.assertEqual((e.dedupe(), len(e.store.events())), (0, 2))
+        a, b = sorted(e.store.events(), key=lambda x: x["id"])
+        self.assertTrue(engine.same_event(a, {**b, "came": None}))  # 主催自己公布的阵容这么像，才是一场
+        url, text = b["sources"][0]["url"], f"无料❗️【7.in 跨年特别活动】\n⏰演出时间:\n{d.replace('-', '.')}|Open&Start&活动地址待公开\n免费入场"
+        e.store.absorb(a, b); one = e.store.events()[0]
+        e.store.patch(one["id"], tags=["免费"], ticket_hint="私信领票")
+        p = post(text=text, author="某某事务所", url=url)
+        wb = mock.Mock(); wb.original.side_effect = lambda u: {**p}; wb.comments.return_value = []
+        with mock.patch.object(engine, "LEADS", [[url, "主催", "拆开1"]]):
+            for _ in range(2):
+                e.visit(wb, url, "主催")
+        got = {x["title"]: x for x in e.store.events()}
+        self.assertEqual(sorted(got), ["7.in 跨年特别活动", "某某之夜 in 上海"])
+        self.assertEqual((got["某某之夜 in 上海"]["tags"], [s["url"] for s in got["某某之夜 in 上海"]["sources"]], got["某某之夜 in 上海"].get("was")), ([], [a["sources"][0]["url"]], []))
+        self.assertEqual([w.split("|")[0] for w in got["7.in 跨年特别活动"]["was"]], [str(b["id"])])
+
     def test_two_halls_on_the_same_day(self):
         """「1.9(聚8➕新世界)」：两处都算她去的，已经写进一处的，另一处照样补；老存档里一天只有一项的照旧。"""
         e, day = eng(), D(9); d = day.isoformat()

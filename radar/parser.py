@@ -4003,6 +4003,8 @@ def same_event(a: dict, b: dict) -> bool:
         return True  # 「某某 5号馆(又又中心)」和「某某 5号馆」； 「某市某路2-68号某城12F 聚一场8号馆」和「上海 · 聚一场8号馆(某城12F)」：场馆名认得出是同一处
     if va == vb and len(va) >= 12 and not (la and lb and not la & lb) and not a.get("start") and not b.get("start") and not a.get("open") and not b.get("open"):
         return True
+    if not (va and vb and (va in vb or vb in va or at_hall(a["venue"], b["venue"]))):  # 照团体自己的行程并进来的，一晚赶两场的两边都有她们：不在同一处的，只比主催公布的
+        la, lb = (l - {norm_name(n) for k in ("came", "met") for n in x.get(k) or ()} for l, x in ((la, a), (lb, b)))
     if len(la) >= 3 and len(lb) >= 3 and len(la & lb) / min(len(la), len(lb)) >= 0.6:
         return True
     return who is not False and SequenceMatcher(None, ta, tb).ratio() >= (0.75 if na & nb else 0.8)

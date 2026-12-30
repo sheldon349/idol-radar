@@ -1438,6 +1438,24 @@ class Keeping(unittest.TestCase):
         self.cast.keep("8", [her(51, "甲"), her(52, "乙")])
         self.assertEqual((len(self.cast.tell({"乙团Beta": "8"})["8"]["m"]), "p8" in self.cast.faces()), (2, False))
 
+    def test_part_of_the_photo_time(self):
+        """她来了，特典只参加平特，或者几点就走。"""
+        day = "12月26日\n出席成员:全员\n"
+        for line, want in (("成员莫莫Momo仅参与平特环节。", {"1": "~平特"}), ("*因行程安排,@莫莫Momo_甲团Alpha 于1:00结束特典", {"1": "~01:00"}), ("成员莫莫因身体不适将于23:00结束特典", {"1": "~23:00"}),
+                           ("由于行程原因,Momo特典将于20:30提前结束。", {"1": "~20:30"}), ("注:莫莫本场由于个人行程安排冲突,只参与平特,不参与终特", {"1": "~平特"}), ("莫莫、琉璃只参加终演后特典", {"1": "~终特", "2": "~终特"})):
+            self.assertEqual(who(day + line)["2026-12-26"].get("o"), want, line)
+        for line in ("本场只参加平特", "全员特典将于20:30结束", "莫莫仅参与平特和终特", "特典时间:15:50-17:50(由于行程原因仅参加平特)"):
+            self.assertNotIn("o", who(day + line)["2026-12-26"], line)
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:莫莫、琉璃\n*莫莫仅参与平特环节"))
+        self.assertEqual(self.cast._load("seat:7")[self.day]["else"], {"1": "~平特"})
+
+    def test_silver_and_unknown_signs(self):
+        """银色的那位平常写 🩶；「🧸❄️🕊️🎐」不知道是谁，除去暂休的正好四位：都来了。"""
+        crew = [her(1, "甲甲", "Azuki", "红"), her(2, "乙乙", "Hauna", "紫"), her(3, "丙丙", "Moe", "黄"), her(4, "凛", "Rin", "银"), her(5, "陌竹", "Moki", "绿")]
+        self.assertEqual(sorted(finish({"dots": ["❤", "💛", "🩶", "💜"]}, crew)["h"]), ["1", "2", "3", "4"])
+        self.assertEqual(finish({"dots": ["🧸", "❄", "🕊", "🎐"]}, crew, {"1", "2", "3", "4"}), {"h": ["1", "2", "3", "4"]})
+        self.assertNotIn("h", finish({"dots": ["🧸", "❄", "🕊"]}, crew, {"1", "2", "3", "4"}))
+
     def test_two_kinds_of_pink_and_signs(self):
         crew = [her(1, "不渝", c="红"), her(2, "愛咪", c="粉"), her(3, "小乱", c="粉"), her(4, "噜噜", c="水")]
         self.assertEqual({k: v for k, v in finish({"dots": ["❤", "🩷", "💝"]}, crew, {"1", "2", "4"}).items()}, {"h": ["1", "2", "3"]})

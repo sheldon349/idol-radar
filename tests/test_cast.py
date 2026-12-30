@@ -791,6 +791,23 @@ class Attendance(unittest.TestCase):
         self.assertEqual(who("12.31\n出席成员：@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 上海 聚一场8号馆 我们不见不散")["2026-12-31"], {"h": ["莫莫", "琉璃"]})
         self.assertEqual(who("🎂1月21日 可可生日\n欢迎大家参加 | 一定参加"), {})
 
+    def test_words_beside_a_list_are_not_names(self):
+        """「演出:15:30左右,以实际为准」「✈️杭州 某某公演」「全员(有新成员披露哦~)」「🎁互动:19:05」：时间后面的话、要去的城市、说明都不是人名。同一行里接着写「演出特典服装:…」的，说的是衣装。"""
+        names = lambda t: {d: (g.get("h") or [], [x for k in "gpq" for x in g.get(k) or ()], g.get("w")) for d, g in who(t).items()}
+        d = "2026-12-31"
+        self.assertEqual(names("12.31\n演出:15:30左右,以实际为准\n服装:制服"), {d: ([], [], "制服")})
+        self.assertEqual(names("12.31\n✈️杭州 某某心跳☆抵达日2.0\n演出|16:10-16:30\n出席成员:莫莫、琉璃"), {d: (["莫莫", "琉璃"], [], None)})
+        self.assertEqual(names("12.31\n✈️小鱼\n出席成员:莫莫、琉璃"), {d: (["莫莫", "琉璃"], ["小鱼"], None)})
+        self.assertEqual([who(f"12.31\n出席成员:全员{x}\n演出时间:15:00-15:20")[d].get("p") or [] for x in ("(有新成员披露哦~)", "(新成员初披露)")], [[], []])
+        self.assertEqual(names("12.31\n⏰演出:18:30-18:50 🎁互动:19:05-20:05\n🌈出席成员:❤️💙"), {d: (["莫莫", "琉璃"], [], None)})
+        for k in ("演出特典服装", "演出、特典衣装", "公演&特典服装", "演出服装"):
+            self.assertEqual(names(f"12.31 出席成员:❤️💙飞行成员:@小鱼_丙团 {k}:4.0打歌服 电切请看置顶"), {d: (["莫莫", "琉璃"], ["小鱼_丙团"], "4.0打歌服")}, k)
+            self.assertEqual(names(f"12.31\n出席成员:❤️💙\n{k}:4.0打歌服"), {d: (["莫莫", "琉璃"], [], "4.0打歌服")}, k)
+
+    def test_where_the_perk_is_beside_the_dress(self):
+        """「服装|打歌服(走廊F)」：括号里是特典在哪；「👗衣装见成员微博」：没说穿什么。"""
+        self.assertEqual([who(f"12.31\n出席成员:全员\n{x}")["2026-12-31"].get("w") for x in ("服装|打歌服(走廊F)", "服装:红色系(场外B)", "服装:私服(中华风)", "👗衣装见成员微博", "👗见习魔女")], ["打歌服", "红色系", "私服(中华风)", None, "见习魔女"])
+
     def test_guests_after_everyone(self):
         g = who("1月2日\n🪽出席成员:全员+飞行成员🪽\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩶 起子Sonic\n🤍 蛋卷Moko@某某的号\n\n演出衣装:打歌服")["2027-01-02"]
         self.assertEqual((g["h"], g["g"], g.get("p")), (["莫莫", "琉璃", "云羽", "可可"], ["起子Sonic", "某某的号"], None))
@@ -2860,6 +2877,12 @@ class Keeping(unittest.TestCase):
         """成员表上 @ 的是「LOVE浮遊中」，她的账号写「LOVE浮游中」：是同一个账号。"""
         wb = mock.Mock(**{"resolve.return_value": None, "search.return_value": []}); wb.users.return_value = [user(5, "小丙Hei_LOVE浮游中"), user(6, "小丁_LOVE浮遊中")]
         self.assertEqual([[u["uid"] for u in self.cast._look(wb, a, lambda: None)] for a in ("小丙hei_LOVE浮遊中", "小戊_LOVE浮遊中")], [["5"], []])
+
+    def test_teams_invited_are_not_guests(self):
+        """「嘉宾: 甲团|乙团|丙团」：请来的是几个团，不算飞行成员；一个人的名字正好跟一个团一样的，还是她。"""
+        self.cast.homes.of = lambda n: {"乙团": "8", "丙团": "9"}.get(n)
+        said = lambda x, i: (self.cast.hear(self.post(f"{self.md()}\n嘉宾: {x}\n出席成员:莫莫、琉璃", id=i, url=i)), self.cast._load("seat:7")[self.day].get("guest", []))[1]
+        self.assertEqual([said("乙团|丙团", "a"), said("乙团|丙团|小鱼", "b"), said("乙团、小鱼", "c")], [[], ["小鱼"], ["乙团", "小鱼"]])
 
     def test_an_account_found_by_what_she_wrote(self):
         """搜用户搜不到的：她自己发的微博搜得到；改了名字、简介里还写着原来那个团的，也是她。"""

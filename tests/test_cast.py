@@ -808,6 +808,28 @@ class Attendance(unittest.TestCase):
         """「服装|打歌服(走廊F)」：括号里是特典在哪；「👗衣装见成员微博」：没说穿什么。"""
         self.assertEqual([who(f"12.31\n出席成员:全员\n{x}")["2026-12-31"].get("w") for x in ("服装|打歌服(走廊F)", "服装:红色系(场外B)", "服装:私服(中华风)", "👗衣装见成员微博", "👗见习魔女")], ["打歌服", "红色系", "私服(中华风)", None, "见习魔女"])
 
+    def test_a_name_of_their_own_for_what_they_wear(self):
+        """「羽饰衣装」「补习衣装」「特典衣服」「演出服」「穿搭」：叫法不同，说的都是那天穿什么；卖的、新做的不是。"""
+        worn = lambda x: who(f"12.31\n出席成员:全员\n{x}")["2026-12-31"].get("w")
+        for k in ("羽饰衣装", "补习衣装", "特典衣服", "演出服", "演出服饰", "穿搭", "造型", "衣裳", "穿着", "特典服饰"):
+            self.assertEqual(worn(f"{k}:礼拜日"), "礼拜日", k)
+        self.assertEqual(worn("羽饰衣装:礼拜日\n演出服装:制服"), "制服")
+        for k in ("新衣装", "全新衣装", "周年衣装", "预售服装", "生日衣装", "下次服装", "解锁服装"):
+            self.assertIsNone(worn(f"{k}:礼拜日"), k)
+
+    def test_one_dress_for_all_the_days(self):
+        """一天一段都写了谁来，最后另起一段写穿什么：这几天都穿它；写在最后一天那一段里的，只说那一天。"""
+        days = lambda t: {d: g.get("w") for d, g in who(t).items()}
+        a, b = "12.31\n地点:甲地\n出席成员:莫莫、琉璃", "1.2\n地点:乙地\n出席成员:莫莫、琉璃"
+        self.assertEqual(days(f"{a}\n\n{b}\n\n飞行嘉宾:随机刷新\n演出衣装:不良JK"), {"2026-12-31": "不良JK", "2027-01-02": "不良JK"})
+        self.assertEqual(days(f"{a}\n\n{b}\n演出衣装:不良JK"), {"2026-12-31": None, "2027-01-02": "不良JK"})
+
+    def test_a_list_above_the_songs(self):
+        """提前发的「阵容:@莫莫 @琉璃」下面附了歌单：上面的还是名单，歌单里谁唱哪首不算。"""
+        self.assertEqual(sorted(who("12.31\n🎸 阵容:@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha\n\n🎵 SET LIST:\n第一首:💛❤️")["2026-12-31"]["h"]), ["琉璃", "莫莫"])
+        for k in ("今日成员", "本场成员", "上场成员", "活动成员"):
+            self.assertTrue(who(f"12.31\n{k}:全员")["2026-12-31"].get("h"), k)
+
     def test_guests_after_everyone(self):
         g = who("1月2日\n🪽出席成员:全员+飞行成员🪽\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩶 起子Sonic\n🤍 蛋卷Moko@某某的号\n\n演出衣装:打歌服")["2027-01-02"]
         self.assertEqual((g["h"], g["g"], g.get("p")), (["莫莫", "琉璃", "云羽", "可可"], ["起子Sonic", "某某的号"], None))
@@ -2235,6 +2257,17 @@ class Keeping(unittest.TestCase):
             self.cast.hear(self.post("❗本周末严肃出席[2026某市某某年会]❗\n\n汇报时间:18:10-18:25\n特典时间:平特待定➕终特", at=now().replace(hour=hour)))
             self.assertEqual({d: [v[2] for v in x["v"]] for d, x in self.cast._load("stand:7").items()}, {self.day: ["平", "终"]}, hour)
         self.assertEqual([v[:3] for v in stands("12.31 上台时间:18:10\n特典时间:平特待定+终特 20:00-21:00", AT, ["甲团"], {})["2026-12-31"]], [[None, None, "平"], [1200, 1260, "终"]])
+
+    def test_their_own_word_and_no_date(self):
+        """「【2026某市之夜】某馆 / 🪺振翼成员:莫莫 琉璃 / 🪶羽饰衣装:礼拜日」：没写日期，也没写「出席」：演出名对得上、名单认得出来，就是那一天。"""
+        self.cast.shows = {"7": {(self.day, "2026某市之夜 in 某地"), ((now().date() + dt.timedelta(days=9)).isoformat(), "另一场")}}
+        text = "🪽收进羽翼\n\n【2026某市之夜】某某馆网页链接\n\n🪺振翼成员:莫莫 琉璃 云羽\n✒️栖息时间:待更新\n🪶羽饰衣装:礼拜日"
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}; self.cast.keep("7", CREW)
+        wb = mock.Mock(); wb.timeline.return_value = [self.post(text, id="wb:1:0"), self.post("【2026某市之夜】谢谢大家", id="wb:2:0")]
+        self.cast._seat(wb, "7", lambda: None)
+        got = json.loads(self.store.meta("seat:7"))[self.day]
+        self.assertEqual((got["here"], got["wear"]), (["1", "2", "3"], "礼拜日"))
+        self.assertEqual(self.cast.named(self.post("【2026某市之夜】见面有礼:莫莫"))["text"], "【2026某市之夜】见面有礼:莫莫")
 
     def test_a_list_by_another_name_is_still_heard(self):
         """「掉落书页:莫莫、琉璃」：没写「出席」「成员」这些词，名单认得出来的，轮到她们时也要听。"""

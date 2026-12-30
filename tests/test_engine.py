@@ -400,7 +400,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
     def test_an_edited_post_behind_a_locked_page(self):
-        """主页锁着的，搜到的一直是改之前的那一版：明天的行程写在哪条里，隔三小时打开原帖看一眼。"""
+        """主页锁着的，搜到的一直是改之前的那一版：明天的行程写在哪条里，隔三小时打开原帖看一眼，帮手隔一小时。"""
         e, t = engine(), now()
         day, url = t.date() + dt.timedelta(days=1), "https://weibo.com/72/ABC"
         old = post(text=f"{day.month}.{day.day} 广州\n地址:????", author="某团_Official", uid="72", id="wb:5:0", url=url, secs=86400)
@@ -410,11 +410,12 @@ class Pipeline(unittest.TestCase):
         hall = lambda: json.loads(e.store.meta("trip:72"))["days"][day.isoformat()][1]
         got = []
         with mock.patch("radar.engine.time.sleep"):
-            for h in (0, 1, 2, 5):
+            for h, helping in ((0, None), (1, None), (2, None), (5, None), (6.5, lambda x: True)):
+                e.helping = helping
                 with mock.patch("radar.engine.now", return_value=t + dt.timedelta(hours=h)):
                     e.glance(wb, "72")
                 got.append((wb.original.call_count, hall()))
-        self.assertEqual(got, [(0, None), (1, "MAO Livehouse"), (1, "MAO Livehouse"), (2, "MAO Livehouse")])
+        self.assertEqual(got, [(0, None), (1, "MAO Livehouse"), (1, "MAO Livehouse"), (2, "MAO Livehouse"), (3, "MAO Livehouse")])
 
     def test_a_locked_page_under_another_spelling(self):
         """阵容上写「甲团100%」，账号叫「甲团百分百」：照账号的写法把几个说法也搜一遍，搜到的行程照听，记住管用的那个。"""

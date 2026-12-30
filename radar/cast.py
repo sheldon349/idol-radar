@@ -149,6 +149,9 @@ def split(name: str, mine: set[str]) -> tuple[str, str]:
     return name, ""
 
 
+_PLAIN = {"idol", "idols", "official", "project", "group", "team", "member", "members", "studio", "girls", "live", "the", "and"}  # 跟在团名前后、不算另一个名字的词
+
+
 def _away(u: dict) -> bool:
     """别的圈子的账号：资料、认证写着的；同学几个扮着玩的「某某_女团」也是。「前某某成员」说的是以前。"""
     return bool(re.search(r"[_\-·](?:女团|团体|偶像团体?)$", u["name"]) or "模拟女团" in (u.get("bio") or "")) or is_other(u["name"], f"{u.get('why')} {u.get('bio')}") or is_overground(re.sub(r"[前原]\s*\S+", "", u.get("why") or ""))
@@ -247,7 +250,7 @@ def missing(line: str, crew: list[dict]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-_PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?(?:[(\[【][^)\]】\n]{0,10}?|\*\s*)(兼任|飞行|支援|暂休|休养|休止|休团)")
+_PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?(?:[(\[【][^)\]】\n]{0,10}?|\*\s*|[)\]】\s](?=\S{2}成员\W*$))(兼任|飞行|支援|暂休|休养|休止|休团)")
 _PARTS = re.compile(r"^\W*(?:现役|常驻|限定|固定)*(兼任|飞行|支援|暂休|休养)(?:(?:成员|研究员|メンバー)([^\w@]{0,8})(?=@|$)|([\s::】\])]{1,4}))(?=@|$)")
 
 
@@ -3906,12 +3909,16 @@ class Cast:
         return any(self.homes.of(x) not in (None, home) for x in rest)  # 「黑猫Zero_電流過載」也不是「Zero」的
 
     def _sworn(self, u: dict, home: str, mine: set[str]) -> bool:
-        """认证写着「永昼Eternal女子偶像团体成员」、账号名里也没有这个团的，是那个团的，不是「永恆劇場_ETERNAL」的。"""
+        """认证写着「永昼Eternal女子偶像团体成员」、账号名里也没有这个团的，是那个团的，不是「永恆劇場_ETERNAL」的；「A2O MAY成员」不是「MAY」的。"""
         if split(unicodedata.normalize("NFKC", u["name"]), mine)[1] or u["uid"] in self.on(home) | set(self.part(home)) | {x[0] for x in self.book.get(home, ())}:
             return False
         m = re.match(r"\W*(.{2,30}?)[\s·]*(?:(?:女子|地下|偶像|女团|团体|组合|官方|现役)[\s·]*)*(?<!前)成员", unicodedata.normalize("NFKC", u["why"]))
         if not m or (there := self.homes.of(m[1])) == home:
             return False
+        for run in re.findall(r"[A-Za-z0-9]+(?: +[A-Za-z0-9]+)+", m[1]):  # 我们的团名只是人家全名里的一个词：「A2O MAY」「Nova Heart」（写在前面的那个词可能是公司，团名只有三个字母的才算）
+            w = [_key(x) for x in run.split()]
+            if _key(run) not in mine and any(x in mine and (w[i + 1:] and w[i + 1] not in mine | _PLAIN or len(x) < 4 and i and w[i - 1] not in mine | _PLAIN) for i, x in enumerate(w)):
+                return True
         return bool(there) or len(_key(m[1])) > 4 and not any(_has(s, f"{u['why']} {u.get('bio')}") for s in mine)  # 那个团还没有主页记录，可是认证、简介都没提这个团的，也是那边的
 
     def _kin(self, home: str, names: list[str], users: list[dict], got: dict) -> list[str]:

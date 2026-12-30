@@ -1113,16 +1113,16 @@ class Keeping(unittest.TestCase):
 
     def test_the_old_version_of_an_edited_post(self):
         """改过的那一版听过以后，搜索里还会一直搜到旧的那一版：不再听。"""
-        p = lambda n, h, text: {**self.post(text, at=AT + dt.timedelta(hours=h), id=f"wb:9:{n}"), "url": "https://weibo.com/7/x"}
-        old = p(0, 0, "12.31 演出情报\n出席成员:莫莫 琉璃\n演出时间:15:00-15:20\n特典时间:15:30-17:30\n地点:???")
-        new = p(1, 5, "12.31 演出情报\n出席成员:莫莫 琉璃 云羽\n演出时间:16:00-16:20\n特典时间:16:30-17:30\n地点:又又中心")
+        p = lambda n, h, text: {**self.post(text, at=now() - dt.timedelta(hours=9 - h), id=f"wb:9:{n}"), "url": "https://weibo.com/7/x"}
+        old = p(0, 0, f"{self.md()} 演出情报\n出席成员:莫莫 琉璃\n演出时间:15:00-15:20\n特典时间:15:30-17:30\n地点:???")
+        new = p(1, 5, f"{self.md()} 演出情报\n出席成员:莫莫 琉璃 云羽\n演出时间:16:00-16:20\n特典时间:16:30-17:30\n地点:又又中心")
         look = lambda: [json.loads(self.store.meta(f"{k}:7") or "{}") for k in ("stand", "seat", "trip")]
         self.cast.hear(old)
         was = look()
         self.cast.hear(new)
         now_ = look()
         self.assertNotEqual(was, now_)
-        self.assertEqual(now_[2]["days"]["2026-12-31"][1], "又又中心")
+        self.assertEqual(now_[2]["days"][self.day][1], "又又中心")
         self.cast.hear(old), self.cast.route(old)
         self.assertEqual(look(), now_)
 
@@ -1231,7 +1231,8 @@ class Keeping(unittest.TestCase):
 
     def test_labels_in_member_lists(self):
         for s, want in (("❤️@甲甲_某团（限定兼任）\n💙@乙乙_某团", {"甲甲_某团": "兼任"}), ("飞行成员\n@甲甲_某团\n@乙乙_某团\n\n练习生\n@丙丙_某团", {"甲甲_某团": "飞行", "乙乙_某团": "飞行"}),
-                        ("飞行嘉宾：@甲甲_某团", {}), ("💜@甲甲_某团（暂休中）", {"甲甲_某团": "暂休"}), ("✈️12.31 广州 @主办", {}), ("飞行成员：@甲甲_某团\n主办：@某某", {"甲甲_某团": "飞行"})):
+                        ("飞行嘉宾：@甲甲_某团", {}), ("💜@甲甲_某团（暂休中）", {"甲甲_某团": "暂休"}), ("✈️12.31 广州 @主办", {}), ("飞行成员：@甲甲_某团\n主办：@某某", {"甲甲_某团": "飞行"}),
+                        ("💛@甲甲_某团 (10.25)研修生\n🩵@乙乙_某团 (5.18)支援成员\n🩷@丙丙_某团 飞行成员", {"乙乙_某团": "支援", "丙丙_某团": "飞行"}), ("@甲甲_某团 飞行成员招募中", {})):
             self.assertEqual(parts(s), want, s)
 
     def test_the_team_first(self):
@@ -2247,6 +2248,10 @@ class Keeping(unittest.TestCase):
         self.assertTrue(self.cast._sworn(she, "7", sides("甲团Alpha")))
         self.assertFalse(self.cast._sworn({**she, "bio": "甲团Alpha兼任"}, "7", sides("甲团Alpha")))
         self.assertFalse(self.cast._sworn(user(61, "小离喵", why="女子偶像团体成员"), "7", sides("甲团Alpha")))
+        for why, there in (("B3Q JUN成员", True), ("JUN成员", False), ("成都女子地下偶像团体JUN成员", False), ("Jun Jun成员", False)):  # 三个字母的团名，前面还连着别的词：是另一个团的全名
+            self.assertEqual(self.cast._sworn(user(62, "B3Q-莫莫", why=why, bio="B3Q JUN"), "7", sides("JUN")), there, why)
+        for why, there in (("音乐人，Alpha Heart、某某企划乐队成员", True), ("Alpha Idol成员", False), ("某某 Alpha偶像团体成员", False), ("STUDIO Alpha成员", False), ("MIRAI Alpha成员", False)):
+            self.assertEqual(self.cast._sworn(user(63, "莫莫", why=why), "7", sides("甲团Alpha")), there, why)
 
     def test_a_member_of_the_group_with_a_similar_name(self):
         """搜「ETERNAL」搜到「某某_永昼」，认证写着「永昼Eternal女子偶像团体成员」：是那个团的；以前混进来的也拿掉，核对过的留着。"""

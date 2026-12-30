@@ -232,6 +232,11 @@ class Pool(list):
             return name
         return head + self.people[k] + m[2]
 
+    def heard(self, name: str) -> bool:
+        """「某团-某某生日SP」里的人名，是不是帖子里写过的。"""
+        m = _HERS.match(re.sub(r"生[B8](?= ?[S5]P$)", "生日", name))
+        return bool(m) and any(key(x) in self.people for x in (m[1], re.split(r"[-–—·+&×:]", m[1])[-1]))
+
     def solo(self, name: str, lineup: list[str]) -> str | None:
         """「某某生日SP」对到阵容里写着的那一项：后半截要一样，人名差一点也认。"""
         x = _HERS.match(name)

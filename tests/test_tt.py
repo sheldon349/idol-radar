@@ -256,6 +256,26 @@ class Reader(unittest.TestCase):
         self.assertEqual(brief(self.fit(self.grid(-45))), want)
         self.assertEqual(brief(self.fit(self.grid(45))), want)
 
+    def test_one_long_column_of_photos(self):
+        """一栏到底的长图：每一格照片上面写名字，正下方写时间，一段接着一段；隔得很开、旁边写着别的字的，还是老办法。"""
+        times = ("17:00-17:15", "17:17-17:32", "17:34-17:49", "17:51-18:06")
+        tall = lambda step=400, dx=0: [c for i, (t, n) in enumerate(zip(times, (A, B, C, D))) for c in (cell(440, 200 + step * i, n, 120), cell(420 + dx * i, 200 + step * i + 300, t, 160))]
+        want = [[(1020, 1035, A), (1037, 1052, B), (1054, 1069, C), (1071, 1086, D)]]
+        fit = lambda rows: brief(tt.fit(tt.read_tables(rows, (1000, 2400)), event(), True, [A, B, C, D]))
+        self.assertEqual(fit(tall()), want)
+        self.assertEqual(tt._tower_of([], []), False)
+
+    def test_the_birthday_girl_is_someone_we_know(self):
+        """「某团-莫莫生BSP」是「生日SP」；两遍读出来的人名不一样，听帖子里写过的那一个。"""
+        known = Pool({"甲团": 9}, lambda n: None, ["莫莫", "琉璃"])
+        self.assertEqual([known.heard(x) for x in ("甲团-莫莫生BSP", "莫莫生日SP", "甲团-默默生BSP", "甲团")], [True, True, False, False])
+        rows = [{"a": 930, "b": 950, "n": "甲团-莫莫生BSP"}]
+        tt._both(rows, [{"a": 930, "b": 950, "n": "甲团-默默生BSP"}], [], set(), known.heard); self.assertEqual(rows[0]["n"], "甲团-莫莫生BSP")
+        tt._both(rows, [{"a": 930, "b": 950, "n": "甲团-琉璃生BSP"}], [], set(), None); self.assertEqual(rows[0]["n"], "甲团-琉璃生BSP")
+        names = (A, B, C, "甲团-莫莫生BSP")
+        got = tt.fit(tt.read_tables([cell(400, 40, "2026.12.26")] + [cell(100, 200 + 60 * i, f"17:{15 * i:02d}-17:{15 * i + 14:02d}") for i in range(4)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate(names)], SIZE), event(), True, known)
+        self.assertEqual(got[0][-1]["n"], "甲团-莫莫生日SP")
+
     def test_a_misread_hour_is_put_back(self):
         got = self.fit(self.grid(-45, ("17:00-17:20", "11:20-11:40", "17:40-18:00", "18:00-18:20")))
         self.assertEqual(brief(got)[0][1], (1040, 1060, B))
@@ -876,6 +896,34 @@ class Shelf(unittest.TestCase):
         self.store.meta("tt:1", json.dumps({"pics": [self.a], "rows": [[n, 1020 + 10 * i, 1030 + 10 * i] for i, n in enumerate(full)]}))
         self.assertEqual((len(pics.timetable(first, self.store, both, full)[0]["rows"]), pics.timetable(after, self.store, both, full)), (8, []))
 
+    def test_a_table_only_the_guests_reposted(self):
+        """主办的时间表只有来演的团转发了：图上写着这一天，这一场公布的团大半在上面，就是这一场的；写着别的日子、阵容对不上、是别的场的图，都不算。"""
+        from radar.store import now
+        import datetime as dt
+        day = now().date() + dt.timedelta(days=2); nxt = day + dt.timedelta(days=1); md = lambda d: f"{d.year}.{d.month}.{d.day}"
+        names = [A, B, C, D, "Kamiu"]; pid = PID.format(7)
+        board = lambda *days: self.learn(pid, [cell(300, 40, " ".join(map(md, days)))] + [cell(100, 200 + 60 * i, f"1{7 + i // 3}:{20 * (i % 3):02d}-1{7 + i // 3}:{20 * (i % 3) + 15:02d}") for i in range(5)] + [cell(400, 200 + 60 * i, n) for i, n in enumerate(names)])
+        self.store.meta("loose", json.dumps({pid: now().isoformat()}))
+        ev = lambda i=1, **kw: event(**{"id": i, "date": day.isoformat(), "lineup": names[:4], **kw})
+        got = lambda e, *more: [r["n"] for t in pics.timetable(e, self.store, [e, *more], names) for r in t["rows"]]
+        board(day); self.assertEqual(got(ev()), names)
+        self.assertEqual(got(ev(), ev(2, lineup=names)), [])  # 同一天另一场对得更多
+        self.assertEqual(got(ev(lineup=[A, "甲甲", "乙乙", "丙丙"])), [])
+        self.assertEqual(got(ev(), ev(2, lineup=["甲甲"], sources=[{"kind": "主催", "url": "u", "pics": [pid]}])), [])  # 是另一场自己的图
+        self.store.meta("tt:1", json.dumps({"pics": [pid], "rows": [[n, 1040, 1055] for n in names]}))
+        self.assertEqual(got(ev(lineup=[A])), [])  # 早先误认过的那张表不作数
+        self.store.meta("tt:1", "{}")
+        board(day, nxt); self.assertEqual((got(ev()), got(ev(date=nxt.isoformat()))), (names, []))  # 「12.31-1.1」跨年：是前一天的
+        board(nxt); self.assertEqual(got(ev()), [])
+
+    def test_two_stages_on_one_poster(self):
+        """一张图上分「主舞台」「7F 外场」两段：两张时间表各写各的名字。"""
+        rows = lambda n: {"pic": self.a, "rows": [{"n": n, "a": 1040, "b": 1055}]}
+        for heads, want in ((("主舞台", "7F 外场 +"), ["主舞台", "7F外场"]), (("主舞台", "主舞台"), [None, None]), (("主舞台",), [None, None])):
+            self.learn(self.a, self.table() + [cell(400, 100 + 300 * i, h) for i, h in enumerate(heads)])
+            pics.halls(event(venue="某某冰室"), tt_ := [rows(A), rows(B)], self.store)
+            self.assertEqual([t.get("hall") for t in tt_], want, heads)
+
     def test_pictures_read_before_the_words_were_kept(self):
         for p, day in ((self.a, 27), (self.b, 26)):
             self.store.meta(f"pic:{p}", json.dumps({"v": pics.READER, "dates": [[12, day]], "size": [1000, 1500]}))
@@ -887,6 +935,11 @@ class Shelf(unittest.TestCase):
         with mock.patch.object(self.shelf, "_get", side_effect=lambda p, size, to: seen.append(p) or False), mock.patch.object(pics, "brain", return_value=None):
             self.shelf.read("python", 20)
         self.assertEqual(list(dict.fromkeys(seen)), [self.c, self.b, stray, self.a])  # 没读过的、要放大看的，再是散图，最后才重读
+
+    def test_one_act_after_another_is_a_table(self):
+        """旧的读图结果只留下了字：一段接着一段的时间，不管隔着什么，都要重读一次。"""
+        line = ["16:40-16:55", "甲团", "16:57-17:12", "乙团", "17:14-17:29", "丙团", "17:31-17:46", "丁团", "17:48-18:03"]
+        self.assertTrue(tt.many(line)); self.assertFalse(tt.many(["16:40-16:55 甲团", "18:00-20:00 特典"]))
 
     def test_a_table_missed_by_the_old_rules_is_read_again(self):
         """写着好几段时间、以前没认出是时间表的：认表的办法改进了就重读一次，读过还不是的不再重读。"""

@@ -499,7 +499,26 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     for s in sorted(lines, key=lambda s: RANK.get(s["kind"], 4)):
         for rows in fit([{"dates": [(m, d)], "items": [[a, b, n, None, ""] for a, b, n in s["rows"]]}], ev, True, groups):
             return _as_said(rows, s, out, at, host)
-    return out or _alone(ev, store, away)
+    return out or _alone(ev, store, away) or _stray(ev, store, events, groups)
+
+
+def _stray(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
+    """主办的时间表只有来演的团转发了，图不跟着哪一场：图上写着这一天，这一场的团大半在上面、别的场都对不上，就是这一场的。"""
+    told = lambda x: {*x["lineup"], *json.loads(store.meta(f"bill:{x['id']}") or "[]")}
+    names = lambda x: told(x) | {r[0] for r in json.loads(store.meta(f"tt:{x['id']}") or "{}").get("rows") or ()}
+    if len(mine := told(ev)) < 3 or not -1 <= (dt.date.fromisoformat(ev["date"]) - now().date()).days <= 6:
+        return []
+    day, held = dt.date.fromisoformat(ev["date"]), {p for x in events if x["id"] != ev["id"] for p in of(x)}
+    when = ({(day.month, day.day)}, {(x.month, x.day) for x in (day, day + dt.timedelta(days=1))})  # 图上只写着这一天，或者「12.31-1.1」从这一天跨到第二天
+    for p in sorted(at := {k: v for k, v in json.loads(store.meta("loose") or "{}").items() if PID.fullmatch(k)}, key=at.get, reverse=True):  # 后贴出来的才算数
+        if p in held or not (n := notes(store, p)) or not n.get("rows") or {*map(tuple, n.get("dates") or ())} not in when:
+            continue
+        for rows in fit(tables(n), {**ev, "lineup": [*mine]}, False, groups):
+            on = [r["n"] for r in rows if not r.get("rest")]
+            hits = lambda some: len({m for x in on if (m := match(x, [*some]))})
+            if len(on) >= 5 and (own := hits(mine)) >= max(3, 0.6 * len(mine)) and all(hits(names(x)) < own for x in events if x["id"] != ev["id"] and x["date"] == ev["date"]):
+                return [{"pic": p, "rows": rows}]
+    return []
 
 
 def swapped(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str]) -> set[str]:
@@ -775,8 +794,18 @@ def decks(tt: list[dict], store, said: list[str] = (), acts: list[str] = ()) -> 
 _DOORS = re.compile(r"(?:开场|入场|进场|检票|open)[^\w\n]{0,4}(\d?\d:[0-5]\d)[^\w\n]{0,4}((?:[01]\d|2[0-3]):[0-5]\d)[^\w\n]{0,3}(?:开演|start)", re.I)  # 「开场 11:30｜12:00 开演」，中间那一竖读字时常丢掉
 
 
+_ROOM = re.compile(r"^[^\w]*((?:\d{1,2}\s*[F楼]\s*)?(?:[主副小]舞台|(?:室|户)外舞台|[外内]场))[^\w]*$")
+
+
 def halls(ev: dict, tt: list[dict], store) -> None:
     """几个舞台同时演：场地里写着「mini厅、pro厅」的，看每张图上写的是哪个，标在那张时间表上。"""
+    if len(tt) > 1 and len({t["pic"] for t in tt}) == 1 and tt[0]["pic"]:  # 一张图上分两段，每一段上面写着「主舞台」「7F 外场」
+        rows = sorted((notes(store, tt[0]["pic"]) or {}).get("rows") or (), key=lambda r: r[0][1])
+        heads = [re.sub(r"\s+", "", m[1]) for r in rows if (m := _ROOM.match(unicodedata.normalize("NFKC", r[1])))]
+        if len(heads) == len(tt) == len({*heads}):
+            for t, h in zip(tt, heads):
+                t["hall"] = h
+            return
     names = [x for p in re.split(r"[&/、,+();]", unicodedata.normalize("NFKC", ev.get("venue") or "")) if re.search(r"(?:厅|馆|剧场|舞台|stage)$", x := p.strip(), re.I) and not re.search(r"市.*区|[路街]", x)]
     if len(tt) < 2 or len(names) < len(tt):
         return

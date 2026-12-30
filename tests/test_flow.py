@@ -617,6 +617,37 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_a_stage_time_without_a_place(self):
+        """城里那天只有一处占位、没有公布别的场：只写了几点上台、没写在哪的团，时间又正好空着，就是那里的；撞了时间、离得太远、没写几点的，都不算。"""
+        def held(*more, **o):
+            e, day = eng(), f"{D(9).month}.{D(9).day}"
+            for i, (n, where, at) in enumerate([("甲团", "上海 世界树", "14:00-14:15"), ("乙团", "上海 世界树", "14:20-14:35"), ("丙团", "上海 世界树", "18:00-18:20"), *more]):
+                e.homes.known[n] = f"90000010{i}"
+                p = post(text=f"近期行程\n{day} {where}\n演出时间:{at}" if at else f"近期行程\n{day} {where}", author=n, uid=f"90000010{i}", id=f"wb:7{i}:0", url=f"https://weibo.com/90000010{i}/Q{i}")
+                e.cast.route(p); e.cast.hear(p)
+            if o:
+                e.store.upsert({**BLANK, "title": "某某之夜", "date": D(9).isoformat(), "city": "上海", "venue": "又又中心", "lineup": ["戊方", "己方", "庚方"], **o}, src("主催"))
+            e.converge(); e.converge()
+            return sorted(next(x["lineup"] for x in e.store.events() if x.get("act") == engine.MET and x["venue"] == "新世界树剧场"))
+        base = ["丙团", "乙团", "甲团"]
+        self.assertEqual(held(("丁团", "上海", "16:00-16:20")), sorted([*base, "丁团"]))
+        for w in (("丁团", "上海", "14:20-14:40"), ("丁团", "上海", "21:00-21:20"), ("丁团", "上海", "")):
+            self.assertEqual(held(w), base, w)
+        self.assertEqual(held(("丁团", "上海", "16:00-16:20"), start="13:00"), sorted([*base, "丁团"]))  # 另一场的阵容已经公布全了，没有她
+        self.assertEqual(held(("丁团", "上海", "16:00-16:20"), lineup=["戊方"]), base)  # 另一场的阵容还没公布全
+
+    def test_the_show_is_in_the_past_list(self):
+        """「【历史行程】」下面写着去年元旦的「1.1 上海 某某 IDOL Fes」：不是今年元旦这一场；早先认错的去掉。"""
+        e = eng(); day = D(9)
+        e.store.upsert({**BLANK, "title": "某某星光 IDOL Fes", "date": day.isoformat(), "city": "上海", "venue": "新世界树剧场", "lineup": ["戊方", "己方"]}, src("主催"))
+        e.homes.known["甲团"] = "900000101"
+        say = lambda text: post(text=text, author="甲团", uid="900000101", id="wb:71:0", url="https://weibo.com/900000101/Q1")
+        old = f"关于甲团\n出席成员:全员\n【近期行程】\n{D(12).month}.{D(12).day} 南京\n【历史行程】\n{day.month}.{day.day} 上海 某某星光 IDOL Fes\n{D(20).month}.{D(20).day} 杭州"
+        came = lambda: next(iter(e.store.events())).get("came") or {}
+        e._by_title(say(old)); self.assertEqual(came(), {})
+        e._by_title(say(old.replace("【历史行程】", "【行程】"))); self.assertEqual(came(), {"甲团": "https://weibo.com/900000101/Q1"})
+        e._by_title(say(old)); self.assertEqual((came(), next(iter(e.store.events()))["lineup"]), ({}, ["戊方", "己方"]))
+
     def test_the_lineup_is_only_on_the_poster(self):
         """「1.23 郑州【🍚生诞】」先占了位；主办发了公告，来的团只印在海报上：是同一场。"""
         e, day = eng(), D(9).isoformat(); e.homes.known["甲团"] = "900000001"

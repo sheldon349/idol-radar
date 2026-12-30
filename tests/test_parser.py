@@ -831,6 +831,14 @@ class Organizers(unittest.TestCase):
 
 
 class ManyDates(unittest.TestCase):
+    def test_the_past_is_left_out(self):
+        """「【历史行程】」「—过往行程—」下面的都是演过的，后面又写「近期行程」的接着算。"""
+        for head in ("【历史行程】", "—————过往行程—————", "▼往期行程▼", "2026【历史行程】网页链接", "已结束的行程", "往期活动一览❀"):
+            self.assertEqual(parser.to_come(f"1.9 上海\n{head}\n1.1 上海 某某祭").strip(), "1.9 上海", head)
+        self.assertEqual(parser.to_come("【过往行程】\n1.1 上海\n【近期行程】\n1.9 广州"), "【近期行程】\n1.9 广州")
+        for s in ("历史行程见置顶\n1.1 上海", "【行程】\n1.1 上海"):
+            self.assertEqual(parser.to_come(s), s)
+
     """一条帖子写了好几天、好几个城市。"""
 
     def rows(self, text, *keys):

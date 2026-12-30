@@ -26,7 +26,7 @@ from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
+from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup, to_come
 from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
@@ -708,6 +708,11 @@ class Engine:
                     else:
                         continue
                     free = {u: v for u, w in free.items() if (v := less(w, stages(spot)) if u in us else w)}
+                if len(pit := [k for k in want if k[:2] == (day, city) and k[2] and k not in lone]) == 1 and not any(self._open(x, bill[x["id"]]) or self._on_shelf(x, bill[x["id"]]) for x in here if x.get("status") != "cancelled"):
+                    busy = [t for w in want[pit[0]] for u, o in who.items() if o[0] == w[0] for t in self._on_at(u, day)]  # 写了几点上台、场地还没写的：城里别的场都公布了，只有这里没有，她的时间又正好是空着的
+                    if len(busy) >= 3 and (new := [u for u, w in free.items() if not w[1] and not w[4:] and len(on_at := self._on_at(u, day)) == 1 and all(min(busy) - 60 <= t <= max(busy) + 60 and min(abs(t - b) for b in busy) >= 10 for t in on_at)]):
+                        want[pit[0]] += [free[u] for u in new]
+                        free = {u: w for u, w in free.items() if u not in new}
                 lost = {} if city in ("上海", "北京") else {u: w for u, w in free.items() if w[1]}  # 只有她一个写了场地，别家在不在一处说不准
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
@@ -1332,7 +1337,8 @@ class Engine:
         u = p.get("uid")
         if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=45) or u not in self.homes.known.values() and u not in self.cast.soon or self.cast.one_of(u) or self._other(p) or self._band(p["author"], p["text"]):
             return
-        lines = [(norm_name(x), x) for x in p["text"].split("\n")]
+        text = to_come(p["text"])
+        lines = [(norm_name(x), x) for x in text.split("\n")]
         with self.store.lock:
             here: dict[str, list[dict]] = {}
             for e in self.store.view(p["at"].date().isoformat()):
@@ -1341,11 +1347,13 @@ class Engine:
             days = None
             for k, (e, *more) in here.items():
                 said = [x for n, x in lines if re.search(re.escape(k) + r"(?!\d|vol|第)", n)]
+                if not said and text != p["text"] and (off := [n for n, at in (e.get("came") or {}).items() if at == p["url"] and self.homes.of(n) == u]):  # 早先把历史行程里同名的那场当成了这一场
+                    self.store.patch(e["id"], came={n: at for n, at in e["came"].items() if n not in off}, lineup=[n for n in e["lineup"] if n not in off])
                 if more or not said or any(_NOT_COMING.search(x) for x in said):  # 同名的有几场：分不清是哪一场
                     continue
                 if days is None:
-                    days = {d.isoformat() for d in days_said(p["text"], p["at"].date())}
-                if e["date"] not in days and (days or not _ON_STAGE.search(p["text"]) or e["date"] > (p["at"].date() + dt.timedelta(days=10)).isoformat()):  # 通篇没写日期的，要写着几点上台、谁出席，说的是这几天的事
+                    days = {d.isoformat() for d in days_said(text, p["at"].date())}
+                if e["date"] not in days and (days or not _ON_STAGE.search(text) or e["date"] > (p["at"].date() + dt.timedelta(days=10)).isoformat()):  # 通篇没写日期的，要写着几点上台、谁出席，说的是这几天的事
                     continue
                 name = self.cast.soon.get(u, {}).get("names", [clean_group(p["author"])])[0]
                 name = short if (short := re.sub(r"(?:地下)?偶像(?:事务所|团体)$", "", name)) and self.homes.of(short) == u else name  # 「某某偶像事务所」是团自己的号

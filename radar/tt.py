@@ -414,6 +414,9 @@ _AREA = re.compile(r"(?:(?:场[内外]|[内外][场部]|走廊|[平终終前]特
 def many(text: list[str]) -> bool:
     """写了三段以上一个钟头左右的时间：可能是特典时间表。"""
     alone = [_hm(m[1], m[2]) if (m := _ONE.fullmatch(_clean(s).strip())) else None for s in text]
+    spans = [(_hm(m[1], m[2]), _hm(m[3], m[4])) for s in text for m in _RANGE.finditer(_clean(s))]
+    if sum(5 <= x[1] - x[0] <= 60 and 0 <= y[0] - x[1] <= 15 for x, y in zip(spans, spans[1:])) >= 4:  # 一段接着一段，是各组几点上台
+        return True
     return sum(45 <= (_hm(m[3], m[4]) - _hm(m[1], m[2])) % 1440 <= 240 for s in text for m in _RANGE.finditer(_clean(s))) >= 3 \
         or sum(None not in (a, b) and 5 <= b - a <= 240 for a, b in zip(alone, alone[1:])) >= 6  # 上下两行写的
 
@@ -488,6 +491,16 @@ def _staggered(acts: list[dict], ps: list[dict]) -> bool:
     return all(any("text" in q and _name(q) and 0 < p["y"] - q["y"] < 2 * p["h"] and abs(middle(q) - middle(p)) < p["h"] for q in ps) for p in acts)
 
 
+def _tower_of(acts: list[dict], ps: list[dict]) -> bool:
+    """一栏到底的长图：一张照片占一大格，上面写名字，正下方写时间，一段接着一段，旁边什么字也没有。"""
+    middle, order = lambda q: (q["x"] + q["r"]) / 2, sorted(acts, key=lambda p: p["y"])
+    if len(acts) < 4 or any(not 0 <= q["a"] - p["b"] <= 15 or q["y"] - p["y"] < 5 * p["h"] or abs(middle(q) - middle(p)) > p["h"] for p, q in zip(order, order[1:])):
+        return False
+    names = [q for q in ps if "text" in q and _name(q)]
+    return all(any(abs(middle(q) - middle(p)) < p["h"] and top < q["y"] < p["y"] for q in names) for top, p in zip([-1e9, *(p["y"] for p in order)], order)) \
+        and not any(abs(q["y"] - p["y"]) < 0.6 * p["h"] for p in acts for q in names)
+
+
 _STAGE = re.compile(r"[外内內][场場]|舞[台臺]|[会會][场場]|(?:main|sub|second|outdoor|\b[ab12]) ?stage|stage ?[ab12]\b|\d\s*(?:号|號)?[厅廳馆館]", re.I)  # 一张图上几个舞台，各自的小标题
 
 
@@ -511,7 +524,7 @@ def _grid(ps: list[dict], dates: list) -> list[dict]:
     all_ = long if len(long) == 1 else []
     long = long if len(long) > 1 else []  # 整张图只写了一个特典时间：是大家的，不是上面那一格的
     levels = _lines(acts)
-    if max(map(len, levels)) < 2 and not _staggered(acts, ps):
+    if max(map(len, levels)) < 2 and not _staggered(acts, ps) and not _tower_of(acts, ps):
         return []
     ys = [sum(p["y"] for p in l) / len(l) for l in levels]
     step = sorted(b - a for a, b in zip(ys, ys[1:]))[(len(ys) - 1) // 2] if len(ys) > 1 else 12 * acts[0]["h"]
@@ -934,7 +947,7 @@ def fit(tables: list[dict], ev: dict, sole: bool, groups: list[str] = (), again:
         starts = {r["a"] for r in rows}
         same = max(out, key=lambda t: sum(r["a"] in starts for r in t))
         if 2 * sum(r["a"] in starts for r in same) >= len(same):
-            _both(same, rows, ev["lineup"], known)
+            _both(same, rows, ev["lineup"], known, getattr(groups, "heard", None))
     out = out or more
     ours = {*known, *(n for s in ev["sources"] for n in [s.get("author") or ""])} - {*ev["lineup"]} | {*groups}
     for rows in out:
@@ -945,6 +958,7 @@ def fit(tables: list[dict], ev: dict, sole: bool, groups: list[str] = (), again:
                 r.update(r["else"])
             _fill(rows, ev["lineup"], known)
         for r in rows:
+            r["n"] = re.sub(r"生[B8](?= ?[S5]P$)", "生日", r["n"])  # 「周周生BSP」
             if _SOLO.search(r["n"]) and hasattr(groups, "person"):
                 r["n"] = groups.person(r["n"], not r.get("dim"))
             r["n"] = re.sub(r"(?<=[&+×])([A-Za-z]{3,})SP$", r"\1 SP", r["n"])  # 「ANNYX&AKANE SP」
@@ -979,7 +993,7 @@ def patch(rows: list[dict], more: list[dict], known: set) -> None:
             r.update({k: x[k] for k in ("pa", "pb", "p") if x.get(k)})
 
 
-def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set) -> None:
+def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set, heard=None) -> None:
     """两遍读出来的合在一起：名字对得上阵容的算数；头一遍漏掉的时间，补在空着的地方。"""
     at, have = {r["a"]: r for r in rows}, {r["n"] for r in rows}
 
@@ -990,8 +1004,8 @@ def _both(rows: list[dict], more: list[dict], lineup: list[str], known: set) -> 
         if old:
             if old["n"] and _key(old["n"]) == _key(r["n"]):
                 old.pop("dim", None)  # 两遍读得一样，就是认清了
-            elif _SOLO.search(old["n"]) and _SOLO.search(r["n"]) and SequenceMatcher(None, _key(old["n"]), _key(r["n"])).ratio() >= 0.7:  # 生日的人名没有名单可对，听细读的
-                old["n"] = r["n"]
+            elif _SOLO.search(old["n"]) and _SOLO.search(r["n"]) and SequenceMatcher(None, _key(old["n"]), _key(r["n"])).ratio() >= 0.7:  # 生日的人名没有名单可对，听细读的；头一遍读出来的是帖子里写过的人，就听头一遍
+                old["n"] = old["n"] if heard and heard(old["n"]) and not heard(r["n"]) else r["n"]
             elif old["n"] not in known and r["n"] in known and (not old["n"] or r["n"] not in have) and not old.get("rest") and _key(whose(old["n"])) != _key(r["n"]):
                 old["n"] = r["n"]
             elif old["n"] and old["n"] not in known and not old.get("rest") and not r.get("rest") and near(r["n"]) > max(0.6, near(old["n"])):  # 都没认全，用更像的那一遍

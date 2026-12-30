@@ -1151,9 +1151,11 @@ class Pics:
             more.update({k: v for k, v in (("open", o), ("start", s)) if v and (not (e | more).get(k) or k == "open" and e[k] == s)})
         if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if told(n, groups) and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
-        few = len(e["lineup"]) < 2 or len(e["lineup"]) < 4 and any(s["kind"] == "团体" for s in e["sources"]) and not re.search(r"(?i)[23]\s*-?\s*man(?![a-z])", e["title"])  # 主催没写阵容，只有一两个团自己说要来
-        if not acts and few and (seen := bill(e, self.store, groups)) and (not e["lineup"] or len(seen) > 2 and any(match(n, seen) for n in e["lineup"])) \
-                and all(match(n, hers) or drawn(e, self.store, n) for hers in [[clean_group(s["author"]) for s in e["sources"] if s["kind"] == "团体"] + [*(e.get("came") or ())]] for n in e["lineup"] if not match(n, seen)):
+        hers_too = {*(e.get("came") or ()), *(e.get("met") or () if not e.get("act") else ())}  # 照她们自己的行程并进来的，主催的名单还在海报上
+        listed = [n for n in said if n not in hers_too]
+        few = len(listed) < 2 or len(listed) < 4 and any(s["kind"] == "团体" for s in e["sources"]) and not re.search(r"(?i)[23]\s*-?\s*man(?![a-z])", e["title"])  # 主催没写阵容，只有一两个团自己说要来
+        if not acts and few and (seen := bill(e, self.store, groups)) and (not listed or len(seen) > 2 and any(match(n, seen) for n in e["lineup"])) \
+                and all(match(n, hers) or drawn(e, self.store, n) for hers in [[clean_group(s["author"]) for s in e["sources"] if s["kind"] == "团体"] + [*hers_too]] for n in e["lineup"] if not match(n, seen)):
             rest = [n for n in e["lineup"] if not match(n, seen)]
             more["lineup"] = [*seen, *rest]
             if json.dumps(seen) != self.store.meta(f"bill:{e['id']}"):

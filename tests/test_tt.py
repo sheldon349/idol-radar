@@ -482,6 +482,15 @@ class Shelf(unittest.TestCase):
         self.says(self.a, "跨年活动", "甲团Alpha", "乙团Beta")
         self.assertEqual(pics.bill(ev, self.store, known), [])
 
+    def test_the_poster_and_those_who_said_so_themselves(self):
+        """主催正文没列阵容，两三个团照自己的行程并进来了：海报上的名单照样在前面，她们接在后面。待公布的占位不看海报。"""
+        self.says(self.a, "2026.12.26", "参演团体", "甲团Alpha", "乙团Beta", "丙团Gamma")
+        ev = {**self.events[0], "lineup": ["丁团Delta", "戊团Epsilon"], "met": ["丁团Delta", "戊团Epsilon"]}
+        names = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta", "戊团Epsilon"]
+        self.assertEqual(self.shelf.dress(ev, [ev], names).get("lineup"), names)
+        for x in ({**ev, "met": []}, {**ev, "act": "拼"}):  # 主催自己列的
+            self.assertNotIn("lineup", self.shelf.dress(x, [x], names))
+
     def test_lineup_from_a_poster_without_a_heading(self):
         """海报上没写「参演团体」，团名直接排着：靠团名库认，三个以上、图也只说这一场的才算；主办、鸣谢那几行不算。"""
         pool = Pool({n: 9 for n in ("甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")}, lambda n: None)

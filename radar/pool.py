@@ -69,13 +69,20 @@ def turned(name: str) -> str:
     return s[::-1].translate(_TURN) if s.isascii() else name
 
 
+def _shuffled(x: str, y: str) -> bool:
+    """「METELW」是「Mewtel」：字母一个不差，只是中间的顺序打乱了。"""
+    return x != y and len(x) >= 6 and x.isascii() and x[0] == y[0] and sorted(x) == sorted(y) and gap(x, y) <= 0.4
+
+
 def closest(x: str, keys, sure: bool, team=lambda k: k) -> str | None:
     """最像的那个；还有别的也差不多像，就不猜。"""
     got, bag = [], Counter(x)
     for k in keys:
         if abs(len(k) - len(x)) <= 0.3 * max(len(k), len(x)) and sum((bag & Counter(k)).values()) >= 0.4 * max(len(k), len(x)):
             g = gap(x, k)
-            if not (sure and x.isascii() and len(x) == len(k) and g * len(x) >= 1):  # 「Wandora」读得清清楚楚，就不是「PANDORA」
+            if _shuffled(x, k):
+                got.append((0.05, k))
+            elif not (sure and x.isascii() and len(x) == len(k) and g * len(x) >= 1):  # 「Wandora」读得清清楚楚，就不是「PANDORA」
                 got.append((0.05 if _sure_hit(x, k) else g, k))
     if not got or (best := min(got))[0] > (0.13 if sure else 0.26):
         return None
@@ -236,6 +243,8 @@ class Pool(list):
         """「夜明序曲」是「夜明序曲Liora」：只读出了中文或者外文那一半；没把握的，只读出开头一截也算。"""
         head = lambda k: k.startswith(x) and (_load(x) >= (9 if x.isascii() else 6) and _wide(x[-1]) != _wide(k[len(x)]) or not sure and _load(x) >= (6 if x.isascii() else 9))
         got = [k for k in self.at if len(k) > len(x) and (head(k) or k.endswith(x) and len(x) >= 6 and _wide(x[0]) != _wide(k[-len(x) - 1]))]
+        if not got and all(map(_wide, x)):  # 「银河苑剂」是「银河药剂StarPotion」：中文那一半里读错了一个字
+            got = [k for k in self.at if len(k) > len(x) and not _wide(k[len(x)]) and _sure_hit(x, k[:len(x)])]
         return self.at[self.same.get(got[0], got[0])] if got and len({self._team(k) for k in got}) == 1 else None
 
     def several(self, line: str) -> list[str]:
@@ -245,7 +254,7 @@ class Pool(list):
         while i < len(bits):
             for j in range(min(len(bits), i + 4), i, -1):
                 x = "".join(bits[i:j])
-                if _load(k := key(tidy(x))) >= 5 and (got := self.exact(x) or self._part(k, True)):
+                if _load(k := key(tidy(x))) >= 5 and (got := self.exact(x) or self._part(k, True) or next((self.at[t] for t in self.at if _shuffled(k, t)), None)):
                     out.append(got)
                     i = j - 1
                     break

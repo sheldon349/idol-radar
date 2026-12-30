@@ -897,10 +897,35 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     for d, two in _twice(text, at, crew, names).items():
         if d in out:
             out[d]["two"] = two
+    for d, half in _only_half(text, at, crew).items():
+        if (g := out.get(d)) and (on := {*g.get("here", ())} or {x["u"] for x in crew} - {*g.get("away", ())}):
+            g["else"] = {**{u: k for u, k in half.items() if u in on}, **g.get("else", {})}
     if any(g.get("all") for g in out.values()) and len(hers := _each_named(text, crew)) > 1:
         for g in out.values():
             if g.get("all"):
                 g["come"] = [*dict.fromkeys([*g.get("come", ()), *(u for u in hers if u not in g.get("away", ()))])]
+    return out
+
+
+_HALF_MEET = re.compile(r"^\W*(?:平行|(?P<k>[前平終终后後]))特(?:典会?)?(?:时间)?\W{0,3}\d{1,2}:\d\d\s*[-~–—]+\s*\d{1,2}:\d\d(?:\s*[(\[]\s*(?P<how>[仅只]有?|没有|无)\s*(?P<who>[^()\[\]\n]{1,40}))?")
+
+
+def _only_half(text: str, at: dt.datetime, crew: list[dict]) -> dict[str, dict[str, str]]:
+    """「前特时间:19:20-20:50(仅莫莫 琉璃参加 剧场门口)」「后特时间:21:35-23:05(无莫莫 琉璃 A桌)」：谁只参加哪一段。"""
+    said, day = {}, None
+    for line in text.split("\n"):
+        if m := _DAY.search(line):
+            day = x.isoformat() if (x := _date(m, at)) else None
+        elif day and (m := _HALF_MEET.match(line)):
+            who = {x["u"] for w in re.split(r"[\s、,，/&+]+|参[加与]", m["who"] or "") if w and (x := _find(w, crew))}
+            said.setdefault(day, []).append(({"平": "平特", "前": "前特", None: "平特"}.get(m["k"], "终特"), m["how"] and m["how"][0] in "仅只", who))
+    out = {}
+    for d, rows in said.items():
+        if len({k for k, _, _ in rows}) == len(rows) > 1 and any(who for _, _, who in rows):
+            for u in (x["u"] for x in crew):
+                on = [k for k, only, who in rows if not who or (u in who) == bool(only)]
+                if len(on) == 1:
+                    out.setdefault(d, {})[u] = "~" + on[0]
     return out
 
 
@@ -1540,6 +1565,7 @@ def _spot_of(s: str) -> str:
     """「 (又又6号馆D)」「前特场外走廊I」里的地方；不像地方的是空的。"""
     s = re.sub(r"^\s*[(\[【]\s*(?:平行特典?|[平終终前后後]特(?:典会?)?)\s*[)\]】]\s*(?=\w)", "", s)  # 「(平特)场外C」
     s = re.sub(r"\([^()]*$", "", re.split(r"[)\]】,;，；。、|\[!！]|\s{2,}|\d{1,2}:\d\d|[喔哦啦哟呀噢](?=\W|$)|来?[和与跟](?:大家|你|我们|各位)|来[找玩看]|欢迎", re.sub(r"^[\s/,，(\[【:~–—\-]+", "", s))[0])
+    s = re.sub(r"^(?:[仅只]有?|没有|无)[^\n]{1,30}?(?:参[加与]\s*|\s(?=特典区))(?:特典区域?\s*(?=\w{2}))?", "", s)  # 「仅莫莫 琉璃参加 特典区域剧场门口」
     s = re.sub(r"^(?:详情|信息|安排)?\W*演出(?:结束)?之?后\W*", "", s)  # 「特典详情:演出后6号馆19:30-20:50」
     s = re.sub(r"特典区域?\s*(?=[A-Za-z]\d{0,2}$)", "", s)  # 「特典区J」
     s = re.sub(r"平行特典?|[平终終前后後]特(?:典会?)?|终演后|特典会?(?!区)", "", s)
@@ -2327,7 +2353,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-30T22:32"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-30T22:52"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 

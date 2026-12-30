@@ -36,6 +36,12 @@ class Names(unittest.TestCase):
             self.assertIsNone(POOL.near(read, True), read)
         self.assertNotIn("某某生日SP", POOL)
 
+    def test_letters_in_another_order_and_half_a_name_misread(self):
+        """海报上把「Mewtel」印成「METELW」；「银河药剂StarPotion」只印了中文，还读错了一个字。"""
+        pool = Pool({"Mewtel": 9, "Meltic": 9, "MetaMates": 9, "银河药剂StarPotion": 6, "银河Lovely": 9}, lambda n: None)
+        self.assertEqual([pool.near(n, True) for n in ("METELW", "银河苑剂", "银河萨利", "MELTEW", "WETMEL")], ["Mewtel", "银河药剂StarPotion", None, "Mewtel", None])
+        self.assertEqual(pool.several("银河lovely metelw 银河药剂"), ["银河Lovely", "Mewtel", "银河药剂StarPotion"])
+
     def test_the_lineup_comes_first(self):
         self.assertEqual(tt.who("StarLlght", ["StarLight"], POOL), "StarLight")
         self.assertEqual(tt.who("StarNight", ["StarLight"], POOL), "StarNight")  # 池子里明明有这个团，不是阵容里那个读错了

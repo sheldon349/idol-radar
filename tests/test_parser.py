@@ -629,6 +629,12 @@ class Merge(unittest.TestCase):
         self.assertEqual((e["title"], e["date"], e["city"], {e["venue"][:4]}), ("Starry SH 冬日大特典会", "2027-01-01", "上海", {"又又中心"}))
         self.assertEqual(parse_post("第一次参加特典会\n2027.1.1\n又又中心", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True), [])
 
+    def test_the_place_is_called_the_hall(self):
+        """团体行程里写「🏤会场:」的，跟「地点:」一样算。"""
+        day = lambda d, t, at: f"【某某之夜】网页链接\n🗓️日期:{d}\n⏰演出时间:{t}\n🏤会场:{at}\n\n"
+        text = "💫本周活动详情💫\n" + day("2026年12月31日", "21:05-21:25", "长宁区长宁路823号又又中心B1楼104 聚一场5号馆") + day("2027年1月2日", "13:20-13:40", "黄浦区南京西路2-68号新世界城12F 聚一场8号馆")
+        self.assertEqual(parser.trips(text, dt.date(2026, 12, 30)), [("2026-12-31", "上海", "聚一场5号馆"), ("2027-01-02", "上海", "聚一场8号馆")])
+
     def test_the_stage_in_the_mall(self):
         """「天府红7F胜义冰室」「天府红购物中心7F」是同一个台子；单独写的「扩列」是重庆那家。"""
         at = dt.date(2026, 12, 29)
@@ -2827,6 +2833,7 @@ class OldPosts(unittest.TestCase):
         self.assertEqual(find_venue("📍地点:THE BOX 朝外|年轻力中心 A馆 L2层多功能厅\nGUEST:甲团"), "THE BOX 朝外 年轻力中心 A馆 L2层多功能厅")
         self.assertEqual(find_venue("📍演出地址:\n新歌空间(上海市长宁区愚园路1250号3楼)\n育音堂音乐公园(上海市长宁区愚园路1398号B1层)\n🎫票价88"), "新歌空间、育音堂音乐公园")
         self.assertEqual(find_venue("📆12.26\n🗺️Downtown.live 青岛市市北区宁海路18号\n🎫88"), "Downtown.live 青岛市市北区宁海路18号")
+        self.assertEqual(find_venue("⏰ 2027.01.24\n📍 TZ HOUSE|中原区岗坡路与华山路交叉口"), "TZ HOUSE 中原区岗坡路与华山路交叉口")
         self.assertEqual(parser.stage_at("聚一场(八号馆)"), ("聚一场8号馆", "上海"))
 
     def test_prices(self):

@@ -617,6 +617,24 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_the_lineup_is_only_on_the_poster(self):
+        """「1.23 郑州【🍚生诞】」先占了位；主办发了公告，来的团只印在海报上：是同一场。"""
+        e, day = eng(), D(9).isoformat(); e.homes.known["甲团"] = "900000001"
+        e.store.upsert({**BLANK, "title": "甲团 小红 生诞", "date": day, "city": "郑州", "lineup": ["甲团"]}, src("团体"))
+        e.store.patch(e.store.events()[0]["id"], act="900000001", plan=["甲团"])
+        e.store.upsert({**BLANK, "title": "心跳闪耀vol.4", "date": day, "city": "郑州", "venue": "TZ HOUSE", "lineup": []}, src("主催", 2))
+        new = next(x for x in e.store.events() if x["title"] == "心跳闪耀vol.4")
+        e.settle_plans(); self.assertEqual(len(e.store.events()), 2)
+        e.store.meta(f"bill:{new['id']}", '["乙团", "甲团", "丙团"]')
+        e.settle_plans(); self.assertEqual([x["title"] for x in e.store.events()], ["心跳闪耀vol.4"])
+
+    def test_five_groups_in_town_beside_one_groups_own_day(self):
+        """广州那天有一场某团自己的生诞祭（没写在哪）：五个团都写着「广州 ???」，是另一场拼盘；只有三个的，说不准。"""
+        for who, n in (("甲乙丙丁戊", 1), ("甲乙丙", 0)):
+            e = eng(); e.store.upsert({**BLANK, "title": "小紫生诞祭&己方 BANDSET", "date": D(9).isoformat(), "city": GZ, "lineup": ["己方"]}, src("团体"))
+            self.going(e, {f"{c}团": "广州 ???" for c in who}); e.settle_plans(); e.settle_plans()
+            self.assertEqual(len([x for x in e.store.events() if x.get("act") == engine.MET and x["city"] == GZ]), n, who)
+
     def test_a_birthday_notice_does_not_hide_the_shared_day(self):
         """那天已经有别的团的生日预告、或者一场专场：几个团都写着那座城市，照样占位；有一场没公布阵容的拼盘，就先不占。"""
         for had, more, n in (({"title": "戊团 小红 生诞", "lineup": ["戊团"]}, {"act": "900000009", "plan": ["戊团"]}, 1), ({"title": "戊团 Mini Oneman-Live", "lineup": []}, {}, 1), ({"title": "某夏 主催演出（名字待公布）", "lineup": []}, {}, 0)):
@@ -1402,6 +1420,8 @@ class Flow(unittest.TestCase):
         for i, t in enumerate(("【偶像回响Live Vol.39】", "【偶像回响Live Vol.39】林林🎂")):
             e.ingest_post(post(text=f"主催日程预告:\n{l(3)}{t}\n{l(9)}【偶像回响Live Vol.40】\n{l(12)}【某某Fes 2.0】", author="夏至Official", id=f"wb:1:{i}", url="https://weibo.com/9/A", secs=60 - i), "主催")
         self.assertEqual([x["title"] for x in e.store.events()], ["偶像回响Live Vol.39 林林生诞", "偶像回响Live Vol.40", "某某Fes 2.0"])
+        e.ingest_post(post(text=f"主催日程预告:\n{l(3)}【偶像回响Live Vol.38】\n{l(9)}【偶像回响Live Vol.40】\n{l(12)}【某某Fes 2.0】", author="夏至Official", id="wb:1:2", url="https://weibo.com/9/A", secs=57), "主催")
+        self.assertEqual([(x["title"], x["tags"]) for x in e.store.events()][0], ("偶像回响Live Vol.38", []))  # 改成了别的一期，不再是谁的生诞
 
     def test_her_own_show_has_her_in_it(self):
         """名字里写着自己团名的 One Man、周年、生诞，没单列阵容：至少有自己，写了几个日子的也算；别家的专场不算。"""

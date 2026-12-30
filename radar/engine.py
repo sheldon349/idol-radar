@@ -711,7 +711,7 @@ class Engine:
                 free = {u: w for u, w in free.items() if not w[1]}  # 写了场地的，说的是那个场地
                 sp = {x["act"] for x in live if _solo(x) and x["date"] == day and x.get("city") == city} & {*free}  # 小地方同一天两家过生日，多半在同一场
                 full = city not in ("上海", "北京", "广州", "成都") and any(x.get("city") == city and x.get("status") != "cancelled" and len({*x["lineup"]}) >= 5 for x in here)  # 那天城里已经有一场阵容齐的拼盘：多出来一两家只写了城市的，多半也是去那里
-                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and (len(free) > 7 and city in _BIG or not any(k[:2] == (day, city) and k not in lone for k in want)) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > 7 and city in _BIG and (bill[x["id"]] and _OWN_DAY.search(x["title"]) or {s["kind"] for s in x["sources"]} == {"团体"} and not (x.get("start") or x.get("open") or x["prices"]))) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
+                if len(free) >= (5 if city in ("上海", "北京") else 3 if city in ("广州", "深圳", "成都", "武汉", "杭州") and len(sp) < 2 else 2) + 2 * full and (len(free) > 7 and city in _BIG or not any(k[:2] == (day, city) and k not in lone for k in want)) and not any(self._open(x, bill[x["id"]]) or not bill[x["id"]] and not _ALONE.search(x["title"]) for x in here if not str(x.get("act") or "").isdigit() and not (x.get("plan") and len(free) > 3) and not (len(free) > (4 if city == "广州" else 7) and city in ("广州", *_BIG) and (bill[x["id"]] and _OWN_DAY.search(x["title"]) or {s["kind"] for s in x["sources"]} == {"团体"} and not (x.get("start") or x.get("open") or x["prices"]))) and not (x.get("venue") and fair_name(x) and city in ("上海", "北京", "广州", *_BIG)) and (x["city"] or any(on(u, x) or any(f"/{u}/" in s["url"] for s in x["sources"]) for u in who) or not bill[x["id"]] and city in self.towns(x))):  # 只写了城市的，多几个团才算；同城还有没公布阵容的，说不准是不是那一场（一个团自己的生日预告不算；事务所预告的自家场次，别家来了四个团以上的，多半是另一场；大城市的漫展是另一处；没写城市的，看是不是要来的团发的、发的人平时在不在这里）
                     want[day, city, None] = [*free.values(), *lost.values()]
             for (day, city, at), who in want.items():
                 spot, part = (stage_at(at) or (None,))[0], wing(at)  # 「MAO Livehouse 中大二号馆」：场馆、哪个馆分开记
@@ -894,7 +894,8 @@ class Engine:
             state, changes, ev = self.store.upsert(e, src, x and x["id"])
             if x and x["date"] != e["date"] and not x.get("hide"):
                 state, changes = "updated", [f"日期：{x['date']} → {e['date']}", *changes]
-            self.store.patch(ev["id"], plan=e["plan"], of=e["of"], pv=PARSER, title=e["title"], city=e["city"], base=e["base"])  # 起名的办法改了、名字后面添上了是谁的生诞，早先占的跟着改
+            self.store.patch(ev["id"], plan=e["plan"], of=e["of"], pv=PARSER, title=e["title"], city=e["city"], base=e["base"],  # 起名的办法改了、名字后面添上了是谁的生诞，早先占的跟着改
+                             tags=[t for t in ev.get("tags") or [] if t != "生诞" or t in (e.get("tags") or []) or len(ev["sources"]) > 1])  # 这一行改成了别的一期，不再是谁的生诞
             out.append(ev)
             if state != "same" and not silent:
                 self.notify_event(state, changes, ev, src)
@@ -990,7 +991,7 @@ class Engine:
         near = [x for x in events if not x.get("plan") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or not at or x["city"] == at)]
         if same := [x for x in near if feted(x["title"], held["title"])]:
             return same[0]
-        ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2)])
+        ours = lambda x: any(norm_name(clean_group(n)) == norm_name(me) or self.homes.of(n) == held["act"] for n in [*x["lineup"], *(r[2] for s in x["sources"] for r in s.get("rows") or () if len(r) > 2), *(self._drawn(x["id"]) if x.get("id") else ())])  # 阵容只印在海报上的也算
         last = lambda x: "封箱" in x["title"] and "封箱" in held["title"] and ours(x)  # 「过小年包饺子(某某马年封箱)」和她们写的「1.30北京 马年封箱」
         if host := next((x for x in events if x.get("plan") and not x.get("act") and x["date"] == held["date"] and x.get("status") != "cancelled" and (not x.get("city") or x.get("base") or not at or x["city"] == at) and (feted(x["title"], held["title"]) or last(x))), None):
             return host  # 主办的日程里已经写了同一位的生诞，就是那一场

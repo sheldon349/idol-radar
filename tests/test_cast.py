@@ -1444,6 +1444,15 @@ class Keeping(unittest.TestCase):
         self.cast.keep("8", [her(51, "甲"), her(52, "乙")])
         self.assertEqual((len(self.cast.tell({"乙团Beta": "8"})["8"]["m"]), "p8" in self.cast.faces()), (2, False))
 
+    def test_who_is_at_which_half_of_the_meet(self):
+        """「前特时间:…(仅莫莫 琉璃参加 剧场门口)」「后特时间:…(无莫莫 琉璃 A桌)」：谁只参加哪一段，各在哪里。"""
+        text = f"{self.md()}\n演出时间:21:05-21:25\n前特时间:19:20-20:50(仅琉璃 莫莫参加 特典区域剧场门口)\n后特时间:21:35-23:05(无琉璃 莫莫 特典区域A桌)\n演出成员:莫莫 琉璃 云羽"
+        self.cast.hear(self.post(text))
+        self.assertEqual(self.cast._load("seat:7")[self.day]["else"], {"1": "~前特", "2": "~前特", "3": "~终特"})
+        self.assertEqual([v[:4] for v in self.cast._load("stand:7")[self.day]["v"]], [[1160, 1250, "前", "剧场门口"], [1295, 1385, "终", "A桌"]])
+        self.cast.hear(self.post(text.replace("(仅琉璃 莫莫参加 特典区域剧场门口)", "(剧场门口)").replace("(无琉璃 莫莫 特典区域A桌)", "(A桌)"), id="wb:9:1"))
+        self.assertNotIn("else", self.cast._load("seat:7")[self.day])
+
     def test_part_of_the_photo_time(self):
         """她来了，特典只参加平特，或者几点就走。"""
         day = "12月26日\n出席成员:全员\n"

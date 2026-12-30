@@ -629,6 +629,13 @@ class Merge(unittest.TestCase):
         self.assertEqual((e["title"], e["date"], e["city"], {e["venue"][:4]}), ("Starry SH 冬日大特典会", "2027-01-01", "上海", {"又又中心"}))
         self.assertEqual(parse_post("第一次参加特典会\n2027.1.1\n又又中心", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True), [])
 
+    def test_first_show_written_after_the_account(self):
+        """名单里一行「@甲团_Official ✨【初披露】」：照样收。账号改成「甲-乙-丙-丁_Abc公式」：横线是花样。"""
+        text = "🥂 某某 Time 🥂\n\n🏮 年末特別公演\n\n📅 2026.12.31(木)\n📍 成都市锦江区某某购物中心7F 某某剧场\n\n▍主舞台出演阵容(按演出顺序)\n\n@爱-意-甲-乙_Abc公式 \n@甲甲团_Official\n@NEiRO_Official ✨【初披露】\n@乙乙团\n\n※ 本场设有两个演出区域,请注意各团体的演出时间及地点。"
+        got = parse_post(text, dt.datetime(2026, 12, 30, 23), own=True, keep_schedule=True)
+        self.assertEqual([e["lineup"] for e in got], [["爱意甲乙_Abc公式", "甲甲团", "NEiRO", "乙乙团"]])
+        self.assertEqual(split_names("@甲甲团\n@NEiRO_Official ✨初披露\n@丁丁团 【新体制】"), ["甲甲团", "NEiRO", "丁丁团"])
+
     def test_the_place_is_empty_and_the_lace_is_not_a_name(self):
         """「演出地址: 🎀衣装:」：地址空着，「衣装」是下一栏；「ღ᭄ꦿ꯭演出情报ღ᭄ꦿ꯭」两边是花边。"""
         self.assertIsNone(parser.clean_venue("🎀衣装:"))
@@ -3057,6 +3064,8 @@ class BillNames(unittest.TestCase):
         self.assertTrue(parser.named_in("某某Fes Vol.02", "【某某Fes Vol.2】岁末")); self.assertFalse(parser.named_in("某某Fes Vol.2", "某某Fes Vol.21")); self.assertFalse(parser.named_in("", "某某Fes"))
         self.assertTrue(parser.is_the_one("天津 MOMENTIA FES Vol.02 梦歌音乐现场", "MOMENTIA FES Vol.2")); self.assertFalse(parser.is_the_one("天津 MOMENTIA FES Vol.2", "MOMENTIA FES Vol.21"))
         self.assertTrue(parser.is_the_one("Nemuless IDOL World 初日", "Nemuless IDOL World"))
+        there = lambda what: parser.is_the_place(what, "福州某龙广场1层中庭舞台")
+        self.assertEqual([there(x) for x in (". 福州 某龙中庭\n\n历史行程", "福州 某龙广场", "福州 某龙", "福州 万某中庭", "中庭舞台")], [True, True, False, False, False])
         self.assertEqual(parser.one_bill([parser.billed("天津 星映津湾 Vol.02"), parser.billed("天津 星映津湾 Vol.2")])[1], 2)
 
     def test_a_sentence_is_not_a_name(self):

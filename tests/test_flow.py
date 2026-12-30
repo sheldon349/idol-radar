@@ -1678,6 +1678,10 @@ class Flow(unittest.TestCase):
             e.flush(); self.assertEqual(e.out, [])
             return rows
         self.assertEqual(told("星映津湾 Vol.02 梦歌音乐现场"), [("星映津湾 Vol.02", "15:50", ["DustStar", "心電SiGNAL"], ["DustStar"])])
+        e, d = eng(), D(9)  # 场馆名册里没有的地方，另一家写短了：「福州 某龙中庭」
+        p = post(text=f"本周演出预告\n\n{d.month}.{d.day}.(周天)\n出席成员:小甲、小乙\n演出地点:福州 某龙广场1层中庭舞台\n演出时间:15:00开始\n特典时间:待定", author="甲甲团Official", uid="900000077", id="wb:1:0", url="https://weibo.com/900000077/A"); e.ingest_post(p, "团体"); e.cast.route(p)
+        self.going(e, {"乙乙团": "福州 某龙中庭", "丙丙团": "福州 万某中庭"})
+        self.assertEqual([(x["venue"], sorted(x["lineup"])) for x in self.settled(e) if x["date"] == d.isoformat()], [("某龙广场1层中庭舞台", ["乙乙团", "甲甲团"])])
         self.assertEqual(told("梦歌音乐现场")[0][0], "DustStar 梦歌现场演出")
 
     def test_a_group_names_the_host(self):

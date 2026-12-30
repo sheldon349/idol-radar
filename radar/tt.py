@@ -488,6 +488,9 @@ def _staggered(acts: list[dict], ps: list[dict]) -> bool:
     return all(any("text" in q and _name(q) and 0 < p["y"] - q["y"] < 2 * p["h"] and abs(middle(q) - middle(p)) < p["h"] for q in ps) for p in acts)
 
 
+_STAGE = re.compile(r"[外内內][场場]|舞[台臺]|[会會][场場]|(?:main|sub|second|outdoor|\b[ab12]) ?stage|stage ?[ab12]\b|\d\s*(?:号|號)?[厅廳馆館]", re.I)  # 一张图上几个舞台，各自的小标题
+
+
 def _grid(ps: list[dict], dates: list) -> list[dict]:
     """一格一组：照片、名字、时间竖着摞。"""
     door = lambda p: any("text" in q and q["n"] == p["n"] and -4 <= p["x"] - q["r"] < 1.5 * p["h"] and re.fullmatch(r"\W*(?:入场|入場|检票|签到|open|doors?)\W*", q["text"], re.I) for q in ps)
@@ -513,8 +516,10 @@ def _grid(ps: list[dict], dates: list) -> list[dict]:
     ys = [sum(p["y"] for p in l) / len(l) for l in levels]
     step = sorted(b - a for a, b in zip(ys, ys[1:]))[(len(ys) - 1) // 2] if len(ys) > 1 else 12 * acts[0]["h"]
     texts = [{**q, "cx": (q["x"] + q["r"]) / 2} for o in ps if "text" in o for q in _apart(o, levels) if _name(q)]
-    items = []
+    items, cuts = [], [0]
     for i, l in enumerate(levels):
+        if i and len(items) - cuts[-1] > 2 and l[0]["a"] < _late(levels[i - 1][-1]["a"], l[0]["a"]) and any("text" in q and ys[i - 1] < q["y"] < ys[i] and _STAGE.search(q["text"]) for q in ps):
+            cuts.append(len(items))  # 小标题「7F 外场」下面时间又从头来：另一个舞台
         up, down = ys[i - 1] if i else ys[i] - step, ys[i + 1] if i + 1 < len(ys) else ys[i] + step
         for k, p in enumerate(l):
             left = (l[k - 1]["cx"] + p["cx"]) / 2 if k else p["cx"] - (l[1]["cx"] - p["cx"]) / 2 if len(l) > 1 else -1e9
@@ -525,6 +530,8 @@ def _grid(ps: list[dict], dates: list) -> list[dict]:
                 or min((q for q in long if abs(q["cx"] - p["cx"]) < (p["r"] - p["x"]) and (up < q["y"] < p["y"] if min(o["y"] for o in long) < ys[0] else p["y"] < q["y"] < down)), key=lambda q: abs(q["y"] - p["y"]), default=None)
             aside = [[0, q["text"]] for q in texts if len(l) == 1 and abs(q["y"] - p["y"]) < p["h"] * 0.8 and 0 <= p["x"] - q["r"] < 12 * p["h"]]  # 单独一格的，名字可能写在左边
             items.append([p["a"], p["b"], "", [perk["a"], perk["b"]] if perk and perk["a"] >= p["b"] else None, "", near(up + p["h"] * 0.6, p["y"]) + aside, near(p["y"], down - p["h"] * 0.6) + aside])
+    if len(cuts) > 1:
+        return [{"dates": dates, "items": part, "grid": True, **({"next": 1} if a else {})} for a, b in zip(cuts, [*cuts[1:], None]) if len(part := _in_order(_mend(items[a:b]))) >= 3]
     items = _in_order(_mend(items))
     for p in all_:  # 最底下一行「特典会 18:00-20:00」
         if items[2:] and items[-1][1] and p["a"] >= items[-1][1] - 10 and any("text" in q and abs(q["y"] - p["y"]) < 0.6 * p["h"] and q["r"] <= p["x"] + 4 and (_ROUND.fullmatch(q["text"]) or re.fullmatch(r"\W*meet\W*", q["text"], re.I)) for q in ps):
@@ -1010,7 +1017,7 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
         items, hit = _pick(t["items"], ev["lineup"], groups, dim) if grid else (t["items"], 0)
         acts = [i for i in items if i[2] and not is_rest(i[2], ev["lineup"])]
         sure = said and sole and not grid  # 图上写着这一天，又只跟这一场有关：另一个厅的也算
-        if not acts or off and not sole or want is not None and not -90 <= t["items"][0][0] - want <= (300 if sure else 150):
+        if not acts or off and not sole or want is not None and not -90 <= t["items"][0][0] - want <= (600 if t.get("next") else 300 if sure else 150):
             continue
         ours = sum(bool(match(i[2], ev["lineup"])) for i in acts)
         if grid and hit < max(3, 0.4 * len(t["items"])) or not grid and not sure and len(ev["lineup"]) >= 4 and ours < min(3, 0.3 * len(acts)):

@@ -76,6 +76,24 @@ class Reader(unittest.TestCase):
     def fit(self, rows, ev=None, sole=True, groups=()):
         return tt.fit(tt.read_tables(rows, SIZE), ev or event(), sole, list(groups))
 
+    def test_two_stages_on_one_poster(self):
+        """照片一格一格摆着，下半张是「7F 外场」，时间又从头来：是另一个舞台，两张表都要。没有小标题的，是读错了钟点。"""
+        clock = lambda m: f"{m // 60}:{m % 60:02d}"
+        def poster(head):
+            rows, team = [cell(600, 100, "12.26"), cell(700, 180, "主舞台")], lambda k: "甲乙丙丁戊己庚辛壬癸子丑"[k] * 3 + "团"
+            for k in range(8):
+                x, y, at = 100 + 400 * (k % 4), 400 + 300 * (k // 4), 1035 + 15 * k
+                rows += [cell(x, y, team(k)), cell(x, y + 45, f"{clock(at)}-{clock(at + 15)}")]
+            rows += [cell(700, 850, head)] if head else []
+            for k in range(4):
+                x, at = 100 + 400 * k, 1095 + 15 * k
+                rows += [cell(x, 1050, team(8 + k)), cell(x, 1095, f"{clock(at)}-{clock(at + 15)}")]
+            return self.fit(rows, event(start="17:15", lineup=[team(k) for k in range(12)]))
+        got = brief(poster("7F 外场"))
+        self.assertEqual([len(t) for t in got], [8, 4])
+        self.assertEqual((got[0][0], got[0][-1], got[1][0], got[1][-1]), ((1035, 1050, "甲甲甲团"), (1140, 1155, "辛辛辛团"), (1095, 1110, "壬壬壬团"), (1140, 1155, "丑丑丑团")))
+        self.assertEqual([len(t) for t in brief(poster(""))], [8])
+
     def test_a_volume_is_not_a_day(self):
         """「Vol.02」认成「Vo1.02」：不是 1 月 2 日，这张表只算 1 月 3 日那场的。"""
         cell = lambda x, y, t: [[x, y, x + 20 * len(t), y + 30], t, 0.99]

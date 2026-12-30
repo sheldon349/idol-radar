@@ -880,7 +880,7 @@ def _nth_wear(text: str, at: dt.datetime) -> tuple[str, dict[str, str]]:
 
 def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dict[str, dict]:
     """官号的演出情报：哪一天谁出席、谁缺席、请了哪位飞行嘉宾、穿什么。"""
-    text, only = _only_on(_initials(_even(text, at), crew), at, crew)
+    text, only = _only_on(_initials(_all_above(_even(text, at), at), crew), at, crew)
     text = re.sub(r"(?m)^\W*【\s*((?:1[0-2]|0?[1-9])[./月](?:3[01]|[12]\d|0?[1-9]))日?\s*([^\W\d][^】\n\d,，:]{0,8}主题)\s*】\W*$", r"\1\n衣装:\2", text)  # 「【1.3日洋装主题】」
     text, nth = _nth_wear(text, at)
     text, both = _both_days(text, at, crew, names)
@@ -906,6 +906,17 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
             if g.get("all"):
                 g["come"] = [*dict.fromkeys([*g.get("come", ()), *(u for u in hers if u not in g.get("away", ()))])]
     return out
+
+
+def _all_above(text: str, at: dt.datetime) -> str:
+    """「本周的活动情报 某某全员出席」写在最上面，下面只有一场、没再写谁来：说的就是那一场。"""
+    lines = text.split("\n")
+    on = [(i, d) for i, line in enumerate(lines) for m in _DAY.finditer(line) if (d := _date(m, at)) and d >= at.date()]
+    if len({d for _, d in on}) != 1 or re.search(r"(?:出席|出勤|出演|参演|参加)(?:成员|人员|名单|阵容)?\s*:", text):
+        return text
+    if any(re.search(r"(?<![非除])全员(?:出席|出勤|出演|参演)\W*$", line) for line in lines[:on[0][0]]):
+        lines.insert(on[0][0] + 1, "全员出席")
+    return "\n".join(lines)
 
 
 _HALF_MEET = re.compile(r"^\W*(?:平行|(?P<k>[前平終终后後]))特(?:典会?)?(?:时间)?\W{0,3}\d{1,2}:\d\d\s*[-~–—]+\s*\d{1,2}:\d\d(?:\s*[(\[]\s*(?P<how>[仅只]有?|没有|无)\s*(?P<who>[^()\[\]\n]{1,40}))?")
@@ -2355,7 +2366,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-30T23:32"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-30T23:55"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 

@@ -1359,7 +1359,7 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
             names = split_names("\n".join([*both, *names]))  # 「联合主催:」下面是两个团自己
         return names
     # 没有「阵容」小标题，直接一行一个 @
-    tags = re.findall(r"(?:^|\n)\s*((?:[^\n@]{1,20}[ \t])?[^\w\n@]{0,4}@[^\s@【]{2,40})[ \t]*(?:【[^】\n]{1,8}】|\([^()\n]{1,30}\))?\s*(?=\n|$)", text)
+    tags = re.findall(r"(?:^|\n)\s*((?:[^\n@]{1,20}[ \t])?[^\w\n@]{0,4}@[^\s@【]{2,40})[ \t]*(?:[^\w\s@()【】]{0,4}[ \t]*(?:【[^】\n]{1,8}】|\([^()\n]{1,30}\)))?\s*(?=\n|$)", text)
     names = split_names("\n".join(tags)) if len(tags) >= 3 and not _mates([t.split("@")[1].split("(")[0] for t in tags]) else []
     if not names and (run := max(re.findall(r"(?:(?:^|(?<=\n))[^\w\n@]*[^\n@:,，。]{2,24}@[^\s@]{2,40}[ \t]*(?:\n|$)){5,}", text), key=len, default="")) and not _mates(re.findall(r"@([^\s@]+)", run)):  # 「🐱甲团@甲团_official」一行一个，连着五行以上
         names = split_names(run)
@@ -1425,6 +1425,7 @@ def clean_group(name: str) -> str:
     n = re.sub(r"(?<=.)[\s_\-一]*(?:official|offical|offcial|info|project|online)[_\-]*$", "", n, flags=re.I)
     n = n if norm_name(n) in _twins() else _SUFFIX.sub("", n)
     n = re.sub(r"(?<=[A-Za-z]{3})组合$", "", n)  # 「@Arena组合」是账号的写法
+    n = re.sub(r"(?:[\u4e00-\u9fff][\-~]){2,}[\u4e00-\u9fff]", lambda m: re.sub(r"[\-~]", "", m[0]), n)  # 账号改成「某-某-某-某_Abc」：横线是花样
     n = re.sub(r"(?<=\w\w)但\S{1,8}版$|(?<=\w\w)-[\u4e00-\u9fff]{2,10}中[zZ]*$", "", n)  # 「某团_偶像团体」「某某但流浪小鼠版」
     return re.sub(r"[\s:_\-]+$", "", n)
 
@@ -1466,6 +1467,7 @@ def split_names(s: str) -> list[str]:
     s = re.sub(num, r"\1", s) if len(re.findall(num := r"(?m)^([^\w\n@]*)\d{1,2}[ \t]*[.、)．][ \t]*(?=[^\d\s])", s)) > 1 else s  # 「1.@甲团」「2. @乙团」：编了号的
     s = re.sub(rf"(?m)^([^\w\n]*)(?:{_HAILS})[ \t]*[|｜·][ \t]*(?=[^\n]*\w)", r"\1", s)  # 「广西柳州|某某镜@某某镜_Official」
     s = re.sub(r"【((?:初披露?|初次?登场|首次登场|首演|首秀|出道)\W*)】", r"(\1)", s)
+    s = re.sub(r"(?m)(@[^\s@]+)[ \t]*[^\w\s@()\[\]【】、/,，|]*[ \t]*[(\[【]?(初披露|初次?登场|首次登场|新体制)[)\]】]?[^\w\n@、/,，|]*$", r"\1 (\2)", s)  # 「@某某_Official ✨【初披露】」
     s = re.sub(r"(?<!\S)(?:@[^\s@]+){3,}", lambda m: m[0][0] + m[0][1:].replace("@", "\n@"), re.sub(r"(?<=\))[ \t]*(?=@[^\n]*@)", "\n", s))  # 「@甲_Official@乙@丙_official」一个挨一个，中间没空格
     # 行尾是分隔符说明只是折行；否则换行本身就是分隔
     s = re.sub(r"\s*([/／、|])\s*\n\s*", r"\1", s)
@@ -2807,6 +2809,13 @@ def is_the_one(what: str, title: str) -> bool:
         return True
     words = " ".join(_EVERYDAY.split(what))
     return any(w[i:i + 3] in words for w in _EVERYDAY.split(title) for i in range(len(w) - 2))
+
+
+def is_the_place(what: str, venue: str | None) -> bool:
+    """行程里把场地写短了：「福州 某龙中庭」就是「某龙广场1层中庭舞台」。四个字以上、开头两个字一样、后面的字顺着都找得到。"""
+    at = re.sub(rf"^(?:{'|'.join(CITIES)})市?", "", norm_name(venue or ""))
+    line = re.sub("|".join(CITIES), " ", next((x for x in what.split("\n") if re.search(r"\w{2}", x)), ""))
+    return len(at) > 3 and any(at.startswith(w[:2]) and all(c in rest for rest in (iter(at),) for c in w) for w in re.findall(r"[\u4e00-\u9fff]{4,}", line))
 
 
 _BILLED = re.compile(r"vol\W{0,2}\d|fes(?:tival)?(?![a-z])|(?<!生[诞誕])祭|only(?![a-z])|年会|专场|周年|音乐节|(?:one|two)[\s-]?man|出道场", re.I)  # 有这些字的，一个团写了就算活动名

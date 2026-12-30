@@ -220,11 +220,12 @@ def acked(store, i: int) -> int:
 
 
 class Crew:
-    """几台帮手交上来的记录，隔一阵取一次，按先后排好，一件件照着做。"""
+    """几台帮手交上来的记录，隔一阵取一次，按先后排好，一件件照着做。主催的主页先做：积压的时候，新公布的场次不跟着排队。"""
 
     def __init__(self, engine, n: int = CREW, get=fetch):
         self.engine, self.n, self.get = engine, n, get
         self.at, self.books, self.todo, self.did, self.shut = 0.0, {}, [], Counter(), False
+        self.ahead = {i: {*json.loads(engine.store.meta(f"mate-ahead:{i}") or "[]")} for i in range(n)}  # 插队做过的，前面还有没做的
         if n:  # 上几次扫描见过的版本
             for k, v in json.loads(engine.store.meta("edited") or "{}").items():
                 sources.EDITED[k] = max(v, sources.EDITED.get(k, 0))
@@ -238,7 +239,17 @@ class Crew:
                 self.books[i] = x
         self.at = time.time() + 3 * (time.time() - began)  # 网络慢的时候少取几次
         done = {i: acked(self.engine.store, i) for i in self.books}
-        self.todo = sorted(((j["n"], i, j) for i, x in self.books.items() for j in x["jobs"] if j["n"] > done[i]), key=lambda x: x[:2])
+        self.todo = sorted(((j["do"] != "peek", j["n"], i, j) for i, x in self.books.items() for j in x["jobs"] if j["n"] > done[i] and j["n"] not in self.ahead[i]), key=lambda x: x[:3])
+
+    def tick(self, i: int, n: int) -> None:
+        """第 i 台的这一件做过了。「做到哪一件」只往后挪到前面都做完的地方，插队的另外记着。"""
+        store, rest = self.engine.store, min((m for _, m, k, _ in self.todo if k == i), default=float("inf"))
+        some = self.ahead[i] | {n}
+        if past := [m for m in some if m < rest]:
+            store.meta(f"mate:{i}", str(max(past)))
+        self.ahead[i] = {m for m in some if m > rest}
+        if (new := _plain(sorted(self.ahead[i]))) != (store.meta(f"mate-ahead:{i}") or "[]"):
+            store.meta(f"mate-ahead:{i}", new)
 
     def here(self) -> bool:
         """都来了、也都搜得到，扫描那台才放手。"""
@@ -249,10 +260,10 @@ class Crew:
         self.look()
         end, live = time.time() + secs, None if self.shut else live
         while self.todo and (least > 0 or time.time() < end) and not self.engine.late():
-            n, i, job = self.todo.pop(0)
+            _, n, i, job = self.todo.pop(0)
             least -= 1
             had = len(self.engine.queue)
-            self.engine.store.meta(f"mate:{i}", str(n))  # 先记下：坏的一件也只错一次
+            self.tick(i, n)  # 先记下：坏的一件也只错一次
             tape = play(self.engine, job, live)
             if tape and isinstance(tape.bad, sources.Blocked):
                 self.shut, live = True, None  # 正被拦着，这一轮不再补问

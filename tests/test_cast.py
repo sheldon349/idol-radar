@@ -787,6 +787,12 @@ class Attendance(unittest.TestCase):
     def names(self, text, crew=CREW, day="2026-12-27"):
         return {k: sorted(v, key=[m["n"] for m in crew].index) if k in "hxq" else v for k, v in who(text, crew).get(day, {}).items()}
 
+    def test_everyone_is_said_above_the_day(self):
+        """「本周的活动情报 莫全员出席」在最上面，日期在下面：只有一场的，说的就是它。"""
+        self.assertEqual(self.names("本周的活动情报 甲全员出席\n🍚新年衣装🍚\n\n🎀某某一周年纪念Live🎀\n📅时间:12.27(周日)\n📍地址:某某剧场").get("h"), ALL)
+        for text in ("本周的活动情报 甲全员出席\n12.27 某某剧场\n12.28 某某剧场", "本周的活动情报 非全员出席\n12.27 某某剧场"):
+            self.assertEqual(self.names(text), {}, text)
+
     def test_labels_written_another_way(self):
         """「行动成员」「派遣人员」「👥 全员」、标签单独一行、【标签】后面直接写。"""
         for text, want in (("12.27\n行动成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha", ["莫莫", "琉璃"]),

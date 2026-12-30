@@ -25,7 +25,7 @@ from pathlib import Path
 from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
-from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
 from .hk import Desk
 from .pics import posted
@@ -665,7 +665,7 @@ class Engine:
                         join(x, [clean_group(free[u][0]) for u in new])  # 小城市当天只有这家主催排着一场，只写了城市的，去的也是这里（拿旧帖对过，九成以上是）；算推断的，官宣了时间地点就照官宣
                         free = {u: w for u, w in free.items() if u not in new}
                 for u in list(free):  # 行程里写了活动的名字：「参与年会汇报成员」，去的就是那天的年会
-                    if len(there := _lit([x for x in here if x.get("city") == city and x.get("status") != "cancelled" and "名字待公布" not in x["title"] and not _ALONE.search(x["title"]) and not born(x["title"]) and clean_group(free[u][0]) not in (x.get("out") or ()) and is_the_one(named.get((day, u), ""), x["title"])])) == 1 and not on(u, there[0]):  # 早就在这一场里的，剩下的是当天另一处
+                    if len(there := _lit([x for x in here if x.get("city") == city and x.get("status") != "cancelled" and "名字待公布" not in x["title"] and not _ALONE.search(x["title"]) and not born(x["title"]) and clean_group(free[u][0]) not in (x.get("out") or ()) and (is_the_one(named.get((day, u), ""), x["title"]) or is_the_place(named.get((day, u), ""), x.get("venue")))])) == 1 and not on(u, there[0]):  # 早就在这一场里的，剩下的是当天另一处
                         w = free.pop(u)
                         join(there[0], [clean_group(w[0])], sure=True)
                         team[there[0]["id"]].add(u)

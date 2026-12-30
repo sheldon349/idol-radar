@@ -189,6 +189,25 @@ class Mate(unittest.TestCase):
             crew.step(9)
             self.assertEqual(done, [1, 2, 3, 4])
 
+    def test_patterns_are_remembered(self):
+        """读过的写法都记得住，不用每条帖子重新编译一遍。"""
+        some = [re.compile(f"甲乙{k}丙") for k in range(3000)]
+        self.assertTrue(all(re.compile(f"甲乙{k}丙") is x for k, x in enumerate(some)))
+
+    def test_hosts_do_not_queue(self):
+        """积压的时候，主催的主页先做；做到哪一件照样记得准，扫描半路停了，一件不漏、一件不重。"""
+        e, done = self.engine(), []
+        t = round(time.time() * 1000)
+        book = {"t": time.time(), "rest": 0, "jobs": [self.job(do, "a", n=t + k) for k, do in ((1, "glance"), (2, "peek"), (3, "visit"), (5, "peek"), (6, "glance"))]}
+        with mock.patch.object(mate, "play", side_effect=lambda e, j, live: done.append(j["n"] - t)):
+            mate.Crew(e, 1, lambda i: book).step(0, least=2)
+            self.assertEqual((done, e.store.meta("mate:0") or "", json.loads(e.store.meta("mate-ahead:0"))), ([2, 5], "", [t + 2, t + 5]))
+            mate.Crew(e, 1, lambda i: book).step(0, least=1)
+            self.assertEqual((done, e.store.meta("mate:0"), json.loads(e.store.meta("mate-ahead:0"))), ([2, 5, 1], str(t + 2), [t + 5]))
+            book["jobs"].append(self.job("peek", "a", n=t + 7))
+            mate.Crew(e, 1, lambda i: book).step(9)
+            self.assertEqual((done, e.store.meta("mate:0"), e.store.meta("mate-ahead:0")), ([2, 5, 1, 7, 3, 6], str(t + 7), "[]"))
+
     def test_new_shows_come_first(self):
         """有了新消息该收尾的时候，剩下的留给下一次。"""
         e = self.engine()

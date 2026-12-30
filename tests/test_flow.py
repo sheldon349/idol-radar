@@ -676,6 +676,17 @@ class Flow(unittest.TestCase):
             with mock.patch("radar.engine.LEADS", [[url, "团体", "重读"]]), mock.patch.object(e, "ingest_post", side_effect=AssertionError):
                 e.visit(wb, url, "团体")
 
+    def test_read_once_more_with_the_new_names(self):
+        """早先照旧读法收下的，名字写成了栏目名：「重读」以后换成新的读法。"""
+        e, day, url = eng(), D(9), "https://weibo.com/8/A"; m = f"{day.month}.{day.day}"
+        p = dict(text=f"【星光厂live情报】新年特别场\n\n🆓无料观演!\n\n{m} 偶像日\n15:00-15:15 甲团Alpha\n15:15-15:30 乙团Beta\n\n地址:上海市闵行区百联南方4楼星光厂", author="星光厂", id="wb:8:0", url=url, uid="8")
+        e.ingest_post(post(**p), "主催"); x = e.store.events()[0]; self.assertEqual(x["title"], "星光厂 新年特别场")
+        e.store.patch(x["id"], title="星光厂live情报"); e.store.is_new("wb:8:0"); wb = mock.Mock(); wb.original.side_effect = lambda _: post(**p); wb.comments.return_value = []
+        with mock.patch("radar.engine.time.sleep"):
+            for mark, want in ((["b"], "星光厂live情报"), (["重读"], "星光厂 新年特别场")):
+                with mock.patch("radar.engine.LEADS", [[url, "主催", *mark]]):
+                    e.visit(wb, url, "主催"); self.assertEqual([y["title"] for y in e.store.events()], [want], mark)
+
     def test_two_halls_on_the_same_day(self):
         """「1.9(聚8➕新世界)」：两处都算她去的，已经写进一处的，另一处照样补；老存档里一天只有一项的照旧。"""
         e, day = eng(), D(9); d = day.isoformat()

@@ -1380,6 +1380,11 @@ def still_named(text: str, today: str, at: dt.datetime) -> str:
 _SIGNS = {"🍐": "梨", "🫐": "蓝莓", "🍓": "草莓 莓", "🍑": "桃", "🍊": "橘 橙", "🍋": "柠", "🍇": "葡", "🍒": "樱桃", "🍎": "苹果", "🍵": "茶", "🐰": "兔", "🐇": "兔", "🐱": "猫", "🐈": "猫", "🦊": "狐", "🐻": "熊", "🐶": "狗 犬", "🐟": "鱼", "🦌": "鹿", "🐑": "羊", "🐺": "狼", "🐦": "鸟", "🌸": "樱", "🦈": "鲨 鯊", "❄": "雪", "🌙": "月", "🌧": "雨", "🔥": "火", "🧊": "冰", "🎐": "风", "🍠": "芋 薯", "🥬": "菜", "🍬": "糖", "🥟": "饺 餃", "🍄": "菇", "🌻": "葵", "🦋": "蝶", "🍁": "枫 楓", "🐳": "鲸 鯨", "🐸": "蛙"}
 
 
+def _near(a: str, b: str) -> bool:
+    """名单上排同一颗心的两种叫法：「青色」排 💚 或 💙，蓝和水常常混着用。"""
+    return a == b or a in _LIKE.get(b, "") and a != "" or b in _LIKE.get(a, "") and b != "" or {a, b} == {"蓝", "水"}
+
+
 def _heart(h: str) -> str | None:
     """名单上的心是什么颜色。💝 平常只是点缀，排在名单里就是另一位粉色。"""
     return HEARTS.get(h) or ("粉" if h in "💝💞💓💘" else None)
@@ -2548,6 +2553,7 @@ class Cast:
         path.sort(key=lambda u: (bool(self.store.meta(f"way:{u}")), bool(self.store.meta(f"trip:{u}"))))  # 一次都没搜过、也不知道她们要去哪的先来
         tour = [u for u in self.hosts() if u not in self.soon and self.crew(u) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 自己也办演出的团，近期一场都没排到：不去看，就一直不知道她们要去哪
         lost = [x for x, (_, n, at) in self._load("lost").items() if x.partition("|")[0] in self.soon and n < 6 and at < (t - dt.timedelta(days=(1, 1, 2, 4, 8, 8)[n])).isoformat()]
+        lone = [*(u for u in line if self._doubt(u) and old(f"hue-try:{u}", 24 * 9)), *lone]
         seat = dict.fromkeys([*late[:1], *list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])  # 成员表一次都没看过的，每轮先看一个：排在后面就总也轮不到
         lanes = [[(k, x) for x in xs] for k, xs in (("ear", again[:8]), ("seat", seat), ("path", path[:3]), ("tour", tour[:1]), ("lost", lost[:2]), ("song", song[:1]), ("crew", find[:2]), ("bye", part[:2]), ("face", [*sing[:3], *face][:4]), ("logo", logo[:6]), ("hue", lone[:3])) if xs]
         first = [x for row in itertools.zip_longest((("ear", u) for u in again[:8]), (("seat", u) for u in seat)) for x in row if x and far(x[1]) <= 1][:3]  # 今明两天谁来最要紧。要重听的跟没看过的轮着来
@@ -2996,6 +3002,7 @@ class Cast:
         if not rows:
             return []
         crew, us, lost, old, later, twin = [dict(m) for m in self.crew(home)], [], [], p["at"] < now() - dt.timedelta(days=60), {}, _twin_hearts(p["text"])
+        since = [{*map(_heart, g["dots"])} for d, g in self._load(f"seat:{home}").items() if d >= now().date().isoformat() and len(g.get("dots") or ()) > 1 and g["t"] > p["at"].isoformat()]
         for a, c, sign in rows:
             sign = sign or twin.get(unicodedata.normalize("NFKC", a), "")
             m = next((m for m in crew if norm_name(m["a"]) == norm_name(a)), None) or _find(split(unicodedata.normalize("NFKC", a), mine)[0], crew)
@@ -3022,6 +3029,8 @@ class Cast:
                 if not u or _away(u) or self.left(home, u["uid"]) and not self._back(home, u["uid"], p["at"]):
                     continue
                 m = next((m for m in crew if m["u"] == u["uid"]), None)  # 改了名字的老成员
+                if not m and c and len(since) > 1 and all(c not in x and not any(b in _LIKE.get(c, "") for b in x) for x in since) and not re.search(rf"@{re.escape(a)}[^\n@]*休", p["text"]):
+                    continue  # 表写好以后公布的出席名单，场场都没有她那颗心：多半毕业了，表还没改
                 if not m:
                     n, r = called(re.split(r"[_\-]", split(unicodedata.normalize("NFKC", u["name"]), mine)[0].strip("_- "))[0])
                     n = re.split(r"(?:决战|备战|倒计时|生日|毕业)?\d{3,}|(?:决战|备战|倒计时)", n)[0] or n  # 「某某备战1220某某版」
@@ -3370,8 +3379,43 @@ class Cast:
             return ""
         return once(posts, uid, mine) or u and not all(called(u["name"])) and "".join(stage(u, posts, lambda s: bool(self.homes.of(s)))) or "1"
 
+    def _doubt(self, home: str) -> set[str]:
+        """官号写的出席爱心正好一人一颗，却有一种颜色全团没有人认：有人的颜色记错了。返回那几种颜色。"""
+        crew = self.crew(home)
+        for g in self._load(f"seat:{home}").values() if len(crew) > 1 and all(m["c"] for m in crew) else ():
+            want = [_heart(h) for h in g.get("dots") or ()]
+            if len({*want}) == len(want) == len(crew) and all(want) and any(not any(_near(c, m["c"]) for m in crew) for c in want):
+                return {*want}
+        return set()
+
+    def _recolour(self, wb, home: str, want: set[str], rest) -> int:
+        """有人的颜色记错了：一位一位看她自己怎么写。自己写的算数，跟她重了的让出来；只剩一位、一种颜色的，就是她的。"""
+        crew, sure = [dict(m) for m in self.crew(home)], {}
+        for m in crew:
+            rest()
+            said = {bio_shade((wb.profile(m["u"]) or {}).get("bio") or "", m, crew)}
+            try:
+                posts = [p for p in wb.timeline(m["u"]) if str(p["uid"]) == m["u"] and not p.get("said") and not p.get("via")]
+            except Locked:
+                posts = []
+            for p in posts:
+                said |= {c for a, c, n in shades(p, crew, home) if a == m["a"] and n > 2}
+                said |= {HEARTS[h[0]] for l in p["text"].split("\n") if "所属" in l and len(h := re.findall(_HEART, l.replace("\ufe0f", ""))) == 1 and h[0] not in "❤♥"}  # 「所属 @某团官号 🩷」
+            if len(said := (said - {""}) & want) == 1:
+                sure[m["u"]] = said.pop()
+        for m in crew:
+            m["c"] = sure.get(m["u"]) or ("" if m["c"] in sure.values() or not any(_near(m["c"], c) for c in want) else m["c"])
+        left, free = [m for m in crew if not m["c"]], {c for c in want if not any(_near(c, m["c"]) for m in crew)}
+        if len(left) == len(free) == 1:
+            left[0]["c"] = free.pop()
+        if sure:
+            self.keep(home, crew)
+        return 1
+
     def _hue(self, wb, uid: str, rest) -> int:
         self.store.meta(f"hue-try:{uid}", f"{now().isoformat()}#{HUE}")
+        if want := self._doubt(uid):
+            return self._recolour(wb, uid, want, rest)
         if not (m := self.her(uid)):
             return 0
         home = self.who(m["a"])[0]

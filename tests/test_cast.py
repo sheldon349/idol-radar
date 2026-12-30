@@ -1442,6 +1442,37 @@ class Keeping(unittest.TestCase):
         for text, want in (("甲团Alpha みどり担当 莫莫", "绿"), ("甲团Alpha的桃色担当 莫莫です", "粉"), ("黄色担当💛", "黄"), ("今天的天气很好", "")):
             self.assertEqual(self_shade({**self.post(text), "uid": "1"}, me, [me]) or "", want, text)
 
+    def test_a_colour_nobody_owns(self):
+        """官号写的出席爱心一人一颗，却有一颗全团没有人认：有人的颜色记错了，看各人自己怎么写，剩下一位一颗的就是她。"""
+        self.cast.homes.known = {}; self.store.meta("top:7", "x#5")
+        crew = [her(1, "莫莫", "Momo", "红"), her(2, "琉璃", "Ruri", "水"), her(3, "云羽", "Kumoha", "蓝"), her(4, "可可", "Koko", "粉")]
+        own = {"1": "💛莫莫!\n💛1.18\n所属@甲团Alpha_Official", "2": "琉璃是谁\n所属 @甲团Alpha_Official 🩷\n不是很典型的白羊座"}
+        def look(u):
+            if u == "4":
+                raise sources.Locked("主页需登录查看")
+            return [{**self.post(own.get(u, "今天好冷❤️")), "uid": u}]
+        wb = mock.Mock(); wb.profile.return_value = {"bio": "DM🚫但是都会看的"}; wb.timeline.side_effect = look
+        for says, want in (("🩵💛🩷", "红水蓝粉"), ("🩵💛🩷❤️", "黄粉蓝红")):  # 有人没来的说不准
+            self.cast.keep("7", crew); self.store.meta("seat:7", "{}"); self.store.meta("hue-try:7", "")
+            self.cast.hear(self.post(f"演出情报 {self.md()}\n出席成员:{says}"))
+            self.assertEqual(("hue", "7") in self.cast.due(), len(says.replace("\ufe0f", "")) == 4, says)
+            self.cast.do(wb, "hue", "7")
+            self.assertEqual("".join(m["c"] for m in self.cast.crew("7")), want, says)
+        self.assertNotIn(("hue", "7"), self.cast.due())
+
+    def test_a_table_not_brought_up_to_date(self):
+        """官号置顶的成员表上还有一位，可表写好以后公布的出席名单场场都没有她那颗心：毕业了，表还没改，不收。写着暂休的照收。"""
+        self.cast.homes.known = {}; d = dt.date.fromisoformat(self.day) + dt.timedelta(days=1)
+        rows = "【成员微博】\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha\n💛@可可Koko_甲团Alpha\n💜@小夜Yoru_甲团Alpha"
+        wb = mock.Mock(); wb.users.side_effect = lambda q: [{"uid": "5", "name": "小夜Yoru_甲团Alpha", "fans": "900", "why": "", "bio": "", "sex": "f", "face": "p5"}] if "小夜" in q else []
+        table = lambda s: {**self.post(s, id="9"), "at": now() - dt.timedelta(days=2), "mentions": []}
+        for days, text, want in ((2, rows, 4), (2, rows + " (暂休)", 5), (1, rows, 5)):  # 只有一场没来的，可能只是那天有事
+            self.cast.keep("7", CREW); self.store.meta("seat:7", "{}")
+            self.cast.hear(self.post("\n\n".join(f"{self.md()}\n出席成员:❤️💙🩷💛" if i == 0 else f"{d.month}.{d.day}\n出席成员:❤️💙🩷💛" for i in range(days))))
+            self.assertEqual(len(self.cast._load("seat:7")), days)
+            self.cast._enrol(wb, "7", table(text), set(), lambda: None)
+            self.assertEqual(len(self.cast.crew("7")), want, (days, text[-6:]))
+
     def test_looking_for_a_colour_by_the_word(self):
         """头一页没写，就搜「账号 担当」。"""
         self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}

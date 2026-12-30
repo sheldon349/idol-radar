@@ -123,6 +123,7 @@ class Homes:
         self.store, self.known = store, json.loads(book.read_text("utf-8")) if book.exists() else {}
         self.known.update({norm_name(clean_group(a["name"])): a["uid"] for a in accounts if a.get("uid") and a.get("role") == "团体"})
         self.lack: dict[str, str] | None = None
+        self._tails: tuple[int, dict[str, str]] = (-1, {})
         self.stars: dict[str, tuple[str, list[str]]] = {}  # 还不知道主页的寿星：「哪一项@第几场」→ (名字, 同场的团)
 
     def _note(self, k: str) -> dict:
@@ -133,7 +134,17 @@ class Homes:
             uid, sure = self._note(k).get("uid"), self.known.get(k) or ""
             if uid := sure if sure and sure[0] != "-" else uid if sure != f"-{uid}" else None:  # 名单里核对过的为准；写「-编号」的：找到的这个不是她
                 return uid
-        return self.of(whose(name)) if whose(name) != name else None
+        return self.of(whose(name)) if whose(name) != name else self._half(norm_name(clean_group(_bare(name))))
+
+    def _half(self, k: str) -> str | None:
+        """「一骑当千OneKiss」「一骑当千HiSpark」是一家的几个团，常常只写「Onekiss」「Hi spark」。"""
+        if self._tails[0] != len(self.known):
+            house: dict[str, dict[str, str]] = {}
+            for name, uid in self.known.items():
+                if uid[0] != "-" and (m := re.fullmatch(r"([\u3040-\u30ff\u4e00-\u9fff]{2,})([a-z][a-z0-9]{3,})", name)):
+                    house.setdefault(m[1], {})[m[2]] = uid
+            self._tails = len(self.known), {t: u for x in house.values() if len({*x.values()}) > 1 for t, u in x.items()}
+        return self._tails[1].get(k) if k not in self.known else None
 
     def has(self, uid: str) -> bool:
         """核对过的团：还没进哪一场的阵容，她们自己写的特典时间、出席也先记着。"""

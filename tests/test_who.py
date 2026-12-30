@@ -63,6 +63,10 @@ class Find(unittest.TestCase):
         self.assertEqual((self.homes.of("已知团"), self.homes.of("甲团")), ("77", None))
         self.assertEqual(self.homes.of("已知团_Official"), "77")
 
+    def test_one_of_several_groups_of_a_house(self):
+        self.homes.known.update({"一骑当千alpha": "11", "一骑当千bravo": "12", "虚影shadow": "13"})
+        self.assertEqual([self.homes.of(n) for n in ("Alpha", "Bra vo", "Shadow")], ["11", "12", None])
+
     def test_a_show_the_group_posted_itself(self):
         day = f"{now() + dt.timedelta(days=3):%Y-%m-%d}"
         blank = {k: [] for k in ("prices", "tags")} | {k: None for k in ("day", "venue", "start", "open", "end")}

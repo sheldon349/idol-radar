@@ -1516,10 +1516,16 @@ class Engine:
             self.store.forget(p["id"])
         if (mark := next((x[2] for x in LEADS if x[0] == url and x[2:] and x[2].startswith("重读")), None)) and self.store.is_new(f"again:{url}~{mark}"):
             self.store.forget(p["id"])
+        else:
+            mark = None
         met = self.store.met(p["id"])
         if p.get("echo"):  # 要看的是她转发时自己写的那句：「非常抱歉因故无法出席演出」
             self.heed([{**p, "said": p["echo"]}])
         self._take_posts(wb, [p], "visit", lambda _: kind)
+        for i in [e["id"] for e in self.store.events() if any(s["url"] == url and s["kind"] == kind for s in e["sources"]) and not e.get("plan") and not e.get("act")] if mark else ():  # 早先照旧读法收下的那几场，名字、阵容也照新的来
+            with self.store.lock:
+                if e := next((e for e in self.store.events() if e["id"] == i), None):
+                    self.soft("重读", self._reread, p, e, next(s for s in e["sources"] if s["url"] == url and s["kind"] == kind))
         if met and kind == "团体":  # 早就看过的不会再当新帖读，出席成员和特典时间照新的读法再听一遍
             self.soft("重听", self.cast.hear, p)
             p.get("via") or p.get("said") or self.soft("重听", self.cast.sort, p)

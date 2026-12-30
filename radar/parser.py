@@ -1805,6 +1805,8 @@ def _raw_title(text: str) -> str:
                 continue  # 「「B站 / 秀动 / 大麦」均有销售」
             if m[0][0] == "【" and not _SHOW_WORD.search(m[1]) and re.fullmatch(r"\W*(?:活动|演出|情报|公演)(?:速[递览报]|快讯|预告|情报|公开|解禁|通知|公告)\W*", m[1]) and (beside := re.match(r"[^\w\n「『]*([^\n,，。@:【】「」『』]{4,40}?)[^\w\n)）」』~!]*(?=\n|$)", head[m.end():])) and re.search(r"偶像日|(?<![a-z])(?:live|fes|vol)(?![a-z])|拼盘|公演", beside[1], re.I):
                 return beside[1]  # 「【活动速递】明州偶像日·某某诞生」
+            if m[0][0] == "【" and (whose := re.fullmatch(r"\W*((?!本|近期|最新|下周|周末)[\w·'&]{2,12}?)\s*(?:live|演出|活动)?\s*(?:情报|情報|预告)\W*", m[1], re.I)) and (beside := re.match(r"[ \t]*([\u4e00-\u9fff]{1,8}(?:特别场|专场|公演))[^\w\n]*(?=\n|$)", head[m.end():])):
+                return f"{whose[1]} {beside[1]}"  # 「【某某厂live情报】新年特别场」
             if m[0][0] == "【" and re.fullmatch(r"\W*(?:远征|本周|近期|最新|演出|活动|公演|参演|出演)?(?:行程|情报|公告)\W*", m[1]) and (beside := re.match(r"[^\w\n「『@#]*([^\n,，。@:!?【】「」『』#]{6,40}?)[^\w\n)）」』~!]*(?=\n|$)", head[m.end():])) and not bad_title(beside[1]) and not re.fullmatch(r"[\d\W]*(?:(?:本|这|下)?[周月]|第?\d+[周期])?[\d\W]*", beside[1]) and re.search(r"\d|[\u4e00-\u9fff]{4}", beside[1]):
                 return beside[1]  # 「【远征行程】2026某地某某文化年会」：括号里只是哪一类帖子
             if m[0][0] == "【" and form and re.search(r"\n[^\w\n]*$", head[:m.start()]) and not _SHOW_WORD.search(m[1]) and re.match(r"[^\w\n]*\w", head[m.end():]):
@@ -1926,6 +1928,7 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
         end = more.end()
     tail = re.sub(r"^\s*(?:\([^)]*\)|(?:周|星期)[一二三四五六日天])*[\s:·|,]*", "", first[end:]) if m else ""
     tail = re.sub(r"\s*敬[请請]期待.*$|^[^\w\n]*(?:演出|活动|公演)情报\W*$", "", tail).strip()  # 「【10月07日(水)演出情报】」下面一行才是【演出名】
+    tail = re.sub(rf"(?<=专场|公演)[ \t]+{_TIME}(?:\s*[-~–—至到]+\s*{_TIME})?\W*$", "", tail)  # 「1.1 甲团专场 19:00-21:00」
     own = next((b[1] for b in re.finditer(r"[【「『《]([^】」』》\n]{3,60})[】」』》]", tail) if not bad_title(b[1]) and not _STOP.fullmatch(b[1])
                 and not re.search(r"阵容|发布|公布|举行|举办|[票场部]$|[\d一二两三四五六]日$|售罄|sold|完售|取消|延期|改期|待定|决定", b[1], re.I)
                 and (_SHOW_WORD.search(b[1]) or b[0][0] == "【" and not _SHOW_WORD.search(tail[b.end():b.end() + 12]))), None)
@@ -3401,6 +3404,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
                  city=city or (stage_at(venue) or (None, None))[1] or city_hint or None, tags=["免费"] if (is_free(block) or len(blocks) > 1 and (is_free(head) and not find_prices(head) or is_free(tail) and not find_prices(tail))) and all(re.search("VIP|前区|优先", x["name"]) or x["price"] < 1 for x in find_prices(block)) else [])  # 「两天均无料入场」写在开头的，每一天都是；「入场仍需购买0.01门票」只是占名额
         if not e["lineup"] and len(blocks) > 1 and keep_schedule and (own_at := [l for l in block.split("\n")[1:] if re.search(r"\w", l)]) and len(own_at) <= 2 and all(re.fullmatch(r"\W*@\S+\s*", l) for l in own_at):
             e["lineup"] = split_names("\n".join(own_at))  # 「【7月18日】」下面只有两行 @
+        if e["lineup"] and (host := re.fullmatch(r"([^\W\d][^\n]{1,24}?)\s*专场", e["title"])) and re.search(r"(?m)^\W*(?:特邀|助演)?嘉宾(?:团[队体]|阵容|名单)?\W*(?:$|:)", block) and not re.search(r"圣诞|跨年|新年|元旦|生日|生[诞誕]|周年|偶像|地偶|首[次场]|乐队|女仆|主题", host[1]) and not any(_same_name(norm_name(host[1]), norm_name(n)) for n in e["lineup"]):
+            e["lineup"].insert(0, host[1])  # 「甲团专场 / 嘉宾团队:乙团、丙团」：主角没写在名单里
         if own_post and len(blocks) > 1 and not name and e["title"] == title and venue and norm_name(title) in norm_name(venue):
             e["title"] = "未命名场次"  # 「2026.12.24 / 📍某某LiveHouse」：第一行带字的是场地
         e["tags"] += ["生诞"] * _fete_day(e["title"], text)
@@ -3899,6 +3904,8 @@ def same_event(a: dict, b: dict) -> bool:
         return False  # 「1月17日(午场)」「1月17日(晚场)」各发一条，钟点都还没说：是两场
     if sharp and (_names_in(a, tb) or _names_in(b, ta)) or here and (_vol(a["title"]) and _vol(a["title"]) == _vol(b["title"]) or a["lineup"] and {*map(norm_name, a["lineup"])} == {*map(norm_name, b["lineup"])}):  # 同一处、同一分钟开演、阵容一个不差：只是名字写得不一样
         return True
+    if here and va == vb and a.get("end") and a["end"] == b.get("end") and {*map(norm_name, a["lineup"])} & {*map(norm_name, b["lineup"])}:
+        return True  # 同一处、同一分钟开演、同一分钟结束，又有同一个团：主催的节目单和团体自己起的名字不一样
     if a.get("start") and b.get("start"):
         ha, hb = (int(x["start"][:2]) * 60 + int(x["start"][3:]) for x in (a, b))
         if abs(ha - hb) >= 120:  # 昼夜两场

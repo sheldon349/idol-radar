@@ -548,6 +548,12 @@ class Merge(unittest.TestCase):
         self.assertFalse(day("2026小角生诞祭", "2026小雪生诞祭")); self.assertFalse(day("白夜预言 1st Anniversary Oneman Live", "ReRa 1st Anniversary ONEMAN LIVE"))
         self.assertFalse(day("黑塔生诞祭~昼~", "黑塔Kuroto Birthday ~夜~")); self.assertFalse(day("黑塔生诞祭 Day Time", "黑塔生诞祭 Night Time")); self.assertTrue(day("圣诞之夜 黑塔生诞祭", "黑塔生诞祭"))
 
+    def test_the_hall_and_the_group_call_it_by_different_names(self):
+        a = {"title": "KISS THE YEAR", "date": "2027-01-01", "city": "上海", "venue": "百联南方4楼星光厂", "open": None, "start": "19:00", "end": "21:00", "lineup": ["一骑当千Alpha", "Beta"], "sources": []}
+        b = {**a, "title": "Alpha专场", "lineup": ["Alpha", "Beta", "Gamma"]}
+        self.assertTrue(same_event(a, b))
+        self.assertFalse(same_event(a, {**b, "end": "22:00"})); self.assertFalse(same_event(a, {**b, "lineup": ["Gamma"]}))
+
     def test_same_event_across_sources(self):
         a = parse_post(NEMULESS, POSTED)[0]
         b = dict(a, title="Nemuless IDOL World Day1", city="广州", lineup=[])  # 秀动上的写法
@@ -743,6 +749,14 @@ class ManyDates(unittest.TestCase):
         for text in ("「星光TOUR」官宣!\n\n📅2027年1月9日 上海站\n📍新世界树剧场\nOPEN 18:30 START 19:00\n\n📅2027年1月23日 广州站\n📍MAO Livehouse 中大一号馆\nOPEN 18:30 START 19:00\n\n预售票 88 / 当日票 108",
                      "「星光TOUR」官宣!\n\n—上海公演—\n📅2027年1月9日\n📍新世界树剧场\nOPEN 18:30 START 19:00\n\n—广州公演—\n📅2027年1月23日\n📍MAO Livehouse\nOPEN 18:30 START 19:00"):
             self.assertEqual(self.rows(text, "date", "city"), [("2027-01-09", "上海"), ("2027-01-23", "广州")])
+
+    def test_a_column_name_over_a_list_of_days(self):
+        text = ("【星光厂live情报】新年特别场\n\n🆓无料观演!\n1.1专场含无料自助餐\n\n1.1 Alpha专场 19:00-21:00\n嘉宾团队 \nBeta \nGamma\n\n1.2 偶像日\n15:00-15:15 小夜Yoru\n15:15-15:30 Alpha\n15:30-15:45 Beta\n"
+                "\n1.3 偶像日\n15:00-15:15 Alpha\n15:15-15:30 Delta\n15:30-15:45 Gamma\n\n地址:闵行区百联南方2区4楼星光厂")
+        self.assertEqual([(e["date"], e["title"], e["start"], e["end"], e["lineup"]) for e in parse_post(text, dt.datetime(2026, 12, 30, 14), own=True, keep_schedule=True)], [
+            ("2027-01-01", "Alpha专场", "19:00", "21:00", ["Alpha", "Beta", "Gamma"]),
+            ("2027-01-02", "星光厂 新年特别场", "15:00", "15:45", ["小夜Yoru", "Alpha", "Beta"]),
+            ("2027-01-03", "星光厂 新年特别场", "15:00", "15:45", ["Alpha", "Delta", "Gamma"])])
 
     def test_a_hall_is_not_a_show_name(self):
         self.assertEqual(self.rows("【Shikisai 新春两日】情报公开!\n📅2027年1月9日(六)-1月10日(日)\n📍广州·粤發Live\nOPEN 11:20 START 11:40\n🎫预售票75元 现场票90元", "date", "title"),

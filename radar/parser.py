@@ -115,7 +115,7 @@ _OLD = dict(zip("地點 場地 會場 場館 時間 日期時間 開場 開演 �
 _OLD_WORD = re.compile("|".join(sorted(_OLD, key=len, reverse=True)))
 
 
-_FRILLS = re.compile("[\u0700-\u074f\u1bc0-\u1bff\u0800-\u083f\u0980-\u09ff\u0b00-\u0b7f\u0c80-\u0cff\u0e00-\u0fff\u1000-\u109f\u1400-\u16ff\u1760-\u177f\u18b0-\u18ff\u1c00-\u1c4f\u318d\u02b0-\u02ff\uaa80-\uaadf\U00013000-\U0001345f]")  # 「𓂂𓏻୨୧ଘᰔ」「ঌ໒ᛝㆍ」都是当花边用的字
+_FRILLS = re.compile("[\u0700-\u074f\u1bc0-\u1bff\u0800-\u083f\u0980-\u09ff\u0b00-\u0b7f\u0c80-\u0cff\u0e00-\u0fff\u1000-\u109f\u1400-\u16ff\u1760-\u177f\u18b0-\u18ff\u1c00-\u1c4f\u318d\u02b0-\u02ff\uaa80-\uaadf\u10a0-\u10ff\u1c90-\u1cbf\u1b00-\u1b7f\ua980-\ua9df\uabc0-\uabff\u0d00-\u0dff\u0a00-\u0aff\u1980-\u19df\ua8d0-\ua8ff\ua500-\ua63f\u3164\u029a\u025e\U00010000-\U000107ff\U00012000-\U0001254f\U00013000-\U0001345f\U00016800-\U00016a5f\U0001bc00-\U0001bcaf]")  # 「𓂂𓏻୨୧ଘᰔ」「ঌ໒ᛝㆍ」都是当花边用的字
 
 
 # 微博自带的表情，转成文字是「[打call]」这样：不是演出名，也不是团名
@@ -1038,7 +1038,7 @@ def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"(?<=\S)\s*•\s*(?=\S)", "·", v)  # 「广州 •音乐唐人馆」
     v = re.sub(r"^[@•·\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f]+|[\s!\U0001F000-\U0001FAFF\u203c\u2600-\u27BF\ufe0f]+$", "", v)
     v = m[1] if (m := re.fullmatch(r"【([^【】]+)】", v)) else v
-    return None if re.match(_LATER + r"|TB[AD]\b", v, re.I) or _SENTENCE.search(v) else v or None
+    return None if re.match(_LATER + r"|TB[AD]\b", v, re.I) or _SENTENCE.search(v) or re.fullmatch(r"(?:演出|特典|出演|本场)?(?:[衣服][装裝]|时间|主题|成员|票价|嘉宾|阵容)\W*", v) else v or None  # 「演出地址: 🎀衣装:」：地址空着，后面是下一栏
 
 
 _FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费|(?<!\w)(?:购票|票价|门票|入场|票务)(?:方式)?\s*:\s*(?:无料|無料|免费)(?![ \t]*(?:[+➕]|\([^)\n]*[限需]))|^\W*(?:无料|無料|免费)\W{0,4}【|(?m:^[^\w\n]*观演\W{0,6}(?:无料|無料|免费)[^\w\n]*$)|(?m:^[^\w\n]*(?:🆓|🎫\ufe0f?\s*(?:无料|無料|免费)(?=\s|$)|free(?=[ \t]*(?:$|\(|入场))))|(?:全场|本场|全程|两天)均?(?:无料|無料|免费)(?![ \t]*(?:[+➕]|特典|周边|[^\n]{0,6}领))", re.I)
@@ -1511,6 +1511,7 @@ def _is_heading(t: str) -> bool:
 def clean_title(t: str) -> str:
     """去掉演出名前后的套话：「重磅官宣|」「正式官宣!」「-@某某 生日SP」、多出来的括号。"""
     t = re.sub(r"\s*(?:\.{3}|…)\s*全文\s*$", "", t)
+    t = re.sub(r"(?<=[|/·])\s+|\s{2,}", lambda m: " " * (len(m[0]) > 1), _FRILLS.sub(" ", t)).strip() if _FRILLS.search(t) else t  # 「某某晚会|ʚ话剧」：早先收下的名字里还留着花边
     t = re.sub(r"\s*[“\"](?=[^”\"]*$)", " ", t) if len(re.findall(r"[“”\"]", t)) == 1 else t  # 「倍速“某某计划vol.5」只剩半个引号
     t = re.sub(r"(?<=[A-Za-z\d][.\d]\d)(?:和|要|将|即将)[^\d]*见面.*$", "", t)  # 「某某 idollive1.0和要在七夕大家见面啦——!宣发的有些晚了…」
     t = re.sub(r"(?<=\S)#([^#\s]{2,30})#(?=\s*\S)", r"\1", t)  # 「玖月·#偶像研究会# vol.1」
@@ -1878,6 +1879,8 @@ def _raw_title(text: str) -> str:
             t = re.sub(r"^\s*[-~–—至到]\s*(?:\d{1,2}[月./])?\d{1,2}[日号]?", "", t[d.end():])  # 「3月14日-15日 某某vol.6-7」
             t = re.sub(r"^\s*(?:\([^)]*\)|(?:周|星期)[一二三四五六日天])?[^\w【「『]*", "", t)
             t = re.sub(r"^(?:%s)\s*\|\s*(?=\S{4})" % "|".join(CITIES), "", t)  # 「2026.12.27杭州 | 某某见面会」
+        if (e := re.search(r"(?<=\w)![^\w!]+$", t)) and line.strip()[:1] == t[-1]:  # 「♡ 某某拼盘Live! ♡」：两头一样的花边，名字自己带着感叹号
+            t = t[:e.start() + 1]
         t = re.sub(r"[\s\W]+$", "", t) if not re.search(r"[)）」』】》~!]$", t) else t
         if (c := re.match(r"[^「『《【」』》】]*([」』》】])", t)) and re.search(r"[^\W\d]", c[0]) and line.strip().startswith(lead := dict(zip("」』》】", "「『《【"))[c[1]]):
             t = lead + t  # 「「呼吸」-莫莫2026生诞祭」：开头的括号别剥掉半个

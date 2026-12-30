@@ -23,13 +23,14 @@ from functools import partial
 from pathlib import Path
 
 from . import hand, pics, sources
-from .cast import _TOWER, EAR, EAR_AT, WAY, Cast
+from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_times, find_venue, is_fair, is_free, meetup
 from .hk import Desk
+from .pics import posted
 from .pool import Pool, people_in
-from .store import CST, MEND, WATCHED, Store, finer, fits, hall, mend, next_sale, now, own_words, shown, unsaid
+from .store import CST, MEND, WATCHED, Store, finer, fits, hall, mend, next_sale, now, own_words, redrawn, shown, unsaid
 from .tt import all_of_us, match, playing, quitters, quitting, tt_rows, whose
 from .who import Homes
 
@@ -1073,7 +1074,7 @@ class Engine:
             new = pics_of(p)
             if "still" in new and "still" in s and s.get("pics") == new["pics"] and re.search(r"(?:\.{3}|…)\s*全文\s*$", p["text"]):
                 new["still"] = s["still"]  # 只拿到前半截正文，照读过全文的算
-            return {**{k: v for k, v in s.items() if k != "still"}, **new}
+            return {**{k: v for k, v in s.items() if k != "still"}, **redrawn(s, new)}
         with self.store.lock:
             for e in self.store.events() if got else ():
                 new = [{**look(s, p), **cam_of(p, e["date"], s["kind"])} if s["kind"] != "揭示板" and (p := got.get((s["url"] or "").rpartition("/")[2])) else s for s in e["sources"]]
@@ -1186,7 +1187,7 @@ class Engine:
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
         p, had = self._dated({**p, "url": src["url"]}), ev["sources"]
-        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot", "for", "uni")}, **pics_of(p), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
+        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot", "for", "uni")}, **redrawn(s, pics_of(p)), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]
@@ -1351,6 +1352,25 @@ class Engine:
                 names = [*e["lineup"], *(e.get("came") or ()), *(e.get("out") or ()), *self._drawn(e["id"])]
                 if names and not self._me(name, names, strict=True) and all(self.homes.of(n) != u for n in names) and all(s["author"] != p["author"] for s in e["sources"]):
                     self.store.patch(e["id"], came={**(e.get("came") or {}), name: p["url"]})
+
+    def _retimed(self, p: dict) -> None:
+        """时间表改了，主办没有另外发：来演的团自己写的上台时间跟表上差了几十分钟，又比那张表写得晚。连图一起记到那一场上，两个团说的一样、有团附了新表，网页就照新表（见 pics.retold）。"""
+        u = p.get("uid")
+        if not u or p.get("said") or p.get("via") or p.get("long") or "pics" not in p or now() - p["at"] > dt.timedelta(days=21):
+            return
+        with self.store.lock:
+            for day, x in json.loads(self.store.meta(f"stand:{u}") or "{}").items():
+                on = {v[4] for v in (pieces(x).get(p["url"]) or {"v": ()})["v"] if v[4] is not None}
+                for e in self.store.events(day) if day >= now().date().isoformat() and len(on) == 1 else ():
+                    if e["date"] != day or e.get("status") == "cancelled" or any(s.get("rows") for s in e["sources"]) or len(rows := tt_rows(self.store, e["id"])) < 8:
+                        continue
+                    n, at, had = self._me(p["author"], [r[0] for r in rows], strict=True), posted(e), json.loads(self.store.meta(f"tt:{e['id']}"))
+                    if len(old := [r[1] for r in rows if r[0] == n]) != 1 or not 5 <= abs(old[0] - (new := min(on))) <= 60 or p["at"].isoformat() <= min((at.get(q, "~") for q in had.get("pics") or ()), default="~"):
+                        continue
+                    src = next((s for s in e["sources"] if s["url"] == p["url"]), None)
+                    now_ = {**redrawn(src, pics_of(p)), "turn": [n, new, p["at"].isoformat()]} if src else {"kind": "团体", "author": p["author"], "url": p["url"], "at": p["at"].isoformat(), "delay": 0, **pics_of(p), "turn": [n, new, p["at"].isoformat()]}
+                    if not src or src["kind"] == "团体" and (src.get("turn") or [0, 0])[:2] != now_["turn"][:2]:
+                        self.store.patch(e["id"], sources=[{**s, **now_} if s is src else s for s in e["sources"]] if src else [*e["sources"], now_])
 
     def _rehoused(self, p: dict) -> None:
         """临演前换了楼，主办没有另外发公告，来演的团各自改了情报：「首章新所1号楼」都写成「3号楼」。两个团写的一样、都比主办那条新，就改过来（见 store.mend）。"""
@@ -2067,6 +2087,7 @@ class Engine:
                 self._rehoused(p)
                 self._at_fair(p)
                 self._by_title(p)
+                self._retimed(p)
                 self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                 p.get("via") or p.get("said") or self.cast.sort(p)
         self.herald(wb, posts)
@@ -2613,6 +2634,7 @@ class Engine:
                     self._rehoused(p)
                     self._at_fair(p)
                     self._by_title(p)
+                    self._retimed(p)
                     self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                     p.get("via") or p.get("said") or self.cast.sort(p)
                 kind = kind_of(p)

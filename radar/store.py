@@ -75,6 +75,13 @@ def fits(e: dict, k: str, v: str) -> bool:
     return 0 <= int(s[:2]) * 60 + int(s[3:5]) - int(o[:2]) * 60 - int(o[3:5]) <= 60
 
 
+def redrawn(s: dict, new: dict) -> dict:
+    """编辑微博时留着没换的图，仍算头一回看见的时候贴的：只改了文字，不算又发了一张新的时间表。"""
+    at, had = new.get("pics_at") or s.get("pics_at") or "", s.get("kept") or {}
+    kept = {p: t for p in new.get("pics") or () if p in (s.get("pics") or ()) and (t := had.get(p) or s.get("pics_at") or s.get("at") or "") < at}
+    return {**new, "kept": kept} if "pics" in new and (kept or had) else new
+
+
 def _mins(t: str) -> int:
     return int(t[:2]) * 60 + int(t[3:])
 
@@ -479,7 +486,7 @@ class Store:
         for s in old["sources"]:
             if s["url"] == src["url"] and src.get("pics"):
                 s.pop("still", None)
-                s.update({k: src[k] for k in ("pics", "pics_at", "still") if k in src})  # 后来补发了时间表
+                s.update(redrawn(s, {k: src[k] for k in ("pics", "pics_at", "still") if k in src}))  # 后来补发了时间表
             if s["url"] == src["url"]:
                 s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new", "host") if k in src})
         return changes + ["状态：照常"] * (new.get("status") != "cancelled" and Store._rejoin(old))

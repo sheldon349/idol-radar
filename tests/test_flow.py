@@ -1566,6 +1566,21 @@ class Flow(unittest.TestCase):
         e.store.upsert({**BLANK, "title": "某某文化年会", "date": d.isoformat(), "city": "杭州", "venue": hall % 1 + "(水墩北路1号)", "lineup": ["甲团", "乙团", "丙团"]}, src("主催", 3))
         self.assertEqual((where(e), len(e.store.events())), (hall % 3 + "(水墩北路1号)", 1))
 
+    def test_a_group_writes_another_hour_than_the_board(self):
+        """表发出来以后，来演的团自己写的上台时间差了二十分钟：连她附的图一起记到那一场；一样的、写得比表早的、差得太远的不记。"""
+        names, day = [f"{x}团" for x in "甲乙丙丁戊己庚辛"], D(5)
+
+        def told(hour, back=0, pics=("9" * 32,)):
+            e = eng(); e.homes.known["乙团"] = "900000002"; s = {**src("主催", 3), "at": (now() - dt.timedelta(hours=30)).isoformat(), "pics": ["8" * 32]}
+            e.store.upsert({**BLANK, "title": "某某Fes", "date": day.isoformat(), "city": "上海", "venue": "某某剧场", "start": "12:00", "lineup": names}, s); x = e.store.events()[0]
+            e.store.meta(f"tt:{x['id']}", json.dumps({"pics": ["8" * 32], "rows": [[n, 720 + 20 * i, 740 + 20 * i] for i, n in enumerate(names)]}))
+            p = {**post(text="x", author="乙团", uid="900000002", id="wb:7:0", url="https://weibo.com/900000002/B7"), "at": now() - dt.timedelta(hours=1 + back), "pics": [*pics]}
+            e.store.meta("stand:900000002", json.dumps({day.isoformat(): {"at": p["at"].isoformat(), "k": p["url"], "v": [[hour + 40, hour + 130, "", "A区", hour]]}}))
+            e._retimed(p); e._retimed(p)
+            return [(s["pics"], s["turn"][:2]) for s in e.store.events()[0]["sources"] if s.get("turn")]
+        self.assertEqual(told(760), [(["9" * 32], ["乙团", 760])])
+        self.assertEqual((told(740), told(760, 48), told(900)), ([], [], []))
+
     def test_guests_folded_into_a_birthday(self):
         """占位并进寿星的预告：寿星那几个团以外都是推断的；没有寿星的占位拼盘不另记。"""
         e = eng(); self.going(e, {"甲团": "上海 新世界树 生日sp", "乙团": "上海 新世界树", "丙团": "上海 新世界树"})

@@ -1303,7 +1303,7 @@ def _crewed(lines: list[str], days: list, crew: list[dict], mine: set[str]) -> d
         ours = [x for a in ats if (x := next((x for x in crew if norm_name(x.get("a") or "") == norm_name(a)), None))]
         if hearts and not (m or words or ats) and clock:  # 「特典 16:05-17:35」下一行「🩷💜🧡💛」：说的是这一天有谁
             start(day, "", line)
-        clock = bool(m and re.search(r"特典 ?\d", m[1]) and re.search(r"\d:\d\d", line))
+        clock = bool(m and re.search(r"特典 ?\d|^(?:物[贩販]|[平前终終后後]特|特典)(?:典?会)?(?:时间)?$", m[1]) and re.search(r"\d:\d\d", line))
         if m or not hearts and not known and not ats:  # 新的一段
             start(day, m[1].strip() if m else re.sub(r"[\W_]", "", line) if len(line) < 14 and not re.search(r"\d|[,，。!！?？~～]", line) else "", line)
         if not (hearts or known or ats):
@@ -2355,7 +2355,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-30T23:09"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-30T23:32"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -3736,10 +3736,11 @@ class Cast:
         return {**x, **dict(zip("nrc", self.aka[x["u"]]))} if x and x["u"] in self.aka else x
 
     def mate(self, name: str, home: str, day: str) -> dict | None:
-        """名单上只写了艺名的嘉宾：姐妹团、当天同一场的团里正好有一位叫这个名字，就是她。"""
+        """名单上只写了艺名的嘉宾：姐妹团、当天同一场的团里正好有一位叫这个名字，就是她。当天没有，再看前后几场跟她们同台的团：名字三个字以上、正好就是艺名的才算。"""
         self.who("")
         mine, near = sides(*self.soon.get(home, {}).get("names", ())), self.mates.get((home, day), set())
-        hits = {u: h for h, u in self.names.get(_key(name), ()) if h != home and (h in near or mine & sides(*self.soon.get(h, {}).get("names", ())))} if len(_key(name)) > 1 else {}
+        find = lambda near: {u: h for h, u in self.names.get(_key(name), ()) if h != home and (h in near or mine & sides(*self.soon.get(h, {}).get("names", ())))} if len(_key(name)) > 1 else {}
+        hits = find(near) or {u: h for u, h in find({h for (own, _), some in self.mates.items() if own == home for h in some}).items() if len(_key(name)) > 2 and _key((self.her(u) or {}).get("n") or "") == _key(name)}
         if len(hits) != 1:
             return None
         (u, h), = hits.items()

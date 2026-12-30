@@ -9,7 +9,7 @@ from unittest import mock
 from radar import pics, tt
 from radar.pics import Pics
 from radar.pool import Pool
-from radar.store import MEND, Store
+from radar.store import MEND, Store, redrawn
 from radar.tt import moves
 from tests.test_engine import engine, post
 
@@ -1160,6 +1160,37 @@ class Shelf(unittest.TestCase):
         self.assertEqual(swapped({**ev, "sources": [*src, {"kind": "团体", "author": names[5], "url": "w", "at": "2026-12-30T09:00"}]}), set())  # 换表以后自己又说来
         self.board(self.b, [*names[:5], "看不清的字", *names[6:]]); self.assertEqual(swapped(), set())  # 新表上有一格没认清
         self.board(self.b, names[:4]); self.assertEqual(swapped(), set())  # 只是半张表
+
+    def test_the_groups_bring_the_new_timetable(self):
+        """有一组不来了，前面几组都往后挪二十分钟，主办没有另外发：两个团自己写的都跟其中一个团附的新表一样，就用新表。"""
+        names = [f"{x}团{y}" for x, y in zip("甲乙丙丁戊己庚辛壬癸", ("Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"))]
+        pool, at = Pool({n: 9 for n in names}, lambda n: None), lambda i: 1020 + 20 * i
+        cells = lambda rows: [cell(400, 40, "2026.12.31")] + [c for i, (n, t) in enumerate(rows) for c in (cell(100, 200 + 60 * i, f"{t // 60}:{t % 60:02d}-{(t + 20) // 60}:{(t + 20) % 60:02d}"), cell(400, 200 + 60 * i, n))]
+        self.learn(self.a, cells([(n, at(i)) for i, n in enumerate(names)]), (2000, 2600))
+        self.learn(self.c, cells([(n, at(i)) for i, n in enumerate(names)]), (2000, 2600))
+        self.learn(self.b, cells([(n, at(i + (i < 3))) for i, n in enumerate(names) if i != 3]), (2000, 2600))
+        host = {"kind": "主催", "author": "某某社", "url": "u", "at": "2026-12-25T20:00", "pics": [self.a]}
+        one = {"kind": "团体", "author": names[1], "url": "v", "at": "2026-12-27T10:00", "pics": [self.b], "pics_at": "2026-12-29T13:45", "turn": [names[1], at(2), "2026-12-29T13:45"]}
+        two = {"kind": "团体", "author": names[0], "url": "w", "at": "2026-12-29T16:30", "pics": [], "turn": [names[0], at(1), "2026-12-29T16:30"]}
+        old = {"kind": "团体", "author": names[5], "url": "x", "at": "2026-12-26T09:00", "pics": [self.c], "pics_at": "2026-12-29T21:00", "fresh": True}
+
+        def used(*src):
+            ev = event(date="2026-12-31", start="17:00", title="偶像之夜", lineup=names, sources=[*src]); self.events = [ev]
+            return [t["pic"] for t in pics.timetable(ev, self.store, [ev], pool)], pics.swapped(ev, pics.timetable(ev, self.store, [ev], pool), self.store, [ev], pool)
+        self.assertEqual(used(host, one, two), ([self.b], {names[3]}))
+        self.assertEqual(used(host, old, one, two)[0], [self.b])  # 别的团改了文字、附的还是旧表
+        self.assertEqual(used(host, one), ([self.a], set()))  # 只有一个团这么说
+        self.assertEqual(used(host, one, {**two, "turn": [names[0], at(0), "2026-12-29T16:30"]})[0], [self.a])  # 另一个团说的跟新表对不上
+        self.assertEqual(used({**host, "pics_at": "2026-12-30T10:00"}, one, two)[0], [self.a])  # 主办后来又发了一张
+        self.assertEqual(used({**host, "more": [[self.b, "2026-12-24T10:00"]]}, one, two)[0], [self.a])  # 她们附的是主办改之前的那张
+
+    def test_a_picture_that_stayed_is_not_new(self):
+        s = {"kind": "团体", "at": "2026-12-20T10:00", "pics": [self.a, self.b]}
+        s.update(redrawn(s, {"pics": [self.a, self.c], "pics_at": "2026-12-25T12:00"}))
+        self.assertEqual(pics.posted({"sources": [s]}), {self.a: "2026-12-20T10:00", self.c: "2026-12-25T12:00"})
+        s.update(redrawn(s, {"pics": [self.a, self.c], "pics_at": "2026-12-26T12:00"}))
+        self.assertEqual(pics.posted({"sources": [s]}), {self.a: "2026-12-20T10:00", self.c: "2026-12-25T12:00"})
+        self.assertEqual(redrawn(s, {"pics": [self.b], "pics_at": "2026-12-27T12:00"})["kept"], {})
 
     def test_two_rounds_of_bonus_in_one_row(self):
         """「前特 2楼 21:15–23:15 & 平特 5楼 1:00–2:00」"""

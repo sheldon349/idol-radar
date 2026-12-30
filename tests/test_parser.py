@@ -629,6 +629,16 @@ class Merge(unittest.TestCase):
         self.assertEqual((e["title"], e["date"], e["city"], {e["venue"][:4]}), ("Starry SH 冬日大特典会", "2027-01-01", "上海", {"又又中心"}))
         self.assertEqual(parse_post("第一次参加特典会\n2027.1.1\n又又中心", dt.datetime(2026, 12, 29, 21), keep_schedule=True, own=True), [])
 
+    def test_the_place_is_empty_and_the_lace_is_not_a_name(self):
+        """「演出地址: 🎀衣装:」：地址空着，「衣装」是下一栏；「ღ᭄ꦿ꯭演出情报ღ᭄ꦿ꯭」两边是花边。"""
+        self.assertIsNone(parser.clean_venue("🎀衣装:"))
+        self.assertEqual(parser.clean_venue("衣装街剧场"), "衣装街剧场")
+        self.assertEqual(parser.normalize("—ღ᭄ꦿ꯭演出情报ღ᭄ꦿ꯭—").strip("— "), "演出情报")
+        self.assertEqual(clean_title("某某live元旦晚会|ʚ话剧·天鹅之歌"), "某某live元旦晚会|话剧·天鹅之歌")
+        self.assertEqual([e["title"] for e in parse_post("♡ʚ某地也有偶像拼盘Live!ɞ♡\n时间:2027年1月1日\n地点:长沙某某剧场\n出演:甲团、乙团、丙团", dt.datetime(2026, 12, 20), own=True, keep_schedule=True)], ["某地也有偶像拼盘Live!"])
+        text = "———ღ᭄ꦿ꯭演出情报ღ᭄ꦿ꯭———\n出席成员:三日💛🩵\n演出时间:\n12.31 19:10-19:30\n\n演出地址: 🎀衣装:\n12.31 天府红冰室 自搭jk\n1.1 不歪艺术空间pro厅 新年服\n特典时间:平特+终特\n"
+        self.assertEqual(parse_post(text, dt.datetime(2026, 12, 30, 22), own=True), [])
+
     def test_the_name_is_above_the_day(self):
         """团体通告一段一场：日期上面一行「『某某·新次元嘉年华』➡️…」是这一场的名字；「📍演出地点:(in.金华)某某公社」括号里是城市。"""
         day = lambda name, d, at: f"———🎤演出预告🎤———\n{name}\n⏰演出日期:{d}\n📍演出地点:{at}\n⭐出席成员:甲甲、乙乙\n🕑演出时间:19:20-20:00\n🕒特典时间:20:15开始\n\n"

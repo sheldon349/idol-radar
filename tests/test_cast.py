@@ -795,7 +795,9 @@ class Attendance(unittest.TestCase):
                            ("12.27\n出席成员为❤️💙", ["莫莫", "琉璃"]),
                            ("12.27\n出席(仅SP):❤️💙💛", ["莫莫", "琉璃", "可可"]),
                            ("12.27\n出席成员(3人):❤️💙💛", ["莫莫", "琉璃", "可可"]),
-                           ("12.27\n演出:13:30-13:50💛❤️ 特典:平特 C", ["莫莫", "可可"])):
+                           ("12.27\n演出:13:30-13:50💛❤️ 特典:平特 C", ["莫莫", "可可"]),
+                           ("12.27\n📍某某剧场\n出演时间:13:30-13:50\n物贩时间:14:20-15:50(场外平特C)\n💛❤️", ["莫莫", "可可"]),
+                           ("12.27\n出演时间:13:30-13:50\n物贩时间:14:20-15:50\n🎁💛❤️通贩", None)):
             self.assertEqual(self.names(text).get("h"), want, text)
 
     def test_a_list_without_the_word(self):
@@ -2657,6 +2659,9 @@ class Keeping(unittest.TestCase):
         self.assertEqual([x[1:4] for x in g()], [["夏小米", "", ""], ["yoyo", "", ""]])
         self.cast.mates = {("7", self.day): {"7", "9"}}
         self.assertEqual([x[1:4] + x[5:] for x in g()], [["夏小米", "Natsumi", "橙", "乙团Beta"], ["yoyo", "", "", ""]])
+        self.cast.mates = {("7", "2027-01-03"): {"7", "9"}}  # 前后几场同台过的也认；只对得上罗马字的、两个字的小名不认
+        self.assertEqual([x[1:4] + x[5:] for x in g()], [["夏小米", "Natsumi", "橙", "乙团Beta"], ["yoyo", "", "", ""]])
+        self.assertEqual([self.cast.mate(n, "7", self.day) for n in ("Natsumi", "小星")], [None, None])
 
     def test_a_group_that_shows_its_table_first(self):
         """还没有成员的团，路过的微博里正好是官号写的成员表：直接收进来。"""

@@ -47,11 +47,13 @@ def of(ev: dict) -> list[str]:
 
 
 def posted(ev: dict) -> dict[str, str]:
-    """每张图是什么时候贴出来的。编辑微博换的图，按编辑的时间算。"""
+    """每张图是什么时候贴出来的。编辑微博换的图，按编辑的时间算；主办贴过的，别人后来转贴不算。"""
     out: dict[str, str] = {}
+    host = {p for s in ev["sources"] if s["kind"] == "主催" for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
     for s in ev["sources"]:
-        for p, at in [*((p, s.get("pics_at") or s.get("at") or "") for p in s.get("pics") or []), *(s.get("more") or [])]:
-            out[p] = max(out.get(p, ""), at)
+        for p, at in [*((p, (s.get("kept") or {}).get(p) or s.get("pics_at") or s.get("at") or "") for p in s.get("pics") or []), *(s.get("more") or [])]:
+            if s["kind"] == "主催" or p not in host:
+                out[p] = max(out.get(p, ""), at)
     return out
 
 
@@ -435,6 +437,27 @@ def older(new: set, old: set) -> bool:
 _STAGED = re.compile(r"\W*(?:正式|偶像)?(?:演出|公演|舞台|live)\W*", re.I)
 
 
+def retold(ev: dict, dated: list[tuple[str, list[dict]]], read, at: dict[str, str], host: set[str]) -> set[str]:
+    """主办没有另外发，来演的团附了一张新的时间表：两个以上的团自己写的上台时间都跟它一样、跟原来那张不一样，就照新的。主办自己发过的那几张，谁又转贴一遍都不算新。"""
+    turns = [(*s["turn"], s.get("pics") or []) for s in ev["sources"] if s.get("turn")]
+    if len(turns) < 2:
+        return set()
+    says, out = {p: {r["n"]: r["a"] for r in read(p, ts) if not r.get("rest")} for p, ts in dated}, set()
+
+    def same(a: dict, b: dict) -> bool:
+        return sum(a[n] == b[n] for n in a.keys() & b.keys()) >= 0.9 * len(a.keys() & b.keys())
+    for p in {p for *_, ps in turns for p in ps if p not in host} & says.keys():
+        new = says[p]
+        like = [q for q, x in says.items() if q != p and len(x) > 7 and len(x.keys() & new.keys()) >= 0.8 * min(len(x), len(new))]
+        old = next((says[q] for q in like if not same(says[q], new)), None)
+        if len(new) < 8 or old is None or any(q in host and same(says[q], new) for q in like):
+            continue
+        since = min(at.get(q, "") for q in like if same(says[q], old))
+        if len({n for name, a, t, _ in turns if t > since and (n := match(name, [*new], True)) and new[n] == a and old.get(n) not in (None, a)}) > 1:
+            out.add(p)
+    return out
+
+
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
     ev, out, seen, away = spelled(ev, groups), [], [], set()  # away：别的日子那一场的图
@@ -445,6 +468,9 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
     mine.sort(key=lambda x: at.get(x[0], ""), reverse=True)  # 时间表改过的，后贴出来的才算数
     mine.sort(key=lambda x: x[0] not in host)
     dated = [x for x in mine if any((m, d) in t["dates"] for t in x[1])]
+    if anew := retold(ev, dated, lambda p, ts: [r for rows in fit(ts, ev, p not in others, groups) for r in rows], at, host):
+        host |= anew
+        dated.sort(key=lambda x: x[0] not in anew)
     cast = lambda x: [*x["lineup"], *(r[0] for r in json.loads(store.meta(f"tt:{x['id']}") or "{}").get("rows") or ())]  # 阵容只在自己那张时间表上的，也算上
     both = lambda x, rows, acts=None: sum(bool(match(r["n"], x["lineup"] if acts is None else acts)) for r in rows if not r.get("rest"))
 
@@ -482,16 +508,18 @@ def swapped(ev: dict, tt: list[dict], store, events: list[dict], groups: list[st
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     rows = [r for t in tt for r in t["rows"] if not r.get("rest")]
     host = {p for s in ev["sources"] if s["kind"] == "主催" for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
-    if len(tt) != 1 or len(rows) < 8 or tt[0].get("pic") not in host or not all(r["n"] in ev["lineup"] or told(r["n"], groups) or _SOLO.search(r["n"]) for r in rows):
+    turn, used = {p for s in ev["sources"] if s.get("turn") for p in s.get("pics") or []}, {t.get("pic") for t in tt}
+    if len(rows) < 8 or not used & {*host, *turn} or not all(r["n"] in ev["lineup"] or told(r["n"], groups) or _SOLO.search(r["n"]) for r in rows):
         return set()
-    now, new = {whose(r["n"]) for r in rows}, at.get(tt[0]["pic"], "")
-    later = [clean_group(s["author"]) for s in ev["sources"] if s["kind"] == "团体" and (s.get("at") or "") >= new]
-    for p in host - {tt[0]["pic"]} if new else ():
+    now, off = {whose(r["n"]) for r in rows}, set()
+    for t, p in [(t, p) for t in tt if t.get("pic") in {*host, *turn} and at.get(t["pic"]) for p in host - used]:
+        new, here = at[t["pic"]], {whose(r["n"]) for r in t["rows"] if not r.get("rest")}
+        later = [clean_group(s["author"]) for s in ev["sources"] if s["kind"] == "团体" and (s.get("at") or "") >= new]
         for old in fit(ts, ev, p not in others, groups) if at.get(p, "~") < new and (ts := tables(notes(store, p))) else ():
             was = {whose(r["n"]) for r in old if not r.get("rest") and (r["n"] in ev["lineup"] or told(r["n"], groups))}
-            if (gone := was - now) and len(gone) < 3 and len(was) >= 8 and len(was & now) >= 0.8 * len(was):
-                return {n for n in gone & {*ev["lineup"]} if not match(n, later)}
-    return set()
+            if (gone := was - now) and len(gone) < 3 and len(was) >= 8 and len(was & here) >= 0.8 * len(was):
+                off |= {n for n in gone & {*ev["lineup"]} if not match(n, later)}
+    return off
 
 
 def _alone(ev: dict, store, away: set[str] = frozenset()) -> list[dict]:
@@ -996,7 +1024,7 @@ class Pics:
         """网页上时间表旁边写的：哪几组改过时间，或者有人说改了、新表还没出来。"""
         had, note, at, on = json.loads(self.store.meta(f"tt:{e['id']}") or "{}"), e.get("tt_note"), posted(e), {t["pic"] for t in tt}
         if note:
-            swap = [had.get("at") or "", *(s["pics_at"] for s in e["sources"] if s.get("pics_at") and on & set(s.get("pics") or []))]  # 提醒前不久刚换过图，说的就是那次
+            swap = [had.get("at") or "", *(at[p] for s in e["sources"] if s.get("pics_at") for p in on & set(s.get("pics") or []))]  # 提醒前不久刚换过图，说的就是那次
             near = (dt.datetime.fromisoformat(note["at"]) - dt.timedelta(hours=12)).isoformat()
             note = None if max(swap) >= near or any(at.get(p, "") >= note["at"] for p in on) else note
         return {"tt_note": note if tt else None, **({"tt_was": had["was"], "tt_at": had["at"]} if tt and had.get("was") else {})}

@@ -507,6 +507,9 @@ class Own(unittest.TestCase):
         self.assertEqual((e["date"], e["venue"], e["title"]), ("2027-01-30", "MAO Livehouse永庆坊店", "1ST ANNIVERSARY ONEMAN LIVE(with bandset part)"))
         [e] = parse_post("阿离 Airi 2027 生日 SP\n「First Light · 熹微」\n\n2027.01.09(周六)\n上海·新世界树剧场(黄浦区南京西路 2-68 号)\n\n演出阵容 / 特典 / 周边等更多详情即将解禁", self.AT, own=True)
         self.assertEqual((e["date"], e["city"], e["title"]), ("2027-01-09", "上海", "阿离 Airi 2027 生日 SP「First Light · 熹微」"))
+        for head, name in (("『某团 Final OneMan』预告\n\n『624光年』", "某团 Final OneMan「624光年」"), ("『某团 Final OneMan』预告\n\n『2027.1.15』", "某团 Final OneMan"), ("『某团 Final OneMan』\n门票『预售』开启", "某团 Final OneMan")):
+            [e] = parse_post(f"{head}\n\n📍音乐唐人馆\n⏰2027年1月15日\n\nComing Soon...", self.AT, own=True)
+            self.assertEqual(e["title"], name)
         self.assertTrue(big_news(text, self.AT.date()))
         self.assertFalse(big_news("1月行程\n1.2 上海\n1.3 杭州", self.AT.date()))
 
@@ -1763,6 +1766,8 @@ class Feasts(unittest.TestCase):
         self.says("1.16 【杭州】柚木生日SP 迷笛\n1.9 武汉,小慎🎂\n1.3 又又中心 金沐妍一周年出道sp[许愿星]\n1.5日 心電♡SiGNAL毕业限定OFF会",
                   ("01-16", "杭州", "心電SiGNAL 柚木生日SP"), ("01-09", "武汉", "心電SiGNAL 小慎 生诞"), ("01-03", "上海", "心電SiGNAL 金沐妍一周年出道SP"), ("01-05", None, "心電SiGNAL 毕业限定OFF会"), me="心電SiGNAL_Official")
         self.says("1.23福州 Moka🥚\n01.09 晚(土)上海 彻夜部💙🌻🥚", ("01-23", "福州", "甲团Alpha Moka 生诞"))
+        crew = "@响HIBIKI-甲团Alpha\n@7Nana-甲团Alpha\n%s\n1.16 重庆\n1.23 成都 7🥚"
+        self.says(crew % "@7Up-别的团", ("01-23", "成都", "甲团Alpha 7Nana 生诞")); self.says(crew % "@7Up-甲团Alpha")  # 只写了一个字的，名单里对得上一位才算
         self.says("1.1 北京\n1.17天津\n💿@伊甸idya (1.17毕业)")  # 那天毕业，不一定有自己的专场
         self.assertEqual([e["venue"] for e in feasts("1.16 【杭州】柚木生日SP 迷笛\n1.17 新世界树🎂", self.AT, "甲团")], ["迷笛", "新世界树剧场"])
 

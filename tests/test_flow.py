@@ -663,6 +663,37 @@ class Flow(unittest.TestCase):
         self.assertEqual({x["venue"]: sorted(x["lineup"]) for x in e.store.events()}, {"聚一场8号馆": ["丁团", "甲团Alpha"], "新世界树剧场": ["乙团Beta", "甲团Alpha"]})
         self.assertEqual(e.converge(), 0)
 
+    def test_a_group_says_it_cannot_make_that_day(self):
+        """「1.16 武汉【身体原因遗憾缺席】」：不拿她去占位、补阵容；主催名单里有她的，记成来不了；行程改回来就撤掉。"""
+        e, day, late = eng(), D(9), D(10)
+        names = ["甲团Alpha", "乙团Beta", "丙团Gamma"]
+        e.homes.known.update({n.lower(): f"90000000{i}" for i, n in enumerate(names)}); e.store.learn_groups(names)
+        def says(i, tail="", ago=2): e.cast.route(post(text=f"近期行程:\n{day.month}/{day.day} (六) 武汉{tail}\n{late.month}/{late.day} (日) 武汉", author=f"{names[i]}_official", uid=f"90000000{i}", id=f"wb:9{i}:{ago}", url=f"https://weibo.com/90000000{i}/P{i}", secs=ago * 3600))
+        e.store.upsert({**BLANK, "title": "某某偶像祭", "date": day.isoformat(), "city": "武汉", "lineup": names[:2]}, src("主催"))
+        for i in range(3): says(i)
+        e.converge()
+        show = lambda: next(x for x in e.store.events() if x["title"] == "某某偶像祭")
+        self.assertEqual((show()["lineup"], show().get("out")), (names[:2], None))
+        says(0, "【身体原因遗憾缺席】", 1); says(2, "(因故缺席)", 1); e.converge(); e.converge()
+        self.assertEqual((show()["lineup"], show()["out"]), (names[:2], {names[0]: "https://weibo.com/900000000/P0"}))
+        self.assertEqual([*json.loads(e.store.meta("trip:900000002"))["days"]], [late.isoformat()])  # 另一天照去
+        says(0, "", 0); e.converge()
+        self.assertIsNone(show()["out"])
+        says(1, "(小红缺席)", 0); e.converge()
+        self.assertIsNone(show()["out"])  # 来不了的是一位成员
+
+    def test_the_guessed_city_is_confirmed(self):
+        """主催没写在哪座城市、照它常在的城市猜的：来的团行程里写着那天在哪，就照她们写的。"""
+        for said, city, base in (("长沙「某某 9th Live」", "长沙", None), ("武汉「某某 9th Live」", "武汉", None), ("", "长沙", 1)):
+            e, day = eng(), D(9)
+            e.homes.known["甲团alpha"] = "900000001"
+            e.store.upsert({**BLANK, "title": "某某 9th Live", "date": day.isoformat(), "city": "长沙", "lineup": ["甲团Alpha"]}, src("主催")); e.store.patch(e.store.events()[0]["id"], base=1)
+            if said:
+                e.cast.route(post(text=f"近期行程\n{day.month}.{day.day} {said}", author="甲团Alpha", uid="900000001", id="wb:91:0", url="https://weibo.com/900000001/P1"))
+            e.converge()
+            x, = e.store.events()
+            self.assertEqual((x["city"], x.get("base")), (city, base))
+
     def test_an_organizer_is_not_a_group(self):
         """主催的行程写的是它办的场，不是有个叫「夏至」的团去演；以前补进去的也拿掉。自己也是团的主催照旧。"""
         e, day = eng(), D(9)
@@ -748,6 +779,13 @@ class Flow(unittest.TestCase):
         self.assertEqual(held(week, f"行程\n{day} 厦门 全员", had="厦门"), [])
         self.assertEqual(held(f"行程\n{day} 福州", f"行程\n{day} 福州"), [("福州", None, ["乙团", "甲团"])])
         self.assertEqual(held(f"行程\n{day} 深圳", f"行程\n{day} 深圳"), [])
+        e, spot = eng(), dict(enumerate(("九序音乐中心", "", "", "")))
+        for i, hall in spot.items():  # 一家写了场地、三家只写了城市：深圳一天就一场，成都说不准
+            for city, d in (("深圳", D(9)), ("成都", D(10))):
+                e.homes.known[f"{'甲乙丙丁'[i]}团"] = f"90000000{i}"
+                e.cast.route(post(text=f"行程\n{d.month}.{d.day} {city} {(hall if city == '深圳' else hall and '扩列')}", author="甲乙丙丁"[i] + "团", uid=f"90000000{i}", id=f"wb:7{i}{d.day}:0", url=f"https://weibo.com/90000000{i}/R{i}{d.day}"))
+        e.settle_plans()
+        self.assertEqual([(x["city"], x["venue"], len(x["lineup"])) for x in e.store.events() if x.get("act") == engine.MET], [("深圳", "九序音乐中心", 4), ("成都", None, 4)])
 
         # 日期和城市一行、场地在下面一行的；那天城里没有别的演出，只写了城市的也算上。场地是后来才写的，还是原来那一场
         guang = f"本周活动情报\n\n{day}(日) 广州\n📍SD Livehouse(南馆)\n\n成员微博"
@@ -1022,7 +1060,7 @@ class Flow(unittest.TestCase):
         self.assertNotIn("path", [x[0] for x in e.cast.due()])
 
     def test_the_schedule_of_a_locked_page(self):
-        """主页锁着的团看不到置顶：搜「团名 行程」「团名」，行程表就记下来，过五天再搜一次；读法改进以后，看过的置顶也再读一遍。"""
+        """主页锁着的团看不到置顶：搜「团名 行程」「团名 2027」「团名」，行程表就记下来，过五天再搜一次；一直不知道往后去哪的，过一天就再搜；读法改进以后，看过的置顶也再读一遍。"""
         e, u = eng(), "900000003"
         e.homes.known["丙团"] = u
         e.store.upsert({**BLANK, "title": "某某拼盘", "date": D(3).isoformat(), "lineup": ["丙团", "丁团"]}, src("主催"))
@@ -1035,11 +1073,16 @@ class Flow(unittest.TestCase):
         p = {**post(text="【丙团行程表】" + rows, author="丙团", uid=u, id="wb:51:0", url=f"https://weibo.com/{u}/Q"), "long": False}
         wb = mock.Mock(); wb.search.side_effect = lambda q: [p, {**p, "uid": "5", "id": "wb:52:0", "author": "路人"}] if q == "丙团" else []
         e.cast.do(wb, "path", u)
-        self.assertEqual([c[0][0] for c in wb.search.call_args_list], ["丙团 行程", "丙团"]); wb.full_text.assert_not_called()
+        self.assertEqual([c[0][0] for c in wb.search.call_args_list], ["丙团 行程", f"丙团 {(now() + dt.timedelta(days=20)).year}", "丙团"]); wb.full_text.assert_not_called()
         self.assertEqual([*json.loads(e.store.meta(f"trip:{u}"))["days"]], [D(i).isoformat() for i in (3, 9, 10)])
         self.assertIsNone(e.store.meta("trip:5"))
         self.assertEqual(path(), [])
-        e.store.meta(f"way:{u}", f"{e.store.meta(f'way:{u}').partition('|')[0]}|{(now() - dt.timedelta(days=6)).isoformat()}")
+        book, was = e.store.meta(f"trip:{u}"), lambda n: e.store.meta(f"way:{u}", f"{e.store.meta(f'way:{u}').partition('|')[0]}|{(now() - dt.timedelta(days=n)).isoformat()}")
+        was(2)
+        self.assertEqual(path(), [])
+        e.store.meta(f"trip:{u}", "{}")
+        self.assertEqual(path(), [u])
+        e.store.meta(f"trip:{u}", book); was(6)
         self.assertEqual(path(), [u])
         wb.search.side_effect = lambda q: 1 / 0
         with self.assertRaises(ZeroDivisionError):

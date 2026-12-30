@@ -1614,6 +1614,9 @@ def _whole_title(text: str, title: str) -> str:
         return clean_title(whole)  # 「【FINALONEMAN情报】」，下面才是「某团 Final Oneman」
     if longer := next((b for _, b in big if b.startswith(title) and len(b) > len(title)), None):
         return clean_title(longer)  # 第一行「甲团一周年」，下面才是「甲团一周年纪念Live」
+    if len(lines) > 1 and re.search(r"(?:one|two|three)\s*-?\s*man|专场|周年|anniversary|生[诞誕]|生日", title, re.I) and re.fullmatch(rf"\W*{re.escape(title)}\W*(?:(?:演出)?(?:预告|情报|详情|公演)(?:公开|解禁|公布|披露)?)?\W*", lines[0]) \
+            and (x := re.fullmatch(r"\W*[『「《]\s*([^』」》\n]{2,24}?)\s*[』」》]\W*", lines[1])) and not re.search(r"\d\s*[月./:]\s*\d|@", x[1]) and not _is_heading(x[1]) and norm_name(x[1]) not in norm_name(title):
+        return f"{title}「{x[1]}」"  # 「『某团 Final OneMan』预告」，下一行单独写着「『624光年』」
     if len(lines) > 1 and not _SHOW_WORD.search(title) and norm_name(clean_title(tidy(lines[0]))) == norm_name(title) and re.search(r"off\s*会|派对|茶会|见面会|轰趴", n := tidy(lines[1]), re.I) and 3 < len(n) <= 24 and not re.search(r"[\d,，。:!?@|「『《【]|预约|物贩|通贩", n) and not _is_heading(n) and not _COLUMN.search(n):
         return clean_title(n) if norm_name(title) in norm_name(n) else f"{title} {clean_title(n)}"  # 第一行只写着自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么
     if not big or (_SHOW_WORD.search(title) or "主催" in title) and not re.search(r"信息|导航", title):
@@ -2536,6 +2539,28 @@ def _brief(at: str) -> str:
     return f"{find_city(at) or ''} {hall[0]}" if len(at) > 32 and (hall := stage_at(at)) else at
 
 
+_NOT_GOING = re.compile(r"(?:^|[\s【(\[「,|/])\s*(?:(?:因为?|由于)?(?:成员|身体|健康|个人|档期|行程|家庭|天气|交通|特殊|工作|学业|时间|自身|内部|团队|不可抗力|的)*(?:原因|因素|安排|冲突|问题|故)?)\s*,?\s*(?:非常|很)?(?:遗憾|抱歉|临时)?\s*(?:缺席|(?:无法|不能|不)(?:出席|参加|出演|参演|到场|前往)|(?:取消|辞退)(?:出席|参加|出演|参演)|辞演)\s*(?:[】)\]」]|\W*$)")
+
+
+def not_going(rest: str) -> bool:
+    """行程这一行写着整个团不去：「1.16 武汉【身体原因遗憾缺席】」。「(莫莫缺席)」说的是一位成员，团照样去。"""
+    return bool(_NOT_GOING.search(rest)) and not re.search(r"@|成员\W*[::]", rest)
+
+
+def days_off(text: str, ref: dt.date) -> dict[str, str]:
+    """行程里写着整个团不去的那几天：{哪天: 原本在哪座城市}。"""
+    out = {}
+    for line in _rows(text):
+        if (m := _TRIP.match(line)) and not_going(line[m.end():]) and (city := find_city(line[m.end():])):
+            try:
+                day = dt.date(int(m["y"] or m["y2"]) % 100 + 2000, int(m["m"] or m["m2"]), int(m["d"] or m["d2"])) if m["y"] or m["y2"] else _near(int(m["m"] or m["m2"]), int(m["d"] or m["d2"]), ref)
+            except ValueError:
+                continue
+            if day and day >= ref:
+                out[day.isoformat()] = city
+    return out
+
+
 def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None]]:
     return [x[:3] for x in trip_rows(text, ref, today, stale)]
 
@@ -2555,6 +2580,9 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
         if (m := re.fullmatch(r"\W*([\u4e00-\u9fff]{2,4})\s*((?:1[0-2]|0?[1-9])(?:月(?:3[01]|[12]\d|0?[1-9])日|\.(?:3[01]|[12]\d|0[1-9])))\W*", line)) and find_city(m[1]):  # 「⏰成都 12月31日」「重庆 12.31」
             line = f"{m[2]} {m[1]}"
         m = _TRIP.match(line)
+        if m and not_going(line[m.end():]):  # 当天不去，也不拿下面几行去凑地点
+            rows.append((m["y"] or m["y2"] or year, int(m["m"] or m["m2"]), int(m["d"] or m["d2"]), "取消", part))
+            continue
         if not m:
             if len(line) < 40 and (_BYGONE.search(line) or re.search(r"(?:历史|已完成|过去|(?<!未)结束)的?(?:行程|活动|演出)", line) or re.fullmatch(r"[^\w\n]*[「【『\[][^\W\d]{0,4}(?<!待)(?<!未)(?:完成|达成|落幕)[」】』\]]\W*", line)):  # 「闪耀完成」单独一行
                 gone = True
@@ -2856,6 +2884,8 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             who = list(dict.fromkeys(n for c in x[1].replace("☘", "🍀") if (n := signs.get(c) or hers.get(c))))
             lone = [c for c in x[1] if unicodedata.category(c) == "So" and c not in _HEARTS + _GARNISH and not crest(c)] if marks is not None else []
             name = f"{'、'.join(who) or lone[0]} {name}" if who or len(lone) == 1 else name  # 查不到是谁的，照写记号
+        if icon and re.fullmatch(r"\w", name) and len(full := {a for a, b in re.findall(r"@([^\W_][\w·]*?)[_\-]([\w·\-]+)", whole) if a.startswith(name) and re.search(runs, b, re.I)}) == 1:
+            name = full.pop()  # 「1.23 成都 7🥚」：名单里只有「@7Nana-某团」是 7 开头的
         if icon and not re.search(r"\w", name) and (who := list(dict.fromkeys(signs[c] for c in rest[:icon.start()].replace("☘", "🍀") if c in signs))):  # 「2.21 广州 🍀🥚」：只画了她的小图标
             name = f"{'、'.join(who)} {'毕业公演' if icon[0] == '🎓' else '生诞'}"
         elif icon and icon[0] == "🥚" and not re.fullmatch(r"\w{2,12}", name) and (re.search(r"\w", name) or not any(map(heart, re.findall(f"[{_HEARTS}]", rest[:icon.start()])))):

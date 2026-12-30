@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import CITIES, billed, clean_group, fete, is_other, is_overground, mall_only, norm_name, outings, short_day, trip_rows, vowed
+from .parser import CITIES, billed, clean_group, days_off, fete, is_other, is_overground, mall_only, norm_name, outings, short_day, trip_rows, vowed
 from .pics import notes, words
 from .sources import Blocked, Locked
 from .store import now
@@ -2381,7 +2381,7 @@ class Cast:
         ear = lambda u: int(self.store.meta(f"ear:{u}") or 0)
         seat.sort(key=lambda u: (far(u) > 1, any(d in self.soon[u]["days"] for d in self._load(f"seat:{u}")), fresh(u), ear(u), not self.soon[u]["near"], self.soon[u]["at"]))  # 还没有名单的先听
         again = [u for u in sorted(line, key=lambda u: (far(u) > 3, ear(u))) if not fresh(u) and any(d >= today.isoformat() and "weibo.com/" in (g.get("k") or "") for k in ("seat", "stand") for d, g in self._load(f"{k}:{u}").items())]
-        path = [u for u in line if u.isdigit() and ("wb:" in (self.store.meta(f"top:{u}") or "") or (self.store.meta(f"shut:{u}") or "") >= t.isoformat()) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or (self.store.meta(f"shut:{u}") or "") >= t.isoformat() and had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 行程的读法改进以后，置顶的那条再读一遍；主页锁着的，每五天搜一次
+        path = [u for u in line if u.isdigit() and ("wb:" in (self.store.meta(f"top:{u}") or "") or (self.store.meta(f"shut:{u}") or "") >= t.isoformat()) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or (self.store.meta(f"shut:{u}") or "") >= t.isoformat() and had[1] < (t - dt.timedelta(days=5 if self._ahead(u) else 1)).isoformat())]  # 行程的读法改进以后，置顶的那条再读一遍；主页锁着的，每五天搜一次，一直不知道往后去哪的天天搜
         path.sort(key=lambda u: (bool(self.store.meta(f"way:{u}")), bool(self.store.meta(f"trip:{u}"))))  # 一次都没搜过、也不知道她们要去哪的先来
         tour = [u for u in self.hosts() if u not in self.soon and self.crew(u) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 自己也办演出的团，近期一场都没排到：不去看，就一直不知道她们要去哪
         lost = [x for x, (_, n, at) in self._load("lost").items() if x.partition("|")[0] in self.soon and n < 6 and at < (t - dt.timedelta(days=(1, 1, 2, 4, 8, 8)[n])).isoformat()]
@@ -2390,6 +2390,10 @@ class Cast:
         first = [x for lane in lanes for x in lane if x[0] in ("ear", "seat") and far(x[1]) <= 1][:3]  # 今明两天谁来最要紧
         k = (t.hour * 60 + t.minute) // 5 % max(1, len(lanes))  # 一轮做不完这么多：几类活轮着来，每轮换一类打头
         return [*first, *(x for row in itertools.zip_longest(*lanes[k:], *lanes[:k]) for x in row if x and x not in first)]
+
+    def _ahead(self, home: str) -> bool:
+        """她的行程里还有三天以后的日子。"""
+        return max(self._load(f"trip:{home}").get("days", ()), default="") > (now().date() + dt.timedelta(days=3)).isoformat()
 
     def _faceless(self, home: str) -> bool:
         """还没认出成员的团，先用官号自己的头像。"""
@@ -2584,8 +2588,11 @@ class Cast:
         what = {**{d: w for d, w in names.items() if d in days}, **{d: w for d in got if d in days and (w := said.get((int(d[5:7]), int(d[8:])), "").strip()) and not kept(d, w)}}
         vows = book.get("host", {})  # 点了主办是谁、没写在哪座城市的：{日子: [写的什么, 哪条]}
         host = {d: x for d, x in {**{d: x for d, x in vows.items() if x[1] != p["url"] or not whole}, **{d: [w, p["url"]] for d, w in vowed(p["text"], p["at"].date()).items()}}.items() if d >= today and d not in days}
-        if days != had or what != names or wings != book.get("wing", {}) or bare != {*book.get("bare", ())} or host != vows:
-            self._save(k, {"name": p["author"], "days": days, **({"what": what} if what else {}), **({"wing": wings} if wings else {}), **({"bare": sorted(bare)} if bare else {}), **({"host": host} if host else {})})
+        gone, away = book.get("off", {}), {d: [c, p["url"], p["at"].isoformat()] for d, c in days_off(p["text"], p["at"].date()).items()}  # 「1.16 武汉【身体原因遗憾缺席】」：主催名单里有她们也不来
+        off = {d: x for d, x in {**{d: x for d, x in gone.items() if x[1] != p["url"] or not whole}, **away}.items() if d >= today and not (d in days and days[d][3] > x[2])}
+        days = {d: x for d, x in days.items() if d not in off}
+        if off != gone or days != had or what != names or wings != book.get("wing", {}) or bare != {*book.get("bare", ())} or host != vows:
+            self._save(k, {"name": p["author"], "days": days, **({"what": what} if what else {}), **({"wing": wings} if wings else {}), **({"bare": sorted(bare)} if bare else {}), **({"host": host} if host else {}), **({"off": off} if off else {})})
 
     def _alias(self, uid: str, got: dict, had: dict, only: set[str], bare: set[str]) -> str | None:
         """同一个号说同一天，一条只写「新世界」，另一条写明了是哪个馆：两天都对得上，她写的「新世界」就是那里，只管她这一个号。"""
@@ -2600,7 +2607,7 @@ class Cast:
         return {"seat": self._seat, "ear": self._ear, "song": self._song, "crew": self._crew, "hue": self._hue, "face": self._face, "logo": self._logo, "bye": self._bye, "path": self._path, "tour": self._path, "lost": self._lost}[what](wb, x, rest)
 
     def _path(self, wb, home: str, rest) -> int:
-        """官号的行程：置顶的照记下的编号再取一次；主页锁着、看不到置顶的，搜「团名」「团名 行程」；开着、但置顶的不是行程表的，搜一次「团名 行程」。"""
+        """官号的行程：置顶的照记下的编号再取一次；主页锁着、看不到置顶的，搜「团名 行程」「团名 2027」「团名」；开着、但置顶的不是行程表的，搜一次「团名 行程」。"""
         names = self.soon.get(home, {}).get("names") or sorted((k for k, u in self.homes.known.items() if u == home), key=len, reverse=True) or [""]
         done, had, name = f"{WAY}|{now().isoformat()}", self.store.meta(f"way:{home}") or "", re.sub(r"[!！](?!\w)|(?<=\S\S)_.*", "", names[0])  # 「某团_另一种写法」只搜前半
         self.store.meta(f"way:{home}", done)
@@ -2622,7 +2629,7 @@ class Cast:
             shut = (self.store.meta(f"shut:{home}") or "") >= now().isoformat()
             if name and (shut or not known and home in self.soon):
                 there, days = {}, lambda p: sum(d >= now().date().isoformat() for d, *_ in _tour(p))
-                for q in (f"{name} 行程", name)[:1 + shut]:
+                for q in (f"{name} 行程", f"{name} {(now() + dt.timedelta(days=20)).year}", name)[:1 + 2 * shut]:  # 导航帖几个月前就发了、一直在改，「行程」有时搜不到它，里面的「2027.01.16 杭州 迷笛」搜年份就有
                     rest()
                     there |= {p["id"]: p for p in wb.search(q) if p["uid"] == home and not p.get("said") and not p.get("via") and (now() - p["at"] < dt.timedelta(days=60) or _tour(p))}
                     if any(days(p) > 2 for p in there.values()):

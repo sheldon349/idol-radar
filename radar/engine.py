@@ -141,7 +141,7 @@ _NOT_COMING = re.compile(r"抽|奖|恭喜|祝贺|评委|主持|观演|围观|助
 _POLITE = re.compile(r"祝[^\n,。!~]{0,20}?(?:顺利|成功|快乐)|(?:链接|票|单|表|图|详情|信息|指路|预约|周边|视频)[^\w\n]{0,2}[都就也全]?在这[里儿]|在这[里儿]\s*(?:祝|感谢|谢|向|给大家|[和跟]大家说)|(?:欢迎|想要?|快来|踊跃|有意向?|各位|大家来?)[^\W_]{0,4}(?:出席|[出参]演|参[加与])|(?:出席|[出参]演|参[加与])(?:的(?:大家|各位|朋友|老师|团|姐妹)|名单(?:在这[里儿])?|团体)"
                     r"|(?:观众|大家|[求给])全员|全员(?:[送赠免转可都签看])|(?:下[次回场]|改天|过[两几]天|有[机缘]会?|以后|将来)[^\n,。!]{0,8}见|(?:去年|往年|上[次回]|上一?场)[^\n。!]{0,12}|[和跟]我们一起[^\W_]{0,3}(?:支持|应援|关注|期待|转发|助力|给|为)", re.I)  # 说的不是自己来演：「祝某某首次出演顺利」「购票链接在这里」「欢迎大家参加」「下次见面」
 _SEE_YOU = re.compile(r"[^\n,，。!！?？;；~～]*(?:再|下[次场回])[^\n,，。!！?？;；~～]{0,10}(?:见|相[聚遇会])[^\n,，。!！?？;；~～]*")  # 「…无法出席本场活动，只能3号再跟大家见面了」：3 号是会来的那天
-_BIG = {"深圳", "成都", "武汉", "杭州"}  # 一天不止一场的城市
+_BIG = {"成都", "武汉", "杭州"}  # 一天不止一场的城市
 _SINGERS = {"6033592700"}  # 唱作歌手：行程里是自己的专场和飞行
 _SINGS = re.compile(r"歌手|唱作人")
 _NUMBER = re.compile(r"[\W_]*(?:vol|no|ver|第)?\W*(?:\d|[一二三四五六七八九十廿壹贰貳叁肆伍陆柒捌玖拾零]+\s*(?:$|[期场场回弹层夜]|\W))", re.I)  # 「某某·叁拾贰」「某某 Vol.12」：系列名后面的期数
@@ -445,9 +445,24 @@ class Engine:
         self.store.patch(x["id"], was=x["was"], **({"starred": True} if e.get("starred") else {}), **({} if x.get("city") and not x.get("base") or not e.get("city") or e.get("base") else {"city": e["city"], "base": None}))
         self.store.delete(e["id"])
 
+    def _days_off(self) -> None:
+        """团的行程里写着「1.16 武汉【身体原因遗憾缺席】」：那天那座城市，主催名单里有她们的，记成来不了；行程又改回来的，撤掉。"""
+        shows = [e for e in self.store.events() if e.get("status") != "cancelled" and not e.get("plan")]
+        for k in self.store.meta_keys("trip:"):
+            book = json.loads(self.store.meta(k) or "{}")
+            off, mine = book.get("off", {}), {x[2] for x in book.get("days", {}).values()} | {x[1] for x in book.get("off", {}).values()}
+            for e in shows:
+                if (x := off.get(e["date"])) and e.get("city") in (None, x[0]):
+                    if (me := self._me(book.get("name") or "", names := [*e["lineup"], *(e.get("came") or ())], strict=True) or next((n for n in names if self.homes.of(n) == k[5:]), None)) and norm_name(me) not in norm_name(e["title"]):
+                        self._gone(e, [me], {"url": x[1], "at": dt.datetime.fromisoformat(x[2])})
+                elif e["date"] in book.get("days", {}) and (back := [n for n, u in (e.get("out") or {}).items() if u in mine and self.homes.of(n) == k[5:]]):
+                    e["out"] = {n: u for n, u in e["out"].items() if n not in back} or None
+                    self.store.patch(e["id"], out=e["out"])
+
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
         today, said, want, n, known, named, twice, wings, vows, tag, pool = now().date().isoformat(), {}, {}, 0, {}, {}, set(), {}, {}, {}, None
+        self._days_off()
         fresh, guess = (now() - dt.timedelta(days=30)).isoformat(), set()  # guess：场地是我们照惯例推断的，不是她们写明的
         for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
             if (u := self.homes.of(x)) and x == clean_group(x):
@@ -535,7 +550,7 @@ class Engine:
 
             for x in live:
                 new = {}
-                if (her := _solo(x) and x.get("base")) or not x.get("city"):  # 官宣没写在哪座城市，来的团自己的行程里写了
+                if (her := _solo(x) and x.get("base")) or x.get("base") or not x.get("city"):  # 官宣没写在哪座城市（或者只是照主催常在的城市猜的），来的团自己的行程里写了
                     if len(at := {city for (day, city), who in said.items() if day == x["date"] and ({x["act"]} if her else team[x["id"]]) & {*who}}) == 1:
                         x.update(new := {"city": at.pop(), "base": None})
                 if x.get("act") != MET and x.get("status") != "cancelled" and x.get("city") and not x.get("venue"):

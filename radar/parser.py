@@ -2088,6 +2088,9 @@ def find_mini(text: str) -> str | None:
     return next((next(filter(None, m.groups())) for was, l in zip(["", *lines], lines) if (_SELL.search(l) or len(was) <= 14 and _SELL.search(was)) and not re.search(r"[电团留寸]切|宿题|特典券|排队|预约", l) for m in _MINI.finditer(l) if not any(re.search(pat, m[0], re.I) for name, pat, _ in SHOPS if name != "微信小程序")), None)
 
 
+_DRINK = re.compile(r"(?:购买?|买|点)[^\w\n]{0,2}(?:一[杯份张])?(饮料|饮品|酒水)(券?)[^\w\n]{0,2}(?:一[杯份张])?即?可?(?:入场|进场|观演)")  # 「购饮料券即可入场观演」
+
+
 def ticket_hint(text: str) -> str | None:
     if not re.search(r"秀动|showstart", text, re.I) and (mini := find_mini(text)):
         return f"微信小程序搜「{mini}」"
@@ -2274,6 +2277,7 @@ _STINT = re.compile(r"^(?:\W*(?:演出|出演|上台|登场|表演|公演)时间
 _STINT_AT = [re.compile(rf"^(?:{x})\s*[:|]?\s*(\S.{{1,40}}?)\s*$") for x in (r"\W*(?:演出|出演|活动|公演)?(?:地点|地址|场地)", r"[^\w📍🏠]*[📍🏠]\W*?")]
 _FIXED = re.compile(r"(?P<who>(?<=@)[\w·\-]{1,30}|[^\s,。!！?~:;、/&@()\[\]【】「」『』《》<>]{1,16}?)\s*(?:20\d\d)?\s*(?P<what>生日\s*sp|生[诞誕]\s*(?:祭|sp|公演))\W{0,3}(?:定档|定于|将于|将在|于|在)\W{0,3}(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])", re.I)
 
+_ONE_MAN = re.compile(r"(?<![a-z\d])(?:\d{1,2}(?:st|nd|rd|th)\s*)?(?:mini\s*)?one\s*-?\s*man(?:\s*(?:special)?\s*(?:live|公演|专场))?(?![a-z])", re.I)
 _PROMISED = re.compile(r"(?:^|[,，。:\s]|成员)(?P<who>(?!成员)[^\s,。!！?~:;/@()\[\]【】「」『』《》<>]{1,20}?)\s*将\s*[于在]\s*(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])\s*[日号]?(?:(?![不无没])[^\n,，。:;；]){0,16}?(?P<what>生日\s*(?:特别)?\s*(?:sp|公演)|生[诞誕]\s*(?:祭|sp|公演)|(?:毕业|卒业)\s*(?:sp|公演)|[最终終]{2}(?:场|公演))", re.I | re.M)  # 「某某将在1月17日生日SP专场演出结束后毕业」
 
 
@@ -2969,6 +2973,12 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             put(m, f"{short} {hall}演出" if len(hall) <= 14 and not re.search(r"\d+号|[区路街]", hall) else f"{short} {city}演出", city, hall=hall)
             if len(out) > before:
                 next(reversed(out.values())).update(start=start.zfill(5), end=end and end.zfill(5), slot=1, **({"title": told} if told else {}))
+    for m, line in rows:  # 「1月8日 成都Oneman Live」：自己的行程里只写了这几个字，是自己的专场
+        rest = line[m.end():]
+        if len(rest) < 60 and line not in over and (x := _ONE_MAN.search(rest)) and not re.search(r"取消|延期|截止|开票|贩售", rest) and not _DONE.search(rest):
+            left = re.sub(rf"网页链接|(?:{'|'.join(CITIES)})(?:市|站)?|(?<![a-z])(?:in|at)(?![a-z])", " ", same.sub(" ", rest[:x.start()] + " " + re.split("[📍🏠]", rest[x.end():])[0]), flags=re.I)
+            if not any(re.search(r"\w", w) and not (stages(w) or venue_city(w)) for w in left.split()):
+                put(m, f"{short} {re.sub(r'(?i)(?<=n)(?=live)', ' ', x[0].strip())}", find_city(rest) or (stage_at(rest) or (None, None))[1], rest, (stage_at(rest) or (None,))[0])
     return list(out.values())
 
 
@@ -3396,6 +3406,8 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
         e["tags"] += ["生诞"] * _fete_day(e["title"], text)
         if not e["prices"] and (_CLUB.search(block) or "非公开" in block and "无门票" in block):
             e["ticket_hint"] = "会员可入场"
+        elif not e["prices"] and not e["ticket_hint"] and not e["tags"][:1] == ["免费"] and (m := _DRINK.search(block if len(blocks) > 1 else text)):
+            e["ticket_hint"] = f"购{m[1]}{m[2]}入场"
         if whole_first and ((ds[0] - blocks[0][2]).days > 1 or "见" in block) and not (day or name or find_venue(block) or re.search(_TIME, block) or find_prices(block) or find_lineup(block)
                 or re.search(r"同|待定|待公布|待通知|(?:%s)(?!\W*(?:再|不)?见)" % "|".join(CITIES), block)):
             continue  # 前面那场时间场地写得清清楚楚，这一天什么都没写：「下次见 12.27」只是预告，不是同名的另一场

@@ -2068,7 +2068,7 @@ def folding(p: dict) -> str:
         return ""
     for line in text.split("\n"):
         for s in re.split(r"(?<=[。!！])", line):
-            if not _FOLD.search(s) or re.search(r"特典券|退款|邮寄|兑换|毕业|畢業|卒业|卒業|退团|离队|退出|暂休|休养|(?<!全体)(?<!全)成员\s*@?[^\s,，]{1,16}?[^,，]{0,30}(?:因|将)", s):
+            if not _FOLD.search(s) or re.search(r"特典券|退款|邮寄|兑换|毕业|畢業|卒业|卒業|退团|离队|退出|暂休|休养|(?<!全体)(?<!全)(?<!所有)(?<!所有现役)(?<!全体现役)成员\s*@?[^\s,，]{1,16}?[^,，]{0,30}(?:因|将)", s):
                 continue  # 「某某将从某团毕业，结束团体偶像活动」：说的是一个人
             days = [d for m in _DAY.finditer(s) if (d := _date(m, p["at"]))] or re.search("当[日天]|届时", s) and [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]
             if days and max(days) >= p["at"].date():
@@ -2548,9 +2548,9 @@ class Cast:
         path.sort(key=lambda u: (bool(self.store.meta(f"way:{u}")), bool(self.store.meta(f"trip:{u}"))))  # 一次都没搜过、也不知道她们要去哪的先来
         tour = [u for u in self.hosts() if u not in self.soon and self.crew(u) and ((had := (self.store.meta(f"way:{u}") or "|").split("|"))[0] != str(WAY) or had[1] < (t - dt.timedelta(days=5)).isoformat())]  # 自己也办演出的团，近期一场都没排到：不去看，就一直不知道她们要去哪
         lost = [x for x, (_, n, at) in self._load("lost").items() if x.partition("|")[0] in self.soon and n < 6 and at < (t - dt.timedelta(days=(1, 1, 2, 4, 8, 8)[n])).isoformat()]
-        seat = dict.fromkeys([*list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])
+        seat = dict.fromkeys([*late[:1], *list(dict.fromkeys([*vague, *seat]))[:3 if len(seat) < 40 else 6], *late[:3]])  # 成员表一次都没看过的，每轮先看一个：排在后面就总也轮不到
         lanes = [[(k, x) for x in xs] for k, xs in (("ear", again[:8]), ("seat", seat), ("path", path[:3]), ("tour", tour[:1]), ("lost", lost[:2]), ("song", song[:1]), ("crew", find[:2]), ("bye", part[:2]), ("face", [*sing[:3], *face][:4]), ("logo", logo[:6]), ("hue", lone[:3])) if xs]
-        first = [x for lane in lanes for x in lane if x[0] in ("ear", "seat") and far(x[1]) <= 1][:3]  # 今明两天谁来最要紧
+        first = [x for row in itertools.zip_longest((("ear", u) for u in again[:8]), (("seat", u) for u in seat)) for x in row if x and far(x[1]) <= 1][:3]  # 今明两天谁来最要紧。要重听的跟没看过的轮着来
         k = (t.hour * 60 + t.minute) // 5 % max(1, len(lanes))  # 一轮做不完这么多：几类活轮着来，每轮换一类打头
         return [*first, *(x for row in itertools.zip_longest(*lanes[k:], *lanes[:k]) for x in row if x and x not in first)]
 

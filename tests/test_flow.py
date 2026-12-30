@@ -663,6 +663,19 @@ class Flow(unittest.TestCase):
             e.converge()
             self.assertEqual([sorted(x["lineup"]) for x in e.store.events()], [["戊团", "甲团Alpha"]], says[0]["id"])
 
+    def test_read_once_more_as_new(self):
+        """规则改进以前收过的帖子，线索表里记着「重读」：场次也当新帖再读一遍，只读一次。"""
+        e, day, url = eng(), D(9), "https://weibo.com/8/A"; e.homes.known["甲团alpha"] = "8"
+        p = dict(text=f"【重要公告】\n剩余演出场次如下:\n{day.month}月{day.day}日 成都Oneman Live", author="甲团Alpha", id="wb:8:0", url=url, uid="8")
+        e.store.is_new("wb:8:0"); e.store.meta("visit:A", (now() - dt.timedelta(hours=2)).isoformat()); wb = mock.Mock(); wb.original.side_effect = lambda _: post(**p); wb.comments.return_value = []
+        have = lambda: [(x["title"], x["city"]) for x in e.store.events()]
+        with mock.patch("radar.engine.time.sleep"):
+            for mark, want in ((["b"], []), (["重读"], [("甲团Alpha Oneman Live", "成都")])):
+                with mock.patch("radar.engine.LEADS", [[url, "团体", *mark]]):
+                    e.visit(wb, url, "团体"); self.assertEqual(have(), want, mark)
+            with mock.patch("radar.engine.LEADS", [[url, "团体", "重读"]]), mock.patch.object(e, "ingest_post", side_effect=AssertionError):
+                e.visit(wb, url, "团体")
+
     def test_two_halls_on_the_same_day(self):
         """「1.9(聚8➕新世界)」：两处都算她去的，已经写进一处的，另一处照样补；老存档里一天只有一项的照旧。"""
         e, day = eng(), D(9); d = day.isoformat()

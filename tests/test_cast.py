@@ -153,6 +153,7 @@ class Leaving(unittest.TestCase):
         us = lambda d: {"1": d, "2": d, "3": d, "4": d}
         for s, want in (("【解散公告】\n甲团Alpha将在 2027年1月1日进行现体制的最后一场演出并解散。", us("2027-01-01")), ("甲团将于2027年1月15日,正式终止团体活动,并举办Final演出。\n成员 莫莫、琉璃 将从甲团 毕业。", us("2027-01-15")),
                         ("经协商,甲团Alpha将在1月17日封箱演出结束后停止现体制活动。", us("2027-01-17")), ("甲团Alpha将于1月17日结束现体制,以新体制继续活动。", {}), ("甲团Alpha解散后的特典券可用到1月17日。", {}),
+                        ("甲团决定在2027年1月8日举办完Oneman Live后,正式结束团体活动并解散,至此,所有现役成员也将结束作为甲团成员的活动。\n剩余演出场次如下:\n1月2日 成都\n1月8日 成都Oneman Live", us("2027-01-08")),
                         ("甲团将于2027年1月3日起暂停活动,结束现体制。\n成员莫莫,将于2027年1月4日起移籍乙团;\n成员琉璃按原定计划于2027年1月17日举办毕业式;", {"2": "2027-01-17"}),
                         ("决定:琉璃将在1月9日演出结束后,正式从甲团毕业,终止团体偶像相关活动。", {"2": "2027-01-09"})):
             with self.subTest(s):
@@ -1184,6 +1185,18 @@ class Keeping(unittest.TestCase):
         wb.timeline.return_value = [self.post(f"演出情报 {self.md()}\n出席成员：全员")]
         self.assertEqual(self.cast.do(wb, "seat", "7"), 1)
         self.assertNotIn(("seat", "7"), self.cast.due())
+
+    def test_a_new_group_is_not_left_waiting(self):
+        """听法刚改进，要重听的团很多：成员表一次都没看过的那个团，也排得上。"""
+        for u in range(100, 112):
+            self.cast.soon[str(u)] = {**self.cast.soon["7"], "names": [f"某团{u}"], "near": True}
+            for k, v in ((f"ear:{u}", "1"), (f"hear-at:{u}", "2026-01-01T00:00:00"), (f"top:{u}", "-#5")):
+                self.store.meta(k, v)
+            self.cast._save(f"seat:{u}", {self.day: {"dots": ["❤"], "k": "https://weibo.com/7/a"}})
+            self.cast.keep(str(u), [{"u": f"{u}{i}", "a": f"{n}_某团{u}", "n": n, "r": "", "c": c, "p": "p"} for i, (n, c) in enumerate((("甲甲", "红"), ("乙乙", "蓝"), ("丙丙", "黄")))])
+        self.store.meta("hear-at:7", now().isoformat()); self.store.meta(f"ear:7", "99")
+        jobs = self.cast.due()
+        self.assertEqual((jobs[0][0], jobs[1]), ("ear", ("seat", "7")))
 
     def test_a_drawing_gives_way_to_the_official_photo(self):
         self.cast.look = {"1": "q1_10_20_300"}

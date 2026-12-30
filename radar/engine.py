@@ -310,7 +310,7 @@ def by_hand(url: str | None) -> set[str]:
     return {k[:10] for k, x in MEND.get((url or "").split("?")[0].rpartition("/")[2], {}).items() if x.get("add", {}).get("title") and "act" not in x["add"]}
 
 
-LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖：[网址, 身份]。读法改好了要再看一遍的，添上或者换掉第三格的记号
+LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖：[网址, 身份]。读法改好了要再看一遍的，添上或者换掉第三格的记号；记号是「重读」开头的，场次也当新帖再读一遍
 
 
 class Engine:
@@ -1513,6 +1513,8 @@ class Engine:
         self.store.meta("seeded:visit", "1")
         there = {d for e in self.store.events("") if any(s["url"] == url for s in e["sources"]) for d in (e["date"], *(e.get("moved") or ()))}
         if {d for d in by_hand(url) if d >= now().date().isoformat()} - there or not there and (not had or self.store.meta(f"dated:{url.rpartition('/')[2]}")):  # 核对过有这一场、或是头一次专门来看，库里却没有：当新帖读
+            self.store.forget(p["id"])
+        if (mark := next((x[2] for x in LEADS if x[0] == url and x[2:] and x[2].startswith("重读")), None)) and self.store.is_new(f"again:{url}~{mark}"):
             self.store.forget(p["id"])
         met = self.store.met(p["id"])
         if p.get("echo"):  # 要看的是她转发时自己写的那句：「非常抱歉因故无法出席演出」

@@ -1146,6 +1146,7 @@ class Details(unittest.TestCase):
         self.assertEqual([tags(t) for t in ("🎫购票方式:无料", "入场方式:无料➕1d", "特典无料", "特典入场:免费", "入场:免费(限女生)", "儿童门票:免费")], [["免费"], [], [], [], [], []])
         self.assertEqual({read(t)["ticket_hint"] for t in ("仅会员观演,升级会员请关注会员制度", "【无门票】:此次为非公开排练场", "本场仅限会员入场", "入场方式:线下🎫 会员入场")}, {"会员可入场"})
         self.assertEqual({read(t)["ticket_hint"] for t in ("入场方式:会员入场免费", "入场:非会员入场请购票", "会员优先入场", "购票:会员购", "非公开排练", "13:50仅限会员入场 14:00普通入场", "预售票:58\n第二部仅会员观演")}, {None})
+        self.assertEqual([read(t)["ticket_hint"] for t in ("🎫:\n购饮料券即可入场观演\n场周VIP福利(优先物贩+五寸合影)\n购买链接:网页链接", "点一杯饮品即可入场", "购酒水券入场", "预售票:58\n购饮料券即可入场", "禁止携带酒水入场", "价格包含提前入场+盒装饮料")], ["购饮料券入场", "购饮品入场", "购酒水券入场", None, None, None])
         self.assertEqual([parser.born(n) for n in ("再生日记", "先生日和", "新生日常")], [False] * 3)
         self.assertEqual([tags("", n) for n in ("甲的生日SP", "霙誕2027", "聖誕2026")], [["生诞"], ["生诞"], []])
         self.assertEqual([tags(t) for t in ("泉IZUMI2027生诞·「某某拼盘」", "预祝甲生日快乐", "甲团 乙生日SP")], [["生诞"], [], []])
@@ -1830,6 +1831,12 @@ class Feasts(unittest.TestCase):
         self.says("🌟雪咲Nyako的生日SP将于2027.02.13举办。", ("02-13", None, "甲团Alpha 雪咲Nyako生日SP"))
         self.says("@薄荷Minto_MiraiTowaAB 生日SP将于2027年1月9日举办,详细信息请关注后续官博发布。", ("01-09", None, "甲团Alpha 薄荷Minto生日SP"))  # 团名连在后面、很长的
         self.says("将于 2027年1月17日(周日)最终场结束后,正式结束所有团体活动")  # 一句话里的，不猜
+
+    def test_a_show_of_their_own(self):
+        """「1月8日 成都Oneman Live」：行程里只写了这几个字，是自己的专场；写着别家名字的，去的是别人的场。"""
+        self.says("剩余演出场次如下:\n1月2日 成都\n1月8日 成都Oneman Live", ("01-08", "成都", "甲团Alpha Oneman Live"))
+        self.says("1.9 甲团Alpha 1st Mini One-Man Live\n1.24 聚一场8号馆 oneman 网页链接", ("01-09", None, "甲团Alpha 1st Mini One-Man Live"), ("01-24", "上海", "甲团Alpha oneman"))
+        self.says("1.24 上海【乙团1st ONEMAN LIVE】世界树\n1.25 上海 oneman 延期")
 
     def test_the_last_show_of_the_year(self):
         """「1.24 郑州【封箱】」：年前最后一场，写法跟生诞一样；说的是饺子会、休整的不算。"""

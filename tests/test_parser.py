@@ -1713,7 +1713,7 @@ class PlainWords(unittest.TestCase):
         """行程那一行写着的活动名；日期的尾巴、场地、栏目标题、宣传话都不是。"""
         for line, want in (("福州音企only", "福州音企only"), ("(六)长沙VOLT FES 3.0V", "VOLT FES 3.0V"), ("星映津湾 Vol.02 梦歌音乐现场", "星映津湾 Vol.02"), ("Aunova Festival无锡mao", "Aunova Festival")):
             self.assertEqual(parser.billed(line), (want, True), line)
-        for line in ("-24日 广州", "/1.24合肥🎸", "~1.2活动情报", "(待定)", "唐人馆", "【镜之日】", "广州 跨年专场", "上海 新世界树 生日sp", "武汉 (多莉生日sp)", "???", "西安 封箱"):
+        for line in ("-24日 广州", "/1.24合肥🎸", "~1.2活动情报", "(待定)", "唐人馆", "【镜之日】", "广州 跨年专场", "上海 新世界树 生日sp", "武汉 (多莉生日sp)", "???", "西安 封箱", "活动详情🔎:待通知", "活动:稍后更新", "活动:敬请期待", "活动详情🔎:网页链接"):
             self.assertEqual(parser.billed(line), ("", False), line)
         name = lambda *rows: parser.one_bill([parser.billed(x) for x in rows])
         self.assertEqual(name("福州音企only", "福州音企o"), ("福州音企only", 2))

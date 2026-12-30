@@ -307,6 +307,12 @@ def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
     return (ats[0], said.pop(), kind[1] or kind[2] if kind else "") if len(ats) == len(said) == 1 and "" not in said else None
 
 
+def stage_name(text: str) -> str:
+    """官号介绍她的时候写的名字：「Code Name:12」「艺名:小满」。账号里没写的，照这个叫。"""
+    m = re.search(r"(?im)^\W*(?:code\s*name|stage\s*name|艺名|昵称|姓名|名字|成员名)\s*[:】\]]\s*([^\n@#]{1,20}?)\s*$", unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))
+    return m[1] if m else ""
+
+
 _REST = re.compile(r"暂休|活动休止|休止活动|(?:暂停|停止)(?:一切|所有|全部)?(?:偶像|演艺|演出|团体)?活动|(?:暂时)?(?:离开|告别)舞台一段时间|暂时离开舞台"
                    r"|暂停(?:参与|参加)?(?:一切|所有|全部|团体|舞台|演出|公开|及|与|和|的|相关)+[^,，。!\n]{0,8}?(?:活动|演出|行程)|(?:演出|活动|行程)[^,，。!\n]{0,8}?将?(?:全部)?暂停(?=\W|$)")
 _MONTH_OFF = re.compile(r"(?:无法|不能|不)(?:参加|参与)[^,，。;!\n\d]{0,6}?(?:(20\d\d)\s*年\s*)?(1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])\s*月(?:份)?的?(?:所有|全部|一切)?的?(?:团体)?(?:活动|演出|行程|公演)")  # 「无法参加团队一月活动」
@@ -1902,7 +1908,7 @@ _NAMED_TAG = re.compile(rf"({_HEART})\s*([\w·]{{1,12}})\s*:?\s*@([\w·\-]+)")
 _TAG = re.compile(rf"({_HEART})(?:\s*[(（]?[\u4e00-\u9fff]{{1,2}}色?[)）]?)?[^\w@\n]{{0,6}}(?:(?:研修生|微博|weibo)\s*[:：]?\s*)?@([\w·\-]+)", re.I)
 
 
-_LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|推し|メンバー)\s*(?:代表|应援|担当)?(?:色|颜色|花色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
+_LABEL = re.compile(rf"(?<!副)(?:应援|担当|代表|印象|成员|[档檔]案(?:标识|標識|表示)|推し|メンバー)\s*(?:代表|应援|担当)?(?:色|颜色|花色|カラー)[\s】\]>》」|::·・—\-–=~是为]*[^\w\s]{{0,3}}?\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,12}}))")
 _ROLE = re.compile(rf"((?:(?![的是属我们])[\u4e00-\u9fff]){{0,4}}?[赤红粉橙橘黄绿青蓝水紫白黑灰银金棕桃銀紅綠黃藍]|薄荷|珊瑚珠?)(?:色?系?|色[^\w\s]{{1,3}}[\u4e00-\u9fff]{{0,4}})担(?:当|成员|研修|(?=\W|$))")
 _HER_ROW = re.compile(rf"^\W*(?:[\u4e00-\u9fff]{{0,6}}色|colou?r|颜色)\s*:\s*(?:({_HEART})|([\u4e00-\u9fff]{{1,5}}))", re.I)  # 官号一条介绍一位：「秘聞等級色:🤍」「Color:❤️朱殷#B93A26」
 _NOT_ME = re.compile(r"想[当做成]|一[天日]|今[天日]的|不是|曾|[前原]|毕业|喜欢|推|如果|假如|变成|临时|代班|哪|什么|双|恭喜|生日快乐|应该|适合")
@@ -2929,7 +2935,7 @@ class Cast:
                 read.append(mark)
                 self.route(p)
             if one := not p.get("said") and introduced(p["text"]):
-                self._admit(wb, home, [one[:2]], rest)
+                self._admit(wb, home, [(*one[:2], stage_name(p["text"]))], rest)
             if says(p) or named(p):
                 hers.append(p)
             else:
@@ -3095,7 +3101,7 @@ class Cast:
         if not (p.get("via") or p.get("said")) and home in self.soon and now() - p["at"] < dt.timedelta(days=45) and (one := introduced(p["text"])):
             if not any(norm_name(m["a"]) == norm_name(one[0]) and m["c"] for m in self.crew(home)) and self.store.is_new(f"roll:{p['id']}"):
                 try:
-                    return self._admit(wb, home, [one[:2]], rest)
+                    return self._admit(wb, home, [(*one[:2], stage_name(p["text"]))], rest)
                 except Exception:  # 被拦了：下回再说
                     self.store.forget(f"roll:{p['id']}")
                     self.store.meta(f"seek:{home}|{norm_name(one[0])}", "")
@@ -3108,12 +3114,13 @@ class Cast:
             self.store.forget(f"roll:{p['id']}")
             return 0
 
-    def _admit(self, wb, home: str, rows: list[tuple[str, str]], rest) -> int:
-        """官号一条一位介绍的、成员表下面单列的兼任、飞行、支援、暂休：还没收进来的，查到账号就补上。rows：[(账号, 颜色)]"""
-        crew, mine, new = [dict(m) for m in self.crew(home)], sides(*self.soon.get(home, {}).get("names", ())), 0
-        for a, c in rows:
+    def _admit(self, wb, home: str, rows: list[tuple], rest) -> int:
+        """官号一条一位介绍的、成员表下面单列的兼任、飞行、支援、暂休：还没收进来的，查到账号就补上。rows：[(账号, 颜色, 介绍里写的名字)]"""
+        crew, mine, new, met = [dict(m) for m in self.crew(home)], sides(*self.soon.get(home, {}).get("names", ())), 0, set()
+        for a, c, *said in rows:
             k = f"seek:{home}|{norm_name(a)}"
             m = next((m for m in crew if norm_name(m["a"]) == norm_name(a)), None)
+            met |= {m["u"]} if m and said else set()
             if m and m["c"] and c in _LIKE and m["c"] in _LIKE[c]:  # 介绍里写的是「青色💚」
                 m["s"], m["c"], new = _BEAT[m["c"]], c, new + 1
             elif m and c and not m["c"] and all(x["c"] != c for x in crew):
@@ -3130,11 +3137,19 @@ class Cast:
                 continue
             first = re.split(r"[_\-]", split(unicodedata.normalize("NFKC", u["name"]), mine)[0].strip("_- "))
             n, r = called(first[0] or first[-1])
+            if said and said[0] and not any(s in _key(u["name"]) for s in mine) and _key(said[0]) not in _key(u["name"]):  # 账号「妖妖妖r」里没写团名，官号介绍的是「Code Name:12」
+                n, r = called(re.sub(r"\s*[/|]\s*", " ", said[0]))
             if n and len(n) < 15:
                 crew.append({"u": u["uid"], "a": u["name"], "n": n, "r": r, "c": c or colour(f"{u.get('bio')} {u.get('why')}"), "p": u.get("face") or ""})
                 new += 1
+                if said:
+                    met.add(u["uid"])
+                    if as_ := next((x for s in mine for x in re.findall(rf"{re.escape(s)}[\W_]*(飞行|兼任|支援)成员", unicodedata.normalize("NFKC", u.get("bio") or "").lower())), ""):  # 简介「某团.飞行成员12」
+                        self._save(f"part:{home}", {u["uid"]: [as_, "", now().date().isoformat()], **self._load(f"part:{home}")})
         if new:
             self.keep(home, crew)
+        if met - {*(old := json.loads(self.store.meta(f"intro:{home}") or "[]"))}:  # 官号自己介绍过的，账号里没写团名也不用再找佐证
+            self.store.meta(f"intro:{home}", json.dumps(sorted(met | {*old})))
         return new
 
     def _lost(self, wb, x: str, rest) -> int:
@@ -3314,6 +3329,12 @@ class Cast:
                 if str(p["uid"]) == home:
                     self.roll(wb, p, rest)
             had = self.crew(home)
+        if len(had) < 4:  # 新团「成员解禁 (2/6)」一条介绍一位：账号还搜不到，官号的帖子先搜得到
+            rest()
+            for p in wb.search(f"{name} 解禁"):
+                if str(p["uid"]) == home:
+                    self.roll(wb, p, rest)
+            had = self.crew(home)
         users = wb.users(f"{name} 偶像团体成员")
         if len(users) < 4 or len(roster(names, users, own=home)) < 3:
             rest()
@@ -3354,7 +3375,7 @@ class Cast:
         for u in self._kin(home, [*names, own], users, got):
             got.pop(u)
         sure = {u["uid"] for u in users if "成员" in f"{u['why']} {u['bio']}"}
-        vouched = self.on(home) | set(self.part(home))  # 官号成员表上的、写明了兼任飞行的，不用再找佐证
+        vouched = self.on(home) | set(self.part(home)) | {*json.loads(self.store.meta(f"intro:{home}") or "[]")}  # 官号成员表上的、写明了兼任飞行的，不用再找佐证
         mine, no = sides(*names, own), [u for u in json.loads(self.store.meta(f"odd:{home}") or "[]") if u not in vouched]
         known = {m["u"] for m in had}
         for u in [u for u in got if self.left(home, u)]:
@@ -3388,7 +3409,7 @@ class Cast:
         crew, part = [], lambda a: split(unicodedata.normalize("NFKC", a), mine)[0]
         for m in had:
             new = got.pop(m["u"], None)
-            if not new and m["u"] in seen:  # 搜到了账号，可是已经不像成员了
+            if not new and m["u"] in seen - vouched:  # 搜到了账号，可是已经不像成员了
                 if (u := next(u for u in users if u["uid"] == m["u"])) and (u["name"] != m["a"] or _GONE.search(f"{u['why']} {u['bio']}")) and not split(unicodedata.normalize("NFKC", u["name"]), mine)[1]:
                     continue
                 new = {**m, "p": u["face"] or m["p"]}

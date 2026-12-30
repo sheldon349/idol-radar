@@ -778,6 +778,18 @@ class Shelf(unittest.TestCase):
             n = {"v": pics.READER, "size": [1000, 1500], "rows": [cell(100, 10, text)] + [cell(x, 200 + 60 * i, t) for i, a in enumerate((A, B, C)) for x, t in ((100, f"14:{i * 15:02d}-14:{i * 15 + 15:02d}"), (400, a))]}
             self.assertEqual([[tuple(x) for x in t["dates"]] for t in pics.tables(n)], [[(12, 26)]], text)
 
+    def test_the_table_of_the_day_before(self):
+        """行程写了三天，附着第一天那场的时间表（没写日子）：那场的阵容只在主催自己的时间表上，第二天的占位场也不能拿它当时间表。"""
+        acts = [*"甲乙丙丁戊己庚辛"]
+        table = lambda: [cell(100, 200 + 60 * i, f"17:{20 * i:02d}-17:{20 * i + 15:02d}" if i < 3 else f"18:{10 * (i - 3):02d}-18:{10 * (i - 3) + 10:02d}") for i in range(8)] + [cell(400, 200 + 60 * i, n + "团团") for i, n in enumerate(acts)]
+        self.learn(self.a, table()); self.learn(self.b, table())
+        full = [n + "团团" for n in acts]
+        first = event(id=1, lineup=["甲团团"], sources=[{"kind": "主催", "author": "主办", "url": "u1", "pics": [self.a]}])
+        after = event(id=2, date="2026-12-27", start=None, lineup=["甲团团", "乙团团"], sources=[{"kind": "团体", "author": "甲团团", "url": "u2", "pics": [self.b]}])
+        both = [first, after]
+        self.store.meta("tt:1", json.dumps({"pics": [self.a], "rows": [[n, 1020 + 10 * i, 1030 + 10 * i] for i, n in enumerate(full)]}))
+        self.assertEqual((len(pics.timetable(first, self.store, both, full)[0]["rows"]), pics.timetable(after, self.store, both, full)), (8, []))
+
     def test_pictures_read_before_the_words_were_kept(self):
         for p, day in ((self.a, 27), (self.b, 26)):
             self.store.meta(f"pic:{p}", json.dumps({"v": pics.READER, "dates": [[12, day]], "size": [1000, 1500]}))

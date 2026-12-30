@@ -1442,10 +1442,25 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast._admit(mock.Mock(), "7", [("云羽Kumoha_甲团Alpha", "金")], lambda: None), 1)
         self.assertEqual(self.cast.crew("7")[2]["c"], "金")
 
+    def test_a_new_group_introduced_one_by_one(self):
+        """新团「成员解禁 (2/6)」一条一位：去搜官号的这几条，都收进来；账号里没写团名的，名字照官号写的「Code Name:12」。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo")])
+        say = lambda i, a, n: {**self.post(f"【檔 案 解 禁】\n({i}/6)\nCode Name:{n}\n【@{a} 】", at=now(), id=f"wb:{i}:0"), "uid": "7"}
+        posts = {"甲团Alpha 解禁": [say(2, "燐夜Rinnoku_甲团Alpha", "燐夜/Rinnoku"), say(5, "小猫小猫r", "12"), {**say(6, "路人某某", "路人"), "uid": "99"}]}
+        face = lambda u, n: {"uid": u, "name": n, "fans": "9", "why": "", "bio": "", "sex": "f", "face": "f"}
+        found = {"燐夜Rinnoku_甲团Alpha": [face("21", "燐夜Rinnoku_甲团Alpha")], "小猫小猫r": [{**face("22", "小猫小猫r"), "bio": "DM都会看 乙团小猫-甲团Alpha.飞行成员12"}], "路人某某": [face("23", "路人某某")]}
+        wb = mock.Mock(**{"timeline.return_value": [], "search.side_effect": lambda q: posts.get(q, []), "users.side_effect": lambda q: found.get(q, []), "resolve.return_value": None})
+        self.cast.homes.known = {}
+        for _ in range(2):  # 过几天再找一遍：账号里没写团名，也还在
+            self.cast._crew(wb, "7", lambda: None)
+            self.assertEqual([(m["u"], m["n"], m["r"]) for m in self.cast.crew("7")], [("1", "莫莫", "Momo"), ("21", "燐夜", "Rinnoku"), ("22", "12", "")])
+        self.assertEqual({u: x[0] for u, x in self.cast.part("7").items()}, {"22": "飞行"})
+
     def test_words_for_her_own_colour(self):
         """「みどり担当」「黄色担当💛」是她的颜色；「我是某某的黑色担当」说的是她推的人。"""
         me = {**her(1, "莫莫", "Momo"), "c": ""}
-        for text, want in (("甲团Alpha みどり担当 莫莫", "绿"), ("甲团Alpha的桃色担当 莫莫です", "粉"), ("黄色担当💛", "黄"), ("今天的天气很好", "")):
+        for text, want in (("甲团Alpha みどり担当 莫莫", "绿"), ("甲团Alpha的桃色担当 莫莫です", "粉"), ("黄色担当💛", "黄"), ("今天的天气很好", ""), ("是所有颜色聚在一起的光\n档案标识色 白\n档案编号 IM003", "白"), ("檔案表示色:♠️黑色/ black /", "黑")):
             self.assertEqual(self_shade({**self.post(text), "uid": "1"}, me, [me]) or "", want, text)
 
     def test_a_colour_nobody_owns(self):

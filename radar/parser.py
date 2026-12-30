@@ -2771,7 +2771,9 @@ def billed(what: str) -> tuple[str, bool]:
         line = next((x for x in what.split("\n")[1:] if re.search(r"\w", x)), "")
         name = billed(line) if len(line) < 40 else ("", False)
         return name if name[1] else ("", False)
-    s = re.sub(r"^\W*(?:活动|演出|公演|企划)(?:名称?)?\s*[:：|]\s*", "", s)  # 「活动:The Asphalt World」
+    s = re.sub(r"^\W*(?:活动|演出|公演|企划)(?:名称?|详情|内容|信息)?\W{0,3}[:：|]\s*", "", s)  # 「活动:The Asphalt World」「活动详情🔎:」
+    if re.match(r"\W*(?:[待后稍]\W?[后续]?(?:通知|公布|公开|更新|定|官宣|揭晓)|敬请期待|未定|未公开|保密|tb[acd](?![a-z]))", s, re.I):
+        return "", False
     s = re.sub(rf"^(\W*[<《「【][^<>《》「」【】]+[>》」】])\s*(?:{towns}).*$", lambda m: m[1] if _BILLED.search(m[1]) else m[0], s)  # 「<VOLT FES 3.0V>长沙 达丰空间」：括起来的就是活动名，后面是地点
     s = re.sub(r"[\s\-–]*[\u4e00-\u9fff]{2,3}市[\u4e00-\u9fff]{1,6}区.*$|(?<=[\d.])\s*(?:指名票|票序|整理[券号]).*$|\W*\d{1,2}[./月]\d{1,2}日?\s*场\W*$", "", s)  # 名字后面跟着的地址、票务的话、「-12.24场-」
     s = re.sub(r"^(?:\s*[-~/&、至到]\s*(?:20\d\d[./年])?\d{1,2}(?:[./月]\d{1,2})?(?!\d)\s*日?)+", "", s)

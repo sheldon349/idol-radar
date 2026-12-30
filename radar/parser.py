@@ -166,7 +166,7 @@ def normalize(s: str) -> str:
     s = re.sub(r"(?m)^([^\w\n]*(?:演出|活动|公演)?(?:时间|時間)[^\w\n]*)([01]\d|2[0-3])([0-5]\d)[ \t]*[-~–—至到][ \t]*([01]\d|2[0-6])([0-5]\d)(?![\d.:/年月])", r"\1\2:\3-\4:\5", s)  # 「时间 1900~2130」
     s = re.sub(r"[¥￥]?(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)[ \t]*(?:CNY|RMB)(?![a-z])", r"¥\1", s, flags=re.I)
     s = re.sub(r"(?<!\d)(?<!\d:)(0?[1-9]|1\d):([0-5]\d)[ \t]*([ap])\.?m\b(?!\w)", lambda m: f"{int(m[1]) + 12 * (m[3] in 'pP' and int(m[1]) < 12)}:{m[2]}", s, flags=re.I)  # 「08:30Pm」
-    s = re.sub(r"(?<![\d.])(?<!\d:)([01]?\d|2[0-3]):[ \t]+([0-5]\d)(?![\d:.])(?=[^\w\n]*(?:\n|$|[-~–—]))", r"\1:\2", s)  # 「20: 30」
+    s = re.sub(r"(?<![\d.])(?<!\d:)([01]?\d|2[0-3])[ \t]?:[ \t]+([0-5]\d)(?![\d:.])(?=[^\w\n]*(?:\n|$|[-~–—]|开始|起))", r"\1:\2", s)  # 「20: 30」「15 : 00开始」
     s = re.sub(r"(?<!\d)(1[0-2]|0?[1-9])月(\d{1,2})[ \t]+(\d{1,2})(?=[号日])", lambda m: f"{m[1]}月{m[2]}日/{m[3]}" if 0 < int(m[3]) - int(m[2]) < 4 else m[0], s)  # 「2月16 17号」
     s = re.sub(r"(?<=[日号)\s:])(1\d|2[0-3]|9)[ \t]*[-~–—至到][ \t]*(1\d|2[0-4])点(?![\d半])", lambda m: f"{m[1]}:00-{m[2]}:00" if int(m[1]) < int(m[2]) else m[0], s)  # 「11月14日14-18点」
     # 「下午14点30分」「晚上7点半」→ 14:30、19:30
@@ -531,6 +531,18 @@ def find_perk(text: str, start: str | None, end: str | None = None) -> str | Non
     return f"{(base + late) // 60:02d}:{(base + late) % 60:02d}" if (z - base) % 1440 + 10 < late <= 1020 else None
 
 
+_ENDING = re.compile(r"[^\w\n]*" + _SPAN.pattern + r"\W*(?:终演后|统一)的?(?:特典会?|[终後后]特)(?:时间)?\s*(?:[(]([^()\n]{2,20})[)])?\W*")
+
+
+def ending(text: str, start: str) -> list | None:
+    """「15:30-16:00 生日票合影」「16:00-18:00 终演后特典会(夜猫)」：写明是终演后的，只有这一段。[几点, 到几点, 在哪]"""
+    if len(ms := [m for x in text.split("\n") if (m := _ENDING.fullmatch(x))]) != 1:
+        return None
+    a, b = (int(ms[0][i]) * 60 + int(ms[0][i + 1]) for i in (1, 3))
+    a += 1440 if a < int(start[:2]) * 60 + int(start[3:5]) else 0
+    return [a, a + (b - a) % 1440, ms[0][5]]
+
+
 def one_perk(text: str, start: str | None) -> list | None:
     """主办写着「特典时间:16:30-18:00 统一后特」，全文只有这一段：每个团都是这个时间。[几点, 到几点, 在哪]；提到平特、各团自己安排的不算。"""
     if start and (bits := _bits(text)) and len(late := [r for r in bits if r[2] == "late"]) == 1 and not any(r[2] == "perk" for r in bits):  # 前特、演出、后特一行一段：后特是统一的，前特也带上
@@ -538,6 +550,8 @@ def one_perk(text: str, start: str | None) -> list | None:
         return [*late[0][:2], late[0][3] or None, *([[*fore[0][:2], fore[0][3] or None]] if len(fore) == 1 else [])]
     if not start or re.search(r"[平前]特(?!别)|平行|随时|自由特典|各团|自行", text):
         return None
+    if end := ending(text, start):
+        return end
     spans = {(a, a + n) for a, n in _perks(text)} or {(int(m[1]) * 60 + int(m[2]), None) for m in re.finditer(r"(?m)^[^\w\n]*(?:统一|全员)?(?:特典会?|[终後后]特)(?:时间|开始(?:时间)?)?\W{0,3}(?:(?:20\d\d\W)?\d{1,2}[./月]\d{1,2}日?\W*(?:(?:周|星期)\S\W*)?)?(\d{1,2}):(\d\d)(?!\s*[-~–—至到\d])", text)}
     if len(spans) != 1:
         return None
@@ -2343,7 +2357,7 @@ _AT_HALL = re.compile(r"新?世界树(?:剧场)?|又又(?:中心)?|聚[一八五
 
 _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("新世界树剧场", "上海", r"世界[树樹]|(?<![\u4e00-\u9fff])新世界(?![\u4e00-\u9fff]|\s*12\s*夜剧)"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\W{0,2}[8八]"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\W{0,2}[5五]"),
-    ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yyt(?![a-z])"), ("萌趣厂", "上海", "萌趣[厂场]"),
+    ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yytp?(?![a-z])"), ("CAVE ART VENUE", "上海", r"cave\s*art|(?<!by )(?<!coven )(?:^|(?<=[^a-z]))cave(?![a-z]|\s*洞穴)"), ("萌趣厂", "上海", "萌趣[厂场]"),
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
@@ -2869,7 +2883,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             if spot and _FEAST.search(rest) and (re.search(r"(?:one|two)\s*-?\s*man|专场|公演", rest, re.I) or stages(spot[1]) and spot.string == next((l for l in below if re.search(r"\w", l)), None)):
                 seat[id(m)] = re.split(r"\s*[(\[]", spot[1])[0], find_city(spot[1]) or venue_city(spot[1]), slot and slot.groups()  # 自己的专场，下面几行写了在哪、几点
             told = next((x[1] for x in (re.match(r"[^\w📍🏠⏰🕐-🕧📅📆🎫]*(?:(?:演出|活动)(?:名称?)?|[^\w\s📍🏠⏰🕐-🕧📅📆🎫]+)\s*[:|]\s*((?!.*(?:\d:\d\d|成员|[衣服]装|特典|时间|地[点址]))[^\n@]{3,30})$", l) for l in below[:4]) if x), None) if slot and spot else None  # 「💫:某某青年局」
-            if slot and spot and re.search(r"(?m)^\W*(?:出席|参演|出演|演出|参加)(?:成员|阵容|人员)|演出(?:时间|地点)", text) and not re.search(r"取消|延期|直播|线上|待[定公]|未定|\bdm\b", " ".join([rest, *below]), re.I):
+            if slot and spot and re.search(r"(?m)^\W*(?:出席|参演|出演|演出|参加)(?:成员|阵容|人员)|演出(?:时间|地点)", text) and not re.search(r"取消|延期|直播|线上|待[定公]|未定|\bdm\b", " ".join([rest, *(l for l in below if not re.match(r"\W*(?:特典|[平终終后後前]特|[物贩販]|(?:演出|特典|本场|本日)?[服衣][装裝])[^\n:]{0,6}:\W*(?:待|未)", l))]), re.I):
                 slots.append((m, slot.groups(), told, re.split(r"\s*[(\[](?![^()]{0,12}店\))", spot[1])[0], find_city(rest) or next(filter(None, map(find_city, [l for l in below if re.match(r"\W*(?:📍|🏠|地点)", l)])), None) or find_city(spot[1]) or venue_city(spot[1])))  # 「演出时间|13:30-14:00」「演出地点|某某会客厅」：时间地点都定了
             if len(rest) <= 16 and not _FEAST.search(rest) and (stages(rest) or find_city(rest)) and (x := next((l for l in lines[i + 1:i + 3] if re.search(r"\w", l)), "")) and len(x) <= 40 and _FEAST.search(x) and not _TRIP.match(x) and norm_name(short) in norm_name(x):
                 line = f"{line} {re.sub(r'@[^ ]+', ' ', x)}"  # 「2027.01.09 聚8场」下面一行「某某@某某_甲团 生日特别公演」：写着是自己团的
@@ -2907,7 +2921,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             guest = bool(not mine and who and (away or stranger and not re.search("新体制|新成员|新人", whole) and not any(map(ours, who)) and stranger(who)))  # 寿星是别的团的：她们只是来参演，前面不写自己的团名
             title = name if mine or guest or full or re.search(r"[·~!&×+]|vol|fes|live", name, re.I) else f"{short} {name}"  # 去别人场子上演的，名字里不写自己
             city = city or (next(iter(at)) if len(at := there.get(day.isoformat(), ())) == 1 else None)
-            out.setdefault(day.isoformat(), _blank(title=title, date=day.isoformat(), city=city, venue=hall, lineup=[me], tags=["生诞"] if born(name) or re.search("[🎂🥚]", tail) else [], **({"guest": 1} if guest else {})))
+            out.setdefault(day.isoformat(), _blank(title=title, date=day.isoformat(), city=city, venue=hall, lineup=[me], tags=["生诞"] if born(name) or re.search("[🎂🥚]", tail) and not re.search(r"周年$", name) else [], **({"guest": 1} if guest else {})))
 
     ticks = [i for i, (_, l) in enumerate(rows) if re.search(r"[✔✓✅☑]", l)]
     last = max((i for i in ticks if len(ticks) < len(rows) and not part(m := rows[i][0], "y") and (x := _near(int(part(m, "m")), int(part(m, "d")), ref)) and x <= today), default=-1)
@@ -2936,6 +2950,8 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             hall, name = x[0], re.sub(rf"\s(?:{'|'.join(CITIES)})(?:市|站)?\s*$", "", f"{name[:x.start()]} {name[x.end():]}")  # 「SD Livehouse(南馆) 某某生日SP」「MAO LIVE HOUSE 某某生日SP」：中间有空格的场馆名
         spot = hall or next((w for w in name.split() if (_AT_HALL.fullmatch(w) or venue_city(w) or _hall_word(w)) and not _FEAST.search(w)), None)  # 「新世界树💙💜🎂」「1.16 柚木生日SP 迷笛」「1.9 yyt」：写的是在哪
         name, city = " ".join(w for w in name.split() if w != spot), city or spot and venue_city(f"新{spot}")
+        if (x := re.fullmatch(rf"(?:(?:{'|'.join(CITIES)})市?)?\s*(\D{{0,12}}?)\s*([一二两三四五六七八九1-9])\s*(?:周?岁|周年)(?:生日|快乐|[啦了!\s])*", name)) and (not x[1] or norm_name(x[1]) in norm_name(me) or len(x[1]) > 2 and (bones := lambda w: re.sub(r"[aeiou\W_]", "", w.lower()))(x[1]) == bones(short)):
+            name, icon = f"{x[2]}周年", None  # 「1.9 无锡Pnpn一岁啦!🎂」：满一岁的是团，Pnpn 是 Punipuni
         if shut:
             if not _CLOSING.fullmatch(re.sub(rf"^(?:(?:{runs})\s*)+", "", same.sub("", name).strip(), flags=re.I)):
                 continue  # 「过小年包饺子(某某马年封箱)」说的是别的
@@ -3012,7 +3028,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
         told = clean_title(re.sub(r"网页链接", " ", told or "")).strip()
         told = told if re.search(r"\w{2}", told) else None
         hall = re.sub(rf"^(?:[\u4e00-\u9fff]{{2,3}}省)?(?:{city})市?\s*[·・:]?\s*(?=\S{{2}})", "", hall)
-        if city and re.search(r"\w{2}", hall) and not re.search(r"全文$", hall):
+        if city and re.search(r"\w{2}", hall) and not re.search(r"全文$", hall) and not re.fullmatch(rf"\W*{city}市?\W*", hall):
             before = len(out)
             put(m, f"{short} {hall}演出" if len(hall) <= 14 and not re.search(r"\d+号|[区路街]", hall) else f"{short} {city}演出", city, hall=hall)
             if len(out) > before:

@@ -483,6 +483,14 @@ class Engine:
         said = json.loads(self.store.meta(f"stand:{u}") or "{}").get(x["date"], {}).get("v", ())
         return any(v[4] is not None and a <= v[4] < (z if z > a else z + 1440) for v in said)
 
+    def _moved_on(self, u: str, x: dict, w: tuple) -> bool:
+        """她现在的行程表（写了好几天的那种）上，这一天只写着别的场馆；别的帖子也没说过这天在这里。"""
+        if not w[1] or any(not stage_at(s) or at_hall(s, x["venue"]) for s in (w[1], *w[4:])) or not self.homes.known:
+            return False
+        days = json.loads(self.store.meta(f"trip:{u}") or "{}").get("days", {})
+        said = json.loads(self.store.meta(f"stand:{u}") or "{}").get(x["date"], {})
+        return sum(v[2] == w[2] for v in days.values()) > 1 and {said.get("k"), *said.get("more", {})} <= {None, w[2]}
+
     def _both_told(self, u: str, x: dict, w: tuple) -> bool:
         """写了在这里的那一条，几点上台也写了（一天赶两个场地的，各写了一个）：这一场的阵容早就公布了，也还是有她。"""
         return not x.get("start") and x.get("status") != "cancelled" and "lineup" not in hand.fixed(x) and any(len(self._on_at(u, x["date"], k)) == len({w[1], *w[4:]}) for k in ((w[2], None) if w[4:] else (w[2],)))  # 两处分开两条写的，合起来数
@@ -534,9 +542,17 @@ class Engine:
                     x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]
                     self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
                     n += 1
+                if x.get("act") != MET and stages(x.get("venue")) and "lineup" not in hand.fixed(x) and (off := {m for m in x.get("met") or () if (u := self.homes.of(m)) and (w := said.get((x["date"], x.get("city")), {}).get(u)) and self._moved_on(u, x, w)}):
+                    x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]  # 「1.9²(聚8➕新世界)」改成了「1.9(聚8)」：照旧行程并进来的，跟着去新写的那一处
+                    self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
+                    n += 1
                 if (came := x.get("came")) and (rest := [m for m in x["lineup"] if m not in came]) and (off := {m for m in came if (u := self.homes.of(m)) and any(self.homes.of(o) == u for o in rest) or self._me(m, rest, strict=True)}):  # 自己说要来的，主办后来用另一种写法列上了：留主办写的
                     x["lineup"], x["came"] = [m for m in x["lineup"] if m not in off], {m: v for m, v in came.items() if m not in off}
                     self.store.patch(x["id"], lineup=x["lineup"], came=x["came"])
+                    n += 1
+                if x["lineup"] and str(x.get("act")).isdigit() and not x.get("plan") and (me := next((clean_group(s["author"]) for s in x["sources"] if f"/{x['act']}/" in s["url"]), "")) and norm_name(me) in norm_name(x["title"]) and not self._me(me, [*x["lineup"], *(x.get("out") or ())]):
+                    x["lineup"] = [*x["lineup"], me]  # 从她们自己的生日预告来的那一场，后来公布的名单只写了别的团
+                    self.store.patch(x["id"], lineup=x["lineup"])
                     n += 1
                 if x.get("met") and {*x["lineup"]} <= {*x["met"]} and (hers := [m for m in self.cast.whose(x["title"], x.get("plan")) if m not in x["lineup"]]):  # 寿星自己的团一定在
                     x["lineup"] = [*hers, *x["lineup"]]
@@ -608,6 +624,13 @@ class Engine:
                         self.store.patch(x["id"], met=x["met"])
                     if not any(map(she, bill[x["id"]])):
                         join(x, [clean_group(who)], sure=True)
+            towns = {}
+
+            def maybe(x: dict, city: str) -> bool:
+                """在这座城市，或者没写城市、也看不出多半在别处的。"""
+                if not x.get("city") and x["id"] not in towns:
+                    towns[x["id"]] = self.towns(x)
+                return x.get("city") == city or not x.get("city") and (city in towns[x["id"]] or not towns[x["id"]])
             for (day, city), who in sorted(said.items()):
                 near = [x for x in live if day in (x["date"], hand.before(x, "date")) and x.get("act") != MET and not _solo(x)]  # 更正.txt 里改了日期的，团的行程里还写着原来那天：去的就是它
                 here = [x for x in near if x.get("city") in (city, None)]
@@ -678,7 +701,7 @@ class Engine:
                             and not any(x.get("city") == city and not stages(x.get("venue")) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 同城还有没说在哪、也没公布阵容的，说不准是不是同一场。只有一个团写着，日子、场馆、活动名都全：「2027年1月3日 星映津湾 Vol.02 梦歌音乐现场」
                         want[day, city, spot] = [free[us[0]]]
                         lone.add((day, city, spot))
-                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city and not (x.get("venue") and fair_name(x)) for x in here))) and not any(x.get("city") in (city, None) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
+                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city and not (x.get("venue") and fair_name(x)) for x in here))) and not any(maybe(x, city) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
                         want[day, city, spot] = [w]
                         lone.add((day, city, spot))
                     else:
@@ -1155,6 +1178,9 @@ class Engine:
         for e in found if aid else ():
             if (me := clean_group(post["author"])) not in aid and e["lineup"] in ([me], aid):  # 自己的周年，「助演团队:@某团」：来助演的也上台，主角是自己
                 e["lineup"] = [me, *aid]
+        for e in found:
+            if e["lineup"] and len(k := norm_name(me := clean_group(post["author"]))) > 2 and k in norm_name(e["title"]) and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday|毕业|封箱", e["title"], re.I) and all(self.homes.of(n) != post.get("uid") and norm_name(n) != k for n in e["lineup"]):
+                e["lineup"] = [*e["lineup"], me]  # 「某某企划 & 甲团 小夜生日sp / 参演团体:…」只点了来帮忙的团：过生日的自己也在
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])

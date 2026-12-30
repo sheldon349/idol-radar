@@ -557,6 +557,22 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.doors(ev, self.store), ("14:05", "14:15")); self.assertEqual(pics.doors({**ev, "open": "14:15"}, self.store), ("14:05", "14:15"))
         self.says(self.b); self.says(self.a, "2026.12.27", name, "OPEN 10:40 / START 11:00"); self.assertEqual(pics.doors(ev, self.store), (None, None))
 
+    def test_doors_read_a_little_wrong(self):
+        """「13:00人场」是入场；「送应援棒」是票里带的，这张还是海报；两个字一栏、两个时间一栏的，照顺序对上。"""
+        ev = {**self.events[0], "start": None, "open": None}; name = ev["title"]
+        for lines, want in ((("13:00人场", "14:00开场", "送应援棒 时间通行证"), ("13:00", "14:00")), (("人场 13:00", "开演 13:30"), ("13:00", "13:30")), (("13:00 新人场", "14:00开场"), (None, None)), (("应援 13:00入场", "14:00开场"), (None, None)),
+                            (("【OPEN】", "[START]", "【单人预售】", "【双人预售】", "11:45", "11:50", "50.88", "88"), ("11:45", "11:50"))):
+            self.says(self.a, "2026.12.26", name, *lines); self.assertEqual(pics.doors(ev, self.store), want, lines)
+
+    def test_the_meet_after_the_last_song(self):
+        """海报上「15:30-16:00 生日票合影(场内)」「16:00-18:00 终演后特典会(夜猫)」：终演后的只有一段，几点、在哪都有。人多的拼盘，团体自己的图说的只是自己。"""
+        ev = {**self.events[0], "start": "13:00", "lineup": ["甲团Alpha"]}; lines = "2026.12.26", ev["title"], "15:30–16:00 生日票合影(场内)", "16:00-18:00 终演后特典会(夜猫)"
+        self.says(self.a, *lines); one = {**ev, "sources": [{**ev["sources"][0], "kind": "团体", "pics": [self.a]}]}
+        self.assertEqual(pics.finale(one, self.store), [960, 1080, "夜猫"])
+        self.assertEqual(self.shelf.dress(one, [one], ["甲团Alpha"]).get("uni"), [960, 1080, "夜猫"])
+        self.assertIsNone(pics.finale({**one, "lineup": ["甲团Alpha", "乙团Beta", "丙团Gamma"]}, self.store))
+        self.says(self.a, *lines, "19:00-20:00 终演后特典会"); self.assertIsNone(pics.finale(one, self.store))
+
     def test_the_account_name_is_shorter_than_the_group(self):
         """账号叫「StarX」，时间表上写「StarXross」：是同一个团，也认得时间表末尾的场外终特。"""
         rows = [{"a": 840 + 15 * i, "b": 855 + 15 * i, "n": n} for i, n in enumerate((A, B, "StarXross", C))]

@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import sources
-from .parser import CITIES, born, clean_group, clean_venue, find_cam, find_city, find_end, find_perk, find_times, norm_name, relight, split_names, stages
+from .parser import CITIES, born, clean_group, clean_venue, ending, find_cam, find_city, find_end, find_perk, find_times, norm_name, relight, split_names, stages
 from .store import MEND, now
 from .pool import gap, key as plain_key, tidy
 from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
@@ -133,7 +133,7 @@ def tables(n: dict | None) -> list[dict]:
 
 _PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七八九十]+[回场届弹周]年?|周年|生日|生诞祭?|诞生|圣诞|跨年|新年|特别|专场|演出|公演|活动|纪念|偶像|地下|拼盘|主催|待公布|名字|"
                     r"anniversary|birthday|festival|special|oneman|one man|idol|live|mini|party|stage|vol|fes|in" % "|".join(CITIES), re.I)
-_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|应援|(?<!签名)歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
+_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|(?<![送赠])应援|(?<!签名)歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
 
 
 _PACK = re.compile(r"(?:礼包|福利|权益|票档|特典|周边)(?:一览|明细|内容|对照|说明|详情|清单)|(?:一览|明细).{0,4}(?:礼包|福利|权益)|票[种档](?:福利|权益|说明)")  # 买票送什么的那张，不是海报
@@ -257,6 +257,7 @@ _BOTH = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?:\W{{0,6}}|(?:\n[^\n:]{{2,30}}){
                    rf"|{_CLOCK}\W{{0,3}}(?:入场|进场|检票|开场)\W{{0,4}}{_CLOCK}\W{{0,3}}(?:正式)?(?:开场|开演|开始)(?!\W{{0,4}}\d\d?:|\W{{0,2}}(?:入场|进场|检票|特典|[物贩]|前))"
                    rf"|(?m:^)\W{{0,3}}{_CLOCK}[ \t]*(?:入场|进场|检票|开场)[ \t]*\n\W{{0,3}}{_CLOCK}[ \t]*(?:正式)?(?:开场|开演)[ \t]*(?m:$)", re.I)  # 旁边一栏的场馆名会夹在两个时间中间；也有写「13:45 open 14:00 start」「10:35 入场 10:45 开场」的
 _OVER = re.compile(rf"{_CLOCK}\W{{0,3}}open(?:\W{{0,4}}|\n[^\n:]{{2,30}}\n){_CLOCK}\W{{0,3}}start(?!\W{{0,4}}\d\d?:)", re.I)  # 时间写在上面、字写在底下
+_STACK = re.compile(rf"(?mi)^\W*open\W*\n\W*start\W*\n(?:[^\n:]*\n){{0,5}}\W*{_CLOCK}\W*\n\W*{_CLOCK}\W*$")  # 两个字一栏、两个时间一栏，读出来先是字后是时间
 _SPAN = re.compile(rf"(?<![\d:]){_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _SHOW = re.compile(rf"演出\W{{0,3}}{_CLOCK}\s*[-~–—至]\s*{_CLOCK}")
 _DOOR = re.compile(rf"{_OPEN}\W{{0,4}}{_CLOCK}(?!\s*[-~–—])", re.I)
@@ -311,7 +312,8 @@ def doors(ev: dict, store) -> tuple[str | None, str | None]:
             continue
         text = "\n".join(re.sub(r"[A-Za-z]{4,6}", _door, re.sub(r"(?i)(?<=\d)(?=open|start)|(?<=open|tart)(?=\d)", " ", re.sub(r"(?i)(?<!\d)0pen", "OPEN", re.sub(r"(?<!\d)(\d{1,2}):\s+([0-5]\d)(?!\d)", r"\1:\2", x)))) for x in w).replace("丨", "|")
         text = _WHOLE_SHOW.sub(lambda x: f"开演 {x[1]}" if (lambda a, b: 60 < (b[0] * 60 + b[1] - a[0] * 60 - a[1]) % 1440 <= 720)(*([*map(int, t.split(":"))] for t in x.groups()[:2])) else x[0], text)  # 演一个多钟头以上的，写的是整场，前面那个就是开演（跨年的演过零点：「21:00-00:30」）；二十分钟的是一个团上台
-        if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)):
+        text = re.sub(rf"(?<=\d\d)(\W{{0,2}})人(?=场)|(?m:^)(\W{{0,3}})人(?=场(?:时间)?\W{{0,3}}\d)", lambda x: f"{x[1] or x[2] or ''}入", text)  # 「13:00人场」：入读成了人
+        if both := list(_BOTH.finditer(text)) or list(_OVER.finditer(text)) or list(_STACK.finditer(text) if len(re.findall(_CLOCK, text)) == 2 else ()):
             here = {tuple(t.zfill(5) for t in x.groups() if t) for x in both}
         else:
             here = {(None, x[1].zfill(5)) for x in _ONLY.finditer(text)} or ({(None, both[0])} if (both := _shifts(w)) else set())
@@ -359,6 +361,16 @@ def closes(ev: dict, store) -> tuple[str | None, str | None]:
             perks.add(k)
     late = lambda t: (int(t[:2]) * 60 + int(t[3:]) - int(start[:2]) * 60 - int(start[3:])) % 1440
     return min(ends, key=late, default=None), max(perks, key=late, default=None)  # 有的图写「14:40~18:00」，把特典也算在里面了
+
+
+def finale(ev: dict, store) -> list | None:
+    """海报上写着「16:00-18:00 终演后特典会(夜猫)」：[几点, 到几点, 在哪]。一两个团的专场，或者主办发的海报才算，图上只有这一天。"""
+    day = {tuple(map(int, ev["date"].split("-")[1:]))}
+    for s in ev["sources"] if ev.get("start") else ():
+        for p in (s.get("pics") or ()) if s["kind"] in ("主催", "场地") or len(ev["lineup"]) <= 2 else ():
+            if (n := notes(store, p)) and find_days(w := words(n) or []) == day and (fit := proof(ev, n)) and not any(fit[:3]) and (one := ending(unicodedata.normalize("NFKC", "\n".join(_wrote(n))), ev["start"])):
+                return one
+    return None
 
 
 def cover(ev: dict, store) -> str | None:
@@ -1176,6 +1188,8 @@ class Pics:
             self.store.meta(f"bill:{e['id']}", json.dumps(more["lineup"]))
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
+        if not tt and not any(s.get("uni") for s in e["sources"]) and (one := finale(e | more, self.store)):
+            more["uni"] = one
         if not e.get("prices") and "免费" not in (tags := e.get("tags") or []):
             if cost := fares(e, self.store):
                 more["prices"] = cost

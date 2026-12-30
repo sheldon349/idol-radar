@@ -705,6 +705,20 @@ class Flow(unittest.TestCase):
                 with mock.patch("radar.engine.LEADS", [[url, "主催", *mark]]):
                     e.visit(wb, url, "主催"); self.assertEqual([y["title"] for y in e.store.events()], [want], mark)
 
+    def test_her_own_group_is_there_on_her_birthday(self):
+        """「某某企划 & 甲团 小夜生日sp / 参演团体:…」只点了来帮忙的团：自己也在；早先收漏了的补上，写了来不了的不补。"""
+        e, d = eng(), D(5); e.homes.known |= {"甲团alpha": "8"}
+        says = post(text=f"某某企划 live&甲团Alpha 小夜生日sp\n日期:{d.year}年{d.month}月{d.day}日\n演出地点:杭州市某某路488号迷笛Live\n票价:指名票88/现场票108\n参演团体:\n@乙团Beta \n@丙团Gamma \n@丁团Delta", author="甲团Alpha", uid="8", id="wb:8:0", url="https://weibo.com/8/A")
+        found = engine.read_post(says, "团体"); e._own_bill(found, says)
+        self.assertEqual([x["lineup"] for x in found], [["乙团Beta", "丙团Gamma", "丁团Delta", "甲团Alpha"]])
+        other = {**says, "author": "戊团", "uid": "9"}; found = engine.read_post(other, "团体"); e._own_bill(found, other)
+        self.assertEqual([len(x["lineup"]) for x in found], [3])  # 别的团转述的，名字不在标题里
+        e.store.upsert({**BLANK, "date": d.isoformat(), "city": "杭州", "title": "某某企划 & 甲团Alpha 小夜生日SP", "lineup": ["乙团Beta", "丙团Gamma", "丁团Delta"], "act": "8"}, {**src("团体", author="甲团Alpha"), "url": "https://weibo.com/8/A"})
+        x = e.store.events()[0]; e.store.patch(x["id"], out={"甲团Alpha": "https://weibo.com/8/B"}); e.converge()
+        self.assertEqual(len(e.store.events()[0]["lineup"]), 3)
+        e.store.patch(x["id"], out={}); e.converge()
+        self.assertEqual((e.store.events()[0]["lineup"][-1], e.converge()), ("甲团Alpha", 0))
+
     def test_one_night_two_shows_stay_apart(self):
         """三个团一晚赶两场，照行程并进了还没说场地的那场：不能因为两边都有她们就当成一场。早先并错了的，线索表里记「拆开」就分回来。"""
         e, d = eng(), D(5).isoformat(); names = ["甲团Alpha", "乙团Beta", "丙团Gamma"]
@@ -728,6 +742,33 @@ class Flow(unittest.TestCase):
         self.assertEqual(sorted(got), ["7.in 跨年特别活动", "某某之夜 in 上海"])
         self.assertEqual((got["某某之夜 in 上海"]["tags"], [s["url"] for s in got["某某之夜 in 上海"]["sources"]], got["某某之夜 in 上海"].get("was")), ([], [a["sources"][0]["url"]], []))
         self.assertEqual([w.split("|")[0] for w in got["7.in 跨年特别活动"]["was"]], [str(b["id"])])
+
+    def test_she_took_one_of_the_two_halls_off_her_list(self):
+        """「1.9²(聚8➕新世界)」改成「1.9(聚8)」：照旧行程并进新世界树那场的撤下来，去聚8 那场；另有帖子写着那天在新世界树的不动。"""
+        for more in (False, True):
+            e, day = eng(), D(9); d = day.isoformat(); e.homes.known["甲团alpha"] = "900000001"
+            blank = {**BLANK, "date": d, "city": "上海", "start": None}
+            e.store.upsert({**blank, "title": "小蓝生日SP", "venue": "新世界树剧场", "lineup": ["乙团"]}, src("团体", 1, author="乙团"))
+            e.store.upsert({**blank, "title": "小红生日SP", "venue": "聚8场", "lineup": ["丙团"]}, src("团体", 2, author="丙团"))
+            says = lambda at, i: e.cast.route(post(text=f"近期行程\n{day.month}.{day.day}({at})\n{D(16).month}.{D(16).day}(聚8)", author="甲团Alpha", uid="900000001", id=f"wb:91:{i}", at=now() - dt.timedelta(hours=5 - i), url="https://weibo.com/900000001/P1"))
+            says("聚8➕新世界", 0); e.converge()
+            have = lambda: {x["title"]: "甲团Alpha" in x["lineup"] for x in e.store.events() if x["date"] == d}
+            self.assertEqual(have(), {"小蓝生日SP": True, "小红生日SP": True})
+            if more:
+                e.store.meta("stand:900000001", json.dumps({d: {"at": now().isoformat(), "k": "https://weibo.com/900000001/P2", "v": [[None, None, "", "", 900]]}}))
+            x = next(x for x in e.store.events() if x["title"] == "小红生日SP"); e.store.patch(x["id"], lineup=["丙团"], met=[])
+            says("聚8", 1); e.converge()
+            self.assertEqual(have()["小蓝生日SP"], more); self.assertTrue(more or have()["小红生日SP"]); self.assertEqual(e.converge(), 0)
+
+    def test_a_show_without_a_city_is_at_her_home(self):
+        """「小蓝2027生诞祭」没写城市，那个团平时都在广州：上海那边一个团写明了场馆的，照样占一条。"""
+        for home in ("广州", None):
+            e, d = eng(), D(9).isoformat(); e.homes.known["甲团alpha"] = "900000001"
+            e.store.upsert({**BLANK, "date": d, "city": None, "venue": None, "start": None, "title": "小蓝2027生诞祭", "lineup": ["乙团"]}, src("团体", 1, author="乙团"))
+            e.cast.route(post(text=f"近期行程\n{D(9).month}.{D(9).day}(yyt)\n{D(16).month}.{D(16).day}(聚8)", author="甲团Alpha", uid="900000001", id="wb:91:0", url="https://weibo.com/900000001/P1"))
+            with mock.patch.object(e, "towns", return_value=[home] if home else []):
+                e.converge()
+            self.assertEqual([x["venue"] for x in e.store.events() if x["date"] == d and x["city"] == "上海"], ["育音堂"] if home else [], home)
 
     def test_two_halls_on_the_same_day(self):
         """「1.9(聚8➕新世界)」：两处都算她去的，已经写进一处的，另一处照样补；老存档里一天只有一项的照旧。"""

@@ -1870,6 +1870,23 @@ class Feasts(unittest.TestCase):
     """团体行程里写明了是什么场的那几行。"""
     AT = dt.date(2026, 12, 28)
 
+    def test_the_group_turns_one(self):
+        """「1.9 无锡Pnpn一岁啦!🎂」：满一岁的是团，Pnpn 是 Punipuni；写着成员名字的还是她的生诞。"""
+        at = dt.date(2026, 12, 30); said = lambda t, me: [(e["title"], e["city"], e["tags"]) for e in feasts(f"近期行程\n{t}\n1.16 上海", at, me, {})]
+        self.assertEqual(said("1.9 无锡Pnpn一岁啦!🎂", "-Punipuni-"), [("Punipuni 一周年", "无锡", [])])
+        self.assertEqual(said("1.9 无锡 一周年🎂", "甲团Alpha"), [("甲团Alpha 一周年", "无锡", [])])
+        self.assertEqual(said("1.9 无锡 小蓝🎂", "甲团Alpha"), [("甲团Alpha 小蓝 生诞", "无锡", ["生诞"])])
+
+    def test_her_hours_are_set_though_the_meet_is_not(self):
+        """「演出地点:福州 宝龙广场」「演出时间:15 : 00开始」「特典时间:待定」：没定的只是特典。演出地点只写了城市的，等说清楚。"""
+        t = "本周行程\n1.2.(周六)\n演出地点:温州 \n演出时间:15:10-15:30\n特典时间:待定\n\n1.3.(周天)\n出席成员:小蓝\n演出地点:福州 宝龙广场1层中庭舞台\n演出时间:15 : 00开始\n特典时间:待定\n\n1.4.(周一)\n演出地点:福州 某某商场\n演出时间:待定\n特典时间:15:00-16:00"
+        self.assertEqual([(e["title"], e["date"], e["city"], e["venue"], e["start"]) for e in feasts(t, dt.date(2026, 12, 30), "甲团Alpha", {})], [("甲团Alpha 宝龙广场1层中庭舞台演出", "2027-01-03", "福州", "宝龙广场1层中庭舞台", "15:00")])
+
+    def test_halls_in_short(self):
+        """「1.10 上海 @ YYTP」是育音堂，「1.23 事务所主催 @ CAVE」是 CAVE ART VENUE；洞穴秘社是另一家。"""
+        self.assertEqual(trips("行程\n1.23 事务所主催 @ CAVE\n1.10 上海 @ YYTP", dt.date(2026, 12, 30)), [("2027-01-23", "上海", "CAVE ART VENUE"), ("2027-01-10", "上海", "育音堂")])
+        self.assertEqual([parser.stages(t) for t in ("上海 coven cave洞穴秘社", "Coven by cave", "cavern")], [{}, {}, {}])
+
     def test_a_birthday_marked_with_her_own_sign(self):
         text = "【成员微博指路】\n🎀 @小田-甲团 \n☘️ @Izumi-甲团 \n\n行程\n2.21 广州 🍀🥚???\n2.28 广州 🐟🥚???"
         self.assertEqual([(e["date"], e["title"]) for e in feasts(text, dt.date(2026, 12, 19), "甲团")], [("2027-02-21", "甲团 Izumi 生诞")])

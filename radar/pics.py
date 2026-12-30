@@ -147,7 +147,9 @@ _PAID = re.compile(r"(?<!VIP)(?:普通票?|普票|单人票|预售票?|现场票
 
 
 def gratis(ev: dict, store) -> bool:
-    """帖子里没写票价，海报上写着「无料入场」或者「TICKET FREE」。只有日子对得上的不算：同一天还有别的场。"""
+    """帖子里没写票价，海报上写着「无料入场」或者「TICKET FREE」。只有日子对得上的不算：同一天还有别的场。要漫展门票才进得去的，不算免费。"""
+    if re.search(r"漫展(?:门)?票", ev.get("ticket_hint") or ""):
+        return False
     some = [_wrote(n) for p in of(ev) if (n := notes(store, p)) and (fit := proof(ev, n)) and not fit[0] and not fit[-1]]
     here = {*stages(ev.get("venue") or "")}  # 日子对得上，场馆也写着是这里的，算数
     some += [w for p in of(ev) if here and (n := notes(store, p)) and (fit := proof(ev, n)) and not fit[0] and fit[-1] and here & {*stages("\n".join(w := _wrote(n)))}]
@@ -587,6 +589,9 @@ def _as_said(rows: list[dict], s: dict, out: list[dict], at: dict, host: set) ->
     for t in same:  # 帖子发出以后，主催又贴了改过时间的新图：听新图的
         if t["pic"] in host and at.get(t["pic"], "") > (s.get("pics_at") or s.get("at") or "") and len(who & {r["n"] for r in t["rows"]}) >= 0.9 * len(who):
             return out
+    when = {r["n"]: r["a"] for r in rows if not r.get("rest")}
+    other = [t for t in out if (both := [r for r in t["rows"] if r["n"] in when]) and all(abs(r["a"] - when[r["n"]]) > 90 for r in both)]  # 一条帖子写了同一天的两场，配图是另一场的：同样的团，时间全对不上
+    out, same = [t for t in out if t not in other], [t for t in same if t not in other]
     perks = {r["n"]: r for t in same for r in t["rows"]}
     rows = [{**{k: v for k, v in perks.get(r["n"], {}).items() if k in ("pa", "pb", "p")}, **r} for r in rows]
     return [{"pic": same[0]["pic"] if same else None, "rows": rows, "said": 1}, *(t for t in out if t not in same)]

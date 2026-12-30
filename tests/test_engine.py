@@ -1,12 +1,14 @@
 import datetime as dt
 import io
 import json
+import re
 import threading
 import time
 import unittest
 import urllib.error
 import urllib.request
 from unittest import mock
+from urllib.parse import quote
 
 from radar import sources
 from radar.__main__ import lan_ips
@@ -32,6 +34,14 @@ def post(text=TEXT, author="眠梦莉丝IDOLworks", secs=40, **kw):
     return {"id": "wb:1", "bid": "X", "uid": "1", "author": author, "at": now() - dt.timedelta(seconds=secs), "text": text,
             "links": [], "mentions": ["MOMENTIA", "某新主催"], "long": False,
             "url": f"https://weibo.com/1/{author}", **kw}
+
+
+class Hearts(unittest.TestCase):
+    def test_a_heart_in_the_name_is_left_out_of_the_search(self):
+        """「Neo♡Pop」带着爱心搜，微博一条都给不出来。"""
+        wb = sources.Weibo(""); wb._json = mock.Mock(return_value={})
+        wb.search("甲♡Pop 出席成员"); wb.users("甲❤️Pop")
+        self.assertEqual([re.search(r"q%3D(.*?)%26t", c.args[0])[1] for c in wb._json.call_args_list], [quote("甲Pop 出席成员", safe=""), quote("甲Pop", safe="")])
 
 
 class Pipeline(unittest.TestCase):
@@ -377,6 +387,23 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual((e.rota(), e.glance(wb, "72")), (["72"], 2))
         self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团 特典时间", "某团mou 特典", "某团_Official", "某团mou 12.31"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
+
+    def test_an_edited_post_behind_a_locked_page(self):
+        """主页锁着的，搜到的一直是改之前的那一版：明天的行程写在哪条里，隔三小时打开原帖看一眼。"""
+        e, t = engine(), now()
+        day, url = t.date() + dt.timedelta(days=1), "https://weibo.com/72/ABC"
+        old = post(text=f"{day.month}.{day.day} 广州\n地址:????", author="某团_Official", uid="72", id="wb:5:0", url=url, secs=86400)
+        new = {**old, "id": "wb:5:1", "at": t - dt.timedelta(hours=1), "text": f"{day.month}.{day.day} 广州 MAO Livehouse"}
+        e.homes.known, e.cast.soon = {"某团": "72"}, {"72": {"names": ["某团"], "days": [day.isoformat()], "near": True, "at": ""}}
+        wb = mock.Mock(profile=mock.Mock(return_value={"name": "某团_Official"}), timeline=mock.Mock(side_effect=sources.Locked("要登录")), search=lambda w: [dict(old)], original=mock.Mock(side_effect=lambda u: dict(new)))
+        hall = lambda: json.loads(e.store.meta("trip:72"))["days"][day.isoformat()][1]
+        got = []
+        with mock.patch("radar.engine.time.sleep"):
+            for h in (0, 1, 2, 5):
+                with mock.patch("radar.engine.now", return_value=t + dt.timedelta(hours=h)):
+                    e.glance(wb, "72")
+                got.append((wb.original.call_count, hall()))
+        self.assertEqual(got, [(0, None), (1, "MAO Livehouse"), (1, "MAO Livehouse"), (2, "MAO Livehouse")])
 
     def test_a_locked_page_under_another_spelling(self):
         """阵容上写「甲团100%」，账号叫「甲团百分百」：照账号的写法把几个说法也搜一遍，搜到的行程照听，记住管用的那个。"""

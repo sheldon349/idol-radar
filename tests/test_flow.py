@@ -1367,6 +1367,28 @@ class Flow(unittest.TestCase):
             e.homes.known[who.lower()] = f"90000000{i}"
             e.cast.route(post(text=f"{cut}\n{D(n).month}.{D(n).day} {line}\n{D(15 + i).month}.{D(15 + i).day} 南京", author=who, uid=f"90000000{i}", id=f"wb:5{i}:0", at=at, url=f"https://weibo.com/90000000{i}/V{i}"))
 
+    def test_two_halls_in_one_evening(self):
+        """「第一场 … 地点:又又中心」「第二场 … 地点:1933老场坊」，或者分成两条写：各写了几点上台，两场都有她。阵容早就公布的那一场也补上；没写上台时间、开演时间写明了的不补。"""
+        day = f"{D(9).year}.{D(9).month}.{D(9).day}"
+        def held(*texts, **o):
+            e = eng()
+            e.store.upsert({**BLANK, "title": "甲某之夜", "date": D(9).isoformat(), "city": "上海", "venue": "又又中心", "start": "17:30", "lineup": ["甲团", "戊团", "己团", "庚团", "辛团"]}, src("主催"))
+            e.store.upsert({**BLANK, "title": "乙某之夜", "date": D(9).isoformat(), "city": "上海", "venue": "1933老场坊", "lineup": ["戊方", "己方", "庚方", "辛方"], **o}, src("主催", 2))
+            e.homes.known["甲团"] = "900000001"
+            for i, t in enumerate(texts):
+                p = post(text=t, author="甲团", uid="900000001", id=f"wb:9{i}:0", url=f"https://weibo.com/900000001/W{i}")
+                e.cast.route(p); e.cast.hear(p)
+            e.converge(); e.converge()
+            self.assertEqual(len(e.store.events()), 2)
+            return "甲团" in next(x["lineup"] for x in e.store.events() if x["title"] == "乙某之夜")
+        one = f"『{day}』\n「第一场」\n出席成员:全员\n演出时间:20:25-20:45\n特典时间:18:30-20:00\n地点:又又中心\n「第二场」\n出席成员:全员\n演出时间:%s\n特典时间:无特典\n地点:1933老场坊"
+        self.assertTrue(held(one % "22:15-22:30"))
+        self.assertFalse(held(one % "待定"))
+        self.assertFalse(held(one % "22:15-22:30", start="13:00"))
+        two = [f"{day}\n演出时间:20:25-20:45\n特典时间:18:30-20:00\n演出地点:又又中心\n出席成员:全员", f"{day}\n演出地点:1933老场坊\n演出时间:22:15-22:30\n出席成员:全员"]
+        self.assertTrue(held(*two))
+        self.assertFalse(held(two[0], two[1].replace("演出时间:22:15-22:30\n", "")))
+
     def test_her_party_is_not_everybodys(self):
         """成都有一家自己的周年公演，还没说在哪、只写了自己；同一天另外八个团的行程都写着成都：另占一个位。只多出来几个团的，说不准是不是去那里。"""
         def held(n, title="己方 三周年公演"):

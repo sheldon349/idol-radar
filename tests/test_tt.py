@@ -646,9 +646,20 @@ class Shelf(unittest.TestCase):
         for lines in (("无料入场",), ("TICKET", "39R")):  # 只有日子对得上：同一条帖子里同一天的另一场
             self.says(self.a, "2026.12.26", "另一场", *lines)
             self.assertFalse({"prices", "tags"} & {*self.shelf.dress(ev, self.events, [])}, lines)
+        self.says(self.a, "2026.12.26", *ev["lineup"], "无料入场")
+        self.assertEqual(["免费" in self.shelf.dress({**ev, "ticket_hint": x}, self.events, []).get("tags", []) for x in (None, "凭漫展门票入场")], [True, False])
         for hall, free in (("又又中心 聚一场", True), ("MAO Livehouse上海", False)):  # 名字是花体认不出来，日子和场馆都写着是这里
             self.says(self.a, "2026.12.26", hall, "免费入场")
             self.assertEqual("免费" in self.shelf.dress({**ev, "title": "Starry SH 冬日大特典会", "lineup": [], "venue": "又又中心(长宁路823号)"}, [], []).get("tags", []), free, hall)
+
+    def test_the_picture_of_the_other_show(self):
+        """一条帖子写了同一天两场、去的是同样两个团，配图是另一场的时间表：时间全对不上，不拿来当这一场的原图。对得上的照配。"""
+        said = {"kind": "主催", "url": "x", "at": "2026-12-25T12:00", "pics_at": "2026-12-25T12:00"}
+        words = [{"a": 930, "b": 950, "n": A}, {"a": 950, "b": 970, "n": B}, {"a": 985, "b": 1050, "n": "特典会", "rest": 1}]
+        other = [{"pic": self.a, "rows": [{"a": 1150, "b": 1170, "n": A}, {"a": 1170, "b": 1190, "n": B}]}]
+        mine = [{"pic": self.b, "rows": [{"a": 930, "b": 950, "n": A}, {"a": 950, "b": 970, "n": B}]}]
+        self.assertEqual([t["pic"] for t in pics._as_said(words, said, other, {}, set())], [None])
+        self.assertEqual([t["pic"] for t in pics._as_said(words, said, other + mine, {}, set())], [self.b])
 
     def test_each_day_on_its_own_lines(self):
         """「12.31-1.1」一张图，Day1、Day2 底下各写各的时间：跨年的也按先后对。"""

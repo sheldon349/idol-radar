@@ -484,6 +484,16 @@ class Engine:
         said = json.loads(self.store.meta(f"stand:{u}") or "{}").get(x["date"], {}).get("v", ())
         return any(v[4] is not None and a <= v[4] < (z if z > a else z + 1440) for v in said)
 
+    def _both_told(self, u: str, x: dict, w: tuple) -> bool:
+        """写了在这里的那一条，几点上台也写了（一天赶两个场地的，各写了一个）：这一场的阵容早就公布了，也还是有她。"""
+        return not x.get("start") and x.get("status") != "cancelled" and "lineup" not in hand.fixed(x) and len(self._on_at(u, x["date"], w[2])) == len({w[1], *w[4:]})
+
+    def _on_at(self, u: str, day: str, url: str | None = None) -> set[int]:
+        """她那天几点上台：写在 url 这一条里的；没给 url，就是那天写过的全部。"""
+        said = json.loads(self.store.meta(f"stand:{u}") or "{}").get(day, {})
+        parts = {said.get("k"): said.get("own") or said, **said.get("more", {})}
+        return {int(t) for p in ([said, *parts.values()] if url is None else [parts.get(url) or {}]) for t in [*(v[4] for v in p.get("v", ()) if v[4] is not None), *p.get("z", ())]}
+
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
         today, said, want, n, known, named, twice, wings, vows, tag, pool = now().date().isoformat(), {}, {}, 0, {}, {}, set(), {}, {}, {}, None
@@ -606,7 +616,9 @@ class Engine:
                 free, spots = {}, {}
                 for u, w in who.items():
                     for x in near:
-                        w = less(w, stages(x.get("venue"))) if w and on(u, x) else w
+                        if w and on(u, x):  # 另一条写着她当天还赶去别处，几点上台也写了的，那一处还在
+                            also = w[1] and not w[4:] and (halls := stages(x.get("venue"))) and not any(at_hall(w[1], h) for h in halls) and self._on_at(u, day, w[2]) and len(self._on_at(u, day)) > 1
+                            w = w if also else less(w, stages(x.get("venue")))
                     free |= {u: w} if w else {}
                 for x in here:  # 一个团只写了自己几点在哪上台（见 _hold），别的团写了那天那里办的是什么：就是这一场，用那个名字；只写了时间地点的那个团，是照场馆推断的
                     slot = hand.before(x, "title")
@@ -651,7 +663,7 @@ class Engine:
                     if there := [x for x in there if x["date"] == day] or there:  # 更正.txt 里搬走的那场，跟留在那天的比，先算留下的
                         x = there[0]
                         if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
-                            if new := us if self._open(x, bill[x["id"]]) or self._on_shelf(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x)]:
+                            if new := us if self._open(x, bill[x["id"]]) or self._on_shelf(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x) or self._both_told(u, x, said[day, city].get(u, free[u]))]:
                                 join(x, [clean_group(free[u][0]) for u in new])
                     elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * len(us):  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
                         continue
@@ -1923,7 +1935,24 @@ class Engine:
                 mark(days=1)
         except Exception as ex:
             return self._unheard(u, ex)
-        return self._listen(wb, u, posts)
+        return self._listen(wb, u, self._reopen(wb, u, posts))
+
+    def _reopen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> list[dict]:
+        """主页锁着、只能搜到的：搜索里一直是改之前的那一版（「🏠地址:????」早就填上了）。这两天的行程写在哪条里，隔三小时打开原帖看一眼。"""
+        t, days, seen = now(), json.loads(self.store.meta(f"trip:{u}") or "{}").get("days", {}), json.loads(self.store.meta(f"open:{u}") or "{}")
+        near = [(t.date() + dt.timedelta(days=i)).isoformat() for i in range(3)]
+        urls = self.tape.asked("original") if self.tape else [x for x in dict.fromkeys(days[d][2] for d in near if d in days) if x] if (self.store.meta(f"shut:{u}") or "") > t.isoformat() else []
+        for url in [x for x in urls if self.tape or seen.get(x, "") < (t - dt.timedelta(hours=3)).isoformat()][:2]:
+            self.store.meta(f"open:{u}", json.dumps(seen := {**{k: v for k, v in seen.items() if k in urls}, url: t.isoformat()}))
+            self._rest(0.4, 1)
+            try:
+                p = wb.original(url)
+            except Exception as ex:
+                log.debug("原帖这回没打开 %s：%r", url, ex)
+                continue
+            if p and p.get("uid") == u and not p.get("via") and not p.get("said"):
+                posts = [{**p, "long": False}, *(q for q in posts if q["url"] != p["url"])]
+        return posts
 
     def _unheard(self, what: str, ex: Exception) -> int:
         ours = isinstance(ex, (LookupError, TypeError, AttributeError))

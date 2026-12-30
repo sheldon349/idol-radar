@@ -1813,6 +1813,27 @@ class Goods(unittest.TestCase):
                          [None, None, "2026-12-24T20:00", "2026-12-24T20:00"])
 
 
+class TwoHalls(unittest.TestCase):
+    def test_two_shows_and_two_halls_on_one_day(self):
+        """「2026.12.31」下面「第一场」「第二场」各写着地点：那天跑两个场地。写着年份的一天也认。"""
+        day = "『2026.12.31』\n 「第一场」\n演出时间:20:25-20:45\n地点:又又中心\n 「第二场」\n演出时间:22:15-22:30\n地点:%s"
+        ref = dt.date(2026, 12, 30)
+        self.assertEqual(trips(day % "1933老场坊", ref), [("2026-12-31", "上海", "又又中心"), ("2026-12-31", "上海", "1933老场坊")])
+        self.assertEqual(trips(day % "某某小馆", ref), [("2026-12-31", "上海", "又又中心")])
+        self.assertEqual(trips("甲团跨年\n演出时间:2026年12月31日19:30\n演出地点:上海市黄浦区新世界树剧场", ref), [("2026-12-31", "上海", "新世界树剧场")])
+
+
+class LastDay(unittest.TestCase):
+    def test_the_day_of_her_last_show(self):
+        """「成员@某某_甲团 …毕业。毕业sp设在1月10号」：名字写在上一句。"""
+        says = lambda t: [(e["date"], e["title"]) for e in feasts(t, dt.date(2026, 12, 30), "甲团")]
+        want = [("2027-01-10", "甲团 莫莫 毕业SP")]
+        self.assertEqual(says("成员@莫莫_甲团 因学业问题,于2027年1月10号毕业。毕业sp设在1月10号 \n感谢莫莫"), want)
+        self.assertEqual(says("成员@莫莫_甲团 将于1月10日毕业。\n毕业SP定于2027年1月10日"), want)
+        self.assertEqual(says("成员@莫莫_甲团 将于1月10日毕业,不举办毕业sp"), [])
+        self.assertEqual(says("@莫莫_甲团 毕业\n@可可_甲团 也毕业\n毕业sp设在1月10号"), [])
+
+
 class Feasts(unittest.TestCase):
     """团体行程里写明了是什么场的那几行。"""
     AT = dt.date(2026, 12, 28)

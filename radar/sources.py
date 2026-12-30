@@ -100,6 +100,9 @@ def clean_cookie(raw: str) -> str:
     return "; ".join(re.findall(r"[\w.-]+=[\x21-\x3a\x3c-\x7e]*", re.sub(r"^\s*cookie\s*:?\s*", "", raw, flags=re.I)))
 
 
+_LOVE = re.compile("[♡♥❤]\ufe0f?")  # 团名里带爱心的（「Neo♡Pop」），微博一条都搜不到，去掉就有
+
+
 class Weibo:
     """有登录 Cookie：读自己的关注流，一次请求覆盖所有关注的主催。
     没有 Cookie：走微博给访客的通行方式，逐个账号看公开主页。"""
@@ -170,14 +173,14 @@ class Weibo:
         return posts
 
     def search(self, word: str) -> list[dict]:
-        cid = quote(f"100103type=61&q={word}&t=0", safe="")
+        cid = quote(f"100103type=61&q={_LOVE.sub('', word)}&t=0", safe="")
         cards = self._json(f"/api/container/getIndex?containerid={cid}&page_type=searchall").get("cards") or []
         flat = [c for card in cards for c in [card, *(card.get("card_group") or [])]]
         return self._posts([c["mblog"] for c in flat if c.get("mblog")])
 
     def users(self, name: str) -> list[dict]:
         """按名字搜账号。"""
-        cid = quote(f"100103type=3&q={name}&t=0", safe="")
+        cid = quote(f"100103type=3&q={_LOVE.sub('', name)}&t=0", safe="")
         cards = self._json(f"/api/container/getIndex?containerid={cid}&page_type=searchall").get("cards") or []
         return [self._user(u) for c in cards for g in [c, *(c.get("card_group") or [])] if (u := g.get("user")) and u.get("id")]
 

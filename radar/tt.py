@@ -24,7 +24,8 @@ _DESK = re.compile(r"([^\W\d_a-zA-Z]{2,}?)(?:[A-Za-z]\d?|[^\W_]|\W{1,2})?$")  # 
 _LIKE_LETTER = {"日": "B", "曰": "B", "8": "B", "0": "D", "口": "D", "O": "D", "Q": "D"}
 _KIND = re.compile(r"\W*(平|前|[终終](?=演|[后後])|(?=演[后後]))(?:行|演|[后後])*的?特(?:典[会會]?)?\W*")  # 名字右边写着「平行特典」「终演后特典」
 _SIDE = re.compile(r"[场場][内外]\s*[终終后後]特(?:典会?)?")
-_LAST = re.compile(r"返场|安可|(?<![a-z])encore(?![a-z])|倒(?:计时|数|數)", re.I)
+_PHOTO = re.compile(r"(?:全[场体员]|集体|最后)?大?合[影照]")
+_LAST = re.compile(r"返场|安可|大合[影照]|(?<![a-z])encore(?![a-z])|倒(?:计时|数|數)", re.I)
 _HEAD = re.compile(r"^(?:演出|出演|上台|表演|活动|特典|开始|結束|结束)?(?:时间表?|時間表?|团体|團體|组合|内容|流程|安排|位置|区域|分区|阵容|名称|顺序)$|time ?table|^(?:start|open|time|live|meet|met|(?-i:META)|artist|group|stage)$", re.I)
 _PART = re.compile(r"(?:演出|舞台|公演|表演|live)\s*(?:part|第)?\s*[\d一二三]?\s*部?分?", re.I)  # 自己的专场，写「演出part1」就是自己上台
 _SOLO = re.compile(r"生日|生诞|生誕|birthday|毕业|\bsp\b|SP\b|生.{0,4}sp", re.I)
@@ -52,10 +53,22 @@ def _hm(h: str, m: str) -> int:
     return int(h) * 60 + int(m)
 
 
+def _whole(rows: list) -> list:
+    """一格拆成两半的「22:00」「- 0:00」接起来；「大合影 21:10」右边那一格又是 21:10 的，名字格里不留时间。"""
+    out = [list(r) for r in rows]
+    line = lambda a, b: abs(a[0][1] + a[0][3] - b[0][1] - b[0][3]) < a[0][3] - a[0][1]
+    for r in out:
+        if re.fullmatch(r"\s*\d{1,2}[:：]\d\d\s*", r[1]) and (q := next((q for q in out if re.fullmatch(r"\s*[-~–—]\s*\d{1,2}[:：]\d\d\s*", q[1]) and line(r, q) and -8 <= q[0][0] - r[0][2] < r[0][3] - r[0][1]), None)):
+            r[0], r[1], q[1] = [r[0][0], r[0][1], q[0][2], r[0][3]], f"{r[1].strip()} {q[1].strip()}", ""
+        elif (m := re.fullmatch(r"(\s*[^\W\d][^\d]*?)\s+(\d{1,2}[:：]\d\d)\s*", r[1])) and not _ROUND.fullmatch(m[1]) and any(q[1].strip() == m[2] and line(r, q) and q[0][0] >= r[0][2] for q in out) and any(re.fullmatch(r"\s*\d{1,2}[:：]\d\d\s*", q[1]) and q[1].strip() != m[2] and line(r, q) and q[0][0] >= r[0][2] for q in out):
+            r[1] = m[1]
+    return [r for r in out if r[1]]
+
+
 def _pieces(rows: list) -> list[dict]:
     """一个框里可能连着几段（「17:40平特A17:40-19:20」），按字数比例拆开，各有各的位置。"""
     out = []
-    for (x0, y0, x1, y1), raw, conf in rows:
+    for (x0, y0, x1, y1), raw, conf in _whole(rows):
         s, last = _clean(raw), 0
         wide = [2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s] or [1]
         px = lambda i: x0 + (x1 - x0) * sum(wide[:i]) / sum(wide)
@@ -349,7 +362,7 @@ def _again(line: list[dict]) -> list:
 
 def _encore(items: list, end: dict, lines: list, side: str, width: int) -> list:
     """一栏最底下「23:50 返场安可」，只写了几点开始。"""
-    for p in (p for l in lines for p in l if "a" in p and p["b"] is None and abs(p["x"] - end["x"]) < width * 0.035 and 0 < p["y"] - end["y"] < 3 * end["h"]):
+    for p in (p for l in lines for p in l if "a" in p and p["b"] is None and min(abs(p["x"] - end["x"]), abs(p["x"] + p["r"] - end["x"] - end["r"]) / 2) < width * 0.035 and 0 < p["y"] - end["y"] < 3 * end["h"]):
         near = [q for q in lines[p["n"]] if "text" in q and (q["x"] > p["x"]) == (side == "右") and _name(q)]
         name = _glue(near[::-1] if side == "左" else near, side)
         if items and items[-1][1] and _LAST.search(name) and 0 <= (a := _late(p["a"], items[0][0])) - items[-1][1] <= 30:
@@ -360,8 +373,8 @@ def _encore(items: list, end: dict, lines: list, side: str, width: int) -> list:
 def _bonus_row(items: list, c: list[dict], lines: list, width: int) -> list:
     """地偶唱完办特典、台上接着 DJ：中间一行「18:00 特典会」只写了几点开始，还写在「17:20-17:50 换气时间」的上面。"""
     got = [(p["a"], t[0]["text"].strip()) for l in lines for p in l if "a" in p and p["b"] is None and c[0]["y"] < p["y"] < c[-1]["y"] and sum(min(abs(p["x"] - q["x"]), abs(p["r"] - q["r"])) < width * 0.02 for q in c) > 1
-           and len(t := [q for q in l if "text" in q]) == 1 and len(l) == 2 and _ROUND.fullmatch(t[0]["text"])]
-    if len(got) != 1 or not items or not items[0][0] < got[0][0] < items[-1][0] or any(i[0] == got[0][0] or _ROUND.fullmatch(i[2] or "-") for i in items):
+           and len(t := [q for q in l if "text" in q]) == 1 and len(l) == 2 and (_ROUND.fullmatch(t[0]["text"]) or _PHOTO.fullmatch(t[0]["text"].strip()))]
+    if len(got) != 1 or not items or not items[0][0] < got[0][0] < items[-1][0] or any(i[0] == got[0][0] or not _PHOTO.fullmatch(got[0][1]) and _ROUND.fullmatch(i[2] or "-") for i in items):
         return items
     return sorted([*items, [got[0][0], None, got[0][1], None, ""]], key=lambda i: i[0])
 
@@ -924,7 +937,7 @@ def fit(tables: list[dict], ev: dict, sole: bool, groups: list[str] = (), again:
             if _SOLO.search(r["n"]) and hasattr(groups, "person"):
                 r["n"] = groups.person(r["n"], not r.get("dim"))
             r["n"] = re.sub(r"(?<=[&+×])([A-Za-z]{3,})SP$", r"\1 SP", r["n"])  # 「ANNYX&AKANE SP」
-            r["n"] = re.sub(r"(?i)(?<![a-z])sp ?part ?([\dli])$", lambda m: f"SP part{m[1] if m[1].isdigit() else 1}", re.sub(r"(?<![A-Za-z])(?:sP|Sp)(?![A-Za-z])", "SP", re.sub(r"(?i)生[口目曰](?= ?sp)", "生日", r["n"])))
+            r["n"] = re.sub(r"(?i)(?<![a-z])sp ?part ?([\dli])$", lambda m: f"SP part{m[1] if m[1].isdigit() else 1}", re.sub(r"(?<![A-Za-z])(?:sP|Sp)(?![A-Za-z])", "SP", re.sub(r"(?i)生[口目曰](?= ?sp)", "生日", re.sub(r"(?i)(生[日诞誕]祭?|birthday) ?5P$", r"\1SP", r["n"]))))
         _even(rows)
     return [t for rows in out if (t := [{k: v for k, v in r.items() if k not in ("dim", "else")} for r in rows if r["n"]])]
 

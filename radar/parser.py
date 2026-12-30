@@ -2307,6 +2307,7 @@ _PROMISED = re.compile(r"(?:^|[,，。:\s]|成员)(?P<who>(?!成员)[^\s,。!！
 _ON = r"(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])\s*[日号]?"
 _LEAVES = re.compile(rf"[于在]\s*{_ON}(?:\s*从[^\s\d,，。]{{1,24}}?)?\s*(?:正式)?(?:毕业|卒业)")  # 「将于2027年1月10日从某团毕业」
 _FAREWELL = re.compile(rf"[于在]\s*{_ON}\s*(?:当[天日])?(?:举[办行]|开催)[^\s\d,，。不]{{0,6}}?(?:毕业|卒业)\s*(?P<what>sp|公演)(?![a-z])", re.I)  # 「并定于2027年1月10日举办毕业sp」
+_LAST_ON = re.compile(rf"(?<!不)(?:毕业|卒业)\s*(?P<what>sp|公演)\s*(?:暂|拟|预计)?(?:[设定放]\s*[在于]|安排\s*[在于]|时间\s*[:为]|将?[在于]|:)\s*{_ON}", re.I)  # 「毕业sp设在1月10号」
 _COMEBACK = re.compile(rf"[于在]\s*{_ON}\s*(?P<what>[^\n,，。:;；“”]*[A-Za-z\d][^\n,，。:;；“”]*?生[诞誕](?:祭|sp|公演)?)\s*(?:中|上|里)(?!\w{{0,2}}[心午旬])", re.I)  # 「尾声将在1.16 HiLAND Hyper Link小绝生诞中回归」
 _CLOSING = re.compile(r"(?:(?:[鼠牛虎兔龙蛇马羊猴鸡狗猪]|新|今|本)年|20\d\d年?|年[前末终]|岁末)?\s*封箱\s*(?:演出|公演|专场|场|sp|live|one\s*man)?", re.I)  # 「1.24 郑州【封箱】」：年前最后一场
 _GARNISH = "🎉🎊✨⭐🌟💫🎁🎈🍰🎂🥚🎓📍🎵🎶🆕❗⚠🎤🎫🎟🏷📢🎆🎇☀⚡"  # 谁都拿来当点缀的，不是哪位的记号
@@ -2703,7 +2704,12 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
                 out[day.isoformat()] = [(day.isoformat(), city, h) for h in both]
             elif both[0] and x[0][1] == city and was == (mo, d) and not (re.search(r"特典|物[贩販]", rest) and not re.search(r"演出|出演|上台|公演", rest)):  # 一天两行：「12.31 In广州 中大MAO」「12.31 In 广州 粤发LIVE」，隔着别的日子又写一遍的，是另一份行程
                 x += [(day.isoformat(), city, h) for h in both if all(h != y[2] for y in x)]
-    whole = "\n".join(lines)
+    whole = re.sub(rf"(?<!\d)(?:{ref.year}|{ref.year + 1})\s*[年./]\s*(?=\d{{1,2}}\s*[月./]\s*\d)", " ", "\n".join(lines))
+    if len(out) < 2 and not gone and len(parts := re.split(r"(?m)^\W*第[一二三四1-4]场\W*$", whole)) > 2 and len(days := {(int(a), int(b)) for a, b in re.findall(r"(?<![\d.:/~\-])(1[0-2]|0?[1-9])[月./](3[01]|[12]\d|0?[1-9])(?![\d.:%/]|\s*[-~]\s*\d)", whole)}) == 1 and not re.search(r"取消|延期|返图", whole) \
+            and all(halls := [(x := re.search(r"(?m)^\W*(?:演出|活动|公演)?(?:地点|地址|场地)\W*(\S.{1,60})$", b)) and stage_at(x[1]) for b in parts[1:]]) and len(homes := {c for _, c in halls}) == 1 and None not in homes:  # 「2026.12.31」下面「第一场 … 地点:又又中心」「第二场 … 地点:1933老场坊」：一天赶两个场地
+        day = _near(*days.pop(), ref)
+        if day and ref <= day <= max(ref, today or ref) + dt.timedelta(days=60):
+            out[day.isoformat()] = [(day.isoformat(), *homes, h) for h in dict.fromkeys(h for h, _ in halls)]
     if not out and not gone and len(days := {(int(a), int(b)) for a, b in re.findall(r"(?<![\d.:/~\-])(1[0-2]|0?[1-9])[月./](3[01]|[12]\d|0?[1-9])(?![\d.:%/]|\s*[-~]\s*\d)", whole)}) == 1 and re.search(r"(?m)^\W*(?:演出|出演|上台)时间\W*\d", whole) \
             and (x := re.search(r"(?m)^\W*(?:演出|活动|公演)(?:地点|地址|场地)\W*(\S.{1,60})$", whole)) and not re.search(r"取消|延期|返图|歌单|感谢.{0,12}(?:来|支持)|直播", whole):  # 「12.31来跟某某一起跨年吧」，下面分行写着演出地点、演出时间：全文只有这一天
         day, spot = _near(*days.pop(), ref), stage_at(x[1])
@@ -2872,7 +2878,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
     same = re.compile(r"[\W_]*".join(map(re.escape, re.sub(r"[\W_]+", "", short))), re.I)  # 「心電♡SiGNAL」去掉心以后断成两截
 
     there: dict[str, set[str]] = {}
-    for day, at, _ in trips(text, ref, today) if _FAREWELL.search(whole) or _PROMISED.search(whole) else ():  # 公告里只说了哪天，「剩余场次:01.10长春」写着在哪座城市
+    for day, at, _ in trips(text, ref, today) if any(r.search(whole) for r in (_FAREWELL, _LAST_ON, _PROMISED)) else ():  # 公告里只说了哪天，「剩余场次:01.10长春」写着在哪座城市
         there.setdefault(day, set()).add(at)
     ours = lambda w: any(w in norm_name(a) and re.search(runs, a, re.I) for a in re.findall(r"@([\w·\-]+)", whole)) or bool(re.search(rf"成员\s*@?{re.escape(w)}", whole, re.I))
 
@@ -2973,9 +2979,13 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
         rest = re.match(r"[^。!\n]*", said[m.end():])[0]
         if what[0] == "生" and re.search("毕业|卒业", rest) and not re.search(r"\d\s*[月./]\s*\d|[不未没][^,]{0,4}[毕卒]业|[大高中]学|高中|学校|学业|本科|研究生", rest):  # 「1月17日生日SP专场演出结束后,正式从某团毕业」
             leaves(m, who)
-    for line in re.split(r"[。!\n]", said):  # 「成员 @某某_某团 因…将于2027年1月10日从某团毕业,并定于2027年1月10日举办毕业sp」
+    her, one = [], len({a for a in re.findall(r"@([\w·\-]+)", said) if re.search(r"[_\-]", a)}) == 1
+    for line in re.split(r"(?<=\n)|[。!]", said):  # 「成员 @某某_某团 因…将于2027年1月10日从某团毕业,并定于2027年1月10日举办毕业sp」
         who = [x for a in re.findall(r"@([\w·\-]+)", line) for x in re.split(r"[_\-]", a) if x and norm_name(x) not in norm_name(me)][:1] if line.count("@") == 1 else re.findall(r"成员\s*([^\s,:@、&]{2,12}?)(?=\s|将|因|由于|,)", line)
-        if len(who) == 1 and (m := _FAREWELL.search(line)):
+        her = who or (her if "@" not in line else [])
+        who = her if (m := _FAREWELL.search(line) or _LAST_ON.search(line)) else who
+        her = her if one or not line.endswith("\n") else []  # 上一句写着是谁：「成员@某某_某团 …毕业。毕业sp设在1月10号」；只说了一个人的，隔行也算
+        if len(who) == 1 and m:
             put(m, f"{who[0]} 毕业{'SP' if m['what'][0] in 'sS' else '公演'}", None)
         elif len(who) == 1 and (m := _LEAVES.search(line)):
             leaves(m, who[0])

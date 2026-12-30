@@ -626,6 +626,9 @@ class Engine:
                     if new := [u for u, w in free.items() if u in kin and not (w[1] and x.get("venue") and not any(at_hall(wings.get((day, u, s), s), place(x)) for s in (w[1], *w[4:])))]:
                         join(x, [clean_group(free[u][0]) for u in new])
                         free = {u: v for u, w in free.items() if (v := less(w, stages(x.get("venue"))) if u in new else w)}
+                    if city not in ("上海", "北京", "广州", "深圳", *_BIG) and not any(y is not x and y.get("city") == city and y.get("status") != "cancelled" for y in here) and (new := [u for u, w in free.items() if not w[1] and not w[4:] and w[3] >= fresh and not named.get((day, u), "").count("漫展")]):
+                        join(x, [clean_group(free[u][0]) for u in new])  # 小城市当天只有这家主催排着一场，只写了城市的，去的也是这里（拿旧帖对过，九成以上是）；算推断的，官宣了时间地点就照官宣
+                        free = {u: w for u, w in free.items() if u not in new}
                 for u in list(free):  # 行程里写了活动的名字：「参与年会汇报成员」，去的就是那天的年会
                     if len(there := _lit([x for x in here if x.get("city") == city and x.get("status") != "cancelled" and "名字待公布" not in x["title"] and not _ALONE.search(x["title"]) and not born(x["title"]) and clean_group(free[u][0]) not in (x.get("out") or ()) and is_the_one(named.get((day, u), ""), x["title"])])) == 1 and not on(u, there[0]):  # 早就在这一场里的，剩下的是当天另一处
                         w = free.pop(u)
@@ -648,7 +651,7 @@ class Engine:
                     if there := [x for x in there if x["date"] == day] or there:  # 更正.txt 里搬走的那场，跟留在那天的比，先算留下的
                         x = there[0]
                         if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
-                            if new := us if self._open(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x)]:
+                            if new := us if self._open(x, bill[x["id"]]) or self._on_shelf(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x)]:
                                 join(x, [clean_group(free[u][0]) for u in new])
                     elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * len(us):  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
                         continue
@@ -747,6 +750,12 @@ class Engine:
     def _open(x: dict, bill: list[str]) -> bool:
         """这一场的阵容还没公布全。"""
         return "lineup" not in hand.fixed(x) and not (x.get("start") or x.get("open")) and x.get("status") != "cancelled" and len({*bill} - {*(x.get("met") or ()), *(x.get("came") or ())}) < 3 and not _ALONE.search(x["title"])
+
+    @staticmethod
+    def _on_shelf(x: dict, bill: list[str]) -> bool:
+        """拼盘的票先上了架，几点开演写着，来的只列了一两个：主办还没发公告。"""
+        return "lineup" not in hand.fixed(x) and {s["kind"] for s in x["sources"]} == {"秀动"} and x.get("status") != "cancelled" and len({*bill} - {*(x.get("met") or ()), *(x.get("came") or ())}) < 3 \
+            and bool(re.search(r"拼盘|fes(?:tival)?(?![a-z])|party", x["title"], re.I)) and not _ALONE.search(x["title"]) and not born(x["title"])
 
     def _planned(self, e: dict, post: dict) -> int | None:
         """主催自己发的正式公告，说的是日程里占着位的哪一场。"""

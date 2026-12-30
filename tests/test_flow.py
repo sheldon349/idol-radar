@@ -1268,6 +1268,33 @@ class Flow(unittest.TestCase):
             e.settle_plans(); e.settle_plans()
             self.assertEqual([x["lineup"] for x in e.store.events()], [want])
 
+    def test_the_tickets_came_before_the_news(self):
+        """秀动先上了架，几点开演写着、阵容只列了一两个：行程里写了那天去那个场地的团补进去。列了三个以上的、一个团自己的专场、主办已经发过公告的，不动。"""
+        def held(title, had, kind="秀动"):
+            e = eng(); e.store.upsert({**BLANK, "title": title, "date": D(9).isoformat(), "city": "深圳", "venue": "原鼓LIVE（深圳湾超级总部基地）", "start": "11:50", "lineup": had}, src(kind))
+            self.going(e, {"甲团": "深圳 原鼓LIVE", "乙团": "深圳 原鼓"}); e.settle_plans(); e.settle_plans()
+            return next(sorted(x["lineup"]) for x in e.store.events() if x["title"] == title)
+        name = "「某某」女子偶像拼盘演出丨Somewhere Fes Vol.01"
+        self.assertEqual(held(name, ["己方"]), ["乙团", "己方", "甲团"])
+        self.assertEqual(held(name, ["己方", "庚方", "辛方"]), ["己方", "庚方", "辛方"])
+        self.assertEqual(held("己方 One Man Live", ["己方"]), ["己方"])
+        self.assertEqual(held(name, ["己方"], "主催"), ["己方"])
+
+    def test_the_only_show_in_a_small_city(self):
+        """小城市那天只有一家主催排着一场、阵容还没公布：行程里只写了那座城市的团，去的就是这一场。当天还有别的场次、写了别的场地的，不算；大城市也不算。"""
+        def held(rows, city="南宁", more=None):
+            e = eng(); row = {**BLANK, "title": "某某 Idol Party", "date": D(9).isoformat(), "city": city, "plan": ["某某主催"]}
+            e.store.upsert(row, src("主催"))
+            if more:
+                e.store.upsert({**BLANK, "title": more, "date": D(9).isoformat(), "city": city, "venue": "候朋现场", "start": "13:00", "lineup": ["己方", "庚方", "辛方"]}, src("主催", 2))
+            self.going(e, rows); e.settle_plans(); e.settle_plans()
+            return next(sorted(x["lineup"]) for x in e.store.events() if x["title"] == "某某 Idol Party")
+        self.assertEqual(held({"甲团": "南宁", "乙团": "南宁"}), ["乙团", "甲团"])
+        self.assertEqual(held({"甲团": "南宁"}), ["甲团"])
+        self.assertEqual(held({"甲团": "南宁"}, more="别家之夜"), [])
+        self.assertEqual(held({"甲团": "南宁 MAO Livehouse"}), [])
+        self.assertEqual(held({"甲团": "广州"}, city="广州"), [])
+
     def test_a_birthday_of_someone_elses_member(self):
         """别家成员的生诞，两个去演的团各自写在行程里：还是一场，两个团都算，名字用写得全的、不带团名；自己团的照旧带。"""
         l = lambda n: f"{D(n).month}.{D(n).day}"; crew = lambda *n: [{"u": f"{n[0]}{i}", "a": f"{x}_团", "n": x, "r": "", "c": ""} for i, x in enumerate(n)]

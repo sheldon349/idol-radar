@@ -136,6 +136,7 @@ def _solo(x: dict) -> bool:
 
 _MODERN = str.maketrans("員裡裏這見無獎參與來們號會緣遺請觀", "员里里这见无奖参与来们号会缘遗请观")
 _COMING = re.compile(r"全员|(?<!不)(?:出席|出勤|[出参]演|参[加与])|(?:来|跟|和)我们一起|在这[里儿]|(?<![再罕少])见面(?!会)|(?:[日号天晚六]|不|现场|来|live|mao)见(?![证識识过闻习到不])|本番|(?:演出|上台|特典)时间(?!表)", re.I)  # 官号转发一场的原帖时说的：「12.31 全员出席」「周六在这里~」「26号见!」
+_ON_STAGE = re.compile(r"出席|出勤|[出参]演|登台|上台|特典|(?:演出|汇报|舞台|表演)时间")
 _NOT_COMING = re.compile(r"抽|奖|恭喜|祝贺|评委|主持|观演|围观|助阵|助演|捧场|[去来]看|看看|取消|无法|无缘|缺席|(?:不|没|未)[能会再]?(?:出席|[出参]演|参[加与]|到场)|不在|退出|[延改]期|遗憾|抱歉|招募|报名|后援|粉丝|返图|感谢.{0,6}(?:到场|来)|圆满|昨[天日晚]|已?结束了|完售"
                          r"|没[^\W_]{1,3}(?:出席|[出参]演|参[加与]|到场|见)|不[能会克便][^\W_]{0,5}(?:出席|[出参]演|参[加与]|到场|见)|见不[到了]|[退辞缺休停]演|欠席|缺勤|请假|休息|(?:[去来]不了|不[去来]了?)(?!的)|(?:可能|也许|或许)[^\W_]{0,3}(?:出席|[出参]演|参[加与]|来|去)"  # 「没办法参加」「可能出席」
                          r"|转让|转票|[收出]票|[帮代]转|招聘|(?:特别|个人|个人名义|飞行)(?:出席|[出参]演|参[加与])|作为(?:观众|嘉宾|特邀)", re.I)  # 抽奖、道贺、去看演出、来不了的；只有一位成员去的
@@ -1273,6 +1274,32 @@ class Engine:
                 self.store.patch(mine[0]["id"], came=came)
                 mine[0]["lineup"], mine[0]["came"] = [*mine[0]["lineup"], name], came
 
+    def _by_title(self, p: dict) -> None:
+        """「『2026某某文化年会』/ 出席成员… / 舞台时间…」：团自己的情报写着我们收着的某一场的全名，那天也对得上，阵容里没有她的，算上她。"""
+        u = p.get("uid")
+        if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=45) or u not in self.homes.known.values() and u not in self.cast.soon or self.cast.one_of(u) or self._other(p) or self._band(p["author"], p["text"]):
+            return
+        lines = [(norm_name(x), x) for x in p["text"].split("\n")]
+        with self.store.lock:
+            here: dict[str, list[dict]] = {}
+            for e in self.store.events(p["at"].date().isoformat()):
+                if e.get("status") != "cancelled" and len(re.sub(r"\d|年|月|日", "", k := norm_name(shown(e["title"])))) >= 6 and k not in norm_name(e.get("venue") or ""):
+                    here.setdefault(k, []).append(e)
+            days = None
+            for k, (e, *more) in here.items():
+                said = [x for n, x in lines if re.search(re.escape(k) + r"(?!\d|vol|第)", n)]
+                if more or not said or any(_NOT_COMING.search(x) for x in said):  # 同名的有几场：分不清是哪一场
+                    continue
+                if days is None:
+                    days = {d.isoformat() for d in days_said(p["text"], p["at"].date())}
+                if e["date"] not in days and (days or not _ON_STAGE.search(p["text"]) or e["date"] > (p["at"].date() + dt.timedelta(days=10)).isoformat()):  # 通篇没写日期的，要写着几点上台、谁出席，说的是这几天的事
+                    continue
+                name = self.cast.soon.get(u, {}).get("names", [clean_group(p["author"])])[0]
+                name = short if (short := re.sub(r"(?:地下)?偶像(?:事务所|团体)$", "", name)) and self.homes.of(short) == u else name  # 「某某偶像事务所」是团自己的号
+                names = [*e["lineup"], *(e.get("came") or ()), *(e.get("out") or ()), *self._drawn(e["id"])]
+                if names and not self._me(name, names, strict=True) and all(self.homes.of(n) != u for n in names) and all(s["author"] != p["author"] for s in e["sources"]):
+                    self.store.patch(e["id"], came={**(e.get("came") or {}), name: p["url"]})
+
     def _rehoused(self, p: dict) -> None:
         """临演前换了楼，主办没有另外发公告，来演的团各自改了情报：「首章新所1号楼」都写成「3号楼」。两个团写的一样、都比主办那条新，就改过来（见 store.mend）。"""
         if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=21) or not (new := _BLOCK.search(find_venue(text := normalize(p["text"])) or "")):
@@ -1549,6 +1576,7 @@ class Engine:
                     self.soft("重读", self._reread, p, e, next(s for s in e["sources"] if s["url"] == url and s["kind"] == kind))
         if met and kind == "团体":  # 早就看过的不会再当新帖读，出席成员和特典时间照新的读法再听一遍
             self.soft("重听", self.cast.hear, p)
+            self.soft("重听", self._by_title, p)
             p.get("via") or p.get("said") or self.soft("重听", self.cast.sort, p)
         self.loose(p, True)
         says = []
@@ -1947,6 +1975,7 @@ class Engine:
                 self.cast.hear(self.cast.below(wb, p, lambda: self._rest(0.4, 1)) if p.get("talk") else p)
                 self._rehoused(p)
                 self._at_fair(p)
+                self._by_title(p)
                 self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                 p.get("via") or p.get("said") or self.cast.sort(p)
         self.herald(wb, posts)
@@ -2492,6 +2521,7 @@ class Engine:
                     self.cast.hear(p)
                     self._rehoused(p)
                     self._at_fair(p)
+                    self._by_title(p)
                     self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                     p.get("via") or p.get("said") or self.cast.sort(p)
                 kind = kind_of(p)

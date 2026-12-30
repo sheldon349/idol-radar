@@ -560,7 +560,7 @@ const perksOf=e=>{
   const s=span(e),end=tail(e,s)||[],kind=(a,r,p)=>(p=/([平终前])(?:特|演后)/.exec(p||''))?p[1]+'特':r&&a<r?'前特':s&&a>=s[1]-5||late(a)?'终特':'平特',hers0=n=>((W.m||{})[homeOf(e,n)]||{}).t?.[e.date]||[],hers1=n=>hers0(n).filter(x=>x[2]!=='无'&&(x[0]!=null||x[2]||x[3])),none=r=>hers0(r.n).some(x=>x[2]==='无'&&(x[4]!=null?Math.abs(x[4]-r.a)<46:sole(r.n))),sole=n=>S.events.filter(o=>o.date===e.date&&o.lineup.includes(n)).length<2,here=(n,x)=>x[4]!=null&&s?x[4]>=s[0]-10&&x[4]<=s[1]+30:sole(n);
   // 几点散场还没公布：同场别的团写明了这个点是终特，没写明的也是
   const said=s&&s[2]?[]:e.lineup.flatMap(n=>hers1(n).filter(x=>x[0]!=null&&x[2]&&here(n,x))),late=a=>{const l=said.filter(x=>x[0]===a);return !!l[0]&&l.every(x=>x[2]==='终')};
-  const last=p=>[end[0],end[1],'终特',0,spot1(p)],own1=(x,a)=>x[0]!=null?[x[0],x[1],x[2]?x[2]+'特':kind(x[0],a),1,spot1(x[3])]:x[2]==='终'?last(x[3]):[0,0,x[2]?x[2]+'特':'特典',0,spot1(x[3])];
+  const last=p=>[end[0],end[1],'终特',0,spot1(p)],own1=(x,a)=>x[0]!=null?[x[0],x[1],x[2]?x[2]+'特':x[0]<a&&x[1]>a?'平特':kind(x[0],a),1,spot1(x[3])]:x[2]==='终'?last(x[3]):[0,0,x[2]?x[2]+'特':'特典',0,spot1(x[3])];
   // 主办写了「统一后特 16:30-18:00」：没有另外说的团都是这个时间
   const uni=e.uni&&e.uni[0]>=(s?s[1]:0)-5&&e.uni,fore=uni&&uni[3],same=l=>fore&&!l.some(x=>x[2]==='前特')?[[fore[0],fore[1],'前特',1,fore[2]],...same1(l)]:same1(l),same1=l=>uni&&(l[0]?l.map(x=>x[2]==='终特'&&(!x[3]||x[0]===uni[0]&&!x[1])?[uni[0],uni[1],'终特',1,x[4]||uni[2]]:x):[[uni[0],uni[1],'终特',1,uni[2]]])||l;
   // 总表后来往后顺延过、团还照旧表写着「特典 19:40」，那会儿别人还在演，总表上是「终演后特典 20:05–23:00」：听总表的。写明平特的、刚下台就开特的、大半段都在终演以前的不算

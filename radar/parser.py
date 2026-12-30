@@ -2215,7 +2215,7 @@ def days_said(text: str, at: dt.date) -> set[dt.date]:
     for m in re.finditer(r"(?<![\d.:/])(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])(?![\d.:/])", text):  # 「12.26mini厅tt变动」
         with contextlib.suppress(ValueError):
             out |= {d for y in (at.year - 1, at.year, at.year + 1) if -1 <= ((d := dt.date(y, int(m[1]), int(m[2]))) - at).days <= 60}  # 元旦说的「12.31」是昨天
-    for m in re.finditer(r"(?<![\d.:/年月\-~] )(?<![\d.:/年月\-~])(3[01]|[12]\d|[1-9]) ?(?:号(?![馆线楼厅店场桌门铺区院机位台棚仓柜])|日(?!内|后|前|间|场)(?=[^\w]|[因的上下晚演活成我与和及跟]))(?! ?(?:入|出)口)", text):  # 「26号因故无法出席」：最近的那个 26 号
+    for m in re.finditer(r"(?<![\d.:/年月\-~路街巷弄] )(?<![\d.:/年月\-~路街巷弄])(?<!大道)(?<!大道 )(3[01]|[12]\d|[1-9]) ?(?:号(?![馆线楼厅店场桌门铺区院机位台棚仓柜])|日(?!内|后|前|间|场)(?=[^\w]|[因的上下晚演活成我与和及跟]))(?! ?(?:入|出)口)", text):  # 「26号因故无法出席」：最近的那个 26 号
         out |= {d for k in range(-1, 28) if (d := at + dt.timedelta(days=k)).day == int(m[1])}
     out |= {at + dt.timedelta(days=("今", "明", "后").index(m[1])) for m in re.finditer(r"([今明后])[天日晚]", text)}
     for m in re.finditer(r"(下)?(?:周|星期|礼拜)([一二三四五六日天])(?!年)", text):

@@ -1225,6 +1225,8 @@ class Details(unittest.TestCase):
         for text, day in {"周六TT有调整": 26, "12.26mini厅tt变动": 26, "今晚的TT": 25, "明天": 26, "下周日": 34}.items():
             self.assertEqual(parser.days_said(text, d), {d + dt.timedelta(days=day - 25)}, text)
         self.assertEqual(parser.days_said("tt有调整，13:30开场", d), set())
+        self.assertEqual(parser.days_said("汇报地点：水墩北路1号首章新所、某某大道 28号大厦", d), set())  # 门牌号不是日期
+        self.assertTrue(parser.days_said("大家都知道28号要来", d))
         for text, days in {"26号因一些原因某某团无法出席!很抱歉大家": ["2026-12-26"], "1号的演出": ["2027-01-01"], "聚一场8号馆 1号线3号出口 5号桌": [], "7日内可退": [], "缺席本月27日与31日的行程": ["2026-12-27", "2026-12-31"], "12月31日": ["2026-12-31"]}.items():
             self.assertEqual(sorted(map(str, parser.days_said(text, d))), days, text)
 

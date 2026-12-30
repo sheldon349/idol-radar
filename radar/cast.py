@@ -1454,7 +1454,7 @@ def _spot_of(s: str) -> str:
     s = re.sub(r"特典区域?\s*(?=[A-Za-z]\d{0,2}$)", "", s)  # 「特典区J」
     s = re.sub(r"平行特典?|[平终終前后後]特(?:典会?)?|终演后|特典会?(?!区)", "", s)
     s = re.sub(r"区域?(\d)(?!\d|[楼层F区桌])", r"\1区", re.sub(r"区域(?=在|是|为|位于)", "", s)).replace("区域", "区").strip(" /+-:~–—")
-    s = re.sub(r"[^\w)]+$", "", re.sub(r"^(?:全员)?(?:指示|指引)?\W*(?:(?:场地|位置|地点)?(?:就?在|位于|设在|是))?\s*", "", s))  # 「位置在某某门口」
+    s = re.sub(r"[^\w)]+$", "", re.sub(r"^(?:全员)?(?:指示|指引|信息(?!\w)|详情(?!\w))?\W*(?:(?:场地|位置|地点)?(?:就?在|位于|设在|是))?\s*", "", s))  # 「位置在某某门口」
     s = re.sub(r"(?<![A-Za-z])[a-z](?=\d{0,2}(?:区|桌|台)?(?:$|\s))", lambda m: m[0].upper(), s)
     head, _, tail = s.partition(" ")
     if tail and _SPOT.fullmatch(head) and (_wide(s) > 20 or not _SPOT.fullmatch(tail)):  # 「场外C 打歌服1.0」
@@ -1553,6 +1553,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(rf"(?m)^([^\d\n]*)((?:{_THEN}){{2,}})[ \t]*$", lambda m: m[1] + " ".join(f"{x[2]}特{x[1]}" for x in re.finditer(_THEN, m[2]) if x[2]), text)  # 「22:45-23:00特调 23:05-23:55平特 0:30-2:30终特」：哪一种写在时间后面
     text = re.sub(r"(?m)^(\W*(?:特典会?|物贩)(?:时间)?\W{1,3})(?=.*[平终前后]\s*\(\s*\d)([^\n]*)$", lambda m: m[1] + re.sub(r"([平终前后])(?=\s*\(\s*\d{1,2}:\d\d)", r"\1特", m[2]), text)  # 「特典:平(21:10-22:00C区)+后(0:30-2:30)」
     text = _AT_DESK.sub(lambda m: f"{m[1]}特典:{m[3]} {m[4]}" if 45 <= (int(m[6]) * 60 + int(m[7]) - int(m[4][:-3]) * 60 - int(m[4][-2:])) % 1440 <= 240 and not re.search(r"特|[贩販]|演|舞|台|场|门", m[2] or "") else m[0], text)
+    text = re.sub(r"(?m)^([^\n]*(?:📷|📸|特典|[平终前后]特|物[贩販])[^\n]*\d{1,2}:\d\d\s*[-~–—]+\s*\d{1,2}:\d\d)[ \t]*\n[ \t]*\(((?:场[内外]|\w{0,8}(?:走廊|舞房))[^()\n]{0,8})\)[ \t]*$", r"\1(\2)", text)  # 「📷时间:仅平特19:00~20:30」下一行「(场内二楼C)」
     if re.search(r"💃\W*\d", text):  # 「💃 20.00-20.20」下一行「🕒 20.20-22.20」：一行上台，一行特典
         text = text.replace("🕒", "📷")
     today = len(text) < 240 and at.hour > 5 and not re.search(r"明[天日晚]|昨[天日晚]|下周", re.sub(r"(?m)^[^\d\n]*明[天日晚][^\d\n]*$", "", text) if re.search(r"[今本][日天晚][^\n]{0,6}特", text) else text) and not any(_date(m, at) for m in _DAY.finditer(text))

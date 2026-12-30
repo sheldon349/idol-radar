@@ -109,6 +109,9 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   const f=o=>{const P=page(state(show({who,lineup:['甲团'],...o})),m,{now:'2027-01-23T12:00:00'}),c=P.castOf(P.S.events[0],'甲团');return c.list.map(x=>x.n).join('')+(c.wear||'')};
   assert.deepEqual([f({tt:null,start:'14:00',end:'17:00'}),f({tt:null,start:'21:00',end:'23:30'}),f({tt:[{pic:'x',rows:[{n:'甲团',a:1295,b:1310}]}],start:'14:00'}),f({tt:null,start:'14:00',end:'23:30'})],['甲一甲二打歌服','甲一甲二甲三中华风','甲一甲二甲三中华风','甲一甲二甲三'])}
 
+// 特典从上台前一直开到上台以后：是平特；上台前就收的是前特
+{const tt=[{pic:'x',rows:[{n:'甲团',a:1130,b:1150},{n:'乙团',a:1150,b:1180}]}];
+  for(const [x,want] of [[[1080,1230,'','',1130],/甲团.*平特 18:00–20:30/],[[1080,1120,'','',1130],/甲团.*前特 18:00–18:40/]])assert.match(words({tt},x),want)}
 // 总表上一行写了两段：「前特 2楼 21:15–23:15 & 平特 5楼 1:00–2:00」，两段都写出来；团自己又说了一遍的不重复
 {const tt=[{pic:'x',rows:[{n:'甲团',a:1130,b:1150,pa:1000,pb:1100,p:'前特 2楼',pc:[1170,1230,'平特 5楼']},{n:'乙团',a:1150,b:1180}]}];
   for(const x of [[],[1170,1230,'平','5楼',1130]])assert.match(words({tt},x),/甲团.*前特 16:40–18:20，\s*2楼平特 19:30–20:30，\s*5楼/),assert.equal(words({tt},x).split('19:30–20:30').length,2);

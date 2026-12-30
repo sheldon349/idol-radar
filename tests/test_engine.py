@@ -672,6 +672,25 @@ class Pipeline(unittest.TestCase):
                 e.converge()
                 self.assertEqual([(x["title"], x["lineup"]) for x in e.store.events() if x["date"] == d.isoformat() and not x.get("plan")], [("平行线动漫游戏嘉年华·郑州站 地下偶像", want)], repr(line))
 
+    def test_a_group_names_the_show_she_is_in(self):
+        """「『2026某某线文化年会』/ 出席成员… / 汇报时间…」：主办没列全阵容，团自己的情报写着这一场的全名，算上她。"""
+        d, both, one = DAY, ["甲团Alpha", "某某团"], ["甲团Alpha"]
+        day, on = f"{d.month}月{d.day}日", "\n出席成员:全员\n汇报时间:18:10-18:25"
+        for text, twin, want in ((f"情报\n『2026某某线文化年会』\n时间:{day}\n地点:水墩北路1号{on}", False, both), (f"❗本周末严肃出席[2026某某线文化年会]❗{on}\n汇报地点:水墩北路1号首章新所3号楼", False, both),
+                                 (f"『2026某某线文化年会』\n时间:{day}{on}", True, one),  # 同名的有两场，分不清
+                                 (f"『2026某某线文化年会Vol.2』\n时间:{day}{on}", False, one), ("『2026某某线文化年会』\n时间:1月30日" + on, False, one),
+                                 (f"{day}\n预祝『2026某某线文化年会』圆满成功", False, one), ("『2026某某线文化年会』好期待", False, one)):
+            e = engine(); e.homes.known["某某团"] = "77"
+            show = {"title": "2026某某线文化年会", "day": None, "date": d.isoformat(), "city": "杭州", "start": "17:30", "open": None, "end": None, "venue": "首章新所", "prices": [], "lineup": one, "status": None, "tags": []}
+            src = {"kind": "主催", "author": "某某线文化", "url": "https://weibo.com/9/A", "at": now().isoformat(), "delay": 0}
+            e.store.upsert(show, src)
+            if twin:
+                e.store.upsert({**show, "date": (d + dt.timedelta(days=1)).isoformat()}, {**src, "url": "https://weibo.com/9/B"})
+            for _ in range(2):  # 同一条听两遍也只算一回
+                e._listen(mock.Mock(), "77", [post(text=text, author="某某团_official", uid="77", id="wb:6:0", url="https://weibo.com/77/B")])
+                e.converge()
+                self.assertEqual([x["lineup"] for x in e.store.events() if x["date"] == d.isoformat() and not x.get("plan")], [want], repr(text))
+
     def test_a_free_open_rehearsal(self):
         """自己办的「公开排练」：不收门票，写明了几点在哪，也是一场。只说了哪天的不收。"""
         text = f"【公排公告/无料入场】\n某某团公开排练企划 vol.3\n📅 举办日期:{DAY.year}年{DAY.month}月{DAY.day}日%s\n📍 活动地址:朝阳区北投购物公园银塔之约斜对面\n出演成员:@小葵Aoi-某某团\n本场免费,北京地铁北土城站B口出站"

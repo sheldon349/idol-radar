@@ -1982,6 +1982,36 @@ class Feasts(unittest.TestCase):
         lines = "【本周行程】\n12.31 上海 聚一场8号馆\n演出时间:15:00\n特典时间:16:00\n1.2 杭州\n📍地点:杭州MAO Livehouse\n演出时间:15:00\n特典时间:16:00\n1.3 南京"
         self.assertEqual(trips(lines.replace("\n", "\n\n"), ref), trips(lines, ref))  # 每一行之间都空了一行
 
+    def test_the_price_before_its_name(self):
+        """「¥58 预售票 / ¥78 现场票」「58元预售票」「58(预售)/78(现场)」：价钱写在前面，别错配到下一种票上。"""
+        want = [{"name": "预售票", "price": 58}, {"name": "现场票", "price": 78}]
+        for text in ("🎫 ¥58 预售票 / ¥78 现场票", "¥58 预售票\n¥78 现场票", "58元预售票 78元现场票", "🎫票价:58(预售)/78(现场)", "¥58(预售票) ¥78(现场票)", "预售票(58) 现场票(78)", "预售票=58 现场票=78",
+                     "预售¥58 现场¥78", "预售票58元(现场票78元)", "预售 58元\n现场 78元"):
+            self.assertEqual(parser.find_prices(parser.normalize(text)), want, text)
+        self.assertEqual(parser.find_prices(parser.normalize("🎫TICKET:¥38(现场票)")), [{"name": "现场票", "price": 38}])
+        self.assertEqual(parser.find_prices(parser.normalize("抽2位送88元现场票")), [])
+        for text in ("¥68 未雨票\n¥88 VIP票\n¥130 两票三人", "¥68未雨票 ¥88VIP ¥130两票三人"):
+            self.assertEqual({p["name"]: p["price"] for p in parser.find_prices(parser.normalize(text))}, {"未雨票": 68, "VIP票": 88, "两票三人": 130}, text)
+        self.assertEqual(parser.find_prices(parser.normalize("¥30 三寸拍立得\n¥50 五寸拍立得")), [])
+        self.assertEqual(parser.find_prices(parser.normalize("普通票:258R\n感谢票:198R\n(身着团T可购入感谢票)")), [{"name": "普通票", "price": 258}, {"name": "感谢票", "price": 198}])
+        self.assertEqual([p["name"] for p in parser.find_prices(parser.normalize("普通票:58\n摄影票:48\n特典票:30\n门票:58"))], ["普通票"])
+
+    def test_a_name_with_only_the_day_and_the_doors(self):
+        """「【某某生长计划16】」下面就是日子和 OPEN/START，场地、票价都还没写。"""
+        at, text = dt.datetime(2026, 12, 25, 13), "【🍄甲甲生长计划16🍄】\n🗓️2027.1.9\n⏰OPEN 14:40|START 15:00\n🍄和甲甲迎接2027的第一场吧~"
+        e, = parse_post(text, at, own=True, keep_schedule=True)
+        self.assertEqual((e["date"], e["open"], e["start"]), ("2027-01-09", "14:40", "15:00"))
+        self.assertIn("甲甲生长计划16", e["title"])
+        self.assertEqual(parse_post(text, at), [])
+
+    def test_a_name_framed_with_ornaments(self):
+        """「✦ 甲甲 定期公演 ✦」「❤️2026优优 • 生诞祭❤️」：别处读不出场名，花边里的就是。"""
+        at = dt.datetime(2026, 12, 25, 12)
+        for line, want in (("✦ 甲甲 定期公演 · 未明 ✦", "甲甲 定期公演 · 未明"), ("❤️2026优优 • 生诞祭❤️", "2026优优 • 生诞祭")):
+            e, = parse_post(f"──── ° 出演情报 ° ────\n\n2027.1.9 (Sat.)\n{line}\n📍 广州·粤發Live\n网页链接\n演出时间:19:00-19:25\n特典时间:演出后终特", at, own=True, keep_schedule=True)
+            self.assertEqual((e["title"], e["date"]), (want, "2027-01-09"))
+        self.assertEqual(parser._framed("✨ 本周活动情报 ✨\n❤️莫莫生日SP 门票❤️"), "✨ 本周活动情报 ✨\n❤️莫莫生日SP 门票❤️")
+
     def test_a_song_in_angle_brackets(self):
         """「✨ 甲甲 Idol Live Vol.18」下面的《某某》是唱的歌，不是场名。"""
         e, = parse_post("甲甲 Idol Live Vol.18 情报公开\n《落日小夜曲》\n📅2027.1.9\nOPEN 12:00 / START 12:30\n📍广州·粤發Live\n甲团/乙团/丙团", dt.datetime(2026, 12, 25, 12), own=True)

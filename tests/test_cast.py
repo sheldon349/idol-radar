@@ -132,6 +132,30 @@ class Leaving(unittest.TestCase):
                 self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
         self.assertEqual(leavers(self.post("甲团成员毕业公告\n即日起解除与成员@琉璃Ruri_甲团Alpha 的合作,正式从甲团脱退,不再参与任何公演。\n剩余成员将继续前行。", uid="7"), CREW, "7"), {"2": "2026-12-21"})
 
+    def test_trainees_and_helpers_leave_too(self):
+        """「研修生某某将于12月31日后结束研修」「某某将于1月31日…正式结束在某团的支援成员身份」：也是离开。"""
+        from radar.cast import leavers
+        own = lambda s: self.post(s, uid="7")
+        for s, want in (("关于@莫莫Momo_甲团Alpha 的研修终了公告\n成员毕业公告\n感谢一直以来的照顾。因个人发展等原因,甲团研修生莫莫Momo将于2026年12月31日后结束研修。\n2026年12月21日", {"1": "2026-12-31"}),
+                        ("公告\n甲团 支援成员 琉璃 将于 2027 年 1 月 31 日完成全部既定演出与工作后,正式结束在甲团的支援成员身份。\n自 2026 年 4 月 4 日加入以来,琉璃始终尽心尽力。\n2026年12月17日", {"2": "2027-01-31"}),
+                        ("研修生公演\n12.31 莫莫、琉璃出演", {}), ("莫莫结束了今天的研修课程!12.21", {})):
+            with self.subTest(s):
+                self.assertEqual(leavers(own(s), CREW, "7"), want)
+        from radar.cast import resting, unwrap
+        self.assertEqual(resting(own("关于成员莫莫、琉璃的公告\n莫莫Momo:因专注学业备考,自12月25日起进入活动休止,预计明年四月回归。\n琉璃Ruri:预计明年一月中旬恢复活动。"), CREW)["2"], ["2026-12-21", "2027-01-10"])
+        self.assertEqual(unwrap(["公告", "TENKI 支援成员 Asano 将于 2027 年 1 月 31 日完", "成全部既定演出与工作后,正式结束在TENKI的支援成", "员身份。", "余下场次将持续更新。"]).split("\n")[1],
+                         "TENKI 支援成员 Asano 将于 2027年1月31日完成全部既定演出与工作后,正式结束在TENKI的支援成员身份。")
+
+    def test_her_last_show_in_the_schedule(self):
+        """行程的名单后面写着「(某某最终场)」：没有「毕业」两个字，也是她的最后一场。"""
+        from radar.cast import last_show
+        own = lambda s: self.post(s, uid="7")
+        self.assertEqual(last_show(own("日期:12.31\n地点:喜邻里\n出席成员:莫琉羽(莫莫最终场)\n\n日期:1.1\n出席成员:琉羽"), CREW), {"1": "2026-12-31"})
+        self.assertEqual(last_show(own("2027.01.09 某某FES 3.0(琉璃最终场)\n2027.01.10 某某之夜"), CREW), {"2": "2027-01-09"})
+        self.assertEqual(last_show(own("⏰12.28-12.29成都 某某剧场(💛可可终场)"), CREW), {"4": "2026-12-29"})
+        for s in ("12.31 某某之夜(今年最终场)", "12.31 某某之夜(巡演最终场)", "出席成员:莫莫(莫莫最终场)", "12.31 莫莫(琉璃最后一首歌)"):
+            self.assertEqual(last_show(own(s), CREW), {}, s)
+
     def test_the_notice_says_when(self):
         """「将于1月2日毕业。请尽量于本场完成兑换」一行里前一句是日子；「具体毕业日期暂未确定」不拿发帖日顶上；后来写明了的，盖过先前猜的。"""
         own = lambda s, day=21: self.post(s, uid="7", day=day)
@@ -178,6 +202,9 @@ class Leaving(unittest.TestCase):
         cast.heed(lambda q: [l.replace("1 月 9 日", f"{day.month} 月 {day.day} 日") for l in lines])
         self.assertEqual(cast.bye, {"7|2": day.isoformat()})
         self.assertEqual([x.get("d") for x in cast._load("notices").values()], [1])
+        t += dt.timedelta(minutes=5)
+        cast.learn(post("【重要公告】", pics=("b" * 30,)))  # 公告改过，换了一张图：再读一遍
+        self.assertEqual([(x["p"], x.get("d")) for x in cast._load("notices").values()], [(["b" * 30], None)])
 
     def test_names_written_before_the_account(self):
         """账号只写罗马字的，成员表上写着中文名；写角色、分工的不是名字。"""
@@ -481,6 +508,12 @@ class Attendance(unittest.TestCase):
         clock = r"(\d\d):(\d\d)"
         for how in (r"\1点\2分", r"\1點\2", r"\1时\2分", r"\1\2", r"\1.\2", r"\1 : \2", "\\1\u200b:\\2", "\\1:\\2\xa0"):
             self.assertEqual(stands(re.sub(clock, how, text), AT, ["甲团"]), want, how)
+        self.assertEqual(stands(re.sub(r"(-\d\d):(?=\d\d)", r"\1", text), AT, ["甲团"]), want)  # 「18:20-1950」漏了一个冒号
+        self.assertEqual(stands("❄️2026最后一夜❄️\n【2026偶像之夜】\n演出时间:17:40~18:00\n平特:18:20~19:50,场外特典E", AT, ["甲团"]), {"2026-12-31": [[1100, 1190, "平", "场外E", 1060]]})
+        self.assertEqual(stands("12.31 广州\n入侵时间:17:15~17:30\n📷:18:30~20:30", AT, ["甲团"]), {"2026-12-31": [[1110, 1230, "", "", 1035]]})
+        self.assertEqual(stands("12.31 广州\n探索时间:17:15~17:30\n祷告时间:18:20-19:50 场外走廊D", AT, ["甲团"]), {"2026-12-31": [[1100, 1190, "", "场外走廊D", 1035]]})
+        self.assertEqual(stands("12.31 广州\n特典:18:30~20:30\n彩排时间:17:15~17:30\n沙龙时间:15:00", AT, ["甲团"]), {"2026-12-31": [[1110, 1230, "", "", None]]})
+        self.assertEqual(stands("12.31 广州\n演:17:15-17:30 💜\n特:18:30-20:30 💜\n电:20:00-20:30", AT, ["甲团"]), {"2026-12-31": [[1110, 1230, "", "", 1035]]})
         for how in ("至", " 到 ", " ~ "):
             self.assertEqual(stands(re.sub(r"(?<=:\d\d)-", how, text), AT, ["甲团"]), want, how)
         self.assertEqual(stands(text.replace("\n", "\r\n"), AT, ["甲团"]), want)

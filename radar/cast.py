@@ -397,6 +397,9 @@ def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
     for line in (x for l in text.split("\n") for x in each(l)):
         month = _MONTH_OFF.search(line)
         rest, back = _REST.search(line) or month, _BACK.search(line)
+        if not rest and (m := re.match(r"\W*([^:\n]{2,24}):\s*预计[^。;!\n]*(?:恢复|回归|复归)", line)) and len(who := named(_key(m[1]))) == 1 and (till := _again(line, p["at"], p["at"].date())):
+            out[who[0]] = [p["at"].date().isoformat(), till]  # 「闪闪Kiyori:预计明年一月中旬恢复活动」：没写暂休，也是到那时候才回来
+            continue
         if not rest and not back or _PART.search(line) or re.search(r"缺席|请假|无法出席|不出席|特典券|往期|感谢|本次", line[:(rest or back).end()]) or rest and not re.search(r"(?:暂休|休止)(?!期间|前)", line[rest.start():]) and re.match("期间", line[rest.end():]):
             continue  # 「暂休期间仅参加1月16日的演出」：不是又歇一次
         if rest is month and month and (who := named(_key(line[:rest.start()][-70:]))) and len(who) < 3:
@@ -868,6 +871,7 @@ def _same_hours(text: str) -> str:
             line = _FOUR.sub(lambda m: m[0] if m[1] + m[2] in ("2026", "2027", "2028") else f"{m[1]}:{m[2]}-{m[4]}:{m[5]}", line)
             line = _OCLOCK.sub(lambda m: f"{int(m[2]) + 12 * (m[1][:1] in ('下', '傍', '晚') and int(m[2]) < 12)}:{m[3] or ('30' if m[4] else '00')}", line)
             line = re.sub(r"(?<=:[0-5]\d)[ \t]*[至到][ \t]*(?=\d{1,2}:[0-5]\d)", "-", re.sub(r"(?<!\d)(?<!\d[.:/])([01]?\d|2\d)[ \t]?:[ \t]?([0-5]\d)(?![\d:])", r"\1:\2", line))
+            line = re.sub(r"(?<!\d)([01]?\d|2\d):([0-5]\d)([ \t]*[-~–—]+[ \t]*)([01]\d|2\d)([0-5]\d)(?![\d:.年])", r"\1:\2\3\4:\5", line)  # 「19:05-1925」漏了一个冒号
             line = _DOTTED.sub(lambda m: f"{m[1] or m[3]}:{m[2] or m[4]}", line)
             line = re.sub(r"(?<!\d)(?<!\d[.:/])(1[0-2]|0[1-9])[.]([0-5]\d)(?=[ \t]*[-~–—至到]+[ \t]*(?:1\d|2\d|0\d):[0-5]\d)", r"\1:\2", line)  # 「12.15-15.15」：后一个是钟点，前一个也是
             line = _LABELLED.sub(lambda m: m[0] if m[2] in "10 11 12" and 0 < int(m[3]) < 32 or m[2] + m[3] in ("2026", "2027", "2028") else f"{m[1]}{m[2]}:{m[3]}", line)
@@ -883,13 +887,24 @@ _BARE_LABEL = re.compile(r"(?m)^([^\w\n]*?)[「【『\[(<〈《]?[ \t]*((?:出�
 _LONG_SPAN = re.compile(r"(?<![\d.:/\-])(?:20)?2\d\s*([./-])\s*(1[0-2]|0?[1-9])\s*\1\s*(3[01]|[12]\d|0?[1-9])\s*[-~–—]+\s*(?:(?:20)?2\d\s*\1\s*)?(1[0-2]|0?[1-9])\s*\1\s*(3[01]|[12]\d|0?[1-9])(?![\d:.]|\s*[-~–—]\s*\d)")  # 「2026.12.31-2027.1.1」「2026-12-31~2027-01-01」
 
 
+_OWN_WORD = re.compile(r"(?m)^(\W*)([\u4e00-\u9fff]{2,4}?)(?=时[间段]\s*[:|]?\s*(\d{1,2}):(\d\d)\s*[-~–—]+\s*(\d{1,2}):(\d\d)(?!\d))")
+_PLAIN_WORD = re.compile(r"特典|[平终前后]特|物[贩販]|见面|电切|留切|预约|[预贩開开出销]售|特调|排练|彩排|[入进]场|开[场放门]|检票|集合|签售|截止|下架|上架|营业|直播|活动|演|舞台|登台|上台|本番|闪耀|汇报|庆典|开始|结束|休息|抽|兑|领|换")
+
+
+def _own_word(m: re.Match) -> str:
+    """「入侵时间:17:15~17:30」「探索时间」：自己起的叫法，一刻钟到半小时的就是上台。"""
+    long = (int(m[5]) * 60 + int(m[6]) - int(m[3]) * 60 - int(m[4])) % 1440
+    return f"{m[1]}演出" if 10 <= long <= 35 and not _PLAIN_WORD.search(m[2]) else m[0]
+
+
 def _even(text: str, at: dt.datetime) -> str:
     """两种读法先做的整理：全角换半角，「〜」当「~」；「12.25-27」下面只写几号的「25❤️💛」「28出席:❤️」，补上月份。"""
     text = unicodedata.normalize("NFKC", _same_hours(unicodedata.normalize("NFKC", text))).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
     said = set(_BULLET.findall(text))
     if bullets := {c for c, _ in said if len({k for x, k in said if x == c}) > 2}:  # 「⌖ 演出时间」「⌖ 出演成员」「⌖ 演出服装」：每一栏都用的项目符号，不是谁的记号
         text = _BULLET.sub(lambda m: "" if m[1] in bullets else m[0], text)
-    text = _PERK_BELOW.sub(r"\1:", _BARE_LABEL.sub(r"\1\2:", text))
+    text = re.sub(r"(?m)^([^\w\n]*)([演特电])[ \t]*[:|](?=[ \t]*\d{1,2}[:.]\d\d)", lambda m: f"{m[1]}{ {'演': '演出', '特': '特典', '电': '电切'}[m[2]] }:".replace(" ", ""), text)  # 「演:15:40-16:00」「特:17:40-19:10」
+    text = _OWN_WORD.sub(_own_word, _PERK_BELOW.sub(r"\1:", _BARE_LABEL.sub(r"\1\2:", text)))
     text = _LONG_SPAN.sub(lambda m: f"{int(m[2])}.{int(m[3])}-{int(m[4])}.{int(m[5])} ", text)
     text = re.sub(r"(?m)(?<![\d\-])((?:20)?2\d)-(0?[1-9]|1[0-2])-(3[01]|[12]\d|0?[1-9])(?=\s*(?:\([^)\n]{1,5}\)|(?:星期|周).)?\s*$)", r"\1.\2.\3", text)  # 「Date/时间:26-12-31」单独一行；「特典时间:2027-1-1 00:00-02:00」说的是零点以后
     text = re.sub(r"(?<=\d) :(?=\d\d)", ":", _ICON_THEN.sub(r"\1:", text))  # 「20 :10」；「特典时间⏰:」
@@ -901,7 +916,7 @@ def _even(text: str, at: dt.datetime) -> str:
     text = re.sub(r"(?<![\u4e00-\u9fff])([平終终前后後]特)(?:时间)?(?:待[定公]|未定)[^\w\n]{0,3}(?=[平終终前后後]特(\W{0,3}\d)?)", lambda m: f"{m[1]}{'待定' + chr(10) if m[2] else '+'}", text)  # 「特典时间:平特待定➕终特」
     text = re.sub(r"特点(?=(?:会|服装|衣装|时间|区域|地点|位置))", "特典", short_day(text))  # 「特点时间1500~1700」：打错的字
     if not _DAY.search(text):  # 「2026年的最后一天也和我们一起度过吧」：全文没有别的日期，说的就是 12 月 31 日
-        text = re.sub(r"(?:(20\d\d)\s*年?|今年)的?最后一天", lambda m: f" {m[1] or at.year}.12.31 ", text, count=1)
+        text = re.sub(r"(?:(20\d\d)\s*年?|今年)的?最后一(?:天|[夜晚](?!的?[^\w\n]*歌))|(?<![\w])跨年(?:夜|当晚|演出(?:情报|安排|信息))", lambda m: f" {m[1] or at.year}.12.31 " if m[1] or at.month > 10 else m[0], text, count=1)
         text = re.sub(r"(?:(20\d\d)\s*年?|新年)的?第一天", lambda m: f" {m[1] or at.year + (at.month > 6)}.1.1 ", text, count=1) if not _DAY.search(text) else text
         if at.hour > 5 and not re.search(r"[今本昨后][天日晚]|当天", text) and not _DAY.search(text):  # 「明日活动行程如下图」下面写着几点上台、几点特典、谁来
             text = re.sub(r"(?mi)^([^\w\n]*)明[天日晚]的?(?=[^\w\n]*(?:的|在|[A-Za-z\u4e00-\u9fff]{0,4})?(?:活动|行程|演出|公演|情报|信息|安排|特典|平特|live))", lambda m: f"{m[1]}{(d := at + dt.timedelta(days=1)).month}.{d.day} ", text, count=1)
@@ -2388,9 +2403,10 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     return out
 
 
-_LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|(?:即日起|正式)[^\n]{0,16}(?:毕业|卒业|退团|离队|退出|脱退)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|结束[^\n,，。]{0,20}(?:兼任|飞行)", re.I)
+_LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|(?:即日起|正式)[^\n]{0,16}(?:毕业|卒业|退团|离队|退出|脱退)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|结束[^\n,，。]{0,20}(?:兼任|飞行|支援成员|研修)|研修期?(?:终了|結束|结束)", re.I)
 
 _FOLD = re.compile(r"(?:正式|并|将|决定|宣布|即日起)[^\n。!！,，]{0,14}解散(?!后|的|以前)|(?:终止|停止|结束)(?:现体制|现行体制|现体制的?|现行体制的?|团体|全部|一切)[^\n。!！,，]{0,6}(?:活动|演出)|结束现行?体制|现体制(?:正式)?(?:终了|結束|结束)")
+_ENDS = re.compile(r"毕业|畢業|卒业|卒業|结束研修|研修期?(?:终了|結束|结束)|结束[^\n,，。]{0,20}支援成员")
 _NOTICE = re.compile(r"公告|通知|声明|告知|毕业|畢業|卒业|卒業|解散|暂休|休止")
 
 
@@ -2411,9 +2427,10 @@ def folding(p: dict) -> str:
 
 def unwrap(lines: list[str]) -> str:
     """图上读出来的字：一句话排成了几行的接回一行。"""
-    out, wide = "", max(map(len, lines), default=0)
+    size = lambda l: sum(1 if c.isascii() else 2 for c in l)  # 汉字占两格：「TENKI 支援成员 Asano 将于 2027 年 1 月」字多，其实不比别的行长
+    out, wide = "", max(map(size, lines), default=0)
     for l in lines:
-        out += l + ("" if len(l) >= 0.75 * wide and not re.search(r"[。!！:：;；]\s*$", l) or re.search(r"[,，、]\s*$", l) else "\n")
+        out += l + ("" if size(l) >= 0.75 * wide and not re.search(r"[。!！:：;；]\s*$", l) or re.search(r"[,，、]\s*$", l) else "\n")
     return re.sub(r"(?<=\d) +(?=[年月日])|(?<=[年月]) +(?=\d)", "", out)
 
 
@@ -2434,7 +2451,7 @@ def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
     said = lambda s: [d for c in re.split(r"[。;；!！]", s) if not re.search(r"特典券|退款|退换|邮寄|兑换|补差|到付", c) for m in _DAY.finditer(c) if not re.match(r"\s*(?:r\b|元|rmb|¥)", c[m.end():], re.I) and (d := _date(m, p["at"]))]  # 特典券用到哪天，不是毕业那天；「将于1月2日毕业。请尽量于本场完成兑换」只有后一句不算
     days = [d for s in text.split("\n") for d in said(s)]
     names = lambda m: "|".join(re.escape(x) for x in {m["n"] + m["r"], m["n"], m["r"]} if len(_key(x)) > 1)
-    when = {m["u"]: max(d) for s in text.split("\n") if re.search(r"毕业|畢業|卒业|卒業", s) and (d := said(s)) for m in crew if names(m) and re.search(names(m), s, re.I)}  # 一条里写了几位，各有各的日子：以写着她的那一行为准
+    when = {m["u"]: max(d) for s in text.split("\n") if _ENDS.search(s) and (d := said(s)) for m in crew if names(m) and re.search(names(m), s, re.I)}  # 一条里写了几位，各有各的日子：以写着她的那一行为准
     day = None
     for s in text.split("\n") if when or len(days) > 1 else ():  # 后面还列着剩下几场谁来：「2027年1月17日」下一行「甲/乙/丙」，最后一场也在的，到那天为止
         if d := said(s):
@@ -2444,7 +2461,7 @@ def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
         elif day:
             last.update({m["u"]: max(day, last.get(m["u"], day)) for m in crew if names(m) and re.search(names(m), s, re.I)})
     unset = [s for s in re.split(r"[\n。;；!！]", text) if _UNSET.search(s) and not re.search("即日|[今本][日天]", text)]  # 还没定哪天的
-    sure = any(said(s) for s in text.split("\n") if re.search("毕业|畢業|卒业|卒業|最[后後终終]", s))  # 那一行说的就是最后一天；后面附的近期行程不算
+    sure = any(said(s) for s in text.split("\n") if _ENDS.search(s) or re.search("最[后後终終]", s))  # 那一行说的就是最后一天；后面附的近期行程不算
     end = lambda u: (when.get(u) or last.get(u) or (p["at"].date() if when else max(days, default=p["at"].date()))).isoformat()
     ours = str(p["uid"]) == home
     fold = folding(p) if ours else ""
@@ -2465,13 +2482,31 @@ def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
     return {u: d for u, d in out.items() if u not in stay and (fold or u in when or not unset or (sure or u in last) and not any(re.search(names(m), s, re.I) for m in crew if m["u"] == u and names(m) for s in unset))}  # 不拿发帖那天、别人的那天当她的毕业日
 
 
+_HER_LAST = re.compile(r"[(\[【「]\s*([^()\[\]【】「」\n]{1,20}?)\s*的?\s*(?:最[终後后終]一?[场次]|终场|毕业场)\s*[)\]】」]")
+
+
+def last_show(p: dict, crew: list[dict]) -> dict[str, str]:
+    """官号的行程里、名单后面括号写着「(某某最终场)」「(💙某某终场)」：那天是她的最后一场，{uid: 日期}。"""
+    text, day, out = unicodedata.normalize("NFKC", p["text"]), None, {}
+    for line in text.split("\n"):
+        if when := [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]:
+            day = max(when)
+        for m in _HER_LAST.finditer(line) if day else ():
+            name = _key(re.sub(rf"{_HEART}|\ufe0f", "", m[1]))
+            tint = _heart(h[0]) if not name and (h := re.search(_HEART, m[1])) else ""
+            who = [x["u"] for x in crew if name and name in {_key(x["n"]), _key(x["r"]), _key(x["n"] + x["r"]), _key(x["a"])} or tint and x["c"] == tint]
+            if len(who) == 1:
+                out[who[0]] = day.isoformat()
+    return out
+
+
 def _leaving(line: str, crew: list[dict]) -> list[str]:
     """公告里的一句话说的是谁：「成员@甲 、成员@乙 将于8月29日……正式从某团毕业」「成员丙和丁，因个人原因，即日起退出」。只认离「毕业」最近的那几位。"""
     out, spot = [], []
     for m in crew:
         name = "|".join([rf"@?{re.escape(unicodedata.normalize('NFKC', m['a']))}(?![\w-])", *(rf"(?<![a-z]){re.escape(x)}(?![a-z])" for x in sorted({m["n"] + m["r"], m["n"], m["r"]}, key=len, reverse=True) if len(_key(x)) > 1)])
         spot += [(x.start(), x.end(), m["u"]) for x in re.finditer(name, line, re.I)]
-    for end in re.finditer(r"(?:毕业|畢業|卒业|卒業|退团|离队|退出|脱退)(?!快乐|后|後|的|照|季)|解除[^\n,，。]{0,30}合作|结束[^\n,，。]{0,20}(?:兼任|飞行|支援)", line):
+    for end in re.finditer(r"(?:毕业|畢業|卒业|卒業|退团|离队|退出|脱退)(?!快乐|后|後|的|照|季)|解除[^\n,，。]{0,30}合作|结束[^\n,，。]{0,20}(?:兼任|飞行|支援|研修)|研修期?(?:终了|結束|结束)", line):
         at = None
         if end[0][:2] == "解除":  # 「即日起解除与成员@某某的合作」：说的是中间那一位
             out += [u for a, b, u in spot if end.start() < a and b < end.end()]
@@ -2501,7 +2536,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-31T04:49"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-31T05:19"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -2693,7 +2728,8 @@ class Cast:
 
     def farewell(self, p: dict) -> None:
         """路过的微博里写了谁毕业，记下是哪天。"""
-        if not _LEAVE.search(p["text"]) and not _FOLD.search(p["text"]):
+        final = last_show(p, self.rows(str(p["uid"]))) if _HER_LAST.search(unicodedata.normalize("NFKC", p["text"])) else {}
+        if not final and not _LEAVE.search(p["text"]) and not _FOLD.search(p["text"]):
             return self.notice(p)
         home, day = str(p["uid"]), p["at"].date().isoformat()
         if (now_as := turned(p, self.rows(home))) and any(self._load(f"part:{home}").get(u, ("", "", ""))[2] < day for u in now_as):
@@ -2713,6 +2749,7 @@ class Cast:
         said, at = self._load("bye-said"), p["at"].isoformat()
         if not re.search(r"即日|[今本当][日天]|今晚", p["text"]) and all(_date(m, p["at"]) != p["at"].date() for m in _DAY.finditer(unicodedata.normalize("NFKC", p["text"]))):  # 没写哪天的，算在发帖那天：先前写明了是以后哪天的，照先前的
             found = {k: d for k, d in found.items() if d != day or self.bye.get(k, "") <= day}
+        found = {**{f"{home}|{u}": d for u, d in final.items() if u not in now_as}, **found}
         if own := {k: at for k in found if k.startswith(f"{p['uid']}|") and at >= said.get(k, "")}:  # 一页微博新的在前：后来改过日子的，不让早先那条又改回去
             own.items() <= said.items() or self._save("bye-said", {**said, **own})
         if not found:
@@ -2729,7 +2766,7 @@ class Cast:
         if p.get("via") or p.get("said") or not p.get("pics") or len(said) > 60 or not _NOTICE.search(p["text"]) or p["at"] < now() - dt.timedelta(days=60) or not self.crew(str(p["uid"])):
             return
         had = self._load("notices")
-        if p["url"] not in had:
+        if p["url"] not in had or had[p["url"]]["p"] != p["pics"][:4] and had[p["url"]]["t"] < p["at"].isoformat():  # 公告改过、图换了一张：再读一遍
             had[p["url"]] = {"t": p["at"].isoformat(), "u": str(p["uid"]), "a": p["author"], "x": p["text"], "p": p["pics"][:4]}
             self._save("notices", dict(sorted(had.items(), key=lambda x: x[1]["t"])[-60:]))
 
@@ -3130,7 +3167,7 @@ class Cast:
     def named(self, p: dict) -> dict:
         """「【某某之夜】某剧场 / 出席成员:… / 特典时间:…」，通篇没有日期：这个团接下来只有一天的演出叫这个名字的，说的就是那天。"""
         t = unicodedata.normalize("NFKC", p["text"])
-        if _DAY.search(short_day(t)) or re.search(r"今[天日晚]|本日|明[天日晚]|昨[天日晚]|最后一天|第一天", t) or not (stands(t, p["at"].replace(hour=12), [p["author"]]) or re.search(r"(?:出席|出演|参演)(?:成员|人员)|(?m:^)\W*全员(?:出席|出演|参演)", t)):
+        if _DAY.search(short_day(t)) or re.search(r"今[天日晚]|本日|明[天日晚]|昨[天日晚]|最后一[天夜晚]|跨年夜|第一天", t) or not (stands(t, p["at"].replace(hour=12), [p["author"]]) or re.search(r"(?:出席|出演|参演)(?:成员|人员)|(?m:^)\W*全员(?:出席|出演|参演)", t)):
             return p
         for m in re.finditer(r"[【《「『\[]([^】》」』\]\n]{4,40})[】》」』\]]", t):
             k = _key(m[1])

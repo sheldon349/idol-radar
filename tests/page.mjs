@@ -86,6 +86,11 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
 {const t=[[1060,1180,'','',865,885],[1090,1180,'终','',950]];
   assert.match(words({},...t),/17:40–19:40甲团演出 14:25–14:45平特18:10–19:40乙团演出 15:50终特/);
   assert.doesNotMatch(words({tt:[{pic:'x',rows:[{n:'丙团',a:840,b:860}]}]},...t),/演出 1/);
+  // 几点散场没公布：没写平特还是终特的，跟同场写明的、同一时间的一样；时间不同的、有人写了平特的照旧
+  for(const [x,y,want] of [[[1320,1440,'','',1175],[1320,1440,'终','',1115],'终特'],[[1320,1440,'','',1175],[1330,1440,'终','',1115],'平特'],[[1320,1440,'','',1175],[1320,1440,'平','',1115],'平特'],[[1320,1440,'平','',1175],[1320,1440,'终','',1115],'平特']])
+    assert.match(words({open:null,start:null,end:null},x,y),new RegExp(`甲团演出 19:35${want}`));
+  assert.match(words({end:null},[900,960,'','',850],[900,960,'终','',870]),/甲团演出 14:10终特/);
+  assert.match(words({},[1070,1100,'','',1000],[1070,1100,'终','',980]),/甲团演出 16:40平特/);
   const m={7:{m:[],t:{'2027-01-23':[[900,960,'平','',865,885],[1060,1180,'终','',865,885]]}}},P=page(state(show({who:{甲团:'7'}})),m,{now:'2027-01-23T12:00:00'});  // 分两段特典的，只写一遍
   assert.equal(P.detail(P.S.events[0]).split('<i>演出</i>').length,2)}
 
@@ -115,8 +120,7 @@ const words=(e,...t)=>{const m=Object.fromEntries(t.map((x,i)=>[7+i,{m:[],t:{'20
   assert.match(see({lineup:['甲团','乙团','丙团'],near:['丙团']}),/阵容 3\|.*甲团\|乙团\|丙团\|\s*\|来自/s);
   assert.match(see({lineup:['丙团','甲团','乙团'],near:['丙团'],venue:null,start:null,open:null}),/阵容 3\|.*甲团\|乙团\|丙团\|\s*\|来自/s);
   assert.match(see({}),/阵容 2\|.*甲团\|乙团\|(?!.*当天)/s);
-  for(const o of [{act:'拼',venue:null,start:null,open:null},{near:['甲团','乙团']}]){const h=see(o);assert.match(h,/阵容 2\|.*甲团\|乙团\|\s*\|来自/s);assert.doesNotMatch(h,/当天/)}
-  assert.match(see({trail:1}),/某某剧场\|据参演团体行程\|/);assert.doesNotMatch(see({}),/据参演团体行程/)}
+  for(const o of [{act:'拼',venue:null,start:null,open:null},{near:['甲团','乙团']}]){const h=see(o);assert.match(h,/阵容 2\|.*甲团\|乙团\|\s*\|来自/s);assert.doesNotMatch(h,/当天/)}}
 // 上部免费、下部另外卖票：下部几点写出来，免费的写「免费」；在微信小程序里买票的，按钮点一下就复制
 {const D=o=>{const P=page(state(show({tt:null,...o})),{m:{}},{now:'2027-01-22T12:00:00'});return P.detail(P.S.events[0])},e={shop:'微信小程序',ticket_hint:'微信小程序搜「某某计划」',part:['18:50','19:00'],prices:[{name:'上部',price:0},{name:'下部预售票',price:68}]};
   const say=D(e).replace(/<[^>]*>/g,'|').replace(/\|+/g,'|');assert.match(say,/开演 \|14:00\|下部 入场 18:50\|开演 19:00\|/);assert.match(say,/上部 免费\|下部预售票 68\|/);

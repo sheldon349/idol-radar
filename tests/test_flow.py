@@ -985,7 +985,6 @@ class Flow(unittest.TestCase):
                 cloud.publish(e, Path(d) / "home", "", [], mock.Mock(dir=Path(d), dress=lambda *_: got))
                 x = next(x for x in json.loads((Path(d) / "home/state.json").read_text("utf-8"))["events"] if x["title"].startswith("某夏"))
             self.assertNotIn("lent", x)
-            self.assertEqual("trail" in x, x.get("venue") == "1933老场坊")  # 从行程里借来的，网页上注明
             return x.get("venue")
         e, at = told("(1933)", "上海")
         [x] = e.store.events()

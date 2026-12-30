@@ -320,7 +320,7 @@ def stage_name(text: str) -> str:
 _REST = re.compile(r"暂休|活动休止|休止活动|(?:暂停|停止)(?:一切|所有|全部)?(?:偶像|演艺|演出|团体)?活动|(?:暂时)?(?:离开|告别)舞台一段时间|暂时离开舞台"
                    r"|暂停(?:参与|参加)?(?:一切|所有|全部|团体|舞台|演出|公开|及|与|和|的|相关)+[^,，。!\n]{0,8}?(?:活动|演出|行程)|(?:演出|活动|行程)[^,，。!\n]{0,8}?将?(?:全部)?暂停(?=\W|$)")
 _MONTH_OFF = re.compile(r"(?:无法|不能|不)(?:参加|参与)[^,，。;!\n\d]{0,6}?(?:(20\d\d)\s*年\s*)?(1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])\s*月(?:份)?的?(?:所有|全部|一切)?的?(?:团体)?(?:活动|演出|行程|公演)")  # 「无法参加团队一月活动」
-_BACK = re.compile(r"结束暂休|暂休(?:期|活动)?(?:已|正式)?结束|复归|恢复活动|回归舞台|(?:正式|将)回归")
+_BACK = re.compile(r"出勤日\s*:|结束暂休|暂休(?:期|活动)?(?:已|正式)?结束|复归|恢复活动|回归舞台|(?:正式|将)回归")
 
 
 _MONTH = r"(?:(明年|20\d\d\s*年)\s*的?)?\s*(1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])\s*月(?:份)?\s*(初|上旬|中旬?|下旬|底|末)?(?!\s*[\d一二三十])"
@@ -391,8 +391,9 @@ def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
             first = _month(month[1], month[2], p["at"])
             out.update({u: [first.isoformat(), _again(line, p["at"], first) or (dt.date(first.year + first.month // 12, first.month % 12 + 1, 1) - dt.timedelta(days=1)).isoformat()] for u in who})
             continue
-        days = [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]
-        if rest and not days and p.get("pics") and re.match(r"的?(?:公告|通知|声明|说明)", line[rest.end():]):  # 「关于@甲 @乙 的暂休公告」：哪天起写在图上，图读完了再记
+        home_at = next((d for m in _DAY.finditer(line) if re.search(r"(?:恢复|回归|复归)[^,，。;!\n\d]{0,10}$", line[:m.start()]) and not re.search(r"暂休|前", re.split(r"恢复|回归|复归", line[:m.start()])[-1]) and (d := _date(m, p["at"]))), None) if rest else None  # 「暂休至1月中旬,计划恢复演出时间为2027年1月23日」：回来的那天，不是开始的那天
+        days = [d for m in _DAY.finditer(re.sub(r"(出勤日\s*:\s*\d{1,2}[./]\d{1,2})\s*[-~–—].*", r"\1", line)) if (d := _date(m, p["at"])) and d != home_at]  # 「甲出勤日:12.11-12.12」：从头一天算
+        if rest and not days and not home_at and p.get("pics") and re.match(r"的?(?:公告|通知|声明|说明)", line[rest.end():]):  # 「关于@甲 @乙 的暂休公告」：哪天起写在图上，图读完了再记
             continue
         if (h := re.search(rf"({_HEART})\s*(?:暂休|休止)前(?:的)?最后一[场次]", line)) and len(who := [m["u"] for m in crew if m["c"] and m["c"] == _heart(h[1])]) == 1:  # 「本场为❤️暂休前最后一场」
             if days or whole:
@@ -400,7 +401,11 @@ def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
             continue
         lone = named(_key(text[:text.find(line)] + line[:(rest or back).start()])) if notice else []  # 整篇说的就是一位：「Kuji从即日起暂停全部演出」，只写了英文名，全名在前一句
         who = named(_key(line[:(rest or back).start()][-70:])) or (lone if len(lone) == 1 and re.search(r"即日|今日起|将|自", line) else [])
-        if not who or len(who) > 2 or not re.search(r"成员|@|即日|因|将|起|于", line):
+        if not who or len(who) > 2 or not re.search(r"成员|@|即日|因|将|起|于|出勤日", line):
+            continue
+        if rest and (m := re.search(rf"[于在]\s*{_MONTH}(?:期间|内|整月|全月)[^,，。;!\n]{{0,6}}$", line[:rest.start()])):  # 「将于12月期间暂休」：就歇那一个月
+            first = _month(m[1], m[2], p["at"])
+            out.update({u: [first.isoformat(), (dt.date(first.year + first.month // 12, first.month % 12 + 1, 1) - dt.timedelta(days=1)).isoformat()] for u in who})
             continue
         first = days[0] if days else _month(None, m[1], p["at"]) if (m := re.search(r"[将自从]\D{0,6}?(?:20\d\d年)?(1[0-2]|[1-9])月(?:份)?起", line)) else p["at"].date()  # 「将从8月起停止偶像活动」
         if back and not (rest and back.start() > rest.end()):  # 回来了：前一天为止
@@ -411,7 +416,7 @@ def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
         till = days[-1].isoformat() if days and days[-1] > start and re.search(r"[至到]|[-~–—]", line) else ""  # 「10月25日演出后,于10月26日至12月底暂休」：10月26日是开始的那天
         if till and _again(line, p["at"], start):
             till = ""  # 「自11月1日活动结束后进行短暂休息,12月20日起恢复正常活动」：后一个是回来的那天
-        till = till or _rest_end(line, p["at"]) or _again(line, p["at"], start)
+        till = till or ((home_at - dt.timedelta(days=1)).isoformat() if home_at and home_at > start else "") or _rest_end(line, p["at"]) or _again(line, p["at"], start)
         if (was := out.get(who[0])) and was[0] != p["at"].date().isoformat() and (was[1] and not till or not days):
             continue  # 标题「关于甲暂休的通知」和正文说的是一件事，日子写在哪句听哪句
         out.update({u: [start.isoformat(), till] for u in who})
@@ -1451,7 +1456,7 @@ def roll(p: dict, crew: list[dict]) -> list[str]:
     return list(dict.fromkeys(out)) if len(set(out)) > 2 else []
 
 
-_NOT_NOW = re.compile(r"毕业|畢業|卒业|卒業|退[团圈]|离队|往期|过去|曾经|前成员|感谢|鸣谢|制作|合作|事务所|运营|主催|招募|招新|嘉宾|出席|出勤|出演|参演|海报|摄影|视觉|编舞|作[词曲]|演出情报|转发|抽奖")
+_NOT_NOW = re.compile(r"毕业|畢業|卒业|卒業|退[团圈]|离队|往期|过去|曾经|前成员|感谢|鸣谢|制作|合作|事务所|运营|主催|招募|招新|嘉宾|出席|出勤|出演|参演|海报|摄影|视觉(?!\s*(?:公开|披露|解禁))|编舞|作[词曲]|演出情报|转发|抽奖")
 _NOT_HERS = re.compile(r"[✈🛫🛩]|🎓\s*$|飞行|嘉宾|助演|客演|毕业|卒业|退团")
 _LEFT_ROW = re.compile(r"^.{1,24}\((?:已|于)?[^)\n]{0,8}(?:毕业|畢業|卒业|退团)\)\s*$")
 _MORE_ROW = re.compile(r"^\W*(?:固定|常驻|限定)?(?:(?:飞行|兼任|见习|研修|暂休)(?:成员|研究员|メンバー)|(?:练习|预备|研修|见习|实习|候补)生(?:成员|メンバー)?(?:\W{1,3}(?:练习|预备|研修|见习|实习|候补)生)*)\W*$")
@@ -1717,6 +1722,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(r"(?<![\d.])(?<!\d:)(1[3-9]|2[0-4])\.([0-5]\d)(?=\s*[-~–—]+\s*(?:1[3-9]|2[0-7]):[0-5]\d)", r"\1:\2", text)  # 「18.40-20:10」
     text = re.sub(r"(?<![\d.])((?:1\d|2[0-4]):[0-5]\d\s*[-~–—]+\s*)(1[3-9]|2[0-7])\.([0-5]\d)(?![\d.])", r"\1\2:\3", text)
     text = _MEET_EACH.sub(_day_by_day, text)
+    text = re.sub(r"(?m)^([^\n]*(?:特典(?!券)|[平终前后]特|物[贩販])(?:时间)?\W{0,3}\d{1,2}:\d\d\s*[-~–—]+\s*\d{1,2}:\d\d)[ \t]*\n[ \t]*(?=\d{1,2}:\d\d\s*[-~–—]+\s*\d{1,2}:\d\d[ \t]*$)", r"\1 & ", text)  # 「特典时间:20:45-22:00」下一行只写「00:00-00:30」：第二段
     text = re.sub(r"(\d{1,2}:\d\d)\s*(?:开始|起)\s*[-~–—至到]+\s*(?:最[晚迟]\s*)?(?=\d{1,2}:\d\d)", r"\1-", text)  # 「特典时间:20:15开始—最晚21:00」
     text = re.sub(r"见面(?=时间)", "上台" if re.search(r"(?:特典(?!券)|[平終终前]特|物[贩販]|📷|📸)[^\d\n]{0,12}(?:\d{1,2}[:.]\d\d|[平終终前]特)", text) else "特典", text) if "闪耀时间" not in text else text.replace("见面时间", "特典时间")
     text = re.sub(r"\b(?:after\s*meet(?:ing)?|meet(?:ing)?\s*time)\b(?=\W{0,3}\d{1,2}[:.]\d\d)", "特典", text, flags=re.I)  # 「After Meet 17:10~18:40 A桌」
@@ -2212,6 +2218,26 @@ def _plain(s: str) -> str:
     return unicodedata.normalize("NFKC", s).lower()
 
 
+_TINTED = re.compile(r"(?:应援|担当|代表|印象|成员)\s*(?:代表|应援|担当)?(?:色|颜色|カラー)\s*[】\])》」|:]\s*(.+)$")
+
+
+def carded(p: dict, crew: list[dict], home: str) -> tuple[str, str] | None:
+    """官号单独介绍一位的资料卡：「名字:甲 / 代表色:Sky Blue 水色🩵」→ (她的 uid, 颜色)。一条里说到两位、写了两种颜色的不算。"""
+    if str(p["uid"]) != home or p.get("via") or p.get("said"):
+        return None
+    lines = unicodedata.normalize("NFKC", p["text"]).replace("\ufe0f", "").split("\n")
+    said = [m[1] for l in lines if (m := _TINTED.search(l))]
+    if len(said) != 1 or re.search(r"飞行|兼任|支援|限定|毕业|卒业|[变更]更", p["text"]):
+        return None
+    names = {_key(m[1]) for l in lines if (m := re.search(r"(?i)(?:^|[\W_])(?:名字|姓名|艺名|昵称|成员名|(?<![a-z])name)\s*[】\])》」|:]\s*([^\n@#]{1,20}?)\s*(?:@.*)?$", l))} - {""}
+    ats = {_key(a) for a in re.findall(r"@([\w·\-]+)", "\n".join(lines))}
+    her = {m["u"] for m in crew if _key(m["a"]) in ats or names & {_key(x) for x in (m["n"], m["r"], m["n"] + m["r"], m["r"] + m["n"]) if x}}
+    word, beat = "".join(re.findall(r"[\u4e00-\u9fff]+", said[0])), {HEARTS[h] for h in re.findall(_HEART, said[0])}
+    c = tint(word) if word else ""
+    c = c or (beat.pop() if len(beat) == 1 else "")
+    return (her.pop(), c) if len(her) == 1 and len(names) < 2 and c else None
+
+
 def _ranks(text: str) -> list[tuple[str, str]]:
     """「🩷❤🩵💚 / 成员: / @甲 @乙 / @丙 @丁」：几颗心、几个 @，一样多就按顺序对上。"""
     lines, out = [l.strip() for l in text.split("\n") if l.strip()], []
@@ -2396,7 +2422,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
-EAR_AT = "2026-12-31T01:19"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
+EAR_AT = "2026-12-31T01:57"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -2563,6 +2589,15 @@ class Cast:
                 self._save(f"lost:{home}", {"t": day, "m": names})
             if some and len(names) < len(rows) / 2 and p["at"] > now() - dt.timedelta(days=60):
                 self._seek_later(home, some)
+        self._seek_named(home, p)
+
+    def _seek_named(self, home: str, p: dict) -> None:
+        """官号的出席名单里 @ 了自家的账号「甲团_小丙」，我们还没收进来：是新来的，记下来去找她。"""
+        mine, have, book = sides(p["author"], *self.soon.get(home, {}).get("names", ())), {_plain_id(m["a"]) for m in self.rows(home)}, self._load("lost")
+        new = {a for d, g in self._load(f"seat:{home}").items() if d >= now().date().isoformat() and g.get("k") == p["url"] for a in g.get("at", ()) if a in g.get("plus", ()) and any(s in _key(a) for s in mine) and _plain_id(a) not in have}
+        known = self._load(f"lost:{home}").get("m", ())  # 成员表上写着她是什么颜色
+        if len(have) > 1 and (want := {f"{home}|{a}": [next((c for n, _, c in known if n and n in a), ""), 0, (now() - dt.timedelta(days=2)).isoformat()] for a in new if not any(_plain_id(k.partition("|")[2]) == _plain_id(a) for k in book if k.startswith(f"{home}|"))}):
+            self._save("lost", {**book, **want})
 
     def _seek_later(self, home: str, some: list[tuple[str, str]]) -> None:
         """成员表上有、我们还没收进来的：近期的出席名单里也有她那颗心，表上别人又都不是这个颜色，说明她还在，记下来去找她的账号。"""
@@ -2865,12 +2900,29 @@ class Cast:
         self.farewell(p)
         self.nap(p)
         self.songs(p)
+        self._card(p)
         homes = {x[0] for a in p.get("mentions") or () if (x := self.who(a))}
         for h in homes if len(homes) <= 6 else ():
             crew = self.crew(h)
             blank = {m["a"]: m for m in crew if not m["c"]}
             if votes := [v for v in shades(p, crew, h) if v[0] in blank]:
                 self._vote(h, crew, votes)
+
+    def _card(self, p: dict) -> None:
+        """官号单独介绍她的资料卡写着颜色：还空着的照它填；跟记下的不一样、旧的那种卡上提都没提，是换过了，听最新一张。"""
+        home, at = str(p["uid"]), p["at"].isoformat()
+        if p["at"] < now() - dt.timedelta(days=120) or not (got := carded(p, crew := [dict(m) for m in self.crew(home)], home)):
+            return
+        m, c = next(m for m in crew if m["u"] == got[0]), got[1]
+        had = self._load(f"card:{home}")
+        if m["c"] == c or had.get(m["u"], ("", ""))[1] >= at or f"{home}|{m['u']}" in self.hues:
+            return
+        dots = {_heart(h) for g in self._load(f"seat:{home}").values() for h in g.get("dots") or ()}
+        if m["c"] and (_near(m["c"], c) or m["c"] in {HEARTS[h] for h in re.findall(_HEART, p["text"].replace("\ufe0f", ""))} or re.search(f"[{m['c']}][^\\n]{{0,3}}[色{c}]", p["text"]) or m["c"] in dots and c not in dots):
+            return
+        m["c"] = c
+        self._save(f"card:{home}", {**had, m["u"]: [c, at]})
+        self.keep(home, crew)
 
     def _vote(self, home: str, crew: list[dict], votes: list[tuple[str, str, int]]) -> None:
         for m in crew:
@@ -3475,11 +3527,15 @@ class Cast:
             rest()
         found += wb.search(f"{names[0]} 暂休")
         rest()
+        ago = (today - dt.timedelta(days=21)).isoformat()
+        for m in [m for m in crew if (z := self._load("naps").get(f"{home}|{m['u']}")) and not z[1] and z[0] < ago and not self.left(home, m["u"])][:2]:  # 公告没说歇到哪天，过了三个星期：看官号后来有没有说她回来了
+            found += [p for p in wb.search(m["a"]) if str(p["uid"]) == home and (p.get("long") or _BACK.search(unicodedata.normalize("NFKC", p["text"])))]
+            rest()
         for p in {(p["id"], p["text"]): p for p in [*found, *wb.search(f"{names[0]} 解散")]}.values():
             ours = str(p["uid"]) == home or bool(_LEAVE.search(p["text"])) and "公告" in p["text"] and any(self.homes.of(clean_group(a)) == home for a in p["mentions"])  # 事务所代发的，写明是哪个团
             if str(p["uid"]) == home:
                 self.notice(p)
-            if not ours or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"]) or _FOLD.search(p["text"])):
+            if not ours or p.get("said") or not (_LEAVE.search(p["text"]) or _REST.search(p["text"]) or _FOLD.search(p["text"]) or _BACK.search(unicodedata.normalize("NFKC", p["text"]))):
                 continue
             if p["long"]:
                 rest()

@@ -2111,10 +2111,11 @@ class Engine:
             return [p for p in posts if p["uid"] == u and not p.get("said")]
 
         fresh = lambda posts: any(now() - p["at"] < dt.timedelta(days=21) for p in posts)
+        soon = bool(self._this_close(u))  # 谁出席、几点特典都在这时候发
         if self.tape and (words := self.tape.asked("search")):  # 照记录做：帮手搜了哪几个词就用哪几个，两边各自轮到哪个搜法不要紧
             if self.tape.asked("timeline"):
                 self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
-            mark(hours=2)
+            mark(hours=1 if soon else 2)
             got = [(w, _by_day(w, own(wb.search(w)))) for w in words]
             if w := next((w for w, posts in got if fresh(posts) and not _DAY_WORD.search(w)), None):
                 self.store.meta(f"word:{u}", w)
@@ -2126,7 +2127,7 @@ class Engine:
             except sources.Locked:
                 self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
                 self._rest(0.4, 1)
-        mark(hours=2)
+        mark(hours=1 if soon else 2)
         name = [*self.cast.soon.get(u, {}).get("names", ()), *sorted((k for k, v in self.homes.known.items() if v == u), key=len, reverse=True)][0]
         tried, best, call = set(), [], name
         for word in ("{} 特典", self.store.meta(f"word:{u}") or "{}", "{}", None, "{} 特典", "{} 出席成员", "{} 行程", "{} 偶像", *_half(name)):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半
@@ -2145,6 +2146,10 @@ class Engine:
                     break
                 best = best or posts
         self._rest(0.4, 1)
+        if soon and call not in tried:  # 特典写成「物贩」「见面会」的，带着「特典」搜不到：只搜团名，出来的是最新的几条
+            tried.add(call)
+            best = [*{p["id"]: p for p in [*own(wb.search(call)), *best]}.values()]
+            self._rest(0.4, 1)
         return self._other_words(best, u, name, tried, lambda w: _by_day(w, own(wb.search(w))))
 
     def _other_words(self, posts: list[dict], u: str, name: str, tried: set[str], find) -> list[dict]:
@@ -2152,14 +2157,22 @@ class Engine:
         t = now().date()
         due = [f"{name} {int(e['date'][:4])}.{int(e['date'][5:7])}.{int(e['date'][8:])}" for e in self.store.events() if e.get("plan") and e["date"] <= (t + dt.timedelta(days=60)).isoformat()
                and any(f"/{u}/" in (s["url"] or "") for s in e["sources"])]
-        words = [*dict.fromkeys(due), *_half(name), name, *(f"{name} {w}" for w in ("行程", "解禁", "出席成员", "远征")), name, *(f"{name} {w}" for w in ("电切", "时间表", "无料", "门票", "Live行程"))]  # 只搜团名的，新帖最多，一轮搜两次
+        words = [*dict.fromkeys(due), *_half(name), name, *(f"{name} {w}" for w in ("演出", "行程", "解禁", "出席成员", "远征")), name, *(f"{name} {w}" for w in ("电切", "时间表", "无料", "门票", "Live行程"))]  # 只搜团名的，新帖最多，一轮搜两次
         days = [f"{name} {w}" for w in self._days_ahead(u)]  # 隔一回按日子搜：「甲团 12.31」。只写了日子和场地的置顶帖，别的说法都搜不到
         words = [w for i, x in enumerate(words) for w in (x, *days[i % len(days):][:1])] if days else words
+        if close := self._this_close(u):  # 这两天就要演的，三回里有两回搜这几个：情报多半这么写
+            close = [f"{name} {w}" for w in ("演出", *close, "出席成员")]
+            words = [w for i, x in enumerate(words) for w in (close[2 * i % len(close)], close[(2 * i + 1) % len(close)], x)]
         turn = int(self.store.meta(f"words:{u}") or 0)
         turn = next((turn + i for i in range(len(words)) if words[(turn + i) % len(words)] not in tried), turn) % len(words)
         self.store.meta(f"words:{u}", str(turn + 1))
         more = find(words[turn])
         return sorted({p["id"]: p for p in [*more, *posts]}.values(), key=lambda p: p["at"], reverse=True)
+
+    def _this_close(self, u: str) -> list[str]:
+        """今明后三天里这个团要演的日子，写成「12.31」。"""
+        t = now().date()
+        return [f"{d.month}.{d.day}" for x in sorted(self.cast.soon.get(u, {}).get("days", ())) if t <= (d := dt.date.fromisoformat(x)) <= t + dt.timedelta(days=2)]
 
     def _days_ahead(self, u: str) -> list[str]:
         """往后一周里这个团要演的日子、周末和跨年，最近的三天，写成「12.31」。"""

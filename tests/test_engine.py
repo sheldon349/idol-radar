@@ -768,6 +768,18 @@ class Pipeline(unittest.TestCase):
             e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
         self.assertEqual((asked[0], asked.count("甲团") >= 2, {"甲团 解禁", "甲团 远征", "甲团 门票", "甲团 行程"} <= set(asked)), ("甲团", True, True))
 
+    def test_a_locked_page_two_days_before(self):
+        """这两天就要演的团，主页锁着：「物贩时间」那条带着「特典」搜不到，每回都把团名本身也搜一遍，隔一个钟头再来；不急的照旧一种一种换着搜，隔两个钟头。"""
+        week = post(text=f"【本周行程】\n{DAY.month}.{DAY.day} 某某剧场\n出演时间:15:45-16:00\n物贩时间:16:15-17:45", author="甲团", uid="77", id="wb:9:0", url="https://weibo.com/77/W")
+        for n, words, hours in ((1, ["甲团 特典", "甲团"], 1), (9, ["甲团 特典"], 2)):
+            e, later = engine(), []; e.homes.known["甲团"] = "77"; e.store.meta("words:77", "3"); e.store.meta("shut:77", (now() + dt.timedelta(days=1)).isoformat())
+            e.cast.soon = {"77": {"names": ["甲团"], "days": [(now().date() + dt.timedelta(days=n)).isoformat()]}}
+            wb = mock.Mock(); wb.search.side_effect = lambda w: [week] if w == "甲团" else [post(text="甲团特典规则", author="甲团", uid="77", id="wb:8:0", url="https://weibo.com/77/R")] if "特典" in w else []
+            with mock.patch("radar.engine.time.sleep"):
+                got = e._home_posts(wb, "77", lambda **k: later.append(k))
+            asked = [c.args[0] for c in wb.search.call_args_list]
+            self.assertEqual((asked[:-1], later, "wb:9:0" in {p["id"] for p in got}), (words, [{"hours": hours}], n == 1))
+
     def test_searching_by_the_day(self):
         """「【近期演出】12.31成都 1.1成都」：置顶帖里只有日子和城市，隔一回按「甲团 12.31」搜。搜到的长帖摘要里看不见日子，也取全文。"""
         e, asked = engine(), []
@@ -775,9 +787,13 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(e._days_ahead("77"), ["12.31", "1.1", "1.2"])
             e.cast.soon = {"77": {"names": ["甲团"], "days": ["2026-12-30", "2027-02-01"]}}
             self.assertEqual(e._days_ahead("77"), ["12.30", "12.31", "1.1"])
+            for _ in range(4):
+                e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
+            self.assertEqual(asked, ["甲团 演出", "甲团 12.30", "甲团", "甲团 出席成员"])  # 今天就要演：先搜情报多半会写的那几个
+            e.cast.soon["77"]["days"] = ["2027-01-04"]; e.store.meta("words:77", "0"); asked.clear()
             for _ in range(6):
                 e._other_words([], "77", "甲团", {"甲团 特典"}, lambda w: asked.append(w) or [])
-        self.assertEqual(asked[1::2], ["甲团 12.30", "甲团 12.31", "甲团 1.1"])
+        self.assertEqual(asked[1::2], ["甲团 12.31", "甲团 1.1", "甲团 1.2"])
         e.cast.soon, day = {}, now().date() + dt.timedelta(days=2)
         p = post(text="来自某地的地下偶像团体 ...全文", author="甲团", uid="77", id="wb:8:0", long=True, secs=9 * 86400)
         wb = mock.Mock(full_text=mock.Mock(side_effect=lambda p: {**p, "text": f"来自某地的地下偶像团体\n【近期演出】\n{day.month}.{day.day}成都\n{(day + dt.timedelta(days=1)).month}.{(day + dt.timedelta(days=1)).day}成都"}))

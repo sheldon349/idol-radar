@@ -798,6 +798,8 @@ class Attendance(unittest.TestCase):
         self.assertEqual(got("演出时间:19:20-20:00\n特典时间:20:15开始—最晚21:00"), [[1215, 1260, "", "", 1160]])
         self.assertEqual(got("【演出时间】11:00-11:30\n【特典时间】下台后特典-17:00\n【特典地点】以现场为准"), [[690, 1020, "", "", 660]])
         self.assertEqual(got("演出时间:11:00-11:30\n特典时间:下台后至17:00"), [[690, 1020, "", "", 660]])
+        self.assertEqual(got("登台时间:20:15-20:30\n特典时间:20:45-22:00\n00:00-00:30\n\n本场福利"), [[1245, 1320, "", "", 1215], [1440, 1470, "", "", 1215]])  # 第二段另起一行
+        self.assertEqual(got("演出时间:20:15-20:30\n特典时间:20:45-22:00\n22:10-22:30 乙团"), [[1245, 1320, "", "", 1215]])
         self.assertEqual(got("⏰ 演出时间:15:25~15:50\n👗 演出衣装:私服\n⏰ 畅饮活动:17:40~19:40"), [[1060, 1180, "", "", 925]])
         self.assertEqual(got("演出时间:15:25~15:50\n特典时间:16:10-17:30\n畅饮时间:17:40~19:40"), [[970, 1050, "", "", 925]])  # 特典另外写了几点
 
@@ -2535,6 +2537,10 @@ class Keeping(unittest.TestCase):
                         ("成员莫莫 决定自11月01日活动结束后进行短暂休息,12月20日起恢复正常活动。\n暂休期间仍会参加11.15、12.5、12.6日的活动", {"1": ["2026-11-02", "2026-12-19"]}),
                         ("成员@莫莫Momo_甲团 因个人原因将会进行为期两个月的暂休。\n自10月25日生日SP演出后,莫莫将暂时停止活动,进入暂休阶段。", {"1": ["2026-10-26", "2026-12-25"]}),
                         ("成员莫莫 因学业繁忙,从这周开始暂休至2027年1月份回归。", {"1": ["2026-10-20", "2026-12-31"]}),
+                        ("女仆时间|莫莫\n名字:莫莫\n代表色:红色❤️\n活动时间:12.11-12.12\n莫莫出勤日:12.11-12.12", {"1": ["", "2026-12-10"]}),
+                        ("【公告】\n因学业安排,成员@莫莫Momo_甲团 将于12月期间暂休告别舞台一段时间。暂休前最后一场演出为11月29日。\n具体回归时间敬请关注官方微博后续发布的行程信息。", {"1": ["2026-12-01", "2026-12-31"]}),
+                        ("今天是@莫莫Momo_甲团 的生日\n下周开始莫莫将回归舞台演出活动,请大家以更热烈的应援迎接吧~", {"1": ["", "2026-10-19"]}),
+                        ("@莫莫Momo_甲团 因需准备比赛,将于本周暂休至2027年1月中旬,计划恢复演出时间为2027年1月23日,让我们祝莫莫取得好成绩!", {"1": ["2026-10-20", "2027-01-22"]}),
                         ("医生建议静养,@莫莫Momo_甲团 自【11月6日】起,将暂停参与团体演出,并进行休养。", {"1": ["2026-11-06", ""]}),
                         ("成员@莫莫Momo_甲团 受伤,将从10月28日起暂停所有演出及相关活动。", {"1": ["2026-10-28", ""]}),
                         ("成员莫莫 将于12月26日生日SP结束后,暂时停止偶像活动,预计暂休至2027年3月底。\n暂休期间,莫莫将以休养为重,暂休期间仅参加1月9-10日远征及1月16日专场", {"1": ["2026-12-27", "2027-03-31"]}),
@@ -2731,6 +2737,28 @@ class Keeping(unittest.TestCase):
         wb = mock.Mock(**{"resolve.return_value": None}); wb.users.return_value = [user(5, "小丙Hei_甲团Alpha")]
         self.cast.do(wb, "lost", "7|小丙Hei_甲团Alpha"); roster_()
         self.assertEqual(([(m["n"], m["c"]) for m in self.cast.crew("7")][-1], self.cast._load("lost")), (("小丙", "白"), {}))
+
+    def test_the_latest_card_says_her_colour(self):
+        """官号后来重新介绍她：「名字:Momo / 代表色:Sky Blue 水色🩵」，换过颜色了，听最新一张。只是写法相近、旧的那种也写着的不动。"""
+        day = now() - dt.timedelta(days=20)
+        card = lambda name, c, at=day, uid="7": (self.cast.learn({**self.post(f"女仆时间|{name}\n名字:{name}\n生日:1.6\n代表色:{c}\n活动时间:12.11", at=at, url=f"https://weibo.com/7/{name}{at:%d}"), "uid": uid}), {m["n"]: m["c"] for m in self.cast.crew("7")})[1]
+        was = {"莫莫": "红", "琉璃": "蓝", "云羽": "粉", "可可": "黄"}
+        for name, c in (("Momo", "酒红色❤️"), ("Ruri", "Sky Blue 水色🩵"), ("Koko", "黄绿"), ("Kumoha", "🩷/🩵"), ("Momo", "紫色💜 限定"), ("路人", "紫色💜")):
+            self.assertEqual(card(name, c), was, (name, c))
+        self.assertEqual(card("Momo", "紫色💜", uid="9"), was)  # 别人写的不算
+        self.assertEqual(card("Momo", "Sky Blue 水色🩵"), {**was, "莫莫": "水"})
+        self.assertEqual(card("Momo", "紫色💜", day - dt.timedelta(days=9)), {**was, "莫莫": "水"})  # 更早的一张
+        self.assertEqual(card("Momo", "紫色💜", day + dt.timedelta(days=9)), {**was, "莫莫": "紫"})
+
+    def test_a_new_member_on_the_list(self):
+        """「出席成员:@甲团Alpha_小丙」，她刚来、我们还没收进来：记下来去找她。飞来的、别家的、毕业了的不找。"""
+        ask = lambda who: (self.cast.hear(p := self.post(f"{self.md()}\n出席成员:@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha\n{who}\n演出时间:20:15-20:30")), self.cast.sort(p), {k: x[:2] for k, x in self.cast._load("lost").items()})[2]
+        self.assertEqual([ask(x) for x in ("@云羽Kumoha_甲团Alpha", "@小戊_乙团Beta", "飞行嘉宾:@小己_甲团Alpha")], [{}] * 3)
+        self.cast.sort(self.post("全员新视觉公开\n\n" + "\n".join(f"{h}@{m['a']}" for h, m in zip("❤💙🩷💛", CREW)) + "\n💜@小丙Hei_甲团Alpha", id="wb:3:0", url="https://weibo.com/7/v"))
+        self.assertEqual(ask("@小丙Hei_甲团Alpha"), {"7|小丙Hei_甲团Alpha": ["紫", 0]})
+        wb = mock.Mock(**{"resolve.return_value": None}); wb.users.return_value = [user(5, "小丙Hei_甲团Alpha")]
+        self.cast.do(wb, "lost", "7|小丙Hei_甲团Alpha")
+        self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")][-1], ("小丙", "紫"))
 
     def test_guests_known_only_by_their_stage_name(self):
         """嘉宾只写了艺名：姐妹团、当天同场的团里正好有一位的，连到她本人；账号搜不到的自家人，用官号成员表上的颜色；都没有，用名单上的称呼。"""

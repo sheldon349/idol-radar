@@ -1063,7 +1063,7 @@ class Cloud(unittest.TestCase):
             wb.following.side_effect = feed if isinstance(feed, Exception) else None
             wb.following.return_value = feed
             e = cloud.CloudEngine(cloud.build_config({"WEIBO_COOKIE": "SUB=x", "BARK": "k"}, saved, "", "广州"), store, saved)
-            with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), \
+            with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), mock.patch.object(e, "_rest"), \
                     mock.patch.object(cloud.CloudEngine, "weibo_jobs", self.limited(cloud.CloudEngine.weibo_jobs)), \
                     mock.patch.object(e, "push", side_effect=lambda t, *a, **k: self.pushed.append(t) or []):
                 wb.logged_in = False

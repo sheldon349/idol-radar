@@ -13,6 +13,7 @@ jobs:
       contents: read
     outputs:
       parts: ${{ steps.parts.outputs.parts }}
+      day: ${{ steps.parts.outputs.day }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,8 +45,9 @@ jobs:
         env:
           MOST: ${{ steps.brain.outputs.cache-hit == 'true' && 4 || 1 }}  # 模型还没存下来的，先由一台装好存好
         run: |
+          export DAY=$(TZ=Asia/Shanghai date +%F)  # 各台都按这一天算，跨过零点也对得上
           parts=$(python3 -m radar.posters state.json posters.json)
-          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+          printf 'day=%s\nparts=%s\n' "$DAY" "$parts" | tee -a "$GITHUB_OUTPUT"
       - if: steps.parts.outputs.parts != '[]'
         uses: actions/upload-artifact@v7
         with:
@@ -109,4 +111,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PART: ${{ matrix.part }}
+          DAY: ${{ needs.share.outputs.day }}
         run: python3 -m radar.posters state.json posters.json eyes

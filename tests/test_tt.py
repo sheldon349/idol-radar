@@ -1015,6 +1015,59 @@ class Shelf(unittest.TestCase):
         tt.patch(a, b, {"ReRa", "JADX"})
         self.assertEqual(a, [{"a": 720, "b": 745, "n": "ReRa", "pa": 765, "pb": 855, "p": "A区"}, {"a": 745, "b": 770, "n": "JADX"}])
 
+    def board(self, pid, names, mark="2026.12.31", more=()):
+        self.learn(pid, [cell(400, 40, mark)] + [c for i, n in enumerate(names) for c in (cell(100, 200 + 60 * i, f"{17 + i // 3}:{20 * (i % 3):02d}-{17 + (i + 1) // 3}:{20 * ((i + 1) % 3):02d}"), cell(400, 200 + 60 * i, n))] + [*more], (2000, 2600))
+
+    def test_another_group_takes_the_slot(self):
+        """主催换了时间表：有一格换成了阵容里没有的团。别的团转发的是旧表，不能拿旧表把新的盖回去；被换下来的不再算在阵容里。"""
+        names = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta", "戊团Epsilon", "己团Zeta", "庚团Eta", "辛团Theta", "壬团Iota"]
+        pool = Pool({n: 9 for n in [*names, "璨Sannka"]}, lambda n: None)
+        src = [{"kind": "主催", "author": "某某社", "url": "u", "at": "2026-12-25T20:00", "pics": [self.a], "more": [[self.b, "2026-12-30T00:08"]]}, {"kind": "团体", "author": names[0], "url": "v", "at": "2026-12-29T22:00", "pics": [self.c]}]
+        ev = event(date="2026-12-31", start="17:00", title="偶像之夜", lineup=names, sources=src); self.events = [ev]
+        self.board(self.a, names); self.board(self.c, names); self.board(self.b, [*names[:5], "璨SannKa", *names[6:]])
+        x = self.shelf.dress(ev, self.events, pool)
+        self.assertEqual([r["n"] for r in x["tt"][0]["rows"]], [*names[:5], "璨Sannka", *names[6:]])
+        self.assertEqual({*x["lineup"]}, {*names, "璨Sannka"} - {names[5]})
+        swapped = lambda e=ev: pics.swapped(e, pics.timetable(e, self.store, [e], pool), self.store, [e], pool)
+        self.assertEqual(swapped(), {names[5]})
+        self.assertEqual(swapped({**ev, "sources": [*src, {"kind": "团体", "author": names[5], "url": "w", "at": "2026-12-30T09:00"}]}), set())  # 换表以后自己又说来
+        self.board(self.b, [*names[:5], "看不清的字", *names[6:]]); self.assertEqual(swapped(), set())  # 新表上有一格没认清
+        self.board(self.b, names[:4]); self.assertEqual(swapped(), set())  # 只是半张表
+
+    def test_two_rounds_of_bonus_in_one_row(self):
+        """「前特 2楼 21:15–23:15 & 平特 5楼 1:00–2:00」"""
+        names = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta"]
+        rows = [c for i, n in enumerate(names) for y in [200 + 60 * i] for c in (cell(100, y, f"{22 + i // 2}:{30 * (i % 2):02d}"), cell(300, y, n), cell(620, y, "前特 2楼"), cell(770, y, f"{19 + i // 2}:{30 * (i % 2):02d} - {21 + i // 2}:{30 * (i % 2):02d}"))]
+        self.learn(self.a, [cell(400, 40, "2026.12.31"), *rows, cell(1010, 260, "&", 30), cell(1060, 260, "平特 5楼"), cell(1220, 260, "1:00 - 2:00")], (1600, 2100))
+        ev = event(date="2026-12-31", start="22:00", lineup=names, sources=[{"kind": "主催", "author": "某某社", "url": "u", "pics": [self.a]}])
+        got = pics.timetable(ev, self.store, [ev], names)[0]["rows"]
+        self.assertEqual([(r["pa"], r["pb"], r["p"], r.get("pc")) for r in got], [(1140, 1260, "前特 2楼", None), (1170, 1290, "前特 2楼", [1500, 1560, "平特 5楼"]), (1200, 1320, "前特 2楼", None), (1230, 1350, "前特 2楼", None)])
+
+    def test_a_small_shows_bonus_time_under_the_name(self):
+        ev = event(date="2026-12-31", start="15:00", title="次元突破", lineup=["甲团Alpha", "乙团Beta"], sources=[{"kind": "团体", "author": "甲团Alpha", "url": "u", "pics": [self.a]}])
+        self.says(self.a, "2026.12.31", "次元突破", "甲团Alpha", "15:00-15:30", "特典16:00-17:00", "乙团Beta", "15:45-16:15", "无料入场")
+        self.assertEqual(pics.timetable(ev, self.store, [ev], [])[0]["rows"], [{"a": 900, "b": 930, "n": "甲团Alpha", "pa": 960, "pb": 1020}, {"a": 945, "b": 975, "n": "乙团Beta"}])
+
+    def test_a_logo_the_reader_almost_got(self):
+        """海报上都是花体字：读出三个，「STARWINE」是阵容里已有的 StarWinK，不耽误把另外几个补上。"""
+        pool = Pool({n: 9 for n in ("StarLight", "Sparkle", "Astoria", "StarWinK", "StarAx1s")}, lambda n: None)
+        src = [{"kind": "主催", "author": "某某社", "url": "u", "pics": [self.a]}, {"kind": "团体", "author": "StarAx1s", "url": "v", "pics": []}]
+        ev = event(date="2027-01-01", start="17:00", title="冬日大特典会", lineup=["Astoria", "StarAx1s", "StarWinK"], sources=src); self.events = [ev]
+        bill = lambda *w: self.shelf.dress(ev, [ev], pool).get("lineup") if not self.says(self.a, "冬日大特典会", "17:00-18:30", *w, "2027/1/1") else 0
+        self.assertEqual(bill("StarLight", "STARAMTE", "Sparkle", "STARWINE", "Astoria"), ["StarLight", "Sparkle", "Astoria", "StarAx1s", "StarWinK"])
+        self.assertIsNone(bill("StarLight", "Sparkle", "Astoria"))  # 阵容里的 StarWinK 图上找不到：这张图说不准
+
+    def test_the_hall_is_only_on_the_poster(self):
+        """帖子里只写了门牌，海报上同一个门牌后面写着「哦哦Live」。"""
+        ev = {**self.events[0], "city": "西安", "venue": "陕西省西安市莲湖区某某街某某巷33号负一层"}
+        def place(line, **kw):
+            self.says(self.a, "2026.12.26", *ev["lineup"], line)
+            return pics.place({**ev, **kw}, self.store)
+        self.assertEqual(place("ADD:西安市莲湖区某某街某某巷33号负一层 哦哦Live"), "哦哦Live(陕西省西安市莲湖区某某街某某巷33号负一层)")
+        for line in ("ADD:西安市莲湖区某某街某某巷33号负一层", "ADD:西安市莲湖区某某街某某巷35号负一层 哦哦Live", "ADD:西安市莲湖区某某街某某巷33号负一层 入场请排队"):
+            self.assertIsNone(place(line))
+        self.assertIsNone(place("ADD:西安市莲湖区某某街某某巷33号负一层 哦哦Live", venue="甲剧场(某某街某某巷33号负一层)"))
+
     def test_dress_and_tidy(self):
         self.says(self.a, "2026.12.26")
         self.shelf.covers()

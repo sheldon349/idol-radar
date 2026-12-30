@@ -1395,6 +1395,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
         text = re.sub(rf"(?mi)(?<=[\u4e00-\u9fff])[ \t]*(?:{short})(?:[ _·×X\-]*(?:{short}))*[ \t]*$", "", text)  # 「特典位置在舞台正下方甲团_Alpha」：最后面是落款
         text = re.sub(rf"(?mi)^(\W*)(?:{short})[ \t]*(?=(?:特典|[平終终前]特|物[贩販])\S{{0,2}}(?:地[点址]|位置|区域|场地|时间))", r"\1", text)
     text = re.sub(r"(?m)^([^\w\n]*)场外特典(?:活动|会)?\W*\n\W*(?=(?:20\d\d\s*[年./-]\s*)?\d{1,2}\s*[月./]\s*\d{1,2}\s*日?\s*\d{1,2}:\d\d)([^\n]*)", r"\1特典时间:\2(场外)", text)  # 「场外特典活动」下一行「12 月 31 日 21:30—22:00」
+    text = re.sub(r"[(（][^()（）\n\d]{0,8}不(?:含|包括|包含)[^()（）\n\d]*特[^()（）\n\d]*[)）]", " ", text)  # 「並行物販 21:40-22:25(注:不含终演后特典)」
     text = re.sub(r"[終终]演[後后]", "终演后", re.sub(r"[並并]行(?=特|物)", "平行", text.replace("販", "贩").replace("時間", "时间").replace("時段", "时段").replace("行動", "行动")))
     text = re.sub(r"終(?=特)", "终", re.sub(r"後(?=特)", "后", text))
     text = _SPAN.sub(lambda m: "&".join(f"{m[1]}{m[2]}{d}" for d in range(int(m[3]), int(m[4]) + 1)) if 0 < int(m[4]) - int(m[3]) < 4 else m[0], text)  # 「12月26-27日」
@@ -1574,6 +1575,8 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
                 more.append((_sorts(x[3]), _spot_of(x[4])))
             spot = _spot_of(tail) or (lambda x, y: y if x in y else x)(_spot_of(re.sub(r"^\s*(?:开始)?(?:时间|时段)\s*\W?\s*", "", mid)), _spot_of(place)) or (x[1] if i and i + 1 == len(times) and (x := re.search(r"\(([A-Z]\d?)\)\s*$", after)) else "")
             kind = kind or _sorts(note or tail) or (x[1] if (x := re.match(r"\s*([平终前])\W*$", tail)) else "") or _sorts(place) or (same[1] if same else "") or _sorts(opened)
+            if not kind and i and mine and mine[-1][0] is not None and re.fullmatch(r"\s*[&、]\s*", before):  # 「平行物贩 20:00-21:00 & 21:40-22:25」：两段是同一种
+                kind = mine[-1][2]
             if not kind and mine and mine[-1][0] is mine[-1][1] is None and mine[-1][2] and mine[-1][4] == on and sum(v[4] == on for v in mine) == 1:  # 「特典预计时间:终特」下面才写「特典:17:00-19:00」
                 mine[-1][:2], mine[-1][3] = [a, b], mine[-1][3] or spot
             else:

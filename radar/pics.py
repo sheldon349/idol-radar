@@ -436,7 +436,8 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
                 key = {(r["a"], r["n"]) for r in rows}
                 if i := next((i for i, k in enumerate(seen) if len(key & k) * 2 > min(len(k), len(key)) or older(k, key)), -1) + 1:
                     if not older(seen[i - 1], key) or len(key & seen[i - 1]) * 2 > len(key):
-                        patch(out[i - 1]["rows"], rows, {*ev["lineup"], *(r["n"] for r in rows if told(r["n"], groups))} - {r["n"] for r in out[i - 1]["rows"] if not told(r["n"], groups) and r["n"] not in ev["lineup"]})
+                        new = out[i - 1]["rows"]  # 新表上认得出的团，正文阵容里没有也算数：是后来换上的
+                        patch(new, rows, {*ev["lineup"], *(r["n"] for r in [*new, *rows] if told(r["n"], groups))} - {r["n"] for r in new if not told(r["n"], groups) and r["n"] not in ev["lineup"]})
                     continue  # 同一张表发了两遍，或者是改之前的那一版
                 seen.append(key)
                 out.append({"pic": p, "rows": rows})
@@ -448,6 +449,24 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
         for rows in fit([{"dates": [(m, d)], "items": [[a, b, n, None, ""] for a, b, n in s["rows"]]}], ev, True, groups):
             return _as_said(rows, s, out, at, host)
     return out or _alone(ev, store)
+
+
+def swapped(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str]) -> set[str]:
+    """主催换了一张新的时间表，别的团都在，只有旧表上的这一两组没有了：换下来了。新表上每一格都认得清楚才算；旧表以后自己又发帖说来的不算。"""
+    ev, at = spelled(ev, groups), posted(ev)
+    others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
+    rows = [r for t in tt for r in t["rows"] if not r.get("rest")]
+    host = {p for s in ev["sources"] if s["kind"] == "主催" for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
+    if len(tt) != 1 or len(rows) < 8 or tt[0].get("pic") not in host or not all(r["n"] in ev["lineup"] or told(r["n"], groups) or _SOLO.search(r["n"]) for r in rows):
+        return set()
+    now, new = {whose(r["n"]) for r in rows}, at.get(tt[0]["pic"], "")
+    later = [clean_group(s["author"]) for s in ev["sources"] if s["kind"] == "团体" and (s.get("at") or "") >= new]
+    for p in host - {tt[0]["pic"]} if new else ():
+        for old in fit(ts, ev, p not in others, groups) if at.get(p, "~") < new and (ts := tables(notes(store, p))) else ():
+            was = {whose(r["n"]) for r in old if not r.get("rest") and (r["n"] in ev["lineup"] or told(r["n"], groups))}
+            if (gone := was - now) and len(gone) < 3 and len(was) >= 8 and len(was & now) >= 0.8 * len(was):
+                return {n for n in gone & {*ev["lineup"]} if not match(n, later)}
+    return set()
 
 
 def _alone(ev: dict, store) -> list[dict]:
@@ -466,7 +485,9 @@ def _alone(ev: dict, store) -> list[dict]:
             a, b = _clock(m[1]), _clock(m[2])
             who = x[:m.start()].strip(" :|·-") or (w[i - 1].strip() if i else "")
             if (hit := match(who, acts)) and 10 <= (b - a) % 1440 <= 180 and (want is None or -10 <= a - want <= 150):
-                rows.setdefault(hit, {"a": a, "b": b if b > a else b + 1440, "n": hit})
+                perk = re.fullmatch(r"\W*([平终終后後]?)特典?会?(?:时间)?\W*" + _SPAN.pattern + r"\W*", w[i + 1]) if i + 1 < len(w) else None  # 紧跟着的一行「特典16:00-17:00」
+                c, d = (_clock(perk[2]), _clock(perk[3])) if perk else (0, 0)
+                rows.setdefault(hit, {"a": a, "b": b if b > a else b + 1440, "n": hit, **({"pa": c, "pb": d if d > c else d + 1440, **({"p": {"平": "平特"}.get(perk[1], "终特")} if perk[1] else {})} if perk and c > a and 30 <= (d - c) % 1440 <= 240 else {})})
         if len(rows) == len(acts):
             return [{"pic": p, "rows": sorted(rows.values(), key=lambda r: r["a"])}]
     return []
@@ -497,6 +518,12 @@ def absent(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str
     gone = there - here
     full = len(listed) >= 3 * len(gone) and listed == {*lineup} - gone and all(match(whose(a), lineup) or told(whose(a), groups) or _SOLO.search(a) for a in acts)  # 少了一大半的，是另一个舞台的表还没出来
     return gone if gone and {*lineup} - gone <= here and here and (full or 2 * len(own & gone) >= len(gone)) else set()
+
+
+def drawn(ev: dict, store, name: str) -> bool:
+    """这个团在海报上，只是花体字读走了样：「StarWinK」读成「STARWINE」。"""
+    k = norm_name(name)
+    return len(k) > 4 and any(SequenceMatcher(None, k, norm_name(x)).ratio() >= 0.8 for p in of(ev) for x in words(notes(store, p)) or ())
 
 
 _HEADING = re.compile(r"(?:参演|参与|出演|参加|登场|演出).{0,10}(?:团体|偶像|组合|阵容|艺人)|^\W*(?:阵容|line\s*-?\s*up)\W*$", re.I)
@@ -563,7 +590,7 @@ def place(ev: dict, store) -> str | None:
     """帖子里没写在哪、或者只写了场地名的，看海报：「地点:」后面的，加上挨着场地名的那一行地址。地图上已经找得到的不用补；一张图上写着几处的，分不清是哪处。"""
     venue, city = ev.get("venue"), ev.get("city") or "-"
     if venue and re.search(r"[市区县路街]|[)）]$", venue):
-        return None
+        return _hall_of(ev, store)
     for p in of(ev):
         n = notes(store, p)
         if not (fit := proof(ev, n) if n else None) or fit[0]:
@@ -583,6 +610,23 @@ def place(ev: dict, store) -> str | None:
                 return f"{name}({road})"
         if not venue:
             return name
+    return None
+
+
+_HALL = re.compile(r"[^\W\d][\w·&' -]{0,18}?(?:live\s*house|live|house|club|stage|space|剧场|剧院|酒吧|空间|俱乐部|小馆|展馆|礼堂|影城)", re.I)
+
+
+def _hall_of(ev: dict, store) -> str | None:
+    """帖子里只写了门牌，海报上同一个门牌后面还写着场地叫什么：「ADD:某某街33号负一层 哦哦Live」。"""
+    road = re.sub(r"\s", "", unicodedata.normalize("NFKC", ev["venue"]))
+    if re.search(r"[()]|[^\d号弄层楼室街路巷负一二三四五六七八九十BFL-]$", road) or not (m := re.search(r"[^\W\d]{2,}(?:路|街|道|巷)\d+号.*", road)):
+        return None
+    for p in of(ev):
+        n = notes(store, p)
+        for x in _wrote(n) if n and (fit := proof(ev, n)) and not fit[0] else ():
+            head, _, tail = unicodedata.normalize("NFKC", x).replace(" ", "").partition(m[0][-12:])
+            if head and tail and _HALL.fullmatch(tail):
+                return f"{tail}({ev['venue']})"
     return None
 
 
@@ -1076,7 +1120,7 @@ class Pics:
             for r in (r for t in tt for r in t["rows"] if not r.get("rest")):
                 if hit := match(whose(r["n"]), list(ends)):
                     r["q"] = ends[hit]
-        if gone := absent(e, tt, self.store, events, groups):
+        if gone := absent(e, tt, self.store, events, groups) | swapped(e, tt, self.store, events, groups):
             e = {**e, "lineup": [n for n in e["lineup"] if n not in gone]}
         c = c if c and (self.small(c).exists() or self.large(c).exists()) else None
         if c and c == frame(e, self.store) and self.small(c).exists() and self.small(c).stat().st_size < 4000:
@@ -1093,7 +1137,9 @@ class Pics:
         if new := [n for n in dict.fromkeys(whose(r["n"]) for r in acts) if told(n, groups) and not re.search(r"\d:\d", n) and not match(n, e["lineup"])]:
             more["lineup"] = split_names("\n".join([*e["lineup"], *new]))
         few = len(e["lineup"]) < 2 or len(e["lineup"]) < 4 and any(s["kind"] == "团体" for s in e["sources"]) and not re.search(r"(?i)[23]\s*-?\s*man(?![a-z])", e["title"])  # 主催没写阵容，只有一两个团自己说要来
-        if not acts and few and (seen := bill(e, self.store, groups)) and (not e["lineup"] or len(seen) > 2 and any(match(n, seen) for n in e["lineup"])) and len(rest := [n for n in e["lineup"] if not match(n, seen)]) == sum(bool(match(n, [clean_group(s["author"]) for s in e["sources"] if s["kind"] == "团体"] + [*(e.get("came") or ())])) for n in rest):
+        if not acts and few and (seen := bill(e, self.store, groups)) and (not e["lineup"] or len(seen) > 2 and any(match(n, seen) for n in e["lineup"])) \
+                and all(match(n, hers) or drawn(e, self.store, n) for hers in [[clean_group(s["author"]) for s in e["sources"] if s["kind"] == "团体"] + [*(e.get("came") or ())]] for n in e["lineup"] if not match(n, seen)):
+            rest = [n for n in e["lineup"] if not match(n, seen)]
             more["lineup"] = [*seen, *rest]
             if json.dumps(seen) != self.store.meta(f"bill:{e['id']}"):
                 self.store.meta(f"bill:{e['id']}", json.dumps(seen))  # 找成员、取头像时也要用

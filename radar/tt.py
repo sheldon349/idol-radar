@@ -254,8 +254,8 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
     for c, got in zip(acts, names):
         items = []
         for p, name in zip(c, got[side]):
-            perk, where = None, []
-            for q in lines[p["n"]]:  # 往右看到下一组为止
+            perk, where, also = None, [], []
+            for k, q in enumerate(lines[p["n"]]):  # 往右看到下一组为止
                 if q["x"] <= p["x"]:
                     continue
                 if "a" in q and perk:
@@ -268,6 +268,7 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
                 if perk:  # 地点写在特典时间的右边：「12:45-14:15 平特 场外A」
                     if len(q["text"]) <= 12 and (re.search(r"[平终終前]特|特典", q["text"]) or _ZONE.fullmatch(q["text"].strip()) or not where and (_AREA.fullmatch(q["text"].strip()) or re.fullmatch(r"[上下左右]\d", q["text"].strip()))):
                         where.append(q["text"])
+                    also = _again(lines[p["n"]][k:])
                     break
                 if _SIDE.fullmatch(q["text"].strip()) and name:
                     where.append(re.sub("[后後終]特", "终特", q["text"].strip()))
@@ -283,7 +284,7 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
                 name = where.pop(0)  # 整行就是「17:00-18:00 特典会」
             if not name and side == "左" and not where and not perk:
                 name = next((q["text"] for q in lines[p["n"]] if q["r"] <= p["x"] + 4 and "text" in q and _ROUND.fullmatch(q["text"])), "")  # 「特典会 17:00-21:00」
-            items.append([p["a"], p["b"], name, [perk["a"], perk["b"]] if perk else None, " ".join(where)])  # 名字没认出来的先留着，对阵容时再补
+            items.append([p["a"], p["b"], name, [perk["a"], perk["b"], *also] if perk else None, " ".join(where)])  # 名字没认出来的先留着，对阵容时再补
         items = _in_order(_mend(items))
         _share(items, spans, ps)
         items += _encore(items, c[-1], lines, side, width)
@@ -298,6 +299,13 @@ def _tables(rows: list, size: tuple[int, int]) -> list[dict]:
     if dim := sorted({p["text"] for p in ps if "text" in p and p["c"] < CLEAR}):
         out = [{**t, "dim": dim} for t in out]
     return out
+
+
+def _again(line: list[dict]) -> list:
+    """「前特 2楼 21:15–23:15 & 平特 5楼 1:00–2:00」：& 后面还有一场特典。[几点开始, 几点结束, 平特还是终特、在哪]"""
+    i = next((i for i, q in enumerate(line[:2]) if re.fullmatch(r"\W*[&+/]\W*", q.get("text", ""))), None)
+    kind, last = [] if i is None else [q["text"].strip() for q in line[i + 1:-1]], line[-1]
+    return [last["a"], last["b"], " ".join(kind)[:12]] if kind and len(kind) < 3 and last.get("b") is not None and 30 <= (last["b"] - last["a"]) % 1440 <= 240 and re.match("[平终終前后後]特", kind[0]) else []
 
 
 def _encore(items: list, end: dict, lines: list, side: str, width: int) -> list:
@@ -939,7 +947,7 @@ def _fit(tables: list[dict], ev: dict, sole: bool, groups: list[str]) -> list[li
         items = [i for i in items if i[2] or i[1] and i[1] - i[0] <= 60]  # 没名字又很长的是特典会
         rows = [
             {"a": a, "b": b, "n": name if (rest := is_rest(name, ev["lineup"])) else ev["lineup"][0] if len(ev["lineup"]) == 1 and _PART.fullmatch(name) else who(name, ev["lineup"], groups, dim) or name,
-             **({"rest": 1} if rest else {"dim": 1} if any(x in name for x in dim) else {}), **({"pa": _late(perk[0], a), "pb": _late(perk[1], a)} if perk and perk[1] is not None else {}),
+             **({"rest": 1} if rest else {"dim": 1} if any(x in name for x in dim) else {}), **({"pa": _late(perk[0], a), "pb": _late(perk[1], a), **({"pc": [_late(perk[2], a), _late(perk[3], a), perk[4]]} if len(perk) > 4 else {})} if perk and perk[1] is not None else {}),
              **({"p": where[:12]} if where and not rest else {})} for a, b, name, perk, where in items]
         perks = [r for r in rows if r.get("pa") is not None]
         if 3 * sum(r["pa"] <= r["a"] and r["b"] is not None and r["b"] <= r["pb"] for r in perks) > len(perks):  # 特典把自己上台的时间整个盖住了：右边那一栏是另一张表，跟左边不是一行对一组

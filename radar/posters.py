@@ -30,6 +30,7 @@ log = logging.getLogger("radar")
 WAY = 1  # 问法、模型换了就加一，全部重读
 LONGEST = 320 * 60  # 一次最多跑多久，GitHub 六小时会强制结束
 TRIES = 4  # 同一张最多试几回
+WAITS = 48  # 图床连不上的，最多等几回（半小时一回，约一天）
 HOME = "https://www.modelscope.cn/models/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/master/"
 MODEL = {"Qwen3VL-2B-Instruct-Q8_0.gguf": "1e8db19207c8ce0733ddd78c2eff8a9e22c27c82f4443df94c25792ed8fe04f2",
          "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"}
@@ -60,7 +61,8 @@ def alone(title: str, who) -> bool:
 def wanted(events: list[dict], seen: dict[str, dict], today: str) -> list[str]:
     """还要读哪几张：日子近的在前。seen：读过的。"""
     todo = [e["pic"] for e in sorted(events, key=lambda e: e["date"]) if e["date"] >= today and e["id"] < 800000 and isinstance(e.get("pic"), str) and PID.fullmatch(e["pic"]) and not e["pic"].startswith("t_") and lacks(e)]
-    return [p for p in dict.fromkeys(todo) if (x := seen.get(p) or {}).get("w") != WAY or "a" not in x and x.get("n", 0) < TRIES]
+    left = [p for p in dict.fromkeys(todo) if (x := seen.get(p) or {}).get("w") != WAY or "a" not in x and x.get("n", 0) < TRIES and x.get("m", 0) < WAITS]
+    return sorted(left, key=lambda p: {"n", "m"} & {*(seen.get(p) or {})} != set())  # 上回没读成的排后面，不挡着别的
 
 
 def parts(n: int, most: int) -> list[str]:
@@ -334,9 +336,9 @@ def _died(reader) -> bool:
         return False
 
 
-def work(todo: list[str], seen: dict[str, dict], reader, save, stop: float, get=poster, total: int = 0) -> int:
+def work(todo: list[str], seen: dict[str, dict], reader, save, stop: float, get=poster) -> int:
     """一张一张读，读完一张存一次。读不成的记一笔，下回再试。图床连着三张都连不上、模型的程序退出了，这一回就到这里。
-    连不上的先放着：后面有取到的，才算是图的问题。几台一共要读 total 张，不少于三张而这一台一张都没取到的，算图床的问题。"""
+    取不到的先放着：别的取得到，才算是图的问题（n）；一张都没取到的，是图床的问题，另外记（m），能多等很多回。"""
     done, lost, got = 0, {}, False
     for p in todo:
         if time.time() > stop:
@@ -351,8 +353,9 @@ def work(todo: list[str], seen: dict[str, dict], reader, save, stop: float, get=
             log.info("读好一张，用了 %d 秒", time.time() - at)
         except Exception as ex:
             log.warning("这张没读成，用了 %d 秒：%s %s", time.time() - at, type(ex).__name__, str(ex)[:120])
-            away = body is None and not isinstance(ex, (urllib.error.HTTPError, ValueError))
-            (lost if away else seen)[p] = {"w": WAY, "n": ((was or {}).get("n", 0) if (was or {}).get("w") == WAY else 0) + 1}
+            old = {k: x for k, x in (was or {}).items() if k in ("n", "m")} if (was or {}).get("w") == WAY else {}
+            away = body is None and not isinstance(ex, ValueError) and getattr(ex, "code", 0) not in (404, 410)
+            (lost if away else seen)[p] = {**old, "w": WAY, "n": old.get("n", 0) + 1}
             if len(lost) > 2:
                 break
             if body is not None and isinstance(ex, OSError) and _died(reader):
@@ -360,21 +363,25 @@ def work(todo: list[str], seen: dict[str, dict], reader, save, stop: float, get=
                 log.warning("模型的程序退出了，下回接着读")
                 break
         save(seen)
-    if len(lost) > 2 or lost and not got and max(total, len(todo)) > 2:
-        log.warning("图床连不上，下回再读")
-    elif lost:
+    if lost and got and len(lost) < 3:
         seen.update(lost)
         save(seen)
+    elif lost:
+        log.warning("图床连不上，下回再读")
+        if not got:
+            for p, x in lost.items():
+                seen[p] = {**x, "n": x["n"] - 1, "m": x.get("m", 0) + 1}
+            save(seen)
     return done
 
 
-def blend(book: dict[str, dict], mine: dict[str, dict], keep: set) -> dict[str, dict]:
-    """这一台读的并进大家的答案里。同一张别的机器读成了、这一台没读成的，用读成的；演完的不留。"""
+def blend(book: dict[str, dict], mine: dict[str, dict], gone: set) -> dict[str, dict]:
+    """这一台读的并进大家的答案里。同一张别的机器读成了、这一台没读成的，用读成的；演完的（gone）不留。"""
     new = {p: x for p, x in mine.items() if "a" in x or "a" not in (y := book.get(p) or {}) or y.get("w") != x.get("w")}
-    return {p: x for p, x in {**book, **new}.items() if p in keep}
+    return {p: x for p, x in {**book, **new}.items() if p not in gone}
 
 
-def push(mine: dict[str, dict], keep: set, to: str, name: str = "posters.json", limit: int = 240, waits=(0, 3, 6, 12, 25)) -> bool:
+def push(mine: dict[str, dict], gone: set, to: str, name: str = "posters.json", limit: int = 240, waits=(0, 3, 6, 12, 25)) -> bool:
     """答案单独放一个分支：取来最新的，把这一台读的并进去，整个换掉。中间被别的机器抢先的，重来。推不上去的，下一次一起推。"""
     who, why, stop = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"], None, time.time() + limit
     for w in waits:
@@ -390,7 +397,7 @@ def push(mine: dict[str, dict], keep: set, to: str, name: str = "posters.json", 
                 if git("ls-remote", to, "refs/heads/posters"):
                     git("fetch", "-q", "--depth", "1", to, "refs/heads/posters")
                     at, book = git("rev-parse", "FETCH_HEAD").strip(), json.loads(git("show", f"FETCH_HEAD:{name}"))
-                (Path(d) / name).write_text(json.dumps(blend(book, mine, keep), ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
+                (Path(d) / name).write_text(json.dumps(blend(book, mine, gone), ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
                 git("add", name)
                 git(*who, "commit", "-qm", "更新")
                 git("push", "-q", f"--force-with-lease=refs/heads/posters:{at}", to, "posters:refs/heads/posters")
@@ -403,7 +410,7 @@ def push(mine: dict[str, dict], keep: set, to: str, name: str = "posters.json", 
 
 def main() -> None:
     """用法：python -m radar.posters 网页数据 答案 模型文件夹。边读边把答案推上去。
-    只写模型文件夹的，先把模型下载好；不写模型文件夹的，只说分给几台（最多 MOST 台）。环境变量 PART 是第几台、一共几台（见 share）。"""
+    只写模型文件夹的，先把模型下载好；不写模型文件夹的，只说分给几台（最多 MOST 台）。环境变量 PART 是第几台、一共几台（见 share），DAY 是分活那天。"""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if len(sys.argv) == 2:
         fetch(Path(sys.argv[1]))
@@ -412,12 +419,12 @@ def main() -> None:
     events = json.loads(data.read_text("utf-8"))["events"]
     seen = json.loads(out.read_text("utf-8")) if out.exists() else {}
     keep = {e.get("pic") for e in events if isinstance(e.get("pic"), str)}
+    gone = {*seen} - keep
     seen = {p: x for p, x in seen.items() if p in keep}  # 演完的不留
-    todo = wanted(events, seen, now().date().isoformat())
+    todo = wanted(events, seen, os.environ.get("DAY") or now().date().isoformat())
     if len(sys.argv) == 3:
         return print(json.dumps(parts(len(todo), int(os.environ.get("MOST") or 1))))
-    total, todo = len(todo), share(todo, os.environ.get("PART") or "0/1")
-    if not todo:
+    if not (todo := share(todo, os.environ.get("PART") or "0/1")):
         return log.info("都读过了")
     log.info("要读 %d 张", len(todo))
 
@@ -428,11 +435,11 @@ def main() -> None:
         nonlocal last, sent
         out.write_text(json.dumps(book, ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
         if token and (mine := {p: x for p, x in book.items() if x != was.get(p)}) != sent and (end or time.time() - last > 240):
-            sent = mine if push(mine, keep, f"https://x-access-token:{token}@github.com/{repo}.git", out.name, 240 if end else 90) else sent
+            sent = mine if push(mine, gone, f"https://x-access-token:{token}@github.com/{repo}.git", out.name, 240 if end else 90) else sent
             last = time.time()  # 从推完算起：GitHub 没回音的时候，不能读一张就等一回
     reader = Reader(Path(sys.argv[3]))
     try:
-        log.info("读好 %d 张", work(todo, seen, reader, save, time.time() + LONGEST, total=total))
+        log.info("读好 %d 张", work(todo, seen, reader, save, time.time() + LONGEST))
     finally:
         reader.close()
         save(seen, True)

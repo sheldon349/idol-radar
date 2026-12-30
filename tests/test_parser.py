@@ -1020,6 +1020,9 @@ class Details(unittest.TestCase):
             with self.subTest(more):
                 self.assertEqual(self.one(head + more)["end"], end)
         self.assertEqual(self.one(head.replace("13:30 START 14:00", "21:30 START 22:00") + "END 00:30")["end"], "24:30")
+        off = "Start:19:00%s\n流程:\n19:00-20:30 户外烧烤\n20:30-22:00 游玩\n22:00 特典会\n23:45-24:15 新年烟花"
+        self.assertEqual([parser.find_end(off % x, "19:00") for x in ("", "-??:??", " ~ ？")], ["22:00", "24:15", "24:15"])  # 自己说了还不知道几点结束：到流程的最后一项
+        self.assertIsNone(parser.find_end("Start:19:00-??:??\n特典会 22:00-23:00", "19:00"))
 
 
     def test_a_show_whose_place_is_still_to_come(self):

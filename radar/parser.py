@@ -657,6 +657,9 @@ def find_end(text: str, start: str | None, whole: bool = False) -> str | None:
     def told(n: int) -> str | None:
         return f"{(base + n) // 60:02d}:{(base + n) % 60:02d}" if 45 <= n <= 14 * 60 else None
 
+    if re.search(r"start\W{0,4}\d{1,2}[:：]\d{2}\s*[-~～—–]+\s*[?？]", text, re.I):
+        ends = [since(m[3], m[4]) for line in text.split("\n") for m in _SPAN.finditer(line) if not _AFTER.search(line)]
+        return told(max(ends)) if len(ends) > 1 else None  # 「Start:19:00-??:??」：自己说了还不知道几点结束；下面排了流程的，到最后一项
     text = re.sub(r"特(?:典会?)?[^\n\d]{0,4}" + _TIME + r"[ \t]*结束", " ", text)  # 「某某特至17:30结束」说的是特典
     m = re.search(r"(?:(?<![a-z])end(?:\s*time)?|散场|终演|(?:演出|活动)结束|(?<!\w)结束(?=\s*:)|持续[至到])(?:时间)?\s*[:|/]?\s*" + _TIME, text, re.I) or re.search(_TIME + r"[ \t]*(?:散场|终演(?!后)|(?:演出|活动)?结束)", text)
     if m and (hit := told(since(m[1], m[2]))):

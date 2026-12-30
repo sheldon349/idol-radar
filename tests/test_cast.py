@@ -452,6 +452,9 @@ class Attendance(unittest.TestCase):
         one = who("12.31\n出席成员:莫莫 琉璃")["2026-12-31"]
         self.assertEqual(who(text), {"2026-12-31": one, "2027-01-01": one})
         self.assertEqual(stands(text, AT), {"2026-12-31": [[1320, 1590, "", "", 1480]]})
+        for days in ("2026.12.31-2027.1.1", "2026.12.31—1.1", "2026/12/31~2027/1/1", "2026-12-31~2027-01-01", "26.12.31 - 27.01.01"):
+            long = text.replace("12.31-1.1", days)
+            self.assertEqual((who(long), stands(long, AT)), (who(text), stands(text, AT)), days)
         self.assertEqual([*seats("【12.25-12.27日情报公开】\n2026.12.25\n出席成员:莫莫\n2026.12.26\n演出地点:某某", AT, CREW, ["甲团"])], ["2026-12-25"])
         self.assertEqual([*seats("12.30-12.31福利\n12.30图1\n出席成员:莫莫\n12.31图2", AT, CREW, ["甲团"])], ["2026-12-30"])
 
@@ -2854,7 +2857,7 @@ class Keeping(unittest.TestCase):
         self.assertEqual([x[1:4] for x in g()], [["夏小米", "", ""], ["yoyo", "", ""]])
         self.cast.mates = {("7", self.day): {"7", "9"}}
         self.assertEqual([x[1:4] + x[5:] for x in g()], [["夏小米", "Natsumi", "橙", "乙团Beta"], ["yoyo", "", "", ""]])
-        self.cast.mates = {("7", "2027-01-03"): {"7", "9"}}  # 前后几场同台过的也认；只对得上罗马字的、两个字的小名不认
+        self.cast.mates = {("7", (now().date() + dt.timedelta(days=4)).isoformat()): {"7", "9"}}  # 前后几场同台过的也认；只对得上罗马字的、两个字的小名不认
         self.assertEqual([x[1:4] + x[5:] for x in g()], [["夏小米", "Natsumi", "橙", "乙团Beta"], ["yoyo", "", "", ""]])
         self.assertEqual([self.cast.mate(n, "7", self.day) for n in ("Natsumi", "小星")], [None, None])
 

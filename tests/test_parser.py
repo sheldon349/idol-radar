@@ -1974,6 +1974,25 @@ class Feasts(unittest.TestCase):
                 self.assertEqual([d for d, *_ in trips(say("2026某团【行程表】", *days), ref)], want, (ref, days))
                 self.assertEqual([e["date"] for e in feasts(say("2026某团【行程表】", *days), ref, "某团")], [d for d in want if d == "2027-01-13"], (ref, days))
 
+    def test_last_years_number_in_a_list(self):
+        """年底、一月的行程表把年份写成了去年：按今年的算。真去过的、星期对得上去年的不动。"""
+        for ref in (dt.date(2026, 12, 28), dt.date(2027, 1, 4)):
+            read = lambda text: [d for d, *_ in trips(text, ref)]
+            want = ["2027-01-09", "2027-01-10"]
+            for text in ("【一月行程】\n2026.1.9 上海 某某剧场\n2026.1.10 杭州", "近期行程\n2026.1.9(六) 上海\n2026.1.10(日) 杭州", "行程\n2027.1.9 上海\n2026.1.10 杭州\n2027.1.10 杭州", "📅日程:2026年1月9日\n🎧活动:某某公演\n📍地点:上海 某某剧场\n\n📅日程:2026年1月10日\n📍地点:杭州 某某剧场",
+                         "时间:2026.1.9 上海\n2026.1.10 杭州\n12.31 VIP票同样可以入场", "【一月行程】\n2026.1.9 上海\n2026.1.10 杭州\n过往之旅:\n2026.11.7 成都\n2026.12.6 成都"):
+                self.assertEqual(read(text), want, (ref, text))
+            for text in ("近期行程\n2026.1.9(五) 上海\n2026.1.10(六) 杭州", "【已参与活动】\n2026.1.9 上海\n2026.1.10 杭州", "行程\n2026.1.9 上海\n2026.1.10 杭州\n2026.3.7 北京", "行程\n2026.1.9 上海\n2026.1.10 杭州\n3.7 北京\n5.1 成都",
+                         "✅2026.1.9 上海\n✅2026.1.10 杭州", "行程\n2026.1.9 上海\n2026.1.10 杭州\n2026.12.1 北京", "去年今日\n2026.1.9 上海", "行程\n2026.1.9 上海 初披露\n2026.1.10 杭州"):
+                self.assertEqual(read(text), [], (ref, text))
+            self.assertEqual(read("行程\n2027.1.9 上海\n2026.1.9 广州\n2026.1.10 杭州"), want[:1])
+        ref = dt.date(2026, 12, 28)
+        self.assertEqual([d for d, *_ in trips("行程\n2026.12.31 上海\n2026.1.1 杭州\n2027.1.2 北京", ref)], ["2026-12-31", "2027-01-01", "2027-01-02"])
+        self.assertEqual([d for d, *_ in trips("行程\n2026.1.9 上海\n2026.1.10 杭州\n2026.12.31 北京", ref)], ["2026-12-31"])
+        self.assertEqual([(e["date"], e["title"]) for e in feasts("近期行程\n2026.1.9 上海 莫莫生诞祭 某某剧场\n2026.1.10 杭州", ref, "甲团")], [("2027-01-09", "甲团 莫莫生诞祭")])
+        text = "【本周演出情报】\n\n" + "\n\n".join(f"📅日程:{d}\n🎧活动:{n}\n📍地点:某某剧场\n🎤演出时间:19:00-21:00" for d, n in (("2026年12月31日", "甲甲跨年公演"), ("2026年1月1日", "乙乙新年公演"), ("2026年1月2日", "丙丙公演Vol.2")))
+        self.assertEqual([e["date"] for e in parse_post(text, dt.datetime(2026, 12, 28, 20), own=True, keep_schedule=True)], ["2026-12-31", "2027-01-01", "2027-01-02"])
+
     def test_yesterday_is_last_year(self):
         for text in ("甲团 无法出席12.31的演出", "12.31公演因故取消"):
             self.assertEqual(parser.days_said(text, dt.date(2027, 1, 1)), {dt.date(2026, 12, 31)}, text)

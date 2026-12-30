@@ -78,7 +78,7 @@ for(const [ids,want] of [[[698,800003,900006],true],[[699,900006],false],[[698],
   assert.deepEqual(f({end:'21:00',aft:[1170,1260]}),[1140,1160,1]);assert.deepEqual(f({end:'20:00'}),[1140,1200,1])}
 
 // 两个舞台不是同时开门的：看哪个舞台，就写哪个的入场和开演；一样的不另写
-{const t=(n,at)=>({pic:'',hall:n,rows:[{a:840,b:860,n:'甲团'}],...at&&{at}}),f=(...x)=>page(state(show({tt:[t('一厅',x[0]),t('二厅',x[1])]})),{m:{}});
+{const t=(n,at)=>({pic:'',hall:n,rows:[{a:840,b:860,n:'甲团'}],...at&&{at}}),f=(...x)=>page(state(show({tt:[t('一厅',x[0]),t('二厅',x[1])]})),{m:{}},{now:'2027-01-23T12:00:00'});
   let P=f(['11:10','11:40'],['11:30','12:00']);assert.match(P.detail(P.S.events[0]),/入场 11:10，开演 11:40/);P=f();assert.doesNotMatch(P.detail(P.S.events[0]),/<p class="mt">入场/)}
 
 // 时间表上没有的团：自己公布的上台时间写在她们的特典前面；时间表上有的就不另外写
@@ -119,7 +119,7 @@ const words=(e,...t)=>words1('tt',e,...t),words1=(v,e,...t)=>{const m=Object.fro
 // 总表上一行写了两段：「前特 2楼 21:15–23:15 & 平特 5楼 1:00–2:00」，两段都写出来；团自己又说了一遍的不重复
 {const tt=[{pic:'x',rows:[{n:'甲团',a:1130,b:1150,pa:1000,pb:1100,p:'前特 2楼',pc:[1170,1230,'平特 5楼']},{n:'乙团',a:1150,b:1180}]}];
   for(const x of [[],[1170,1230,'平','5楼',1130]])assert.match(words({tt},x),/甲团.*前特 16:40–18:20，\s*2楼平特 19:30–20:30，\s*5楼/),assert.equal(words({tt},x).split('19:30–20:30').length,2);
-  assert.equal(page(state(show({tt})),{m:{}}).perkOf(show({tt}),[1130,1180]),1230)}
+  assert.equal(page(state(show({tt})),{m:{}},{now:'2027-01-23T12:00:00'}).perkOf(show({tt}),[1130,1180]),1230)}
 
 // 总表整体顺延过，团还照旧表写着特典 19:40，那会儿别人还在演：听总表的终特 20:05。写明平特的、大半段都在终演以前的照旧
 {const tt=[{pic:'x',rows:[{n:'甲团',a:845,b:870},{n:'乙团',a:1110,b:1200},{n:'终演后特典',a:1205,b:1380,rest:1}]}];

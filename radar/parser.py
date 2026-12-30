@@ -2654,6 +2654,54 @@ def days_off(text: str, ref: dt.date) -> dict[str, str]:
     return out
 
 
+@functools.lru_cache(1024)
+def right_years(text: str, ref: dt.date, least: int = 1) -> str:
+    """一月的行程表、排期顺手把年份写成了去年：「【一月行程】2026.1.9 上海 2026.1.10 杭州」。改成今年的。
+
+    整张表要按日子排着、换了年份就在眼前、写了星期几的要对得上；写在「已参与活动」下面的，表里还有三到十一月的，是真去过的，不动。least：至少要有几行。"""
+    text = normalize(text)
+    if ref.month not in (12, 1, 2):
+        return text
+    year, lines, rows = ref.year - (ref.month < 3), text.split("\n"), []
+    for i, line in enumerate(lines):
+        if m := _TRIP.match(line):
+            y = m["y"] or m["y2"]
+            rows.append((i, m, int(y) % 100 + 2000 if y else None, int(m["m"] or m["m2"]), int(m["d"] or m["d2"])))
+        elif len(line) < 40 and _BYGONE.search(line):
+            break
+    bad = [r for r in rows if r[2] == year and r[3] < 3]
+    if not bad or len(rows) < least or any(r[2] in (None, year) and 3 <= r[3] <= 11 for r in rows):
+        return text
+    right = [r[0] for r in rows if r[2] == year + 1]
+    near = [*right, *(r[0] for r in rows if r[2] == year and r[3] == 12)]
+    if right and not min(near) < bad[0][0] <= bad[-1][0] < max(right):  # 今年、去年各列了一段；夹在上个月和今年中间的才是写错了
+        return text
+    if any(re.search(r"去年|回顾|返图|\brepo\b|年前|那年|当年|总结", l, re.I) for l in lines[: bad[-1][0]]):
+        return text
+    past, rows = rows[rows.index(bad[-1]) + 1:], rows[: rows.index(bad[-1]) + 1]  # 再往下是落款的日期
+    if any(r[2] == year and r[3] == 12 and re.search(r"\w", lines[r[0]][r[1].end():]) for r in past) and not any(r[3] == 12 for r in rows) or any(re.match(r"\W*[✔✓✅☑]", lines[r[0]]) for r in bad):
+        return text  # 「2026.1.9 北京」一路排到「2026.12.31 广州」；打了勾的：都是去过的
+    try:
+        days = [dt.date(year + 1 if r in bad else r[2], r[3], r[4]) if r[2] else _near(r[3], r[4], ref) for r in rows]
+    except ValueError:
+        return text
+    if None in days or days != sorted(days):
+        return text
+    for r, day in zip(rows, days):
+        if r not in bad:
+            continue
+        rest = lines[r[0]][r[1].end():]
+        week = re.match(r"\s*[(\[|·,]?\s*(?:周|星期)?([一二三四五六日天])(?=[)\]\s|,]|$)", rest)
+        if not -40 <= (day - ref).days <= 70 or week and "一二三四五六日".index(week[1].replace("天", "日")) != day.weekday() or re.search(r"初披露|初舞台|出道|成立|结成|去年|年前|返图|\brepo\b", rest, re.I):
+            return text
+    if days[-1] < ref:
+        return text
+    for i, m, *_ in bad:
+        k = "y" if m["y"] else "y2"
+        lines[i] = lines[i][: m.start(k)] + str(int(m[k]) + 1) + lines[i][m.end(k):]
+    return "\n".join(lines)
+
+
 def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None]]:
     return [x[:3] for x in trip_rows(text, ref, today, stale)]
 
@@ -2661,7 +2709,7 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = F
 def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None, str]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地, 场地是哪家店、哪个馆（没写是空的）]。「1.3 广州」「12.31🏷粤发LIVE」。没写年份的从写的那天（ref）算，往后两个月从今天（today）算。一天跑两个场地的，那天有两项。
     stale：只知道是哪天发的，不知道后来改没改过，见 _redone。"""
-    gone, rows, part, last, lines, ticks, blank, fore, year = False, [], 0, 0, _by_the_day(_rows(text)), 0, [], set(), None
+    gone, rows, part, last, lines, ticks, blank, fore, year = False, [], 0, 0, _by_the_day(_rows(right_years(text, ref))), 0, [], set(), None
     for i, line in enumerate(lines):
         if x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?\W*", line):  # 「2027:」单独一行，下面几行都是那一年的
             if rows and year is None and all(not r[0] and 9 <= r[1] for r in rows) and int(x[1]) > ref.year:
@@ -2776,7 +2824,7 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
 
 def outings(text: str, ref: dt.date | None = None) -> dict[tuple[int, int], str]:
     """行程里每一天写的是什么活动：{(月, 日): 「杭州 波浪线文化年会 参与年会汇报成员」}。认得出是哪一场，就不用另外占位。"""
-    out, also_on, past, lines, year = {}, {}, {}, _rows(text), None
+    out, also_on, past, lines, year = {}, {}, {}, _rows(right_years(text, ref) if ref else text), None
     for i, line in enumerate(lines):
         year = x[1] if (x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?\W*", line)) else year  # 「✔2025」单独一行，下面几行都是那一年的
         line, more = _days_on(line)
@@ -2903,7 +2951,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
     today = today or ref
     out, gone, rows, slots, seat, me = {}, False, [], [], {}, clean_group(me)
     short = x if len(x := me.split("_")[0].strip()) > 1 else me  # 「黑匣星_SKStern」
-    lines = normalize(text).split("\n")
+    lines = right_years(text, ref).split("\n")
     for i, line in enumerate(lines):
         m = _TRIP.match(line)
         if not m:
@@ -3267,6 +3315,7 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     text = normalize(text)
     text = re.sub(r"(?m)^([^\w\n]*\d{1,2}[./月]\d{1,2}日?)[ \t]*DAY[ \t]*\d[ \t]+[¥￥]?(\d{2,3})[ \t]*元?[ \t]*$", r"\1 单日票¥\2", text)  # 票价栏里的「7.12 DAY1 88」
     ref = posted_at.date()
+    text = right_years(text, ref, 2) if own else text
     every = find_event_dates(text, ref)
     dates = [(p, d) for p, d in every if d >= ref - dt.timedelta(days=1)]
     if not dates:
@@ -3616,7 +3665,7 @@ def _untitled(author: str, head: str, spot: str | None, city: str | None, line: 
 
 def parse_plan(text: str, posted_at: dt.datetime, author: str, mentions: list[str] = ()) -> list[dict]:
     """主催提前一个月发的日程：「12.31 广州·喜邻里」一行一场，演出名还没定。plan 记着是谁家的（主催和旗下团体），好跟后来的官宣对上。"""
-    ours = [norm_name(clean_group(author)), *(n for n in (norm_name(clean_group(x)) for x in mentions) if len(n) >= 3)]
+    ours, text = [norm_name(clean_group(author)), *(n for n in (norm_name(clean_group(x)) for x in mentions) if len(n) >= 3)], right_years(text, posted_at.date())
     out = _wanted(normalize(text), posted_at, author, ours)
     if out:
         return out

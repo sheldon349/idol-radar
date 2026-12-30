@@ -10,6 +10,7 @@ from radar import sources
 from radar.cameo import invited, pairs
 from radar.cast import _dress, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stands, turned
 from radar.pics import READER
+from radar.parser import norm_name
 from radar.store import Store, now
 from radar.who import Homes
 
@@ -359,6 +360,9 @@ class Attendance(unittest.TestCase):
         self.assertNotIn("two", seats(text.replace("🗓️12/31(四)\n⏰出演22", "🗓️1/1(五)\n⏰出演22"), AT, crew, ["甲团"])["2026-12-31"])
         self.assertEqual(_twin_hearts("❤️@甲甲\n🩷@乙乙\n💖@丙丙\n💚@丁丁"), {"乙乙": "🩷", "丙丙": "💖"})
         self.assertEqual(_twin_hearts("🩷@甲甲\n🩷@乙乙\n💚@丁丁"), {})
+        self.assertEqual(_twin_hearts("💖甲甲Aa🎀0326-@甲甲Aa_某团 \n🧡乙乙🌻1010-@乙乙_某团\n💗丙丙🐰0630-@丙丙_某团"), {"甲甲Aa_某团": "💖", "丙丙_某团": "💗"})
+        crew = [{**her(1, "甜甜", c="粉"), "s": "🎀", "h": "💖"}, {**her(2, "桃桃", c="粉"), "s": "🐰", "h": "💗"}, her(3, "蓝蓝", c="蓝")]
+        self.assertEqual([finish({"dots": d}, crew) for d in (["💖", "💙"], ["💗", "💙"], ["💖", "💗"])], [{"h": ["1", "3"]}, {"h": ["2", "3"]}, {"h": ["1", "2"]}])
 
     def test_an_icon_for_what_is_worn(self):
         """「🎀中华风」前后是「⏰出演」「📍剧场」：说的是穿什么。周年、特典券前面的 🎀 只是点缀。"""
@@ -687,7 +691,7 @@ class Attendance(unittest.TestCase):
             self.assertEqual(want and _dress(want), want, line)  # 发布时再过一遍，不会变
 
     def test_more_ways_to_say_the_costume(self):
-        for line, want in (("登台衣装:中国风", "中国风"), ("👗演出及服装:本番 中华风(不特)", "中华风(不特)"), ("👗衣服情报:舞台:寂静岭jk|特典:私服", "寂静岭jk"), ("👗衣服情报:跨年红黑", "跨年红黑"), ("演出服装:打歌服", "打歌服"), ("👗:舞台剧主题", "舞台剧主题")):
+        for line, want in (("登台衣装:中国风", "中国风"), ("👗演出及服装:本番 中华风(不特)", "中华风"), ("👗衣服情报:舞台:寂静岭jk|特典:私服", "寂静岭jk"), ("👗衣服情报:跨年红黑", "跨年红黑"), ("演出服装:打歌服", "打歌服"), ("👗:舞台剧主题", "舞台剧主题")):
             self.assertEqual(who(f"12.31\n出席成员:全员\n{line}")["2026-12-31"].get("w"), want, line)
 
     def test_days_a_post_no_longer_reads_are_dropped(self):
@@ -807,6 +811,45 @@ class Attendance(unittest.TestCase):
     def test_where_the_perk_is_beside_the_dress(self):
         """「服装|打歌服(走廊F)」：括号里是特典在哪；「👗衣装见成员微博」：没说穿什么。"""
         self.assertEqual([who(f"12.31\n出席成员:全员\n{x}")["2026-12-31"].get("w") for x in ("服装|打歌服(走廊F)", "服装:红色系(场外B)", "服装:私服(中华风)", "👗衣装见成员微博", "👗见习魔女")], ["打歌服", "红色系", "私服(中华风)", None, "见习魔女"])
+
+    def test_one_more_flies_in(self):
+        """「❤️💙+飞行🩷」：自家只有一位是粉色，说的就是她；自家没有这个颜色的、已经写在前面的，不是。"""
+        for t, want in (("❤️💙+飞行🩷", ["莫莫", "琉璃", "云羽"]), ("❤️💙 ➕ 神秘飞行成员🩷", ["莫莫", "琉璃", "云羽"]), ("❤️💙+飞行💚", ["莫莫", "琉璃"])):
+            self.assertEqual(sorted(who(f"12.31\n出席成员:{t}")["2026-12-31"].get("h", ())), sorted(want), t)
+
+    def test_two_shows_two_dresses(self):
+        """「服装:本番 中华风(不特)」「3m主题服装 红色系」：「不特」说的是没有特典，前面几个字说的是哪一场。"""
+        for t, want in (("本番 中华风(不特)", "中华风"), ("3m主题服装 红色系", "红色系"), ("中华风(无特典)", "中华风"), ("跨年SP", "跨年SP")):
+            self.assertEqual(who(f"12.31\n出席成员:全员\n服装:{t}")["2026-12-31"].get("w"), want, t)
+
+    def test_the_same_thing_in_other_words(self):
+        """英文标签、「罐」「出席部员」「本场服装为…」「飞飞❤️@…」：换了种说法，读出来一样。"""
+        worn = lambda x: who(f"12.31\n出席成员:全员\n{x}")["2026-12-31"].get("w")
+        for t, want in (("🎤 live罐&📷特典罐: 中华👊", "中华"), ("演出服装与特典服装:公式服", "公式服"), ("演出/特典服装:镭射打歌服/私服", "镭射打歌服"), ("终特19:00-22:00,本场服装为中华风。", "中华风"), ("📷:22:30-1:00 前特H,中华风[锦鲤附体]", "中华风"),
+                        ("服装:中华风 歌单 1.某某", "中华风"), ("“侠义衣装”初披露!", None), ("👗“侠义衣装”初披露!", "侠义"), ("服装:成员生日衣装", "成员生日衣装"), ("衣装:一木胡桃[杏花疏影]", "一木胡桃 杏花疏影"), ("衣装:某某✖️iLiFE!联名", "某某×iLiFE!联名"), ("衣装:ダダダ!大冒険の書", "ダダダ!大冒険の書"), ("衣装:🍓衣装/睡衣", "🍓衣装/睡衣")):
+            self.assertEqual(worn(t), want, t)
+        for t in ("出席部员:❤️💙", "本次出席成员:❤️💙", "跨年远征驾到!!!! 出席❤️@莫莫Momo_甲团Alpha 💙@琉璃Ruri_甲团Alpha", "TIME :19:00~19:20\nMEET:20:00-21:00\nMEMBER:❤️💙"):
+            self.assertEqual(sorted(who(f"12.31\n{t}")["2026-12-31"]["h"]), ["琉璃", "莫莫"], t)
+        got = who("12.31\n远征驾到!! 出席❤️@莫莫Momo_甲团Alpha 💙@琉璃Ruri_甲团Alpha 飞飞💚@小雨Rin_乙团 歌单 1.某某")["2026-12-31"]
+        self.assertEqual((sorted(got["h"]), got["g"]), (["琉璃", "莫莫"], ["小雨Rin_乙团"]))
+        self.assertEqual(who("12.31\n出席成员:❤️💙🩷💚(✈️)")["2026-12-31"], {"h": ["莫莫", "琉璃", "云羽"]})  # 来飞行的那一位，不是自家谁换了颜色
+
+    def test_written_once_for_the_whole_post(self):
+        """「参与成员:ALL」写在最上面，下面一天一段没再写谁来；「🍚新年中华衣装🍚」单独一行，全文只讲一场。"""
+        got = who("元旦行程\n参与成员:ALL\n1.1 甲地\n服装:私服\n1.2 乙地\n服装:制服")
+        self.assertEqual({d: (len(g["h"]), g["w"]) for d, g in got.items()}, {"2027-01-01": (4, "私服"), "2027-01-02": (4, "制服")})
+        self.assertEqual({d: g.get("h") for d, g in who("参与成员:ALL\n1.1 甲地\n1.2 乙地\n出席成员:❤️💙").items() if d == "2027-01-02"}, {"2027-01-02": ["莫莫", "琉璃"]})
+        self.assertEqual(who("本周活动情报 某某全员出席\n🍚新年中华衣装🍚\n📅时间:1.2(周六)\n📍地址:某地")["2027-01-02"].get("w"), "新年中华")
+        for t in ("🍚演出衣装🍚", "🍚新衣装公开🍚"):
+            self.assertIsNone(who(f"某某全员出席\n{t}\n📅时间:1.2(周六)")["2027-01-02"].get("w"), t)
+
+    def test_who_joins_which_meeting(self):
+        """「特典时间」下一行「(❤️💙参与特典」：别人只参加前面的平特；「莫莫仅参与团切」。"""
+        got = seats("1.3\n出席成员:❤️💙🩷💛\n平特时间:16:20-17:30\n特典时间:20:50-22:50\n(❤️💙参与特典\n", AT, CREW, ["甲团Alpha"])["2027-01-03"]
+        self.assertEqual(got["else"], {"3": "~平特", "4": "~平特"})
+        self.assertNotIn("else", seats("1.3\n出席成员:❤️💙🩷💛\n特典时间:20:50-22:50\n(❤️💙参与特典)", AT, CREW, ["甲团Alpha"])["2027-01-03"])  # 只有这一段：没写别人在哪一段
+        got = seats("12.31\n出席成员:❤️💙\n⚠️本场莫莫仅参与甲团团切⚠️\n1.1\n出席成员:❤️💙", AT, CREW, ["甲团Alpha"])
+        self.assertEqual([g.get("else") for g in got.values()], [{"1": "~团切"}, None])
 
     def test_a_name_of_their_own_for_what_they_wear(self):
         """「羽饰衣装」「补习衣装」「特典衣服」「演出服」「穿搭」：叫法不同，说的都是那天穿什么；卖的、新做的不是。"""
@@ -1109,8 +1152,8 @@ class Attendance(unittest.TestCase):
         self.assertEqual([*stands("开放留切预约至12.26 23:59\n演出前物贩:当日 (17:30-18:30)\n2026.12.27(Sun.)", AT, ["甲团Alpha"])], ["2026-12-27"])
 
     def test_two_halls_on_one_day(self):
-        """「tk360:20:00-20:30 大上海:22:10-22:30」「终特(tk360)」：特典跟着那一处的上台时间。"""
-        self.assertEqual(stands("12.27\n🕙演出时间&出席成员:\ntk360:20:00-20:30\n大上海:22:10-22:30\n👾特典安排:终特(tk360)", AT)["2026-12-27"], [[None, None, "终", "", 1200]])
+        """「tk360:20:00-20:30 大上海:22:10-22:30」「终特(tk360)」：特典跟着那一处的上台时间，另一处没有。"""
+        self.assertEqual(stands("12.27\n🕙演出时间&出席成员:\ntk360:20:00-20:30\n大上海:22:10-22:30\n👾特典安排:终特(tk360)", AT)["2026-12-27"], [[None, None, "终", "", 1200], [None, None, "无", "", 1330]])
 
     def test_the_hall_opens_and_the_group_goes_on(self):
         """「OPEN 19:15 START 19:30」是整场的；「24:30~」没写结束；「(平特)场外C」写了在哪。"""
@@ -1195,7 +1238,7 @@ class Attendance(unittest.TestCase):
 
     def test_two_dresses_on_one_day(self):
         """「演出服装:中华风」下一行「主题服装 红色系」：没有另起日期，是同一天的第二身。"""
-        self.assertEqual(self.names("12.27\n出席成员:❤️💙\n演出服装:中华风\n3m主题服装 红色系")["w"], "中华风/3m主题服装 红色系")
+        self.assertEqual(self.names("12.27\n出席成员:❤️💙\n演出服装:中华风\n3m主题服装 红色系")["w"], "中华风/红色系")
         for text in ("特典服装 ...全文", "新衣装 初披露!", "下次衣装 敬请期待", "圣诞衣装 见图"):
             self.assertEqual(self.names(f"12.27\n出席成员:❤️💙\n演出服装:中华风\n{text}")["w"], "中华风", text)
 
@@ -2083,6 +2126,34 @@ class Keeping(unittest.TestCase):
         cast.keep("5", [her(61, "诺", "Nono", a="诺Nono-StarEcho"), her(62, "小月", a="小月_ECHO"), her(63, "阿一", a="阿一")])
         cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "lineup": ["ECHO"]}])
         self.assertEqual([m["u"] for m in cast.crew("5")], ["62", "63"])
+
+    def test_times_written_another_way(self):
+        """隔了一行的标题、两个减号、「12:00-12.25」、零点大合影后、写错的钟点、整场的开始时间：读成同一种。"""
+        on = lambda t: (lambda e: ({k: v for x in stands(t, AT, ["甲团"], e).values() for k, v in enumerate(x)}, {k: v for x in e.values() for k, v in x.items()}))({})
+        self.assertEqual(on("📅 演出时间\n\n2026.12.31 19:25--19:45\n平特时间:20:00-21:20")[0], {0: [1200, 1280, "平", "", 1165]})
+        self.assertEqual([x[0][4] for x in stands("🎤出席时间:1.1~12:25-12:50\n 1.2~12:00-12.25\n🕐特典时间:1.1/1.2~20:00-23:00", AT, ["甲团"], {}).values()], [745, 720])
+        self.assertEqual(on("12.31\n演出时间:22:00-22:20\n⏰物贩时间:平特23:30-23:50\n 00:00大合影后-1:30")[0], {0: [1410, 1430, "平", "", 1320], 1: [None, 1530, "终", "", 1320]})
+        self.assertEqual(on("1.3\n演出时间:16:05 - 15:25\n特典时间:17:40 - 19:40"), ({0: [1060, 1180, "", "", 905]}, {"905": 925}))
+        self.assertEqual(on("12.31\n演出时间:23:50 - 0:10\n特典时间:0:30 - 1:30")[0], {0: [1470, 1530, "", "", 1430]})
+        self.assertEqual(on("12.31\n演出时间:23:00-23:20\n【演出前特典】20:15-21:45(场外L)/22:00-22:40(场外L)")[0], {0: [1215, 1305, "前", "场外L", 1380], 1: [1320, 1360, "前", "场外L", 1380]})
+        self.assertEqual(on("1.1\n⏰开始时间:13:30\n特典时间:19:30\n地偶阵容:甲团、乙团、丙团、丁团")[0], {0: [1170, None, "", "", None]})
+        self.assertEqual(on("12.31\n演出时间:21:30-22:30(全场)\n终特时间:22:45-23:45")[0], {0: [1365, 1425, "终", "", None]})
+        self.assertEqual(on("1.2\n演出时间:11:00-11:20\n场外平特D 13:20~14:50")[0], {0: [800, 890, "平", "场外D", 660]})
+
+    def test_a_meeting_of_her_own(self):
+        """「📸平特:20:00-20:50」下一行「💕莫莫平特:19:20-20:50」：后一行说的是她一个人。"""
+        self.cast.hear(self.post(f"{self.md()}\n📸平特:20:00-20:50(场外C区)\n💕莫莫平特:19:20-20:50"))
+        self.assertEqual([v[:2] for v in self.cast._load("stand:7")[self.day]["v"]], [[1200, 1250]])
+
+    def test_the_team_in_the_guests_account(self):
+        """嘉宾认证没写在哪个团：账号名后半写着、那个团又认得的，写上；这天只写了名字、别的几天写着账号的，是同一位。"""
+        self.cast.homes.of = lambda n: {"乙团Beta": "8"}.get(n)
+        self.cast._save(f"her:{norm_name('小星Hoshi_乙团Beta')}", {"s": 2, "u": "71", "a": "小星Hoshi_乙团Beta", "n": "小星", "r": "Hoshi", "c": "橙", "p": "", "t": ""})
+        self.assertEqual(self.cast.face("小星Hoshi_乙团Beta")["t"], "乙团Beta")
+        later = now().date() + dt.timedelta(days=5)
+        self.cast.hear(self.post(f"{self.md()}\n出席成员:❤️💙\n飞行嘉宾:小星\n\n{later.month}.{later.day}\n出席成员:❤️💙\n飞行嘉宾:@小星Hoshi_乙团Beta"))
+        s = self.cast.tell({"甲团Alpha": "7"})["7"]["s"]
+        self.assertEqual([[x[:3] + x[5:] for x in g["g"]] for g in s.values()], [[["71", "小星", "Hoshi", "乙团Beta"]]] * 2)
 
     def test_when_a_group_meets_its_fans(self):
         at = dt.datetime(2026, 12, 24, 16, 25)

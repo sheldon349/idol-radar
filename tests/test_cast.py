@@ -2390,6 +2390,7 @@ class Keeping(unittest.TestCase):
 
     def test_ways_of_writing_from_the_fifteenth_round(self):
         """第十五轮考到的写法：环节、几号出席、OFF会的钟点、零点以后说的今日、称呼后面跟着账号。"""
+        self.assertEqual(who("本周行程\n26出席❤️💙+从乙团借来的1166\n27出席❤️+云羽")["2026-12-26"]["g"], ["1166"])
         self.assertEqual({d: sorted(g["h"]) for d, g in who("本周行程\n26出席❤️💙+从乙团借来的小青\n27出席❤️+云羽").items()}, {"2026-12-26": sorted(["莫莫", "琉璃"]), "2026-12-27": sorted(["莫莫", "云羽"])})
         got = who("12.26 某某馆\n出席成员:❤️💙\n飞行嘉宾:\n安安 @Kuraa_AN")["2026-12-26"]
         self.assertEqual((got["g"], got.get("p")), (["Kuraa_AN"], None))
@@ -2408,6 +2409,38 @@ class Keeping(unittest.TestCase):
         ends = {}
         when("12.26(周六)某某 Vol 59 in 某某馆\n🎤演出:15:45-16:10❤️💙\n12.26(周六)🎄甲团OFF会🎄 in 某某路55号\n时间:20:00-21:30❤️💙", ends=ends)
         self.assertEqual(ends, {"2026-12-26": {"945": 970}})
+
+    def test_ways_of_writing_from_the_sixteenth_round(self):
+        """第十六轮考到的写法：一行几天的名单和衣装、只有一位的平特、写在最后的共用名单、单字简称、自己的小图标、研修生另起一行。"""
+        got = who("参演:12.26❤️💙💛12.27💙❤️🦊\n🌸 12.26 12.27\n👗衣装:白色毛绒主题(12.26号)🆕/公式服1.0(12.27)")
+        self.assertEqual((sorted(got["2026-12-26"]["h"]), got["2026-12-26"]["w"]), (sorted(["莫莫", "琉璃", "可可"]), "白色毛绒主题"))
+        self.assertEqual((sorted(got["2026-12-27"]["h"]), got["2026-12-27"]["w"]), (sorted(["莫莫", "琉璃"]), "公式服1.0"))
+        got = who("日期:2026.12.26 星期六\n地点:某某空间\n时间:🎤15:00-15:20 📸17:10-19:10\n服装:马戏团\n\n日期:2026.12.27 星期日\n地点:某某乐园\n时间:🎤17:10-17:30\n服装:空腹\n\n出席甲车乘员:\n🍓@莫莫_甲团\n🫧@琉璃_甲团")
+        self.assertEqual([sorted(got[d]["h"]) for d in ("2026-12-26", "2026-12-27")], [sorted(["莫莫", "琉璃"])] * 2)
+        text = "12.26\n演出:13:00-13:20\n特典:19:00(琉璃为平特,时间为14:00~16:00)\n出席成员:莫莫、琉璃"
+        self.assertEqual(who(text)["2026-12-26"]["o"], {"2": "~平特 14:00-16:00"})
+        when = lambda text, at=AT, ends=None: stands(_group_only(text, CREW), at, ["甲团Alpha"], ends)
+        self.assertEqual([v[:4] for v in when(text)["2026-12-26"]], [[1140, None, "", ""]])  # 平特只有她
+        self.assertEqual(who("12.26\n出席成员:莫莫、琉璃\n特典时间:平特15:00-16:30/终特(莫莫因个人行程安排只参与本场平特)")["2026-12-26"]["o"], {"1": "~平特"})
+        self.assertEqual(who("甲团今天在这里哦~\n见面会时间:15:40-17:40\n成员@莫莫 因身体不适特典时间为开始后一小时")["2026-12-25"]["o"], {"1": "~特典60分钟"})
+        self.assertEqual(who("12.26\n◢◤◢◤◢◤◢◤\n出席成员:\n▸❤️莫莫\n▸💙琉璃\n▸💛95可可\n◢◤◢◤◢◤◢◤")["2026-12-26"]["h"], ["莫莫", "琉璃", "可可"])  # 分隔线不是哪一位
+        self.assertEqual(who("【1226】\n特典成员:莫莫、琉璃\n特典时间:18:30-20:00")["2026-12-26"]["h"], ["莫莫", "琉璃"])
+        got = who("12.26\n出席成员:莫莫、琉璃\n研究生:小鲸、可可")["2026-12-26"]
+        self.assertEqual((got["h"], got["p"]), (["莫莫", "琉璃", "可可"], ["小鲸"]))
+        short = [{**CREW[0], "k": "狐"}, {**CREW[1], "k": "咬"}, *CREW[2:]]
+        self.assertCountEqual(who("12.26\n出席成员:狐咬云可", crew=short)["2026-12-26"]["h"], ["莫莫", "琉璃", "云羽", "可可"])
+        marks = [{**CREW[0], "s": "🧿"}, {**CREW[1], "s": "🩸"}]
+        self.assertEqual(who("「电切信息」\n12.26號🧿🩸\n\n衣装:🧿🩸水手服", crew=marks)["2026-12-26"]["h"], ["莫莫", "琉璃"])
+        self.assertEqual(who("「电切信息」\n28號🧿🩸", crew=marks)["2026-12-28"]["h"], ["莫莫", "琉璃"])
+        self.assertEqual(who("12.26\n演出服装:\n【Part 1 】降临公式服\n【Part 2】派对夜主题")["2026-12-26"]["w"], "降临公式服")
+        self.assertEqual(_dress("P8(演出和特典都是这一套)"), "")
+        self.assertEqual([v[:5] for v in stands("2026.12.26受某某里邀请,将与@乙团 一同于19:00为大家献上演出\n会于19:35-20:30进行特典", AT, ["甲团"])["2026-12-26"]], [[1175, 1230, "", "", 1140]])
+        self.assertEqual(when("本周五特典活动于21:55-22:55在某某空间五楼特典D区和大家见面哦~", at=dt.datetime(2026, 12, 24, 18, 0)), {"2026-12-25": [[1315, 1375, "", "某某空间五楼D区", None]]})
+        self.assertEqual(when("甲团今日终演后特典四层特典区,时间22:00-24:00。"), {"2026-12-25": [[1320, 1440, "终", "四层特典区", None]]})
+        self.assertEqual(when("12.26\n演出时间 13:10-13:25\n平行特典 15:00-17:00 平特区域B")["2026-12-26"][0][3], "B区")
+        ends = {}
+        when("今日甲团\n主持人莫莫&琉璃登场时间:1400-1405\n团体演出时间:1505-1525\n特典:1630-1800", ends=ends)
+        self.assertEqual(ends, {"2026-12-25": {"905": 925}})
 
     def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""

@@ -509,7 +509,8 @@ def _timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[d
                 if any(_STAGED.fullmatch(r["n"]) for r in rows) and not any(r["n"] in ev["lineup"] or told(r["n"], groups) for r in rows):
                     continue  # 「前特」「演出」「后特」各几点：说的是整场，没有写哪个团
                 days = {(a, b) for t in ts for a, b in t["dates"]}
-                if p not in host and (own := both(ev, rows)) * 2 < len(rows) and any(x["date"] != ev["date"] and (not days or (int(x["date"][5:7]), int(x["date"][8:])) in days) and both(x, rows, cast(x)) > 2 * own for x in events):
+                own, off = both(ev, rows), days and (m, d) not in days  # off：图上写着的是别的日子，那天那场跟它对得上，来的团两天差不多也不能拿来用
+                if p not in host and (off or own * 2 < len(rows)) and any(x["date"] != ev["date"] and (not days or (int(x["date"][5:7]), int(x["date"][8:])) in days) and both(x, rows, cast(x)) >= (max(own, 1) if off else 2 * own + 1) for x in events):
                     away.add(p)
                     continue  # 团体一条行程写了三天，附的是第一天那场的时间表，图上没写日子（或者写着「12.31-1.1」）：名单上的团多半在别的日子那一场
                 key = {(r["a"], r["n"]) for r in rows}

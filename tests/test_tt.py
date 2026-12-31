@@ -893,6 +893,15 @@ class Shelf(unittest.TestCase):
             two = {**event(id=2, date="2027-01-01", start=None, title="元旦晚会", lineup=[], sources=src(A, kind)), "prices": []}
             self.assertEqual([len(pics.timetable(x, self.store, [one, two], names)) for x in (one, two)], [1, want], kind)
 
+    def test_a_dated_table_in_a_plan_of_two_days(self):
+        """甲团的行程写了两天，附着「12.31」那场的时间表：第二天的场次来的几乎是同一批团，也不能拿它当时间表；图上写着第二天的，才是第二天的。"""
+        names = [A, B, C, D, "戊团Epsilon", "己团Zeta"]
+        src = lambda who: [{"kind": "团体", "author": who, "url": who, "pics": [self.a]}]
+        one, two = ({**event(id=i, date=d, start=None, lineup=names, sources=src(w)), "prices": []} for i, d, w in ((1, "2026-12-31", B), (2, "2027-01-01", A)))
+        for day, want in (("2026.12.31", [1, 0]), ("2027.1.1", [0, 1])):
+            self.learn(self.a, [cell(400, 10, day), cell(400, 40, "演出时间表")] + [x for i, n in enumerate(names) for x in (cell(100, 200 + 60 * i, n), cell(400, 200 + 60 * i, f"{19 + i // 2}:{30 * (i % 2):02d}-{19 + i // 2}:{30 * (i % 2) + 20}"))])
+            self.assertEqual([len(pics.timetable(x, self.store, [one, two], names)) for x in (one, two)], want, day)
+
     def test_who_is_missing_from_the_days_timetable(self):
         dress = self.two("断月Alpha", "乙团Beta", "丙团Gamma", "丁团Delta")
         day = lambda d, *names: [cell(400, 40, d)] + [cell(x, 200 + 60 * i, t) for i, n in enumerate(names) for x, t in ((100, f"13:{15 * i:02d}-13:{15 * i + 14:02d}"), (400, n))]

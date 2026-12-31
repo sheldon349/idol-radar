@@ -31,7 +31,7 @@ from .check import decode, read_cities
 from .debut import firsts, stamped
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
-from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, fete, feted, hall_at, hall_name, is_band_account, is_fair, is_other, named_in, norm_name, road_said, shop_url, stages, wing
+from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, charged, fete, feted, hall_at, hall_name, is_band_account, is_fair, is_other, named_in, norm_name, road_said, shop_url, stages, wing
 from .pics import TINT, WOES, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, next_sale, now, opens, shown
@@ -1311,6 +1311,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     for e in events:
         if "生诞" not in (e.get("tags") or []) and "tags" not in hand.fixed(e) and any(born(r["n"]) for t in e.get("tt") or [] for r in t["rows"]):
             e["tags"] = [*(e.get("tags") or []), "生诞"]  # 时间表里排了「某某生日SP」
+        if "免费" in (e.get("tags") or []) and "tags" not in hand.fixed(e) and charged(e.get("prices") or []):
+            e["tags"] = [t for t in e["tags"] if t != "免费"]
         if re.search(r"band\s?set", e["title"], re.I) and "带乐队" not in (e.get("tags") or []):
             e["tags"] = [*(e.get("tags") or []), "带乐队"]
         if e.get("city") == "上海" and e.get("venue"):

@@ -1427,7 +1427,7 @@ class Engine:
             for day, x in json.loads(self.store.meta(f"stand:{u}") or "{}").items():
                 on = {v[4] for v in (pieces(x).get(p["url"]) or {"v": ()})["v"] if v[4] is not None}
                 for e in self.store.events(day) if day >= now().date().isoformat() and len(on) == 1 else ():
-                    if e["date"] != day or e.get("status") == "cancelled" or any(s.get("rows") for s in e["sources"]) or len(rows := tt_rows(self.store, e["id"])) < 8:
+                    if e["date"] != day or e.get("status") == "cancelled" or any(s.get("rows") for s in e["sources"]) or len(rows := tt_rows(self.store, e["id"])) < 8:  # 主办用文字写明的表更准：图没换，只在评论里说「加一组，后面顺延25分钟」，来演的团照旧图抄
                         continue
                     n, at, had = self._me(p["author"], [r[0] for r in rows], strict=True), posted(e), json.loads(self.store.meta(f"tt:{e['id']}"))
                     if len(old := [r[1] for r in rows if r[0] == n]) != 1 or not 5 <= abs(old[0] - (new := min(on))) <= 60 or p["at"].isoformat() <= min((at.get(q, "~") for q in had.get("pics") or ()), default="~"):
@@ -2046,20 +2046,26 @@ class Engine:
         """今天就要演的。"""
         return now().date().isoformat() in self.cast.soon.get(u, {}).get("days", ())
 
+    @staticmethod
+    def _pace(today: int, near: int, all_: int) -> tuple[float, float, float]:
+        """帮手隔几分钟翻一遍主页：今天就演的、两天内演的、其余的。位置、请假、改时间都是当天才说，翻得最勤；演出多的日子排不过来，一起放慢。"""
+        a, b, c = 4, 7, 20
+        slow = max(1, (today / a + (near - today) / b + (all_ - near) / c) / 70)  # 四台一分钟能看一百来个，留三成给主催、搜索和打开原帖
+        return a * slow, b * slow, c * slow
+
     def _rota(self) -> tuple[list[str], list[str]]:
         """（这两天就要演的，其余的），都是越久没翻的越前。"""
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
-        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=10 if self.helping else 90)).isoformat()
-        soon = (now() - dt.timedelta(minutes=6)).isoformat()  # 今天就要演的，帮手翻得再勤一点：位置、请假、改时间都是当天才说
-        due = lambda u: at(u) < (soon if self.helping and self._today(u) else since)
-        line = sorted((u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit() and due(u) and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        mine = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo
+        ours = [u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit()]
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
-        near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
-        rest = [u for u in line if u not in set(near)]
-        if self.helping:  # 不急的隔半小时
-            since = (now() - dt.timedelta(minutes=30)).isoformat()
-            rest = [u for u in rest if at(u) < since]
+        close = {u for u in ours if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))}
+        today, two, idle = (now() - dt.timedelta(minutes=m) for m in self._pace(sum(map(self._today, close)), len(close), len(ours)))
+        due = lambda u: at(u) < ((today if self._today(u) else two) if self.helping else now() - dt.timedelta(minutes=90)).isoformat()
+        line = sorted((u for u in ours if due(u) and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        near = [u for u in line if u in close]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
+        rest = [u for u in line if u not in close and (not self.helping or at(u) < idle.isoformat())]
         return near, rest
 
     def glance(self, wb: sources.Weibo, u: str) -> int:

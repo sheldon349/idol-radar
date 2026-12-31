@@ -1430,6 +1430,21 @@ class Flow(unittest.TestCase):
             e = eng(); e.store.upsert({**BLANK, "title": "波子汽水二周年om", "date": d, "city": "沈阳", "lineup": lineup, **more}, src("揭示板"))
             self.assertEqual(e.store.upsert({**BLANK, "title": full, "date": d, "city": "沈阳", "venue": "北驿馆", "lineup": lineup}, src("团体", 2, author=author))[2]["title"], want)
 
+    def test_the_board_wrote_half_of_the_name(self):
+        """揭示板那一行只有短名、没写谁来；办的那个团自己的公告里名字更长：用长的。名字对不上的不动。"""
+        d = D(9).isoformat()
+        for new, want in (("甲团自习课 第21堂~角&莫莫生日Party~", "甲团自习课 第21堂~角&莫莫生日Party~"), ("乙场馆 甲团自习课 第21堂 演出", "甲团自习课 第21堂")):
+            e = eng(); e.store.upsert({**BLANK, "title": "甲团自习课 第21堂", "date": d, "city": "广州", "lineup": []}, src("揭示板", 2))
+            self.assertEqual(e.store.upsert({**BLANK, "title": new, "date": d, "city": "广州", "venue": "某某剧场", "start": "19:00", "lineup": ["甲团"]}, src("团体", author="甲团"))[2]["title"], want)
+
+    def test_free_no_longer(self):
+        """主办起先写「无料入场」，后来改成普通票 9.9 元：不再标「免费」。只有 VIP 票、摄影票要钱的，还是免费。"""
+        d = D(9).isoformat()
+        for name, price, want in (("普通票", 9.9, []), ("VIP票", 128, ["免费"]), ("摄影票", 9.9, ["免费"]), ("无料票", 0.01, ["免费"])):
+            e = eng(); row = {**BLANK, "title": "某某Fes Vol.13", "date": d, "city": "广州", "venue": "某某剧场", "tags": ["免费"]}
+            e.store.upsert(row, src("主催"))
+            self.assertEqual(e.store.upsert({**row, "tags": [], "prices": [{"name": name, "price": price}]}, src("主催"))[2]["tags"], want)
+
     def test_the_organizers_schedule_names_the_same_birthday(self):
         """主办的日程里先写了谁的生诞，团自己又说了一遍：还是那一场。"""
         for first in (0, 1):
@@ -1698,8 +1713,8 @@ class Flow(unittest.TestCase):
         """表发出来以后，来演的团自己写的上台时间差了二十分钟：连她附的图一起记到那一场；一样的、写得比表早的、差得太远的不记。"""
         names, day = [f"{x}团" for x in "甲乙丙丁戊己庚辛"], D(5)
 
-        def told(hour, back=0, pics=("9" * 32,)):
-            e = eng(); e.homes.known["乙团"] = "900000002"; s = {**src("主催", 3), "at": (now() - dt.timedelta(hours=30)).isoformat(), "pics": ["8" * 32]}
+        def told(hour, back=0, pics=("9" * 32,), rows=None):
+            e = eng(); e.homes.known["乙团"] = "900000002"; s = {**src("主催", 3), "at": (now() - dt.timedelta(hours=30)).isoformat(), "pics": ["8" * 32], **({"rows": rows} if rows else {})}
             e.store.upsert({**BLANK, "title": "某某Fes", "date": day.isoformat(), "city": "上海", "venue": "某某剧场", "start": "12:00", "lineup": names}, s); x = e.store.events()[0]
             e.store.meta(f"tt:{x['id']}", json.dumps({"pics": ["8" * 32], "rows": [[n, 720 + 20 * i, 740 + 20 * i] for i, n in enumerate(names)]}))
             p = {**post(text="x", author="乙团", uid="900000002", id="wb:7:0", url="https://weibo.com/900000002/B7"), "at": now() - dt.timedelta(hours=1 + back), "pics": [*pics]}
@@ -1708,6 +1723,7 @@ class Flow(unittest.TestCase):
             return [(s["pics"], s["turn"][:2]) for s in e.store.events()[0]["sources"] if s.get("turn")]
         self.assertEqual(told(760), [(["9" * 32], ["乙团", 760])])
         self.assertEqual((told(740), told(760, 48), told(900)), ([], [], []))
+        self.assertEqual(told(715, rows=[[720 + 20 * i, 740 + 20 * i, n] for i, n in enumerate(names)]), [])  # 主办用文字写明了：图还是旧的，来演的团照旧图抄
 
     def test_guests_folded_into_a_birthday(self):
         """占位并进寿星的预告：寿星那几个团以外都是推断的；没有寿星的占位拼盘不另记。"""

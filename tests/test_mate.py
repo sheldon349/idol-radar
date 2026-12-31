@@ -468,15 +468,22 @@ class Mate(unittest.TestCase):
         e.store.meta(f"peek:{c}", ago(70))
         self.assertEqual(e.hosts_due(), [c, b, a])
 
+    def test_the_pace_follows_the_day(self):
+        """演出少的日子翻得勤：4、7、20 分钟；跨年夜三百个团同一天演，一起放慢，一分钟还是翻七十个左右。"""
+        self.assertEqual(Engine._pace(57, 83, 400), (4, 7, 20))
+        a, b, c = Engine._pace(312, 419, 720)
+        self.assertAlmostEqual(312 / a + 107 / b + 301 / c, 70)
+        self.assertTrue(5 < a < 7 and 9 < b < 12 and 25 < c < 35, (a, b, c))
+
     def test_which_groups_are_due(self):
-        """今天要演的隔六分钟，两天内要演的隔十分钟，别的隔半小时；先挑出归自己的，再取前面几件。"""
+        """今天要演的翻得最勤，两天内要演的其次，别的再少一些；先挑出归自己的，再取前面几件。"""
         e = self.engine()
         near, far, day = [str(6000000000 + k) for k in range(60)], [str(6100000000 + k) for k in range(60)], now().date().isoformat()
         e.homes.known = {f"团{u}": u for u in [*near, *far]}
         e.cast.soon = {u: {"names": ["团"], "days": [day]} for u in near}
         with mock.patch.object(e.cast, "plan"):
             for u in [*near, *far]:
-                e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=20)).isoformat())
+                e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=17)).isoformat())
             e.helping = lambda args: args[0] == near[-1] or args[0] in far
             names = lambda: [f.args[1] for _, f in e.chores(Weibo(), set()) if f.func.__name__ == "glance"]
             self.assertEqual(names(), [near[-1]])
@@ -485,10 +492,10 @@ class Mate(unittest.TestCase):
             self.assertEqual(len(names()), 25)
             e.helping = lambda args: args[0] in near[-2:]
             e.cast.soon[near[-2]]["days"] = [(now().date() + dt.timedelta(days=1)).isoformat()]
-            for u, m in ((near[-1], 8), (near[-2], 8)):
+            for u, m in ((near[-1], 5), (near[-2], 5)):
                 e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=m)).isoformat())
             self.assertEqual(names(), [near[-1]])
-            for u, m in ((near[-1], 4), (near[-2], 12)):
+            for u, m in ((near[-1], 3), (near[-2], 9)):
                 e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=m)).isoformat())
             self.assertEqual(names(), [near[-2]])
             for u in near:

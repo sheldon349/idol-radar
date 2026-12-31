@@ -300,6 +300,9 @@ def parts(text: str) -> dict[str, str]:
 _INTRO = re.compile(r"(?:成员|队长)\s*(?:公开|披露|解禁|介绍|档案|登场)|[档檔]\s*案\s*(?:公\s*[开開]|披\s*露|解\s*禁)|新体制|新视觉|公式照|アー写|昵称|(?:代表|担当|应援)色|(?<![a-z])colou?r\s*[:-]|カラー\s*:", re.I)
 
 
+_BY_HEART = re.compile(rf"(?m)^\W*@([\w·\-]+)\W*\n\s*({_HEART})\s*:\s*(?!\d+\s*$)([^\n@#:]{{1,20}}?)\s*$\s*\2\s*:")  # 「@某某 / 💛:小满Man / 💛:小狐狸 / 💛:0925」：账号下面每行一颗心，第一行是名字
+
+
 def _close(text: str) -> str:
     """「M E M B E R」「C O L O R」：字母之间空着写的，合起来。"""
     return re.sub(r"(?<![A-Za-z])(?:[A-Z] ){3,}[A-Z](?![A-Za-z])", lambda m: m[0].replace(" ", ""), text)
@@ -326,6 +329,8 @@ def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
     kind = re.search(r"(兼任|飞行|支援)(?:成员|研究员|小?队长)|@\S+\s*\((兼任|飞行|支援)\)", text)
     if len(ats) == 1 and not said and re.search(r"(?:成员|队长)\s*(?:公开|披露|解禁|登场)|新(?:视觉|体制)\s*(?:公开|披露|解禁)", text) and len(beat := {*re.findall(_HEART, text)}) == 1 and re.search(rf"(?m)^\W*{_HEART}\s*@{re.escape(ats[0])}\W*$", text):
         said = {HEARTS[beat.pop()]}  # 「新成员披露 / ❤️@某团_妮妮」：整条只有这一颗心，就在她名字前面
+    if len(ats) == 1 and not said and (m := _BY_HEART.search(text)):
+        said = {HEARTS[m[2]]}
     if len(ats) == 1 and not said and (re.search(r"(?im)^\W*member\W*$", text) and re.search(r"(?i)(?<![a-z])colou?r\s*:\s*[a-z]", text)
                                        or re.search(r"(?<![\d/.])[1-9]\s*/\s*[2-9](?![\d/.])", text) and re.search(r"(?:成员|[档檔]\s*案)\s*(?:公\s*[开開]|披\s*露|解\s*禁)", text)):  # 「MEMBER @某某_甲团 COLOR:Citrine」「档案解禁 (3/6) @某某_甲团」：颜色叫不出，人还是她
         return ats[0], "", kind[1] or kind[2] if kind else ""
@@ -337,8 +342,17 @@ def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
 def stage_name(text: str) -> str:
     """官号介绍她的时候写的名字：「Code Name:12」「艺名:小满」。账号里没写的，照这个叫。"""
     m = re.search(r"(?im)^\W*(?:code\s*name|stage\s*name|艺名|昵称|姓名|名字|成员名)\s*[:】\]]\s*([^\n@#]{1,20}?)\s*$", unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))
-    m = m or _WELCOME.search(text)
-    return m[1] if m else ""
+    if m := m or _WELCOME.search(text):
+        return m[1]
+    return m[3] if (m := _BY_HEART.search(unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))) else ""
+
+
+def misnamed(m: dict, said: str, mine: set[str]) -> tuple[str, str] | None:
+    """册上的名字是从账号里猜的（「无情小某_XwX」），账号里没写团名，官号介绍的是另一个名字：该叫什么。"""
+    if not said or any(s in _key(m["a"]) for s in mine) or _key(m["n"]) not in _key(m["a"]) or _key(said) in _key(m["a"]):
+        return None
+    n, r = called(re.sub(r"\s*[/|]\s*", " ", said))
+    return (n, r) if n and len(n) < 15 and _key(n) not in _key(m["a"]) and (n, r) != (m["n"], m["r"]) else None
 
 
 _REST = re.compile(r"暂休|活动休止|休止活动|(?:暂停|停止)(?:一切|所有|全部)?(?:偶像|演艺|演出|团体)?活动|(?:暂时)?(?:离开|告别)舞台一段时间|暂时离开舞台"
@@ -806,6 +820,8 @@ def _dress(raw: str) -> str:
     if re.match(r"主题\w", w) and (first := re.match(rf"\W*?({_ICON})(?=\s*主题)", raw)):  # 「❄️主题私服」：图标就是主题
         w = (f"{HEARTS[h]}色" if (h := first[1].rstrip("\ufe0f")) in HEARTS else first[1]) + w
     if re.match(r"(?:服装|衣装)/", w) and (first := re.match(rf"\W*?({_ICON})(?=\s*(?:服装|衣装))", raw)):  # 「🍓衣装/睡衣」：去掉图标就看不出是哪一套了
+        w = first[1] + w
+    if re.match(r"的\w", w) and (first := re.search(r"([^\w\s\ufe0f「『【\[(]\ufe0f?)[」』】\])]?\s*的", raw)):  # 「「❀」的套装」
         w = first[1] + w
     if w == "主题" or re.fullmatch(_DRESS, f"{w}衣装" if w in ("当日", "本日", "本场", "演出") else w) and not w.endswith("打歌服") or re.fullmatch(r"[见如]?\s*(?:[Pp]|图)\s*[\d一二三四]*|[见如]?下?图|待(?:定|议|更新?|公[开布]|补充?|确认)|未定|TBA|保密|网页链接|(?:服装|衣装|着装)(?:详?见|请看|参考)\S{0,8}|\W+", w, re.I):
         return ""
@@ -4120,7 +4136,8 @@ class Cast:
         """新团、主页锁着的团：路过的微博里正好是官号自己写的成员表，直接照它收进来。一条只介绍一位的「成员解禁 粉色担当 @某某」，她还不在册的也收。"""
         home = str(p["uid"])
         if not (p.get("via") or p.get("said")) and home in self.soon and now() - p["at"] < dt.timedelta(days=45) and (one := introduced(p["text"])):
-            if not any(norm_name(m["a"]) == norm_name(one[0]) and m["c"] and (one[1] in ("", m["c"]) or m["u"] not in self.part(home)) for m in self.crew(home)) and self.store.is_new(f"roll:{p['id']}"):
+            mine = sides(*self.soon[home].get("names", ()))
+            if not any(norm_name(m["a"]) == norm_name(one[0]) and m["c"] and (one[1] in ("", m["c"]) or m["u"] not in self.part(home)) and not misnamed(m, stage_name(p["text"]), mine) for m in self.crew(home)) and self.store.is_new(f"roll:{p['id']}"):
                 try:
                     return self._admit(wb, home, [(*one[:2], stage_name(p["text"]))], rest)
                 except Exception:  # 被拦了：下回再说
@@ -4153,6 +4170,8 @@ class Cast:
                 m["s"], m["c"], new = _BEAT[m["c"]], c, new + 1
             elif m and c and (not m["c"] and all(x["c"] != c for x in crew) or c != m["c"] and self.part(home).get(m["u"], [""])[0] in ("飞行", "兼任", "支援")):  # 来支援的「担当色-白色」：她在自己团里是粉色
                 m["c"], new = c, new + 1
+            if m and said and (name := misnamed(m, said[0], mine)):
+                (m["n"], m["r"]), new = name, new + 1
             if m or (self.store.meta(k) or "") > (now() - dt.timedelta(days=9)).isoformat():
                 continue
             self.store.meta(k, now().isoformat())

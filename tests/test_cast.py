@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import _dress, _group_only, _two, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, stands, turned
+from radar.cast import _dress, _group_only, _two, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -682,6 +682,14 @@ class Attendance(unittest.TestCase):
         self.assertEqual((introduced(t), stage_name(t), parts(t)), (("只是一朵花o", "", "飞行"), "小葵", {"只是一朵花o": "飞行"}))
         self.assertEqual(parts("欢迎小葵作为新成员加入甲团 @只是一朵花o"), {})
 
+    def test_a_card_with_a_heart_on_every_line(self):
+        """「@某某 / 💛:小满Man / 💛:小狐狸 / 💛:0925」：账号里看不出叫什么，第一行才是名字。册上先照账号猜了名字的，也改过来；账号里就写着的照旧。"""
+        t = "甲团\n【甲团 新アー写公开】\n\n✧ ◌ ✧\n\n@{}\n\n💛:{}\n💛:小狐狸\n💛:0925\n💛:ISFP\n\n✧ ◌ ✧"
+        self.assertEqual((introduced(t.format("无名小草_XwX", "小满Man")), stage_name(t.format("无名小草_XwX", "小满Man"))), (("无名小草_XwX", "黄", ""), "小满Man"))
+        her = lambda a, n: {"u": "1", "a": a, "n": n, "r": "", "c": "黄", "p": ""}
+        self.assertEqual([misnamed(her(a, n), said, {"甲团"}) for a, n, said in (("无名小草_XwX", "无名小草", "小满Man"), ("无名小草_XwX", "无名小草", ""), ("莫莫momo_甲团", "莫莫", "小满Man"), ("莫莫momo", "莫莫", "莫莫"), ("无名小草_XwX", "小满", "小满Man"))],
+                         [("小满", "Man"), None, None, None, None])
+
     def test_the_two_halves_of_a_name_on_the_list(self):
         self.assertEqual([_two(s) for s in ("绯绯Samiru", "小兔", "Koko", "YN桑")], [["绯绯", "Samiru"], ["小兔", ""], ["Koko", ""], ["YN桑", ""]])
 
@@ -973,6 +981,7 @@ class Attendance(unittest.TestCase):
     def test_marks_that_say_the_theme(self):
         """「❄️主题私服」的图标就是主题；「Diamond%打歌服」的 % 是名字里的；「17:00-17:15|🪶 雪夜主题」图标后面是穿什么。"""
         worn = lambda x: who(f"12.31\n出席成员:全员\n{x}")["2026-12-31"].get("w")
+        self.assertEqual([_dress(x) for x in ("「❀」的套装", "莫莫的私服")], ["❀的套装", "莫莫的私服"])  # 图标就是那一套的名字
         self.assertEqual([worn(x) for x in ("特典服装:❄️主题私服", "服装:❤️主题私服", "闪耀服装:Diamond%打歌服", "公开排练服装:特攻服", "服装:100%🎀")], ["❄️主题私服", "红色主题私服", "Diamond%打歌服", "特攻服", "100"])
         got = who("🎼 12.31 某某剧场 17:00-17:15|🪶 雪夜主题\n振翼成员:莫莫 琉璃\n\n🎼 1.1 某某剧场 14:40-15:00|🪶 黑夜主题\n振翼成员:莫莫 琉璃\n\n🎼 1.2 MAO|🪶 Cla系衣装\n振翼成员:莫莫 琉璃")
         self.assertEqual([(g["h"], g["w"]) for g in got.values()], [(["莫莫", "琉璃"], w) for w in ("雪夜主题", "黑夜主题", "Cla系")])

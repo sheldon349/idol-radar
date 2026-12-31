@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from . import hand
-from .parser import PAIR, KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, feted, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
+from .parser import PAIR, KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, charged, clean_group, feted, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -408,7 +408,7 @@ class Store:
             old["title"] = new["title"] + ("・毕业" if old["title"].endswith("・毕业") and "毕业" not in new["title"] else "")  # 团先发的生日预告，现在正式的公布了（自己办的，还是她们自己发）
             if not bare:  # 场地早就写了的，下面不会另说「地点已公布」
                 changes.append("主催已官宣")
-        elif not late and not listed and "title" not in fixed and kinds == {"揭示板"} and (src["kind"] == "主催" or src["kind"] == "团体" and [norm_name(n) for n in old["lineup"]] == [norm_name(clean_group(src["author"]))]) and not new.get("plan") and norm_name(new["title"]) != norm_name(old["title"]) and len(norm_name(new["title"])) > len(norm_name(old["title"])):
+        elif not late and not listed and "title" not in fixed and kinds == {"揭示板"} and (src["kind"] == "主催" or src["kind"] == "团体" and ([norm_name(n) for n in old["lineup"]] == [norm_name(clean_group(src["author"]))] or not old["lineup"] and norm_name(new["title"]).startswith(norm_name(old["title"])))) and not new.get("plan") and norm_name(new["title"]) != norm_name(old["title"]) and len(norm_name(new["title"])) > len(norm_name(old["title"])):
             old["title"] = new["title"]  # 揭示板上只记了个大概「某团二周年om」，办这场的自己写了全名
         elif src["kind"] == "主催" and not late and "title" not in fixed and "名字待公布" in old["title"] and "名字待公布" not in new["title"] and not new["title"].endswith("演出"):
             old["title"] = new["title"]  # 早先当成正式发布收下的，名字这会儿才公布
@@ -481,6 +481,8 @@ class Store:
             old["lineup"] = new["lineup"]
         if len(new["prices"]) > len(old["prices"]) or sole and new["prices"] and len(new["prices"]) == len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
             old["prices"] = new["prices"]
+        if "免费" in old["tags"] and "tags" not in fixed and charged(old["prices"]):  # 起先写着不收门票，后来改成卖票；或者那句「无料入场」说的是同一条帖子里的另一场
+            old["tags"].remove("免费")
         # 批文标题常是报批用名，官宣后换成官宣标题
         if kinds == {"获批"} and src["kind"] in ("主催", "团体", "揭示板", "微博"):
             old["title"] = new["title"]

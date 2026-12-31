@@ -1724,10 +1724,10 @@ class GroupsOwnParty(unittest.TestCase):
         self.assertTrue(hosted("GWIDOL团", "GW idoldoll 珠江跨年航班"))
 
     def test_her_own_name_above_the_title(self):
-        """第一行「甲团序曲 · Alpha」只是自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么；「优先票|5000 积分+¥168」是 168 元。"""
+        """第一行「甲团序曲 · Alpha」只是自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么；「优先票|5000 积分+¥168」是 168 元，还要 5000 积分。"""
         text = "甲团序曲 · Alpha\n\n新年 KTV/桌游 off 会\n\n旧岁落幕,新章启幕 ✨\n\n📅 时间|2027.01.03\n⏰ 开场|14:00\n📍 地点|某某广场附近\n🎫 票务信息\n▪️ 优先票|5000 积分+¥168(限 10 张)\n▪️ 普通票|¥218(限 10 张)"
         [e] = parse_post(text, dt.datetime(2026, 12, 29, 18), own=True)
-        self.assertEqual((e["title"], e["start"], [(p["name"], p["price"]) for p in e["prices"]]), ("甲团序曲 · Alpha 新年 KTV/桌游 off 会", "14:00", [("优先票", 168), ("普通票", 218)]))
+        self.assertEqual((e["title"], e["start"], [(p["name"], p["price"]) for p in e["prices"]]), ("甲团序曲 · Alpha 新年 KTV/桌游 off 会", "14:00", [("优先票（需5000积分）", 168), ("普通票", 218)]))
         self.assertEqual(parse_post(text.replace("新年 KTV/桌游 off 会", "莫莫生诞物贩预约"), dt.datetime(2026, 12, 29, 18), own=True)[0]["title"], "甲团序曲 · Alpha")
 
     def test_where_the_ship_leaves(self):

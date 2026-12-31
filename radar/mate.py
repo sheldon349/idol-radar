@@ -18,6 +18,7 @@ import tempfile
 import time
 import zlib
 from collections import Counter
+from functools import partial
 from pathlib import Path
 
 from . import sources
@@ -35,6 +36,7 @@ ASIDE = {"search": "search", "users": "search", "comments": "comments"}  # 搜�
 FRESH, REST = 12 * 60, 30 * 60  # 多久没交记录算没来；被微博拦了歇多久
 SEND, SOON, FETCH = 120, 15, 45  # 隔多少秒交一次；看到新场次、刚发的帖子，隔这么久就能交；隔多少秒取一次
 AGAIN = 210  # 同一件至少隔多少秒
+HOT, BEAT = "特典", 60  # 有内容的新帖三条里有两条带着的词：每分钟搜一次，几台帮手轮着来
 BLANK = 8  # 连着这么多家主页打得开、里面却是空的，当作被拦了
 KEEP, MOST = 500, 64 << 20  # 扫描那台一直没来取的，最多留几件；一份记录解开最多多大
 
@@ -293,24 +295,28 @@ def keeps(engine, do: str):
     return lambda p: p["uid"] in ours or (p.get("said") or {}).get("uid") in ours or do == "ask_host" and maybe_show(p["text"])
 
 
-def listen(engine, wb, i: int, jobs: list, until: float, send=lambda rest: None, shut: dict | None = None) -> float:
-    """一件件看，看过的添进 jobs，隔一阵交一次。被拦了的，返回歇到什么时候。"""
+def listen(engine, wb, i: int, jobs: list, until: float, send=lambda rest: None, shut: dict | None = None, hot: str = "") -> float:
+    """一件件看，看过的添进 jobs，隔一阵交一次。hot：轮到自己那一分钟就先搜一次的词。被拦了的，返回歇到什么时候。"""
     ear, strikes, met, idle, sent, last = Ear(wb, shut=shut), 0, {}, 0, time.time(), max(acked(engine.store, i), jobs[-1]["n"] if jobs else 0)
     todo, new = iter(()), lambda: len(engine.queue) + len(ear.fresh)
-    had = new()
+    had, beat = new(), 0
     while time.time() < until:
         if time.time() - sent > (SOON if new() > had else SEND):
             had = new()
             engine.soft("交记录", send, 0)
             sent = time.time()
-        job = engine.soft("排活", next, todo, None)
+        turn = int(time.time() // BEAT)
+        if ours := bool(hot) and turn != beat and turn % CREW == i:
+            beat, job = turn, ("搜新帖", partial(engine.overhear, ear, hot))
+        else:
+            job = engine.soft("排活", next, todo, None)
         if not job:  # 排下一圈。一圈下来都没有事的，等一会儿
             if idle:
                 time.sleep(min(20, max(0, until - time.time())))
             todo, idle = engine.chores(ear, set()), idle + 1
             continue
         do, args = job[1].func.__name__, [*job[1].args[1:]]
-        if do not in JOBS or time.time() - met.get((do, *args), 0) < AGAIN:
+        if do not in JOBS or not ours and time.time() - met.get((do, *args), 0) < AGAIN:
             continue
         met[(do, *args)] = time.time()
         ear.start(keeps(engine, do))
@@ -375,7 +381,7 @@ def main(state: str, i: str, secs: str) -> None:
         if to:
             push(raw, i, to)
 
-    rest = listen(engine, sources.Weibo(), i, jobs, began + float(secs), send, shut)
+    rest = listen(engine, sources.Weibo(), i, jobs, began + float(secs), send, shut, HOT)
     send(rest)
     log.info("这一回看了 %d 件：%s", len(jobs) - had, dict(Counter(x["do"] for x in jobs[had:])))
 

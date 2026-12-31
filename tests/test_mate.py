@@ -257,6 +257,25 @@ class Mate(unittest.TestCase):
         self.assertEqual((rest, sorted({x["n"] for x in out}) == [x["n"] for x in out]), (0, True))
         self.assertEqual(out[0]["got"][0][0], "timeline:6000000101")
 
+    def test_the_word_that_most_new_posts_carry(self):
+        """「特典」每分钟搜一次，几台帮手轮着来；搜到认识的团刚发的，跟翻主页一样听。"""
+        clock, done = [10 ** 9 // 60 * 60], {}
+        for i in range(mate.CREW):
+            clock[0], e, out, heard = 10 ** 9 // 240 * 240, self.engine(), [], []
+            e.helping, until = lambda args: True, clock[0] + 480
+            e.homes.known["甲团"] = GROUP
+
+            def look(ear, u, clock=clock):
+                clock[0] += 5
+                return 0
+            wb = Weibo(search=lambda w: [post(GROUP, n=clock[0] // 60, at=now()), post("5550001112", n=7)])
+            forever = lambda ear, lost: (("补全详情", partial(look, ear, str(k))) for k in range(10 ** 6))
+            look.__name__ = "glance"
+            with mock.patch.object(mate.time, "time", side_effect=lambda: clock[0]), mock.patch.object(e, "chores", side_effect=forever), mock.patch.object(e, "_listen", side_effect=lambda w, u, ps: heard.append(u) or 0), mock.patch.object(e, "breathe"):
+                mate.listen(e, wb, i, out, until, hot=mate.HOT)
+            done[i] = [x["x"] for x in out if x["do"] == "overhear"]
+            self.assertEqual((done[i], heard), ([[mate.HOT]] * 2, [GROUP] * 2), i)  # 八分钟里每台两次
+
     def test_news_is_handed_in_at_once(self):
         """看到新场次的，马上交上去，不等到点。"""
         e, clock, sent, out = self.engine(), [10 ** 9], [], []

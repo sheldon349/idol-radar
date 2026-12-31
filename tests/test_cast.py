@@ -939,6 +939,14 @@ class Attendance(unittest.TestCase):
         self.assertEqual(got, {"01-09": (["琉璃", "莫莫"], 3), "01-10": (["琉璃", "莫莫"], None)})  # 成员表上还没有的那一位：人数照写着的算
         self.assertNotIn("h", who("12月31日\n出席成员🎀✨\n演出时间:21:20~21:40", crew).get("2026-12-31", {}))
 
+    def test_when_the_queue_closes(self):
+        """「19:20-21:20,21:05截队列」：那是不再排队的钟点，不是另一段特典；「图示 R 区域」就是 R 区。"""
+        on = lambda t: stands(t, dt.datetime(2026, 12, 31, 19, 10), ["甲团"], {}).get("2026-12-31")
+        self.assertEqual(on("今日特典位置:剧场门口A桌\n时间:19:20-21:20,21:05截队列"), [[1160, 1280, "", "剧场门口A桌", None]])
+        for more in ("【21:30截队列】", "(21:10截队列哦!)", ",21:30队列截止"):
+            self.assertEqual(on(f"12.31\n特典时间:20:00-21:40{more}\n演出时间:19:00-19:20"), [[1200, 1300, "", "", 1140]], more)
+        self.assertEqual(on("特典在图示 R 区域哟"), [[None, None, "", "R 区", None]])
+
     def test_beside_the_stage(self):
         """「终特16:00开始 (B1舞台附近)」「16:00-17:00(舞台旁)」：括号里说的是特典在哪，不是上台时间。"""
         at = lambda t: stands(f"12.31\n演出时间:15:00-15:20\n特典时间:{t}", AT)["2026-12-31"]

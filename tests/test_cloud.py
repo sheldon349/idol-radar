@@ -1173,7 +1173,7 @@ class Cloud(unittest.TestCase):
 
     def test_chosen_city_is_checked_more_often(self):
         e = cloud.CloudEngine(cloud.build_config({}, {}, "", "广州"), Store(":memory:"), {})
-        e.prefer, e.batch = {u for u, c in e.uid_city.items() if c == "广州"}, 30  # 跟正式运行时一样
+        e.prefer, e.batch = {u for u, c in e.uid_city.items() if c == "广州"}, 45  # 跟正式运行时一样
         wb, seen = mock.Mock(logged_in=False), []
         for name, _ in e.weibo_jobs(wb):
             if e.round_no >= 22:

@@ -1,4 +1,4 @@
-{"version": 14, "checked": "2026-12-31", "accounts": [
+{"version": 15, "checked": "2026-12-31", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -150,5 +150,13 @@
 {"name": "Tianjin_IdolSummit", "uid": "7966123802", "role": "主催", "city": "天津"},
 {"name": "SemeNa_official", "uid": "7576775415", "role": "主催", "city": "郑州"},
 {"name": "PCIE_project", "uid": "7998081143", "role": "主催", "city": "武汉"},
-{"name": "天体望远镜official", "uid": "5202827032", "role": "主催", "city": "上海"}
+{"name": "天体望远镜official", "uid": "5202827032", "role": "主催", "city": "上海"},
+{"name": "Aniidol复活中", "uid": "8480094931", "role": "主催", "city": "杭州"},
+{"name": "NeonNexusProject", "uid": "9193927019", "role": "主催", "city": "上海"},
+{"name": "会合_beingHE", "uid": "7975094229", "role": "主催", "city": "合肥"},
+{"name": "HorizonStella视界星_Official", "uid": "6348956262", "role": "主催", "city": "北京"},
+{"name": "ToriSaboten_official", "uid": "7987651990", "role": "主催", "city": "上海"},
+{"name": "K-night骑士之夜", "uid": "7833882991", "role": "场地", "city": "上海"},
+{"name": "天津逸叁", "uid": "6311255882", "role": "主催", "city": "天津"},
+{"name": "MaskIdolClub_Official", "uid": "7542992686", "role": "主催", "city": "北京"}
 ]}

@@ -3710,6 +3710,39 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(find_venue(normalize("坐标定位:重庆·某某 Livehouse(已确认!)")), "重庆·某某 Livehouse")
         self.assertEqual(clean_venue("青岛市市南区某某路122号(某某站D口旁) 具体位置等过两天会发布 但是就在这个(某某广场)"), "青岛市市南区某某路122号(某某站D口旁)(某某广场)")
 
+    def test_names_and_days_of_the_twentieth_round(self):
+        """名字写在日子上面一行；上下半场各有名字；两个名字合办；中止的只是其中几天。"""
+        two = self.read("📢『 甲乙 IDOL LIVE Vol.14 / Vol.15 』开催情报!\n\n『 甲乙 IDOL LIVE Vol.14 』\n📆12月5日(SAT.)\n🪩START:18:40\n🎤出席团体(按出席顺序排序)\n甲团Alpha|乙团Beta|丙团Gamma\n\n『 甲乙 IDOL LIVE Vol.15 』\n📆12月6日(SUN.)\n🪩START:16:00\n🎤出席团体(按出席顺序排序)\n甲团Alpha|丁团Delta\n\n🎫TICKET:无料入场\n\n📍某某商业中心5F")
+        self.assertEqual([(e["date"], e["title"], e["start"], e["tags"]) for e in two], [("2026-12-05", "甲乙 IDOL LIVE Vol.14", "18:40", ["免费"]), ("2026-12-06", "甲乙 IDOL LIVE Vol.15", "16:00", ["免费"])])
+        up, down = self.read("「甲乙之花v8」\n\n📍演出地点:某某俱乐部(北京市朝阳区某某路39号地下一层)\n⏰演出时间:2026.12.5(星期六) 11:00(入场) / 11:10(开场)\n🎫:早鸟票 ￥66 / 现场票 ￥86\n\n🌺出演阵容:\n甲团Alpha / 乙团Beta / 丙团Gamma\n\n下半场:「某某花灼」\n\n📍演出地点:某某俱乐部(北京市朝阳区某某路39号地下一层)\n⏰演出时间:2026.12.5(星期六) 15:50(入场) / 15:55(开场)\n🎫:免票入场\n\n🌺出演阵容:甲团Alpha&丁丁乐队")
+        self.assertEqual([(e["title"], e["open"], e["start"], len(e["prices"]), e["lineup"]) for e in (up, down)], [("甲乙之花v8", "11:00", "11:10", 2, ["甲团Alpha", "乙团Beta", "丙团Gamma"]), ("某某花灼", "15:50", "15:55", 0, ["甲团Alpha", "丁丁乐队"])])
+        self.assertNotEqual(up["day"], down["day"])
+        (e,) = self.read("「甲乙之花·贰拾肆」&「再登楼·第四层」\n📍演出地点:某某俱乐部(北京市朝阳区某某路39号地下一层)\n⏰演出时间:2026.12.5(星期六) 10:50(入场) / 11:00(开场)\n🎫:无料入场")
+        self.assertEqual(e["title"], "甲乙之花·贰拾肆 & 再登楼·第四层")
+        off = self.read("亲爱的各位粉丝朋友:\n因突发不可抗力因素,12月5日、12月6日与12月7日的甲乙Fes vol 8.0相关活动,\n原定嘉宾已无法正常出席。\n我们遗憾的决定,12月6日与12月7日的演出活动决定中止举办。\n而12月5日在某某HUB的活动将会在阵容调整的情况下举办,网页链接\n对应票价也会有相应调整,请您注意来自秀动App的推送通知。\n【退票安排】\n12月5日周六已经购票的观众如取消观看行程需要在秀动平台上主动申请退款,\n会由秀动平台方面在7个工作日内自动退回\n某某偶像事务所\n2026年11月20日")
+        self.assertEqual([(e["date"], e["title"], e["status"]) for e in off], [("2026-12-05", "甲乙Fes vol 8.0", None), ("2026-12-06", "甲乙Fes vol 8.0", "cancelled"), ("2026-12-07", "甲乙Fes vol 8.0", "cancelled")])
+        (e,) = self.read("🎞️ FILE 002「七夕」\n✨ 甲乙 定期公演 · 未明观测室SP with @某某企划 ✨\n📅 12月5日(周六)\n📍 某某未来俱乐部\n⏰ OPEN 18:50 / START 19:00\n出演:\n♡ 甲团Alpha 19:00-19:20\n♡ 乙团Beta 19:20-19:40\n♡ 丙团Gamma 19:40-20:00\n♡ 丁团Delta 20:00-20:20\nSPECIAL STAGE\n2020~")
+        self.assertEqual((e["title"], e["end"]), ("甲乙 定期公演 · 未明观测室SP", None))
+        (e,) = self.read("【2026/12/5(六) 今年、某某なんだ开催决定!】\n预约page:网页链接\n今年、某某なんだ\n日期:2026.12.5 (Sat)\n时间:19:00 OPEN / 19:15 START\n票价:一般门票 200\n预约由现在起到2026年12月3日 23:59為止,有兴趣的人士请到以上链接进行预约")
+        self.assertEqual((e["date"], e["title"]), ("2026-12-05", "今年、某某なんだ"))
+
+    def test_halls_prices_and_names_of_the_twentieth_round(self):
+        """地址下面一行才写场馆；几场共用的通票；【远征】这类备注；换个写法又 @ 一遍的是同一家。"""
+        for text, want in (("地点:某某区某某路265号\nMAO Livehouse (永庆坊)\n票务:预售 88", "MAO Livehouse(永庆坊) 某某区某某路265号"), ("地点:天津·某某区某某广场三楼339(某某音乐现场) 地铁近一号桥站", "天津·某某区某某广场三楼339(某某音乐现场)"),
+                           ("⏰12月5日 兰州某某艺术中心\n甲甲/乙乙 倾情出演", "兰州某某艺术中心"), ("时间:2026年12月5日 15:00~\n场地支持 深圳 - @某某梦幻城", "深圳·某某梦幻城")):
+            self.assertEqual(find_venue(normalize(text)), want, text)
+        self.assertEqual([(p["name"], p["price"]) for p in find_prices("活动票价亲民,预售票仅78元,现场票98元。")], [("预售票", 78), ("现场票", 98)])
+        many = self.read("「甲乙 IDOL LIVE Vol.01」\n「甲乙 IDOL LIVE Vol.02」\n📅活动时间:12月5日&12月6日\n11:30 Open 12:00 Start\n📍活动地点:某某Live武汉店\n🎫票价信息:\n12.5 DAY1 88\n12.6 DAY2 78\n两日票 148\n\n出演团体:\n@甲团Alpha\n@乙团Beta\n@丙团Gamma")
+        self.assertEqual([[p["price"] for p in e["prices"]] for e in many], [[88, 148], [78, 148]])
+        self.assertEqual([clean_group(n) for n in ("甲团Alpha【远征】@甲团Alpha", "乙团Beta(二期结业)", "丙团Gamma(仅出演DAY2)", "@NoraNoa_Official某某俱乐部", "莫莫&琉璃毕业SP")], ["甲团Alpha", "乙团Beta", "丙团Gamma", "NoraNoa某某俱乐部", "莫莫&琉璃毕业SP"])
+        self.assertEqual(split_names("umeumi · 某星纪 · 某花契(西安)· Elisa某约(呼和浩特)\n@某花契_OFFICAL\n@某星纪stella_official\n@Elisa_某约"), ["umeumi", "某星纪", "某花契", "Elisa某约"])
+        self.assertEqual(split_names("@甲团Alpha /DoggyBoo @请给某某很多爱 /@乙团Beta /@丙团Gamma /@丁团Delta"), ["甲团Alpha", "DoggyBoo", "乙团Beta", "丙团Gamma", "丁团Delta"])
+        (e,) = self.read("某某派对\n🎉派对时间🎉\n❄️12.5 18:00❄️\n🎊派对地点🎊\n某某 Show Live\n派对嘉宾\n甲团MainSO 乙团Hana Mistaki\n丙团OBo MoriMori Hello Two\n早鸟49.9")
+        self.assertIn("Hello Two", e["lineup"])
+        (e,) = self.read("某某现场 Vol.52 in 北京\n日期 / 2026.12.5(星期六)\n入场 / 12:00\n开场 / 12:05\n地点:某某现场(某某大街109号)\n参演嘉宾 / 甲团Alpha|乙团Beta|丙团Gamma\n请注意:嘉宾甲团Alpha仅参加平特,时间13:00-15:00 位置:场外商场公区")
+        self.assertIsNone(e["perk"])
+        self.assertEqual(parser.venue_city("合流Live"), "昆明")
+
 
 if __name__ == "__main__":
     unittest.main()

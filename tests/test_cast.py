@@ -1890,6 +1890,22 @@ class Attendance(unittest.TestCase):
             self.assertEqual((got["h"], got["x"], got["o"]), (["琉璃", "云羽", "可可"], ["莫莫"], {"2": "~15:00"}))
 
 
+    def test_rows_of_the_twentieth_round(self):
+        """往年的几十种写法：一天上台两次、只有一位来、开票的日子、场馆叫 8.1 号馆、只来平特的那一位。"""
+        read = lambda t: stands(_group_only(t, CREW), AT, ["甲团Alpha"])
+        self.assertEqual(read("12.26\n演出时间:一部 18:10-18:30\n 二部 20:00-20:20\n特典时间:一部 19:00-19:45\n 二部 21:40-23:00")["2026-12-26"], [[1140, 1185, "", "", 1090], [1300, 1380, "", "", 1200]])
+        self.assertEqual(read("12.26 某某Fes\n演出时间:20:25-20:45\n特典时间:18:30-20:15 6馆C桌")["2026-12-26"], [[1110, 1215, "", "6馆C桌", 1225]])
+        self.assertEqual(read("12.26 某某Fes\n演出时间:15:00-15:20\n特典时间:18:00结束后")["2026-12-26"][0][0], 1080)
+        self.assertEqual(read("12.26 某某Fes\n出席成员:全员\n演出时间:15:00-15:20\n物贩时间:21:00-22:30(平) 某某场五号馆B桌")["2026-12-26"], [[1260, 1350, "平", "某某场五号馆B桌", 900]])
+        self.assertEqual(read("某某Fes\n国家会展中心 8.1号馆\n12.26\n演出时间:15:00-15:20\n特典时间:16:00-17:00")["2026-12-26"], [[960, 1020, "", "", 900]])
+        self.assertEqual([*read("某某Fes\n国家会展中心 8.1号馆\n12.26\n演出时间:15:00-15:20\n特典时间:16:00-17:00")], ["2026-12-26"])
+        self.assertEqual(who("12.26 某某Fes\n出席成员:全员\n缺席成员:云羽\n开票时间:12月24号19:00\n演出时间:15:00-15:20"), {"2026-12-26": {"h": ["莫莫", "琉璃", "可可"], "x": ["云羽"]}})
+        for text in ("12月26日(周六) 仅可可出席\n演出时间:15:00-15:20", "12月26日\n出席成员:🟨\n演出时间:15:00-15:20"):
+            self.assertEqual(who(text)["2026-12-26"]["h"], ["可可"], text)
+        self.assertEqual(who("12月26日 某某Fes\n缺席成员:无\n演出时间:15:00-15:20").get("2026-12-26", {}).get("x"), None)
+        for text, wear in (("12.26 某某Fes\n出席成员:全员\n衣服情报:演+特 赛博风", "赛博风"), ("12.26 某某Fes\n出席成员:全员\n当日服装:演出-水手服 特典-私服", "水手服"), ("12.26 某某Fes\n出席成员:全员\n演出➕留切衣装:原创一", "原创一")):
+            self.assertEqual(next(iter(seats(text, AT, CREW, ["甲团Alpha"]).values())).get("wear"), wear, text)
+
 class Keeping(unittest.TestCase):
     def setUp(self):
         self.store = Store(":memory:")

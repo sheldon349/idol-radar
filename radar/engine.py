@@ -2029,11 +2029,12 @@ class Engine:
         return self._listen(wb, u, self._reopen(wb, u, posts))
 
     def _reopen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> list[dict]:
-        """主页锁着、只能搜到的：搜索里一直是改之前的那一版（「🏠地址:????」早就填上了）。这两天的行程写在哪条里，隔三小时（帮手隔一小时）打开原帖看一眼。"""
+        """主页锁着、只能搜到的：搜索里一直是改之前的那一版（「🏠地址:????」早就填上了）。这两天的行程写在哪条里，隔三小时（帮手隔一小时，今天就演的隔半小时）打开原帖看一眼。"""
         t, days, seen = now(), json.loads(self.store.meta(f"trip:{u}") or "{}").get("days", {}), json.loads(self.store.meta(f"open:{u}") or "{}")
         near = [(t.date() + dt.timedelta(days=i)).isoformat() for i in range(3)]
         urls = self.tape.asked("original") if self.tape else [x for x in dict.fromkeys(days[d][2] for d in near if d in days) if x] if (self.store.meta(f"shut:{u}") or "") > t.isoformat() else []
-        for url in [x for x in urls if self.tape or seen.get(x, "") < (t - dt.timedelta(hours=1 if self.helping else 3)).isoformat()][:2]:
+        rest = lambda x: dt.timedelta(minutes=180 if not self.helping else 30 if near[0] in days and days[near[0]][2] == x else 60)
+        for url in [x for x in urls if self.tape or seen.get(x, "") < (t - rest(x)).isoformat()][:2]:
             self.store.meta(f"open:{u}", json.dumps(seen := {**{k: v for k, v in seen.items() if k in urls}, url: t.isoformat()}))
             self._rest(0.4, 1)
             try:

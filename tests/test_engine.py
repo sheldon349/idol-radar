@@ -431,6 +431,22 @@ class Pipeline(unittest.TestCase):
                 got.append((wb.original.call_count, hall()))
         self.assertEqual(got, [(0, None), (1, "MAO Livehouse"), (1, "MAO Livehouse"), (2, "MAO Livehouse"), (3, "MAO Livehouse")])
 
+    def test_a_locked_page_on_the_day(self):
+        """今天就演的，帮手隔半小时就打开一次原帖；明天的还是隔一小时。"""
+        for ahead, want in ((0, [1, 2, 3]), (1, [1, 1, 2])):
+            e, t = engine(), now().replace(hour=12)
+            day, url = t.date() + dt.timedelta(days=ahead), "https://weibo.com/72/ABC"
+            e.helping = lambda x: True
+            e.store.meta("trip:72", json.dumps({"name": "某团_Official", "days": {day.isoformat(): ["广州", None, url, t.isoformat()]}}))
+            e.store.meta("shut:72", (t + dt.timedelta(days=2)).isoformat())
+            wb, got = mock.Mock(original=mock.Mock(return_value=None)), []
+            with mock.patch("radar.engine.time.sleep"):
+                for m in (0, 35, 70):
+                    with mock.patch("radar.engine.now", return_value=t + dt.timedelta(minutes=m)):
+                        e._reopen(wb, "72", [])
+                    got.append(wb.original.call_count)
+            self.assertEqual(got, want)
+
     def test_a_locked_page_under_another_spelling(self):
         """阵容上写「甲团100%」，账号叫「甲团百分百」：照账号的写法把几个说法也搜一遍，搜到的行程照听，记住管用的那个。"""
         e, say = engine(), post(text="甲团百分百 行程", author="甲团百分百-Official", uid="72", id="wb:5:0", secs=9 * 86400)

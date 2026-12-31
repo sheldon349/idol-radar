@@ -892,6 +892,26 @@ class Attendance(unittest.TestCase):
         self.assertEqual(o("(❗️因行程原因莫莫&琉璃将在19:00终止特典)"), {"1": "~19:00", "2": "~19:00"})
         self.assertEqual(o("\n*琉璃Ruri因行程原因特典时间为16:05-16:35"), {"2": "~16:35"})
         self.assertIsNone(o("\n特典到场请排队"))
+        self.assertEqual(o("\n💕莫莫平特:15:30-17:00"), {"1": "~平特 15:30-17:00"})  # 她一个人早一点开始
+        self.assertIsNone(o("\n平行特典时间:15:30-17:00"))
+
+    def test_listed_by_their_own_marks(self):
+        """「参与成员🐧🪼🐬|特典时间…」「1.3福州某某祭(🍑🐟)」：标签后面直接跟着各人的小图标；有一个对不上就不猜。"""
+        crew = [{**m, "s": s} for m, s in zip(CREW, "🐧🐬🐙🐇")]
+        for t in ("12月31日\n参与成员🐧🐬🐙|特典时间:21:20~22:20", "12月31日\n出席成员 🐧🐬🐙\n特典时间:21:20~22:20"):
+            self.assertEqual(who(t, crew)["2026-12-31"]["h"], ["莫莫", "琉璃", "云羽"], t)
+        rows = "12.31厦门 全员\n1.16厦门\n1.23福州某某祭(%s)\n1.24厦门"
+        self.assertEqual({d: g["h"] for d, g in who(rows % "🐧🐬", crew).items()}, {"2026-12-31": ["莫莫", "琉璃", "云羽", "可可"], "2027-01-23": ["莫莫", "琉璃"]})  # 只算那一行的日子
+        self.assertNotIn("2027-01-23", who(rows % "🎂🐬", crew))
+        self.assertNotIn("h", who("12月31日\n出席成员🎀✨\n演出时间:21:20~21:40", crew).get("2026-12-31", {}))
+
+    def test_beside_the_stage(self):
+        """「终特16:00开始 (B1舞台附近)」「16:00-17:00(舞台旁)」：括号里说的是特典在哪，不是上台时间。"""
+        at = lambda t: stands(f"12.31\n演出时间:15:00-15:20\n特典时间:{t}", AT)["2026-12-31"]
+        self.assertEqual(at("演出完后终特16:00开始 (B1舞台附近)"), [[960, None, "终", "B1舞台附近", 900]])
+        self.assertEqual(at("16:00-17:00(舞台附近)"), [[960, 1020, "", "舞台附近", 900]])
+        self.assertEqual(at("终特16:00开始(场外C区)"), [[960, None, "终", "场外C区", 900]])
+        self.assertEqual(at("16:00-17:00(B1中庭)"), [[960, 1020, "", "B1中庭", 900]])
 
     def test_a_list_without_the_word_attendance(self):
         """没写「出席成员」的几种：日期那一行写着「全员」、名字后面写来哪几号、特典时间后面排着小心心、「初舞台⭐」下面一行一位、自家的叫法。"""
@@ -1602,6 +1622,24 @@ class Keeping(unittest.TestCase):
 
     def post(self, text, **o):
         return {"id": "1", "uid": "7", "author": "甲团Alpha_Official", "text": text, "at": now(), "url": "https://weibo.com/7/a", "mentions": [], "long": False, **o}
+
+    def test_a_short_schedule_keeps_the_guest(self):
+        """情报里写明了飞行嘉宾；后来的行程表上只有一句「1.1厦门 全员」：嘉宾照旧。单独一天的新名单没提她，照新的。"""
+        d, x = self.day[5:].replace("-", "."), (now().date() + dt.timedelta(days=9)).strftime("%m.%d")
+        tell = lambda text, u, ago: self.cast.hear(self.post(text, url=f"https://weibo.com/7/{u}", at=now() - dt.timedelta(hours=ago)))
+        seat = lambda: json.loads(self.store.meta("seat:7"))[self.day]
+        tell(f"{d}\n出席成员:全员\n飞行嘉宾:@小治_丙团\n演出时间:13:00-13:20", "a", 9)
+        self.assertEqual(seat()["guest"], ["小治_丙团"])
+        tell(f"行程\n{d}厦门 全员\n{x}福州 全员", "b", 5)
+        self.assertEqual((seat()["k"][-1], [*seat()["fly"]], seat()["all"]), ("b", ["小治_丙团"], 1))
+
+    def test_a_member_who_belongs_to_two_groups(self):
+        """来兼任的账号叫「小乙团-莫莫」，前半截是她本来的团：名字照那边成员表上的写。账号叫「Zero_甲团」、另有一个团叫 Zero 的，她就叫 Zero。"""
+        self.cast.homes = mock.Mock(of=lambda n: {"甲团Alpha": "7", "甲团": "7"}.get(n), known={"甲团alpha": "7", "小乙团beta": "8", "zero": "9"})
+        self.cast.keep("8", [her(5, "莫莫", "Momo", "粉", "小乙团-莫莫"), her(6, "琉璃", "Ruri", "蓝")])
+        self.cast.keep("9", [her(6, "琉璃", "Ruri", "蓝")])
+        self.cast.keep("7", [*CREW[1:], her(5, "小乙团", "", "蓝", "小乙团-莫莫"), her(8, "Zero", "", "绿", "Zero_甲团"), her(9, "小乙团", "", "白", "小乙团-可乐")])
+        self.assertEqual([(m["n"], m["r"], m["c"]) for m in self.cast.crew("7")][3:], [("莫莫", "Momo", "蓝"), ("Zero", "", "绿"), ("小乙团", "", "白")])
 
     def test_news_about_today_is_marked(self):
         """今天要演的团新说了特典时间、出席：记下来，扫描早点收尾。同一条再听一遍、几个小时前的帖、说明天的，都不算。"""

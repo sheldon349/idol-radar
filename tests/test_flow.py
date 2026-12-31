@@ -646,7 +646,9 @@ class Flow(unittest.TestCase):
         came = lambda: next(iter(e.store.events())).get("came") or {}
         e._by_title(say(old)); self.assertEqual(came(), {})
         e._by_title(say(old.replace("【历史行程】", "【行程】"))); self.assertEqual(came(), {"甲团": "https://weibo.com/900000101/Q1"})
-        e._by_title(say(old)); self.assertEqual((came(), next(iter(e.store.events()))["lineup"]), ({}, ["戊方", "己方"]))
+        for head in ("【历史行程】", "┈┈┈ ♰.往 期 行 程.♰ ┈┈┈"):  # 标题每个字之间空一格的也一样
+            e._by_title(say(old.replace("【历史行程】", "【行程】"))); self.assertTrue(came())
+            e._by_title(say(old.replace("【历史行程】", head))); self.assertEqual((came(), next(iter(e.store.events()))["lineup"]), ({}, ["戊方", "己方"]))
 
     def test_the_lineup_is_only_on_the_poster(self):
         """「1.23 郑州【🍚生诞】」先占了位；主办发了公告，来的团只印在海报上：是同一场。"""

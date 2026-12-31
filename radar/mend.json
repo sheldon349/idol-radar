@@ -96,7 +96,7 @@
 "Ry3tJtksm": {"2026-12-31": {"add": {"title": "B☆FAito!! 跨年演出"}, "title": "B☆FAito!! 跨年演出", "city": "承德", "venue": "万合城里购物广场(双滦区锦绣大街西侧)", "lineup": ["B☆FAito!!"]},
               "2027-01-01": {"add": {"title": "B☆FAito!! 路演大赛"}, "title": "B☆FAito!! 路演大赛", "city": "承德", "venue": "万合城里购物广场(双滦区锦绣大街西侧)", "lineup": ["B☆FAito!!"]}},
 "RybGM2fWV": {"2026-12-31": {"gone": 1}},
-"Rxrwo5uBq": {"2026-12-31": {"uni": [1380, null, null]}},
+"Rxrwo5uBq": {"2026-12-31": {"uni": [1380, null, "舞台附近"]}},
 "RybSYkPT3": {"2027-01-03": {"fill": {"shop": "秀动", "ticket_hint": "秀动搜「STARRY」"}}},
 "RybX6blYV": {"2027-01-02": {"gone": 1}},
 "RvAe8l16J": {"2027-01-02": {"title": "Sweetix 周周生日SP・毕业", "city": "杭州"},
@@ -135,5 +135,6 @@
 "Ryng4bZ6m": {"2027-01-02": {"title": "偶像乌托邦 Air live & Sweetix 周周生日SP・毕业"}},
 "RyolnulHx": {"2026-12-31": {"fill": {"prices": [{"name": "票价", "price": 38}]}}},
 "Ryndv4GyH": {"2027-01-01": {"title": "ReNus&云梦 包饺子OFF会"}},
+"RytlHgiHU": {"2027-01-02": {"venue": "喜邻里商业中心"}},
 "groups": ["Y-SNOVA", "華", "DokiPotion", "PuniPuni", "可可露kokolo", "yutsuki", "Seina", "天使猫Anglakatt", "YouthAria青春咏叹调"]
 }

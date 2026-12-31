@@ -136,6 +136,15 @@ def short_day(s: str) -> str:
     return _THEN_DOOR.sub(lambda m: _door_time(m, sure), _DOOR_THEN.sub(lambda m: _door_time(m, sure), s))
 
 
+_SPREAD = re.compile(r"(?m)^([^\w\n]*)((?:[\u4e00-\u9fff][ \t\u3000]+){2,}[\u4e00-\u9fff])(?=[^\w\n]*$)")
+_HEAD_WORD = re.compile(r"行程|活动|演出|成员|情报|信息|资料|特典|预告|介绍|安排|公告|通知|时间|地点|回忆|曲目|票价|嘉宾|阵容")
+
+
+def tighten(s: str) -> str:
+    """「✧ 近 期 行 程 ✧」「♰.往 期 行 程.♰」：标题每个字之间都空了一格，合回去。"""
+    return _SPREAD.sub(lambda m: m[1] + x if _HEAD_WORD.search(x := re.sub(r"\s+", "", m[2])) else m[0], s)
+
+
 def close_up(s: str) -> str:
     """每一行之间都空了一行的：空行去掉一半。"""
     return re.sub(r"[ \t]*\r?\n[ \t]*\r?\n", "\n", s) if s.count("\n") > 7 and not re.search(r"\S[ \t]*\r?\n[ \t]*\S", s) else s
@@ -161,7 +170,7 @@ _LABEL = re.compile(r"(时间|日期|日程|地点|地址|场地|票务|票价)[
 
 @functools.lru_cache(4096)  # 同一条帖子要给十几处看，每处都先整理一遍
 def normalize(s: str) -> str:
-    s = short_day(close_up(s))
+    s = short_day(close_up(tighten(s)))
     if len(re.findall("[點會時開場進價門當優劵參團體辦賣預舉賓陣於為與]", s)) > 3:  # 有几个繁体字才算，别去动日文名
         s = re.sub(r"(开场|开演)\s*/\s*(?=\d{1,2}:\d{2})", r"\1 ", _OLD_WORD.sub(lambda m: _OLD[m[0]], s))  # 「上半部开场 / 11:45」
     s = s.replace("\u200b", "").replace("\ufeff", "").replace("\xa0", " ").replace("\u3000", " ").replace("ℹ", "✳")  # ℹ️ 是图标，Python 却当它是字母
@@ -180,6 +189,7 @@ def normalize(s: str) -> str:
     s = _FRILLS.sub(" ", re.sub("[\u20d0-\u20e2\u20e4-\u20ff]", "", s))  # 「๑⃙⃘」套在外面的圈；1️⃣ 的方框留着
     s = re.sub(r"[ \t]+", " ", s)
     s = re.sub(r"(?m)^([^\w\n]*)(?:行程|场次|活动|演出) ?\d:(?=\d{1,2} ?(?:月 ?\d|[./] ?\d{1,2}(?![\d.:元])))", r"\1", s)  # 「行程1:12月31日」「场次2:12.06」：冒号前面是第几场，不是 1 点 12 分
+    s = re.sub(r"(?im)^([^\w\n]*)(?:地[点址][ \t]*)?(?:(?:live|event|stage|show)[ \t]*)?(venue|place|location)[ \t]*(?:[:|]?[ \t]*(?=$)|[:|][ \t]*|[ \t](?=[\u4e00-\u9fff]))", r"\1\2:", s)  # 「📍 LIVE VENUE」下一行才是地方；「LIVE VENUE|某某剧场」
     s = re.sub(r"(?im)^([^\w\n]*)(?:the )?next(?: ?(?:stage|live|show))?[^\w\n]*(?=(?:20)?\d\d ?[./年] ?\d{1,2} ?[./月] ?\d|\d{1,2} ?(?:月 ?\d|[./] ?\d{1,2}(?![\d.:元])))", r"\1", s)  # 「Next Stage:1.3 武汉 in 元气幻界」「THE NEXT 1.1武汉」
     s = re.sub(r"(?m)^([^\w\n]*20[23]\d) (?=(?:0?[1-9]|1[0-2]) ?[./] ?(?:0?[1-9]|[12]\d|3[01])(?![\d.:/%元]))", r"\1.", s)  # 「——2026 12.31 in杭州——」
     s = re.sub(r"(?<!\d)(20\d\d)\s?[·・•]\s?(\d{1,2})\s?[·・•]\s?(\d{1,2})(?!\d)", r"\1.\2.\3", s)  # 「2026·12·26」
@@ -583,7 +593,7 @@ def one_perk(text: str, start: str | None) -> list | None:
         return None
     a, b = spans.pop()
     late = 1440 if a < int(start[:2]) * 60 + int(start[3:5]) else 0
-    at = re.search(r"(?m)^[^\w\n]*特典会?(?:地[点址]|场地|位置|区域)[ \t]*:[ \t]*([^\n]{2,40}?)[ \t]*$", text)
+    at = re.search(r"(?m)^[^\w\n]*特典会?(?:地[点址]|场地|位置|区域)(?:[ \t]*:[ \t]*|[ \t]+)([^\n]{2,40}?)[ \t]*$", text)
     return [a + late, b and b + late, at and at[1]]
 
 
@@ -2422,14 +2432,15 @@ def _blank(**kw) -> dict:
 
 
 _TRIP = re.compile(r"^\W*(?:(?:(?:演出|活动|出[演席]|见面)?(?:日期|日程|时间)|date)\s*[:|](?!.*\d\s*[日号]?\s*[-~–至到]\s*\d{1,2}\s*[./月])\s*\W{0,3})?(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*(?:[:.]\s*\d|%|(?!(?:[01]?\d|2[0-3]):[0-5]\d|(?<=\s)20[23]\d(?!\d|\s*[./年:\-]\s*\d))\d)|\s*[-~–]\s*\d+:|の)\s*[日号]?|^\W*(?P<y2>(?:20)?2\d)?(?P<m2>0[1-9]|1[0-2])[·・•]?(?P<d2>0[1-9]|[12]\d|3[01])(?!\d|\s*[:.%])")  # 「12·31/广州」：月、日都写两位数的才算，「2·6秒…」是歌名；「12.31 2026某某之夜」：隔着空格的年份是活动名
-_PAST_HEAD = re.compile(r"(?m)^[^\w\n]*(?:20\d\d\s*年?)?[^\w\n]*(?:往期|过往|历史|已结束|已完成)的?(?:行程|活动|演出)(?:一览|汇总|篇|回顾)*[^\w\n]*(?:网页链接[^\w\n]*)?$")
+_PAST_HEAD = re.compile(r"(?m)^[^\w\n]*(?:20\d\d\s*年?)?[^\w\n]*(?:往期|过往|历史|已结束|已完成)的?(?:行程|活动|演出|回忆)(?:一览|汇总|篇|回顾)*[^\w\n]*(?:网页链接[^\w\n]*)?$")
 _NEXT_HEAD = re.compile(r"(?m)^[^\w\n]*(?:当前|近期|最新|未来|后续|接下来|即将|本[周月]|下[周月])\S{0,4}(?:行程|活动|演出|安排|情报)")
 
 
 def to_come(text: str) -> str:
     """去掉「【历史行程】」下面那一长串：没写年份的「1.1 上海」是今年元旦，不是明年的。"""
+    whole, text = text, tighten(text)
     if not (m := _PAST_HEAD.search(text)):
-        return text
+        return whole
     more = _NEXT_HEAD.search(text, m.end())
     return text[:m.start()] + (text[more.start():] if more else "")
 

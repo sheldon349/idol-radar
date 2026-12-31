@@ -833,11 +833,29 @@ class Organizers(unittest.TestCase):
 class ManyDates(unittest.TestCase):
     def test_the_past_is_left_out(self):
         """「【历史行程】」「—过往行程—」下面的都是演过的，后面又写「近期行程」的接着算。"""
-        for head in ("【历史行程】", "—————过往行程—————", "▼往期行程▼", "2026【历史行程】网页链接", "已结束的行程", "往期活动一览❀"):
+        for head in ("【历史行程】", "—————过往行程—————", "▼往期行程▼", "2026【历史行程】网页链接", "已结束的行程", "往期活动一览❀", "♰.往 期 行 程.♰", "── ✧ 过 往 回 忆 ✧ ──"):
             self.assertEqual(parser.to_come(f"1.9 上海\n{head}\n1.1 上海 某某祭").strip(), "1.9 上海", head)
         self.assertEqual(parser.to_come("【过往行程】\n1.1 上海\n【近期行程】\n1.9 广州"), "【近期行程】\n1.9 广州")
-        for s in ("历史行程见置顶\n1.1 上海", "【行程】\n1.1 上海"):
+        for s in ("历史行程见置顶\n1.1 上海", "【行程】\n1.1 上海", "── ✧ 近 期 行 程 ✧ ──\n1.1 上海"):
             self.assertEqual(parser.to_come(s), s)
+
+    def test_the_label_is_not_the_place(self):
+        """「📍 LIVE VENUE」写的是栏目，下一行才是地方。"""
+        for v in ("📍 LIVE VENUE\n喜邻里商业中心", "📍 LIVE VENUE:喜邻里商业中心", "📍LIVE VENUE|喜邻里商业中心", "📍 LIVE VENUE 喜邻里商业中心", "LIVE VENUE\n📍喜邻里商业中心",
+                  "🏟 LIVE VENUE\n喜邻里商业中心", "LIVE VENUE:\n喜邻里商业中心", "📍 PLACE:喜邻里商业中心", "📍地点 VENUE\n喜邻里商业中心"):
+            t = f"📢『某某 Fes Vol.13』开催情报解禁!\n📆 2027.1.2(SAT)\n🪩 START 17:00\n{v}\n🎤 出演团体\n甲甲\n乙乙\n丙丙\n🎫 TICKET\n无料入场"
+            self.assertEqual([(e["venue"], e["start"]) for e in parse_post(t, dt.datetime(2026, 12, 31, 12), "广州", own=True, keep_schedule=True)], [("喜邻里商业中心", "17:00")], v)
+        t = "『某某 Fes Vol.13』\n2027.1.2\n📍 LIVE VENUE\n🎤 出演团体\n甲甲\n乙乙\n丙丙"
+        self.assertNotIn("VENUE", str([e["venue"] for e in parse_post(t, dt.datetime(2026, 12, 31, 12), "广州", own=True, keep_schedule=True)]))
+
+    def test_headings_spread_out(self):
+        """「✧ 近 期 行 程 ✧」合成一个词；一行三个单字的名字不动。"""
+        self.assertEqual(parser.tighten("── ✧ 近 期 行 程 ✧ ──\n雾 雪 月\n【特 典 情 报】"), "── ✧ 近期行程 ✧ ──\n雾 雪 月\n【特典情报】")
+
+    def test_where_everybody_meets(self):
+        """「特典会开始 23:00」下面「特典会位置 舞台附近」：中间是空格，也是在哪里。"""
+        for t in ("特典会位置 舞台附近", "特典会位置:舞台附近", "📍特典地点 某某咖啡内"):
+            self.assertEqual(parser.one_perk(f"开场 21:30\n特典会开始 23:00\n{t}", "21:30"), [1380, None, t.split(" " if " " in t else ":")[1]], t)
 
     """一条帖子写了好几天、好几个城市。"""
 

@@ -1985,7 +1985,7 @@ class Engine:
         if me in norm_name(e["title"]) or any(norm_name(n) != me for n in e["lineup"]):
             return []
         return [x for x in day if x.get("id") != e.get("id") and not x.get("plan") and x.get("status") != "cancelled" and x.get("city") == e["city"] and len(bill := [*x["lineup"], *self._drawn(x["id"])]) > 2 and self._me(who, bill, True)
-                and same_spot({"venue": x.get("venue") or x.get("lent") or pics.place(x, self.store)}, e)]  # 场地只写在海报上的，也认得出
+                and (same_spot({"venue": (at := x.get("venue") or x.get("lent") or pics.place(x, self.store))}, e) or at_hall(at, e["venue"]))]  # 场地只写在海报上的，也认得出；一家写「某馆(mini厅) - 某路8号」，一家写「某路8号某馆.Mini厅」
 
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""

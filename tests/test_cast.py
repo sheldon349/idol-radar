@@ -1906,6 +1906,58 @@ class Attendance(unittest.TestCase):
         for text, wear in (("12.26 某某Fes\n出席成员:全员\n衣服情报:演+特 赛博风", "赛博风"), ("12.26 某某Fes\n出席成员:全员\n当日服装:演出-水手服 特典-私服", "水手服"), ("12.26 某某Fes\n出席成员:全员\n演出➕留切衣装:原创一", "原创一")):
             self.assertEqual(next(iter(seats(text, AT, CREW, ["甲团Alpha"]).values())).get("wear"), wear, text)
 
+    def test_rows_of_the_twenty_first_round(self):
+        """行程博一行一天只写爱心、出演名单里全是团名、DAY1/DAY2 各写各的时间、本周成员飞行、时间表里自己那一行。"""
+        names = ["甲团Alpha"]
+        seat = lambda t, crew=CREW: {d: {**g, "h": [next(m["n"] for m in crew if m["u"] == u) for u in g.get("h", ())]} for d, g in ((d, finish(g, crew)) for d, g in seats(t, AT, crew, names).items())}
+        read = lambda t, ends=None: stands(_group_only(t, CREW), AT, names, ends)
+        got = who("甲团行程博\n(仅供参考)\n未来行程:\n\n12.27❤️💙🩷\n1.3某某❤️💛\n1.10待定\n1.17❤️💙💛✈️\n1.23💙🩷\n1.30待定\n\n已完成:\n12.26 上海📍某某馆 某某Fes\n1.24 上海📍某某馆")
+        self.assertEqual({d: x["h"] for d, x in got.items()}, {"2026-12-27": ["莫莫", "琉璃", "云羽"], "2027-01-03": ["莫莫", "可可"], "2027-01-17": ["莫莫", "琉璃", "可可"], "2027-01-23": ["琉璃", "云羽"]})
+        for t in ("■日程:12月26日\n■料金:128\n■出演:甲团Alpha/乙团/丙团/丁团", "12月26日\n🌀出演:\n甲团Alpha / 乙团 / 丙团-ABC- / \n丁团 / 戊团\n🌀Timetable🌀\nOPEN 18:15",
+                  "12月26日\n时间:12:30-17:00\n本次出演:\n@甲团Alpha \n@乙团_Official \n@丙团_Official \n@丁团_Official"):
+            self.assertEqual(who(t), {}, t)
+        self.assertEqual(seat("12月26日\n出演:莫莫/琉璃/云羽")["2026-12-26"]["h"], ["莫莫", "琉璃", "云羽"])
+        self.assertEqual(seat("12月26日\n本场甲团Alpha&乙团共同出演\n甲团Alpha出席成员:莫莫、琉璃\n乙团出席成员:小甲、小乙\n演出时间:20:18-20:36")["2026-12-26"], {"h": ["莫莫", "琉璃"]})
+        two = "【本周演出情报】\n🕕2026.12.26-12.27 in 某某live\n出席成员:莫莫❤️ 琉璃💙\n\nDAY1🎵\n演出时间 16:25-16:45\n特典时间 19:30-22:00\n出席衣装 某某服A\n\nDAY2🌈\n演出时间 12:20-12:40\n特典时间 14:30-18:00\n出席衣装 某某服B"
+        self.assertEqual(read(two), {"2026-12-26": [[1170, 1320, "", "", 985]], "2026-12-27": [[870, 1080, "", "", 740]]})
+        self.assertEqual({d: (x["h"], x["w"]) for d, x in seat(two).items()}, {"2026-12-26": (["莫莫", "琉璃"], "某某服A"), "2026-12-27": (["莫莫", "琉璃"], "某某服B")})
+        off = "✧本周演出预告✧\n12.26.(周六)\n出席成员:莫莫、琉璃\n演出时间:19:55-20:15\n特典时间:20:35-23:00\n\n✧本周成员飞行✧\n12.26.(周六)\n飞行成员:莫莫\n演出时间:15:05-15:25\n特典时间:15:40-17:10"
+        self.assertEqual(read(off), {"2026-12-26": [[1235, 1380, "", "", 1195]]})
+        self.assertEqual(seat(off), {"2026-12-26": {"h": ["莫莫", "琉璃"]}})
+        card = "12月26日\nOPEN 18:15\nSTART 18:45\n18:45-19:10 ①乙团\n19:10-19:35 ②丙团\n19:35-20:00 ③甲团Alpha\n21:25-22:30 終演後特典会(65min)"
+        self.assertEqual(read(card, ends := {}), {"2026-12-26": [[1285, 1350, "终", "", 1175]]})
+        self.assertEqual(ends, {"2026-12-26": {"1175": 1200}})
+        self.assertEqual(read("12月26日\n18:30-19:00 乙团\n19:00-19:30 丙团\n20:00-20:30 甲团Alpha\n20:30-21:00 莫莫生日sp\n21:00-23:00 特典会"), {"2026-12-26": [[1260, 1380, "", "", 1200]]})
+        read("📅 活动日期:2026年12月31日\n⏰ 活动时间:21:00—00:30\n📍 活动地点:某某号", ends := {})
+        self.assertEqual(ends, {})
+        read("📍【时间】2026年12月31日 20:25-20:40\n📍【地点】某某馆", ends := {})
+        self.assertEqual(ends, {"2026-12-31": {"1225": 1240}})
+        self.assertEqual(read("2026.12.26某某次方\n2026.12.27某某漫展(非偶活,无特典)"), {"2026-12-27": [[None, None, "无", "", None]]})
+        self.assertEqual(read("●12月26日(六) 某某嘉年华\n地点:某某馆5号馆\n*本场演出无特典\n\n●12月26日(六) 某某FES\n地点:某某剧场\n\n●12月27日(日) 某某祭\n地点:某某馆"), {})
+
+    def test_labels_of_the_twenty_first_round(self):
+        """衣装写作「演出装:“某某服”」、特典写在括号里、名单写成一串单字，还有几句容易看错的话。"""
+        wear = lambda t: next(iter(seats(t, AT, CREW, ["甲团Alpha"]).values()), {}).get("wear")
+        for t, w in (("▶演出特典装:“红格”打歌服", "红格打歌服"), ("▶12.26演出服装→“睡衣主题私服”", "睡衣主题私服"), ("演出&特典:新年旗袍!", "新年旗袍"), ("某某衣着:恶魔系", "恶魔系")):
+            self.assertEqual(wear(f"12月26日\n出席成员:莫莫、琉璃\n{t}"), w, t)
+        read = lambda t: stands(_group_only(t, CREW), AT, ["甲团Alpha"])
+        self.assertEqual(read("12.26 某某Fes\n特典时间∶13:30-16:00(平行)"), {"2026-12-26": [[810, 960, "平", "", None]]})
+        self.assertEqual(read("12.26 某某Fes\n平行特典(无终特):11:50-13:20 C区域"), {"2026-12-26": [[710, 800, "平", "C区", None]]})
+        self.assertEqual(read("12.26 某某Fes\n特典时间:\n平特:12.26 13:50-15:20\n地点:七楼咖啡店D桌"), {"2026-12-26": [[830, 920, "平", "七楼咖啡店D桌", None]]})
+        self.assertEqual(read("12月26日\n首次特典会会在下午一点准时开启,购买方式请搜索小店")["2026-12-26"][0][0], 780)
+        self.assertEqual(read("2026.12.26\n🕒前物贩15:00-15:30(仅售卖生日周边&领取生日T恤)\n🕟OPEN15:30/START16:00"), {})
+        self.assertEqual(read("12月26日\n🪭门票购买方式·12月25日20:00秀动APP\n16:00~21:00 终演后特典会"), {"2026-12-26": [[960, 1260, "终", "", None]]})
+        self.assertEqual(who("这是一条直播预告\n时间:2026.12.26 19:30\n人员:❤️💙💛"), {})
+        self.assertEqual(who("12月26日\n前区98/后区9.8\n出席成员:莫莫、琉璃"), {"2026-12-26": {"h": ["莫莫", "琉璃"]}})
+        self.assertEqual(who("📅 12.26\n🎤 某某Fes\n👤 \n@莫莫_甲团Alpha \n@琉璃_甲团Alpha ")["2026-12-26"]["h"], ["莫莫", "琉璃"])
+        self.assertEqual(who("日期 12.26 20:00\n出席成员:\n❤️@莫莫_甲团Alpha\n💙@琉璃_甲团Alpha\n\n研修生:\n💛@可可_甲团Alpha")["2026-12-26"]["h"], ["莫莫", "琉璃", "可可"])
+        self.assertEqual(who("12.26 某某派对\n演出时间:19:10-19:30\n▷莫莫,琉璃,小甲,小乙")["2026-12-26"], {"h": ["莫莫", "琉璃"], "p": ["小甲", "小乙"]})
+        self.assertEqual(who("(2026/12/26)\n演出时间:14:00-14:10\n特典时间:18:45-20:30\n出席成员:❤️💙💛\n成员@可可_甲团Alpha 由于期末原因无法出席特典会。")["2026-12-26"], {"h": ["莫莫", "琉璃", "可可"], "o": {CREW[3]["u"]: ""}})
+        crew = [her(1, "切切", "Chieko", "红"), her(2, "弥音", "Mio", "白"), her(3, "茶茶", "", "绿"), her(4, "笑笑", "", "黄"), her(5, "小织", "Hana", "紫")]
+        for t in ("参与成员:切笑弥茶", "出席成员:弥音 切切 茶茶 笑笑"):
+            self.assertEqual(sorted(who(f"12.26 某某Live\n{t}", crew)["2026-12-26"]["h"]), sorted(["切切", "弥音", "茶茶", "笑笑"]), t)
+        self.assertEqual(who("12.26 某某Live\n出席成员:弥音 茶茶 主题切 团切", crew)["2026-12-26"]["h"], ["弥音", "茶茶"])
+
 class Keeping(unittest.TestCase):
     def setUp(self):
         self.store = Store(":memory:")

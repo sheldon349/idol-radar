@@ -818,6 +818,16 @@ class Flow(unittest.TestCase):
                 self.assertEqual(sorted(x["title"] for x in e.store.events() if x["date"] == a.isoformat()), sorted(want), (venue, names, late))
                 self.assertEqual({x["city"] for x in e.store.events() if x["date"] == a.isoformat()}, {"重庆"})
 
+    def test_the_hall_and_the_address_the_other_way_round(self):
+        """主催写「某馆(mini厅) - 某路8号」，团体的行程写「某路8号某馆.Mini厅」：同一处，名单里又有她们，不另立一张。"""
+        a, b, hall = D(3), D(4), "成都市武侯区高升桥东路8-16号A座3层不歪艺术空间.Mini厅"
+        day = lambda d, act, at, t: f"【{d.year}.{d.month}.{d.day}】\n\n🎮活动:{act}\n\n🕹地点:{at}\n\n🕧演出时间:{t}\n\n*本番演出后平特➕终特\n*服装\n私服自搭\n_______\n\n"
+        for names, at, want in ((["乙团", "丙团", "甲团Alpha"], hall, ["某某Fes 新年场"]), (["乙团", "丙团", "丁团"], hall, ["某某Fes 新年场", "红白之夜"]), (["乙团", "丙团", "甲团Alpha"], "成都市锦江区某某路9号扩列Space", ["某某Fes 新年场", "红白之夜"])):
+            e = eng(); e.homes.known["甲团alpha"] = "8"; e.cfg["weibo"]["accounts"].append({"name": "甲团Alpha", "uid": "8", "role": "团体"})
+            e.store.upsert({**BLANK, "date": b.isoformat(), "city": "成都", "title": "某某Fes 新年场", "start": "13:20", "open": "12:50", "venue": "不歪艺术空间(mini厅) - 成都市武侯区高升桥东路8-16号A座3层", "lineup": names}, src("主催", 5, author="别的主催"))
+            e.ingest_post(post(text="本周内测任务发布!\n\n" + day(a, "🎤 某岛 IDOL LIVE Vol.32 🎤", hall, "14:50-15:10") + day(b, "甲企划×乙事务所 Present\n\n🎇红白之夜🎇\n ~丙团 出道100日記念~", at, "18:00-18:20"), author="甲团Alpha", uid="8", id="wb:8:0", url="https://weibo.com/8/A"), "团体"); e.dedupe()
+            self.assertEqual(sorted(x["title"] for x in e.store.events(b.isoformat()) if x["date"] == b.isoformat()), sorted(want), (names, at))
+
     def test_a_bare_line_of_one_group_does_not_push_the_city_out(self):
         """八个团都写着成都：其中一个团另发了一行「跨年夜」，没说几点、没有票价、没有阵容，占的位照旧；主催发的、团少的，还是说不准。"""
         for kind, n, want in (("团体", 8, 2), ("主催", 8, 1), ("团体", 6, 1)):

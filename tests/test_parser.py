@@ -3743,6 +3743,20 @@ class AutumnPosts(unittest.TestCase):
         self.assertIsNone(e["perk"])
         self.assertEqual(parser.venue_city("合流Live"), "昆明")
 
+    def test_own_words_of_the_twenty_first_round(self):
+        """场馆号写「1122|「某某Fes」」、活动时间后面另写了舞台演出、派对的三栏、无料场。"""
+        (e,) = self.read("#某某livehouse演出预告#\n1122|「某某Fes 08」地下偶像拼盘~莫莫生日SP~ \n多组偶像同台登场\n\n甲团 / 乙团 / 丙团Gamma / 丁团\n戊团 / 己团 / 庚团 / 辛团\n来线下一起打call,接住舞台上的星光!\n\n#某某Fes08 #长沙live##长沙#某某livehouse 长沙·某某livehouse")
+        self.assertEqual((e["date"], e["title"], e["city"], e["venue"], e["lineup"]), ("2026-11-22", "某某Fes 08", "长沙", "某某livehouse", ["甲团", "乙团", "丙团Gamma", "丁团", "戊团", "己团", "庚团", "辛团"]))
+        (e,) = self.read("✨某某偶像纪 vol.10✨\n📅日期:12月27日(周日)\n📍场地:某某音乐中心\n🚪Open 11:45 Start 12:00\n\n🎤出演团体\n甲团 / 乙团 / 丙团\n丁团 / 戊团 / 己团\n庚团 / 辛团\n\n📋时间表\n12:00-12:15 甲团")
+        self.assertEqual(e["lineup"], ["甲团", "乙团", "丙团", "丁团", "戊团", "己团", "庚团", "辛团"])
+        (e,) = self.read("某某家族小偶像\n 🍖🍖1127感恩派对🍗🍗\n🕰️派对时间:18:20 入场 18:30开场\n📍派对地点:某某Space(朝阳门店)\n 💃🏻派对嘉宾: @甲团Alpha_Official @乙团Beta_Official @丙团_Official")
+        self.assertEqual((e["date"], e["title"], e["venue"], e["open"], e["start"], e["lineup"]), ("2026-11-27", "感恩派对", "某某Space(朝阳门店)", "18:20", "18:30", ["甲团Alpha", "乙团Beta", "丙团"]))
+        (e,) = self.read("12月26日 某某 IDOL STAGE\n📍澳门科学馆会议中心\n⏰ 活动时间 12:00-19:00\n🎤 舞台演出 ~14:00-16:30\n🎀 物贩时间 ~17:00-18:30")
+        self.assertEqual((e["start"], e["end"]), ("14:00", "16:30"))
+        self.assertTrue(is_free("🎤演出团体:甲团\n🎫 无料场\n"))
+        (e,) = self.read("🎡甲企划 x 乙事务所 Present\n🎇某某Fes Vol.3🎇\n时间:2026.12.5\n地点:某某剧场\n入场12:30 开演13:00\n演出阵容:@甲团 @乙团 @丙团")
+        self.assertEqual(e["title"], "某某Fes Vol.3")
+
 
 if __name__ == "__main__":
     unittest.main()

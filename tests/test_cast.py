@@ -2361,6 +2361,33 @@ class Keeping(unittest.TestCase):
     def test_hearts_joined_with_plus_signs(self):
         self.assertCountEqual(who("近期行程\n12.26 郑州❤️+💙+🩷\n12.27 上海💙+💛")["2026-12-26"]["h"], ["莫莫", "琉璃", "云羽"])
 
+    def test_ways_of_writing_from_the_fourteenth_round(self):
+        """第十四轮考到的写法：几天写在一行、衣装预告、截止队列、日時的下一行、互动、公开排练。"""
+        got = who("参演:12.26❤️💙🩷💛12.27团休💙💛参加某某sp🍰\n📍地点:某某冰室\n👗衣装:职业主题(12.26号)")
+        self.assertCountEqual(got["2026-12-26"]["h"], ["莫莫", "琉璃", "云羽", "可可"])
+        self.assertCountEqual(got["2026-12-27"]["h"], ["琉璃", "可可"])
+        self.assertEqual((got["2026-12-26"]["w"], got["2026-12-27"].get("p")), ("职业主题", None))
+        self.assertEqual(who("甲团❄️12.26衣装预告❄️\n ❄️毛衣主题❄️\n出席成员: ❤️💙")["2026-12-26"]["w"], "毛衣主题")
+        self.assertNotIn("w", who("甲团🗡️12.26衣装预告\nMOMO BIRTHDAY 2027\n出席成员: ❤️💙")["2026-12-26"])
+        self.assertEqual(who("12.26位于某某馆\n衣装演/特:中华风\n出席成员: ❤️💙")["2026-12-26"]["w"], "中华风")
+        self.assertEqual([_dress(x) for x in ("🔴🀄🈶⚫️", "🤍🀄️🈶💙", "打歌服(12.26)")], ["红中有黑", "白中有蓝", "打歌服"])
+        at = dt.datetime(2026, 12, 26, 14, 20)
+        late = "今日特典地点:某某小镇\n今日特典时间:16:00-17:30\n成员莫莫因为行程原因17:00截止队列"
+        self.assertEqual(who(late)["2026-12-25"]["o"], {"1": "~17:00"})
+        when = lambda text: stands(_group_only(text, CREW), at)
+        self.assertEqual([x[:2] for x in when(late)["2026-12-26"]], [[960, 1050]])  # 别人还排到 17:30
+        self.assertEqual(who("今日见面会\n⏰时间:15:00-17:00\n出席成员:莫莫、琉璃、云羽、可可\n*因行程原因@莫莫 见面会时间至16:00结束。")["2026-12-25"]["o"], {"1": "~16:00"})
+        ends = {}
+        stands("▷今週のスケジュール\n・日時:2026.12.27\n 20:30-21:00\n・出演メンバー:❤️💙", at, ends=ends)
+        self.assertEqual(ends, {"2026-12-27": {"1230": 1260}})
+        self.assertEqual(when("我们将在2:40开始特典哦~~\n在舞台侧边"), {"2026-12-26": [[880, None, "", "舞台侧边", None]]})
+        self.assertEqual(when("今天的特典开始咯\n在看台右侧")["2026-12-26"][0][3], "看台右侧")
+        self.assertEqual(when("🌙今日特典会在mini厅右转再左转走廊区域进行")["2026-12-26"][0][3], "mini厅右转再左转走廊")
+        self.assertEqual(when("今晚在码头演出结束后,将进行约 30 分钟特典互动。每位限定10张"), {"2026-12-26": [[None, None, "终", "", None]]})
+        self.assertEqual(when("📆2026年12月27日(周日)\n⏰演出:18:30-18:50 🎁互动:19:05-20:05\n💎打歌服:可爱女仆"), {"2026-12-27": [[1145, 1205, "", "", 1110]]})
+        plan = "▪️公开排练地点:某某舞房\n排练时间:15:25-15:45\n▪️特典地点:某某街道17幢\n特典时间:18:30-21:00"
+        self.assertEqual((when(plan), when("今日公开排练\n" + plan)["2026-12-26"][0][:2]), ({}, [1110, 1260]))  # 没写哪天：不当成今天
+
     def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""
         got = who("12.27\n参演成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha (不参与特典)\n@小满Mio_乙团 (飞行嘉宾)")["2026-12-27"]

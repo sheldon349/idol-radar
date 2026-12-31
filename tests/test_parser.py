@@ -2281,6 +2281,9 @@ class Missed(unittest.TestCase):
         e, = host("🦷甲团Alpha One Man Live 珠海站开催🪽\n\n2027/1/1\n-珠海纵梦live house\n-无料入场\n\n更多情报即将解禁…", dt.datetime(2026, 12, 14, 15))
         self.assertEqual((e["date"], e["title"], e["city"], e["venue"]), ("2027-01-01", "甲团Alpha One Man Live 珠海站", "珠海", "珠海纵梦live house"))
 
+        for line, want in (("🦷「甲团Alpha One Man Live」1.1珠海站", [("甲团Alpha One Man Live", "2027-01-01", "18:00", "珠海")]), ("🦷「甲团Alpha 曲目单」1.1版本", [])):  # 名字后面紧跟着哪天、哪一站
+            self.assertEqual([(e["title"], e["date"], e["start"], e["city"]) for e in host(line + "\n演出时间:18:00\n演出地点:纵梦live house\n\n前特:16:00-17:30\n后特:20:30", dt.datetime(2026, 12, 31, 13))], want, line)
+
     def test_her_day_told_in_a_sentence(self):
         """公告的一句话里说的生日 SP、毕业 SP；「不另开毕业sp」、特典券能用到哪场，都不是演出。"""
         at, says = dt.date(2026, 12, 12), lambda t: sorted((e["date"], e["title"]) for e in feasts(t, at, "甲团Alpha"))
@@ -2808,6 +2811,10 @@ class Camera(unittest.TestCase):
             self.assertEqual(parser.hall_at(t), want, t)
         for a, b, want in ((two, "MAO LiveHouse 太古仓", False), (two, "MAO LIVE HOUSE 广州中大一号馆", False), ("SD Livehouse 南馆", "SD Livehouse(北馆)", False), (two, "中大Mao LiveHouse(2号馆)", True), (two, "中大MAO", True), (two, "广州MAO", True),
                            ("SD Livehouse", "SD Livehouse 南馆", True), ("聚8场", "聚一场5号馆", False), ("聚一场5号馆", "上海 又又中心", True), (two, "SD Livehouse", False), (two, None, False)):
+            self.assertEqual((parser.at_hall(a, b), parser.at_hall(b, a)), (want, want), (a, b))
+        for t, want in (("不歪艺术空间(mini厅)", "mini厅"), ("某路8号A座3层不歪艺术空间.Mini厅", "mini厅"), ("不歪艺术空间Pro厅", "Pro厅"), ("不歪艺术空间(大厅)", "Pro厅"), ("不歪艺术空间pro ...全文", "Pro厅"), ("不歪艺术空间(mini厅、pro厅)", ""), ("不歪艺术空间 Mini Live", ""), ("不歪艺术空间", "")):
+            self.assertEqual(parser.hall_at(t), f"不歪艺术空间 {want}".strip(), t)
+        for a, b, want in (("不歪艺术空间(mini厅)", "不歪 Pro厅", False), ("不歪艺术空间(大厅)", "不歪艺术空间Pro厅", True), ("不歪艺术空间", "不歪艺术空间Pro厅", True)):
             self.assertEqual((parser.at_hall(a, b), parser.at_hall(b, a)), (want, want), (a, b))
         ref = dt.date(2026, 12, 21); rows = lambda t: parser.trip_rows("本周活动情报\n" + t, ref)
         self.assertEqual(rows("📌 12.24 广州·MAO LIVE HOUSE中大二号馆\n⭐活动：某某 Fes In GZ"), [("2026-12-24", "广州", "MAO Livehouse", "中大二号馆")])

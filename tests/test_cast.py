@@ -1674,6 +1674,19 @@ class Keeping(unittest.TestCase):
         self.cast.keep("7", [*CREW[1:], her(5, "小乙团", "", "蓝", "小乙团-莫莫"), her(8, "Zero", "", "绿", "Zero_甲团"), her(9, "小乙团", "", "白", "小乙团-可乐")])
         self.assertEqual([(m["n"], m["r"], m["c"]) for m in self.cast.crew("7")][3:], [("莫莫", "Momo", "蓝"), ("Zero", "", "绿"), ("小乙团", "", "白")])
 
+    def test_ill_in_both_of_her_groups(self):
+        """莫莫在甲团也在乙团：甲团说她「因身体原因无法出席」，乙团那天也标上；行程撞了的不算。乙团后来的名单上有她的，听名单。"""
+        d = self.day[5:].replace("-", "."); m = dt.date.fromisoformat(self.day)
+        self.cast.keep("8", [CREW[0], her(9, "可乐", "", "白")]); me = CREW[0]["u"]
+        seat = lambda: self.cast._load("seat:8").get(self.day)
+        tell = lambda why, ago, **o: self.cast.hear(self.post(f"因成员莫莫{why},无法出席{m.month}月{m.day}日的演出。", at=now() - dt.timedelta(hours=ago), url=f"https://weibo.com/7/{ago}", **o))
+        tell("行程原因", 9); self.assertIsNone(seat())
+        tell("身体原因", 8); self.assertEqual(seat()["away"], [me])
+        self.cast.hear(self.post(f"{d} 某某现场\n出席成员:可乐 莫莫\n演出时间:13:00-13:20", at=now() - dt.timedelta(hours=7), uid="8", author="乙团", url="https://weibo.com/8/b"))
+        self.assertEqual((sorted(seat()["here"]), seat().get("gone")), (sorted([me, "9"]), None))
+        tell("身体原因", 9); self.assertIsNone(seat().get("gone"))  # 比名单早的
+        tell("身体原因", 6); self.assertEqual(seat()["gone"], [me])
+
     def test_news_about_today_is_marked(self):
         """今天要演的团新说了特典时间、出席：记下来，扫描早点收尾。同一条再听一遍、几个小时前的帖、说明天的，都不算。"""
         today = now().date()

@@ -469,7 +469,7 @@ class Mate(unittest.TestCase):
         self.assertEqual(e.hosts_due(), [c, b, a])
 
     def test_which_groups_are_due(self):
-        """今天要演的隔十分钟，两天内要演的隔十五分钟，别的隔四十五分钟；先挑出归自己的，再取前面几件。"""
+        """今天要演的隔六分钟，两天内要演的隔十分钟，别的隔半小时；先挑出归自己的，再取前面几件。"""
         e = self.engine()
         near, far, day = [str(6000000000 + k) for k in range(60)], [str(6100000000 + k) for k in range(60)], now().date().isoformat()
         e.homes.known = {f"团{u}": u for u in [*near, *far]}
@@ -485,10 +485,10 @@ class Mate(unittest.TestCase):
             self.assertEqual(len(names()), 25)
             e.helping = lambda args: args[0] in near[-2:]
             e.cast.soon[near[-2]]["days"] = [(now().date() + dt.timedelta(days=1)).isoformat()]
-            for u, m in ((near[-1], 12), (near[-2], 12)):
+            for u, m in ((near[-1], 8), (near[-2], 8)):
                 e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=m)).isoformat())
             self.assertEqual(names(), [near[-1]])
-            for u, m in ((near[-1], 8), (near[-2], 16)):
+            for u, m in ((near[-1], 4), (near[-2], 12)):
                 e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=m)).isoformat())
             self.assertEqual(names(), [near[-2]])
             for u in near:

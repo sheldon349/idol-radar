@@ -3698,6 +3698,8 @@ class Cast:
                 fly = {**dict.fromkeys(had["guest"], had["k"]), **fly}
             if fly:
                 new["fly"] = fly
+            if d >= today and bare(g) and g.get("away") and re.search(r"身体|生病|发烧|感冒|受伤|不适|就医|住院", p["text"]):
+                self._ill(home, d, g["away"], at, p["url"])
             if new != had:
                 book[d], n = new, n + 1
                 if not g.get("all") and (back := [u for u in finish(g, crew, self.up(home)).get("h", ()) if (z := self._load("naps").get(f"{home}|{u}")) and z[0] <= d and not z[1] and z[3] < at]):  # 点了名来的，暂休结束了
@@ -3706,6 +3708,18 @@ class Cast:
                     self._vote(home, crew, [(m["a"], c, 3) for m in crew if m["u"] == u])
         self._save(f"seat:{home}", {d: g for d, g in sorted(book.items()) if d >= today and (d in got or g["k"] != p["url"] or not whole)})  # 同一条重读，已经不说这一天了的，去掉
         return n
+
+    def _ill(self, home: str, day: str, who: list[str], at: str, url: str) -> None:
+        """「琉璃_甲团_乙团 因身体原因无法出席」：甲团说的，乙团那天也来不了。乙团后来的名单上有她的，听名单。"""
+        for h in dict.fromkeys([*self.book, *(k.partition(":")[2] for k in self.store.meta_keys("crew:"))]):
+            if h == home or not (her := [m["u"] for m in self.crew(h) if m["u"] in who]):
+                continue
+            there = self._load(f"seat:{h}")
+            was = there.get(day) or {"away": her, "t": at, "k": url}
+            if was["t"] <= at and not {*her} <= {*was.get("gone", ()), *was.get("away", ())}:
+                was = {**was, "gone": [*dict.fromkeys([*was.get("gone", ()), *her])]}
+            if was != there.get(day):
+                self._save(f"seat:{h}", dict(sorted({**there, day: was}.items())))
 
     def named(self, p: dict) -> dict:
         """「【某某之夜】某剧场 / 出席成员:… / 特典时间:…」，通篇没有日期：这个团接下来只有一天的演出叫这个名字的，说的就是那天。"""

@@ -617,6 +617,26 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{old['id']}|{old['first_seen']}", new[0]["was"])
         e.settle_plans(); self.assertEqual(held(), [])
 
+    def test_two_rooms_of_one_hall(self):
+        """同一家场馆的两个厅各办各的：起先都只写了场馆，照日子并在一场；后来四个团写明「Pro厅」、一个写「mini厅」，她去的是另一场。"""
+        e, day = eng(), f"{D(9).month}.{D(9).day}"
+        names = [f"{c}团{x}" for c, x in zip("甲乙丙丁戊己庚辛壬", ("Alpha", "Beta", "Gamma", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India"))]
+        e.homes.known.update({n.lower(): f"90000020{i}" for i, n in enumerate(names)})
+        def says(i, where, n): e.cast.route(post(text=f"近期行程\n{day} 成都 {where}", author=names[i], uid=f"90000020{i}", id=f"wb:8{i}{n}:0", url=f"https://weibo.com/90000020{i}/R{i}{n}", secs=9000 - n))
+        e.store.upsert({**BLANK, "title": "某夏 主催演出（名字待公布）", "date": D(9).isoformat(), "city": "成都", "venue": None, "start": None, "lineup": names[:5]}, src("主催"))
+        e.store.patch(e.store.events()[0]["id"], plan=["某夏"], met=names[:5])
+        have = lambda: sorted(sorted(x["lineup"]) for x in e.store.events())
+        for i in range(5):
+            says(i, "不歪艺术空间", 0)
+        e.settle_plans(); self.assertEqual((have(), e.store.events()[0]["lent"]), ([sorted(names[:5])], "不歪艺术空间"))
+        for i in range(5):
+            says(i, "不歪艺术空间" + ("Pro厅" if i else "(mini厅)"), 1)
+        for i in (5, 6, 7, 8):
+            says(i, "", 1)
+        e.settle_plans(); e.settle_plans(); self.assertEqual(have(), sorted([sorted([names[0], *names[5:]]), sorted(names[1:5])]))
+        self.assertEqual([(x["venue"], x["lent"]) for x in e.store.events() if names[1] in x["lineup"]], [(None, "不歪艺术空间 Pro厅")])
+        self.assertEqual(e.converge(), 0)
+
     def test_a_stage_time_without_a_place(self):
         """城里那天只有一处占位、没有公布别的场：只写了几点上台、没写在哪的团，时间又正好空着，就是那里的；撞了时间、离得太远、没写几点的，都不算。"""
         def held(*more, **o):
@@ -1195,7 +1215,7 @@ class Flow(unittest.TestCase):
             self.assertEqual((y["id"], page(e), any("1933" in c for c in changes)), (x["id"], want, False))
         self.assertEqual((e.converge(), len(e.store.events()), page(e)), (0, 1, "聚一场8号馆"))
 
-        for rows, want in (({"甲团": "成都 不歪艺术空间", "乙团": "成都 不歪艺术空间mini厅"}, "不歪艺术空间"), ({"甲团": "成都 不歪艺术空间"}, None), ({"甲团": "成都 不歪艺术空间", "乙团": "成都 天府红7F胜记冰室"}, None)):  # 几个团凑出来的「某地 拼盘演出」：两个团写了同一处才算
+        for rows, want in (({"甲团": "成都 不歪艺术空间", "乙团": "成都 不歪艺术空间mini厅"}, "不歪艺术空间 mini厅"), ({"甲团": "成都 不歪艺术空间"}, None), ({"甲团": "成都 不歪艺术空间", "乙团": "成都 天府红7F胜记冰室"}, None)):  # 几个团凑出来的「某地 拼盘演出」：两个团写了同一处才算
             e = eng(); self.going(e, {**{x + "团": "成都" for x in "丙丁戊己庚辛壬癸"}, **rows})
             x = next((x for x in self.settled(e) if x.get("act") == engine.MET and x["date"] == D(9).isoformat() and "丙团" in x["lineup"]), {})
             self.assertEqual((x.get("venue") or x.get("lent")), want, rows)

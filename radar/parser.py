@@ -415,6 +415,8 @@ def _short_date_ok(line: str, m: re.Match) -> bool:
         return True
     if not re.search(r"\w", before) and re.match("(?:%s)[\u4e00-\u9fff]{2}" % "|".join(CITIES), after) and int(m["m3"]) <= 12:
         return True  # 「2.14重庆封箱,六组舞台已就位」
+    if re.search(r"[」』】》]\s*$", before) and re.match(r"\s*(?:%s)市?[站场](?!\w)" % "|".join(CITIES), after):
+        return True  # 「某某 One Man Live」1.1珠海站
     if not re.search(r"\w", before) and re.match(r"(?:参演|出演|演出)(?:团体|阵容|名单|嘉宾)", after):
         return True  # 「12.18参演团体:甲 / 乙」「12.19参演团体:…」一天一行
     if not re.search(r"[\w\u4e00-\u9fff]", before) and (not after.strip() or after[0] in " |)）】" or re.match(r"[^\w\s.,、/~\-]{1,3}[ \t]*\d{1,2}[ \t]*:[ \t]*\d{2}", after)):
@@ -2550,7 +2552,11 @@ _WING_SPLIT = re.compile(r"(.*?)([一二三四五六]号馆|[东南西北]馆)?"
 
 def wing(text: str | None, hall: str | None = None) -> str:
     """有好几家店、好几个馆的 Livehouse，写明的是哪一个：「MAO Livehouse广州中大店（2号馆）」→「中大二号馆」，「SD Livehouse 南场馆」→「南馆」。没写明的是空的。只看紧挨着场馆名的字，门牌号、楼层不算。"""
-    if not (hall := hall or (stage_at(text) or ("",))[0]).endswith("Livehouse"):
+    hall = hall or (stage_at(text) or ("",))[0]
+    if hall == "不歪艺术空间":  # 「不歪 mini厅」「不歪艺术空间.Pro厅」：同一天常常各办各的。大厅就是 Pro厅
+        rooms = {"mini厅" if (x or y).lower() in ("mini", "小") else "Pro厅" for x, y in re.findall(r"(?i)(mini|pro)(?=\s*厅|\W*(?:全文)?\W*$)|([大小])\s*厅", unicodedata.normalize("NFKC", text))}
+        return rooms.pop() if len(rooms) == 1 else ""
+    if not hall.endswith("Livehouse"):
         return ""
     t = unicodedata.normalize("NFKC", text).replace("倉", "仓").replace("慶", "庆").replace("號", "号").replace("館", "馆")
     near = lambda x: re.sub(r"(?i)live|house|[\s()·•・\-—]", "", x)

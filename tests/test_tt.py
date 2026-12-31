@@ -736,6 +736,15 @@ class Shelf(unittest.TestCase):
         for stage, kw in (({D: (True, [(1050, 1070)])}, {}), ({D: (False, [(1060, 1075)])}, {}), ({D: (True, [(1060, None)])}, {}), ({D: (True, [(1300, 1320)])}, {}), ({A: (True, [(1060, 1075)])}, {}), ({D: (True, [(1060, 1075)])}, {"out": {D: "u"}})):
             self.assertEqual(rows(stage, **kw), plain, stage)
 
+    def test_her_own_show_starts_when_she_does(self):
+        """「甲团 One Man Live 某某站」主帖没写几点，她后来写了「演出时间:18:00」：就是开演。别人的活动、写了开演的、占位的、两个时间的照旧。"""
+        ev = {**self.events[0], "title": "甲团 One Man Live 某某站", "lineup": [A], "start": None, "open": None}
+        def start(stage, **kw):
+            return self.shelf.dress({**ev, **kw}, [ev], [A, B], (), stage).get("start")
+        self.assertEqual(start({A: (True, [(1080, None)])}), "18:00")
+        for stage, kw in (({}, {}), ({A: (False, [(1080, None)])}, {}), ({A: (True, [(780, None), (1080, None)])}, {}), ({A: (True, [(1080, None)])}, {"title": "某某动漫展"}), ({A: (True, [(1080, None)])}, {"plan": [A]}), ({A: (True, [(1080, None)])}, {"start": "17:30"}), ({A: (True, [(1080, None)])}, {"lineup": [A, B]})):
+            self.assertIsNone(start(stage, **kw), (stage, kw))
+
     def test_one_price_or_free_on_the_poster(self):
         ev = {**self.events[0], "prices": [], "tags": []}
         for lines, cost, free in ((("TICKET", "DATE", "39R", "1.1"), [39], False), (("预约套餐:99r", "无料入场"), [], True), (("TICKET", "某某广场", "FREE"), [], True), (("免票",), [], True), (("票价:免费",), [], True), (("学生免票",), [], False), (("TICKET", "预售", "68元", "现场", "88元"), [], False), (("凭门票领取", "39R"), [], False),

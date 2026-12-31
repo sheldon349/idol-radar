@@ -600,6 +600,12 @@ class Engine:
             def borrow(x: dict) -> dict:
                 """主办还没说在哪，来的团的行程里连场地也写了：「12.31(1933)」。那天还有别的场、写了两个场馆的团不算，几个团说得不一样的不算。只记在 lent，网页上先写着，海报和主办说了就听他们的。"""
                 told = {u: wings.get((x["date"], u, w[1]), w[1]) for u, w in said.get((x["date"], x.get("city")), {}).items() if w[1] and not w[4:] and (x["date"], u) not in twice and [x["id"]] == [y["id"] for y in _lit([y for y in live if y["date"] == x["date"] and (y is x or y.get("act") != MET) and u in team[y["id"]]])]}
+                top = (Counter(filter(wing, told.values())).most_common(1) or [("", 0)])[0]
+                if x.get("act") != MET and top[1] > 2 and "lineup" not in hand.fixed(x) and (off := {m for m in x.get("met") or () if (s := told.get(uid_of(m))) and stages(s) == stages(top[0]) and not at_hall(s, top[0])}) and top[1] > 2 * len(off):
+                    x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]  # 同一家场馆的两个厅各办各的：十来个团写「Pro厅」，照日子并进来的一个写「mini厅」，她去的是另一场
+                    self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
+                    bill[x["id"]], team[x["id"]] = [m for m in bill[x["id"]] if m not in off], team[x["id"]] - {*map(uid_of, off)}
+                    told = {u: s for u, s in told.items() if at_hall(s, top[0])}
                 at = {*told.values()} if x.get("act") != MET or len(told) > 1 else ()  # 几个团凑出来的「某地 拼盘演出」：至少两个团写了同一处才算
                 at = next(iter(at)) if len(at := _one_place({s: [] for s in at})) == 1 else None
                 x["venue"], new = at, {"lent": at} if at != x.get("lent") else {}
@@ -2029,19 +2035,23 @@ class Engine:
         today = now().date()
         return {s["author"] for e in self.store.events((today - dt.timedelta(days=30)).isoformat()) for s in e["sources"] if e["date"] >= today.isoformat() or s["kind"] in ("主催", "场地")}
 
+    def _today(self, u: str) -> bool:
+        """今天就要演的。"""
+        return now().date().isoformat() in self.cast.soon.get(u, {}).get("days", ())
+
     def _rota(self) -> tuple[list[str], list[str]]:
         """（这两天就要演的，其余的），都是越久没翻的越前。"""
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
-        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=15 if self.helping else 90)).isoformat()
-        day, soon = now().date().isoformat(), (now() - dt.timedelta(minutes=10)).isoformat()  # 今天就要演的，帮手翻得再勤一点：位置、请假、改时间都是当天才说
-        due = lambda u: at(u) < (soon if self.helping and day in self.cast.soon.get(u, {}).get("days", ()) else since)
+        mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=10 if self.helping else 90)).isoformat()
+        soon = (now() - dt.timedelta(minutes=6)).isoformat()  # 今天就要演的，帮手翻得再勤一点：位置、请假、改时间都是当天才说
+        due = lambda u: at(u) < (soon if self.helping and self._today(u) else since)
         line = sorted((u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit() and due(u) and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
         near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
         rest = [u for u in line if u not in set(near)]
-        if self.helping:  # 不急的隔 45 分钟
-            since = (now() - dt.timedelta(minutes=45)).isoformat()
+        if self.helping:  # 不急的隔半小时
+            since = (now() - dt.timedelta(minutes=30)).isoformat()
             rest = [u for u in rest if at(u) < since]
         return near, rest
 
@@ -2168,10 +2178,11 @@ class Engine:
 
         fresh = lambda posts: any(now() - p["at"] < dt.timedelta(days=21) for p in posts)
         soon = bool(self._this_close(u))  # 谁出席、几点特典都在这时候发
+        apart = 30 if self._today(u) else 60 if soon else 120  # 搜一回隔多少分钟再来
         if self.tape and (words := self.tape.asked("search")):  # 照记录做：帮手搜了哪几个词就用哪几个，两边各自轮到哪个搜法不要紧
             if self.tape.asked("timeline"):
                 self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
-            mark(hours=1 if soon else 2)
+            mark(minutes=apart)
             got = [(w, _by_day(w, own(wb.search(w)))) for w in words]
             if w := next((w for w, posts in got if fresh(posts) and not _DAY_WORD.search(w)), None):
                 self.store.meta(f"word:{u}", w)
@@ -2183,7 +2194,7 @@ class Engine:
             except sources.Locked:
                 self.store.meta(f"shut:{u}", (now() + dt.timedelta(days=3)).isoformat())
                 self._rest(0.4, 1)
-        mark(hours=1 if soon else 2)
+        mark(minutes=apart)
         name = [*self.cast.soon.get(u, {}).get("names", ()), *sorted((k for k, v in self.homes.known.items() if v == u), key=len, reverse=True)][0]
         tried, best, call = set(), [], name
         for word in ("{} 特典", self.store.meta(f"word:{u}") or "{}", "{}", None, "{} 特典", "{} 出席成员", "{} 行程", "{} 偶像", *_half(name)):  # 每周的演出情报、置顶帖里都有「特典」，比只搜团名多搜到一半

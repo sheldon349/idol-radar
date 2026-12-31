@@ -1289,6 +1289,9 @@ class Pics:
         more.update(posters.fill({**e, **more, "pic": cover(e, self.store)}, self.store, groups, few and not acts and "lineup" not in more))
         if few and not acts and more.get("lineup") and not self.store.meta(f"bill:{e['id']}"):
             self.store.meta(f"bill:{e['id']}", json.dumps(more["lineup"]))
+        on = {n: x for n, x in (stage or {}).items() if match(n, (e | more)["lineup"])}
+        if not tt and not e.get("plan") and not (e | more).get("start") and re.search(r"(?i)one[\s-]?man|ワンマン|专场", e["title"]) and len((e | more)["lineup"]) == len(on) == 1 and (x := [*on.values()][0])[0] and len(x[1]) == 1 and x[1][0][0] < 1440:
+            more["start"] = f"{x[1][0][0] // 60:02d}:{x[1][0][0] % 60:02d}"  # 专场：她自己写的「演出时间」就是开演
         if not acts and not e.get("end"):
             more.update({k: v for k, v in zip(("end", "perk"), closes(e | more, self.store)) if v and not e.get(k)})
         if not tt and not any(s.get("uni") for s in e["sources"]) and (one := finale(e | more, self.store)):

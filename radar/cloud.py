@@ -1234,7 +1234,7 @@ def fold(rows: list[dict]) -> list[dict]:
         gone |= {e["id"] for e in (x, *more)}
         kept = hand.fixed(a)
         near = set() if "lineup" in kept else ({n for e in (x, *hers) for n in e.get("near") or ()} | ({*x["lineup"]} if str(x.get("act") or "").isdigit() else set())) - {n for e in hers for n in e["lineup"] if n not in (e.get("near") or ())}
-        new[a["id"]] = {**a, "title": a["title"] if "title" in kept else together([*named(x), *(shown(e["title"]) for e in hers), *(x.get("feast") or ())]), "city": a.get("city") or x.get("city"), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) and "venue" not in kept else a.get("venue"),
+        new[a["id"]] = {**a, "title": a["title"] if "title" in kept else together([*named(x), *(shown(e["title"]) for e in hers), *(x.get("feast") or ())]), "city": a.get("city") or x.get("city"), "venue": x["venue"] if x.get("venue") and not stages(a.get("venue")) and "venue" not in kept else a.get("venue") or ("venue" not in kept and next((e["venue"] for e in more if e.get("venue")), None) or None),
                         "lineup": a["lineup"] if "lineup" in kept else list(dict.fromkeys([*(n for e in hers for n in e["lineup"]), *x["lineup"]])), "starred": any(e.get("starred") for e in (x, *hers)),
                         "near": [n for n in dict.fromkeys(n for e in (*hers, x) for n in e["lineup"]) if n in near] or None,
                         "sources": [*{s["url"]: s for e in (x, *more, a) for s in e["sources"]}.values()][::-1], "was": [w for e in (a, x, *more) for w in (*(e.get("was") or ()), *(() if e is a else (f"{e['id']}|{e['first_seen']}",)))]}

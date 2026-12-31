@@ -650,6 +650,18 @@ class Flow(unittest.TestCase):
             e.settle_plans(); rows = cloud.fold(e.store.events())
             self.assertEqual((len(rows), any({*who, "甲团Alpha"} == {*x["lineup"]} for x in rows)), (n, n == 1 or tags == []), (tags, who))
             self.assertEqual(e.converge(), 0)
+        e, day = eng(), D(9).isoformat()  # 旗下的两个团：一个另发了预告、写明了在哪，一个只写了行程，活动名都空着
+        e.homes.known |= {"甲团alpha": "900000001", "乙团beta": "900000002", "丙团gamma": "900000003"}
+        at = {**BLANK, "date": day, "city": "南宁", "start": None}; hall = "南宁市某某区某某汇候朋现场"
+        e.store.upsert({**at, "title": "某某 Idol Party", "venue": None, "lineup": [], "tags": ["生诞"]}, src("主催")); a = e.store.events()[0]["id"]
+        for i, (n, v) in enumerate((("丙团Gamma", None), ("甲团Alpha", hall))):
+            u = {"甲团Alpha": "900000001", "丙团Gamma": "900000003"}[n]
+            _, _, x = e.store.upsert({**at, "title": f"{n} 生诞", "venue": v, "lineup": [n], "tags": ["生诞"], "plan": [n], "act": u}, {**src("团体"), "url": f"https://weibo.com/{u}/B{i}"})
+            e.store.patch(x["id"], plan=[n], act=u)
+        e.store.patch(a, plan=["某某", "甲团alpha", "乙团beta", "丙团gamma"])
+        e.cast.route(post(text=f"近期行程\n{D(9).month}.{D(9).day} 南宁\n{D(12).month}.{D(12).day} 南京", author="乙团Beta", uid="900000002", id="wb:81:0", url="https://weibo.com/900000002/Y"))
+        e.settle_plans(); e.settle_plans(); [x] = [x for x in cloud.fold(e.store.events()) if x["date"] == day]
+        self.assertEqual((sorted(x["lineup"]), x["venue"]), (sorted(["甲团Alpha", "乙团Beta", "丙团Gamma"]), hall))
 
     def test_a_night_of_old_songs(self):
         """办地偶拼盘的主办发的「跨年金曲晚会」：一个团也没写，通篇没提偶像、特典，不收；写了的照收。"""
@@ -1209,6 +1221,17 @@ class Flow(unittest.TestCase):
         self.assertEqual(told("杭州", True), ["某某文化年会"])
         self.assertEqual(told("杭州", False), ["杭州 拼盘演出（名字待公布）"])
         self.assertEqual(len(told("成都", True)), 2)  # 一天常有好几场的城市照旧
+
+    def test_someone_elses_own_night_in_that_hall(self):
+        """她写的场馆那天只排着别的团的专场，名单上没有她：跟当天只写了城市的几个团放在一起，不能哪边都没有。"""
+        for title, names in (("戊团 3rd Anniversary One Man Live", ["戊团"]), ("某某大拼盘 Vol.3", ["戊团", "己团", "庚团", "辛团"])):
+            e = eng(); d = D(9)
+            e.store.upsert({**BLANK, "title": title, "date": d.isoformat(), "city": "广州", "start": "17:30", "venue": "MAO LIVE HOUSE 广州中大一号馆", "lineup": names}, src("主催"))
+            for i, (n, at) in enumerate((("甲团", ""), ("乙团", ""), ("丙团", ""), ("丁团", " (Mao中大一馆)"))):
+                e.homes.known[n] = f"90000000{i}"
+                e.cast.route(post(text=f"行程预告:\n{d.month}.{d.day} 广州{at}\n{D(12).month}.{D(12).day} 南京", author=n, uid=f"90000000{i}", id=f"wb:8{i}:0", url=f"https://weibo.com/90000000{i}/Z{i}"))
+            e.settle_plans(); got = [sorted(x["lineup"]) for x in e.store.events(d.isoformat()) if x["date"] == d.isoformat() and x["title"] != title]
+            self.assertEqual(got, [sorted(["甲团", "乙团", "丙团"] + ["丁团"] * ("One" in title))])
 
     def test_whose_day_it_is_from_the_line_itself(self):
         """「1.10 上海 新世界树 生日sp」：她自己没有另发预告，行程那一行就写着；照行程占的位用她的名字，标上生诞。"""

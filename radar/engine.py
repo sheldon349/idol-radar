@@ -703,6 +703,8 @@ class Engine:
                         if len(there) == 1 and stage_at(x["venue"]) and all(at_hall(s, spot) for s in spots if at_hall(s, place(x))):  # 几个团分在两个馆、这一场没写是哪个馆的，说不准
                             if new := us if self._open(x, bill[x["id"]]) or self._on_shelf(x, bill[x["id"]]) else [u for u in us if len(bill[x["id"]]) < 4 and self._in_time(u, x) or self._both_told(u, x, said[day, city].get(u, free[u]))]:
                                 join(x, [clean_group(free[u][0]) for u in new])
+                            elif _ALONE.search(x["title"]) and "lineup" not in hand.fixed(x):  # 那天那家场馆只排着别家的专场，名单上没有她：不能算她有了去处，跟只写了城市的一起算
+                                continue
                     elif len(us) > 1 and city in _BIG and sum(not w[1] for w in free.values()) >= 3 * most:  # 一两个团说在某馆，另外十几个团只说在这座城市：先合成一条，等官宣
                         continue
                     elif len(us) > 1:

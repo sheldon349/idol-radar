@@ -1572,6 +1572,9 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual(got(text % "小蓝Rin 自 2027年1月22日 正式毕业"), [("2027-01-22", "甲团Alpha 小蓝Rin 毕业SP")])
         self.assertEqual(got(text % "甲团Alpha 将于 2027年1月22日 解散"), [("2027-01-22", "甲团Alpha 最终场")])
         self.assertEqual(got("行程\n1.22 最终场"), [("2027-01-22", "甲团Alpha 最终场")])
+        self.assertEqual(got("【甲团 全员毕业公告】\n甲团现体制将于1月22日全员毕业\n目前暂定剩余场次:\n1月17日\n1月22日\n于1月25日-2月28日内联系官微处理退款"), [("2027-01-22", "甲团Alpha 最终场")])
+        self.assertEqual(got("成员莫莫将于1月22日毕业\n全员感谢大家"), [])
+        self.assertEqual([got(f"已确定行程\n1月10日 成都\n💿1月22日💿 {x}\n1月23日 成都") for x in ("甲团Alpha OM最终次", "甲团OM最终次", "最终次特典 换礼")], [[("2027-01-22", "甲团Alpha OM最终次")]] * 2 + [[]])
 
     def test_two_days_on_one_line(self):
         """行程里两天写在一行：「1月23-24日 广州」「1.16/17 上海」「1.23/1.24合肥」，每天都去；「2027.2.27.合肥」后面多个点。"""

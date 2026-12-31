@@ -2546,7 +2546,7 @@ def to_come(text: str) -> str:
 _BYGONE = re.compile(r"(?:已(?:经|参[与加演]|结束|完成|举办|演出|演完|落幕|收官)|演完|演出足迹|(?<![^\W_])(?:完结|end)(?![^\W_])|往期|过[往去]|以往|历史|回顾|past|finished|去年)", re.I)  # 「---END---」下面是演过的
 _DONE = re.compile(r"已经?(?:结束|完成|举办|演|落幕|收官)|完结|圆满(?:结束|落幕|收官)")  # 这一行自己写着演过了
 _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定|upcoming|next|schedule|行程一览|(?:行程|日程|课程|活动)安排", re.I)
-_FEAST = re.compile(r"生日\s*(?:特别)?\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
+_FEAST = re.compile(r"生日\s*(?:特别)?\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:om|one\s*man(?:\s*live)?)\W?[最终終]{2}次|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
 _STINT = re.compile(r"^(?:\W*(?:演出|出演|上台|登场|表演|公演)时间|[^\w⏰🕐-🕧]*[⏰🕐-🕧]\W*?)\s*[:|]?\s*((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)(?:\s*[-~–—至到]+\s*((?:[01]?\d|2[0-3]):[0-5]\d))?")
 _NAMED_ABOVE = re.compile(r"\W*[『【「]\s*(?!(?:近期|本周|本场|演出|活动|行程)|.*(?:行程|情报|预告|日程|安排|通知|公告|周[一二三四五六日天末]|\d\s*[月.]\s*\d))([^『』【】「」\n]{4,30}?)\s*[』】」]")  # 日期上面一行「『某某·新次元嘉年华』➡️…」：这一场的名字
 _STINT_AT = [re.compile(rf"^(?:{x})\s*[:|]?\s*(\S.{{1,40}}?)\s*$") for x in (r"\W*(?:演出|出演|活动|公演)?(?:地点|地址|场地)", r"[^\w📍🏠]*[📍🏠]\W*?")]
@@ -2558,6 +2558,7 @@ _PROMISED = re.compile(r"(?:^|[,，。:\s]|成员)(?P<who>(?!成员)[^\s,。!！
 
 _ON = r"(?:(?P<y>(?:20)?2\d)\s*[年./\-]\s*)?(?P<m>1[0-2]|0?[1-9])\s*[月./]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|\s*[:.%])\s*[日号]?"
 _LEAVES = re.compile(rf"[于在]\s*{_ON}(?:\s*从[^\s\d,，。]{{1,24}}?)?\s*(?:正式)?(?:毕业|卒业)")  # 「将于2027年1月10日从某团毕业」
+_ALL_LEAVE = re.compile(rf"[于在]\s*{_ON}[^\n\d,，。]{{0,8}}?全(?:员|体(?:成员)?)\s*(?:毕业|卒业)")  # 「现体制将于1月24日全员毕业」
 _FAREWELL = re.compile(rf"[于在]\s*{_ON}\s*(?:当[天日])?(?:举[办行]|开催)[^\s\d,，。不]{{0,6}}?(?:毕业|卒业)\s*(?P<what>sp|公演)(?![a-z])", re.I)  # 「并定于2027年1月10日举办毕业sp」
 _LAST_ON = re.compile(rf"(?<!不)(?:毕业|卒业)\s*(?P<what>sp|公演)\s*(?:暂|拟|预计)?(?:[设定放]\s*[在于]|安排\s*[在于]|时间\s*[:为]|将?[在于]|:)\s*{_ON}", re.I)  # 「毕业sp设在1月10号」
 _COMEBACK = re.compile(rf"[于在]\s*{_ON}\s*(?P<what>[^\n,，。:;；“”]*[A-Za-z\d][^\n,，。:;；“”]*?生[诞誕](?:祭|sp|公演)?)\s*(?:中|上|里)(?!\w{{0,2}}[心午旬])", re.I)  # 「尾声将在1.16 HiLAND Hyper Link小绝生诞中回归」
@@ -2599,6 +2600,8 @@ _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|(?:天府[红紅]|成都市?\s*)冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
     ("九序音乐中心", "深圳", "九序"), ("原鼓LIVE", "深圳", "原鼓(?!励)"), ("南岸Livehouse", "苏州", r"南岸\s*live|苏州\W{0,3}南岸"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live|^\W*hou\W*$|kk\s*one(?![a-z])"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
+    ("候朋现场", "南宁", "[候侯]朋"), ("1701 Live House", "南京", r"(?<!\d)1701\s*live|南京\W{0,3}1701(?!\d)"), ("空格现场", "昆明", "空格现场"), ("TK360", "郑州", r"(?:^|[^a-z])tk\s*360"), ("首章新所", "杭州", "首章新所"), ("锡上MONO", "无锡", r"锡上\s*mono"), ("哦哦Live", "西安", r"哦哦\s*live"),
+    ("背影骑士", "合肥", "背影骑士"), ("上升气流", "福州", "上升气流"), ("木西有戏剧场", "长春", "木西有戏"), ("黄色潜水艇MAX", "台州", "[黄黃]色[潜潛]水艇"), ("RIFF LIVE", "长沙", r"(?:^|[^a-z])riff(?![a-z])"),
     ("MAO Livehouse", None, "(?:^|[^a-z])mao(?=live|(?![a-z]))|^(?!.*mao).*中大[一二]号?(?:馆|(?=\\s|$))"))]  # 地偶常去的场地，各家的写法
 
 
@@ -3214,6 +3217,7 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
         if day and today <= day <= today + dt.timedelta(days=120) and (y or not loose):
             away = re.match(r"(?:受邀)?(?:参演|出演|出席|参加|助演|客演)\s*(?=\w)", name)  # 「参演乙团小蓝生诞祭」：去的是别家的
             name = name[away.end():] if away else name
+            name = re.sub(rf"^(?:{runs})\W*(?=om|one\s*man|[最终終]{{2}})", f"{short} ", name, flags=re.I) if norm_name(short) not in norm_name(name) else name  # 团叫「甲团Alpha」，行程里写「甲团OM最终次」
             mine, who = norm_name(short) in norm_name(name), fete(name).get(True, set())
             who |= {norm_name(w) for w in re.split(r"[_\s]+", name) if len(norm_name(w)) > 1 and not _FEAST.search(w)} if who and "_" in name else set()  # 「@小蓝_乙团 生诞祭」
             guest = bool(not mine and who and (away or stranger and not re.search("新体制|新成员|新人", whole) and not any(map(ours, who)) and stranger(who)))  # 寿星是别的团的：她们只是来参演，前面不写自己的团名
@@ -3312,6 +3316,8 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             put(m, f"{who[0]} 毕业{'SP' if m['what'][0] in 'sS' else '公演'}", None)
         elif len(who) == 1 and (m := _LEAVES.search(line)):
             leaves(m, who[0])
+    for m in _ALL_LEAVE.finditer(said):
+        put(m, "最终场", None)
     for m in _COMEBACK.finditer(said):
         put(m, re.sub(r"(?<=[A-Za-z\d])(?=[\u4e00-\u9fff])", " ", m["what"].strip()), None, full=True)
     last = [e for e in out.values() if re.fullmatch(rf"{re.escape(short)} [最终終]{{2}}[场場]", e["title"])]

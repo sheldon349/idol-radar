@@ -2757,7 +2757,8 @@ def finish(g: dict, crew: list[dict], now_in: set[str] = frozenset(), idle: set[
         hue_ = {blank[0]: HEARTS[left[0]]} if left[0] in HEARTS else {}
         left = []
     here += [u for u in g.get("come", ()) if u in by and (here or plus)]  # 只说了不参加特典的，也上台
-    if g.get("all") or left and len(here) + len(left) >= len(crew) - len(away) > 1 and (any(not _heart(h) for h in left) or all(not m["c"] or m["u"] in here or m["u"] in away for m in crew)) or away and not (here or plus or dots):  # 应援色知道、她那颗心又没写的，不算来
+    more = left and all(h in HEARTS for h in left) and {*full} - {*away} <= {*here}  # 认识的都到了，还多出一颗心：是成员表上还没有的那一位，记着一共几人
+    if g.get("all") or left and not more and len(here) + len(left) >= len(crew) - len(away) > 1 and (any(not _heart(h) for h in left) or all(not m["c"] or m["u"] in here or m["u"] in away for m in crew)) or away and not (here or plus or dots):  # 应援色知道、她那颗心又没写的，不算来
         here, left, rest = [u for u in by if (u in full or u in here) and u not in away], [], [u for u in by if u not in full]  # 写了「全员」：不在现役名单里的，来不来说不准
     else:
         rest = []
@@ -3006,10 +3007,10 @@ def shades(p: dict, crew: list[dict], home: str) -> list[tuple[str, str, int]]:
     return out
 
 
-_LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|(?:即日起|正式)[^\n]{0,16}(?:毕业|卒业|退团|离队|退出|脱退)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|结束[^\n,，。]{0,20}(?:兼任|飞行|支援成员|研修)|研修期?(?:终了|結束|结束)", re.I)
+_LEAVE = re.compile(r"(?:毕业|畢業|卒业|卒業)\s*(?:典礼|公演|演出|live|sp(?![a-z])|专场|公告|通知|仪式|式)|(?:生日|生诞|生誕)\W{0,2}(?:既|即|兼|暨|及|x)?\W{0,2}(?:毕业|卒业)|关于[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|(?:即日起|正式)[^\n]{0,16}(?:毕业|卒业|退团|离队|退出|脱退)|(?:将|决定)(?:于|在|从)[^\n]{0,24}(?:毕业|卒业|退团|离队|脱退)|结束[^\n,，。]{0,20}(?:兼任|飞行|支援成员|研修)|研修期?(?:终了|結束|结束)|不再(?:担任|作为|是)[^\n,，。]{0,16}成员", re.I)
 
-_FOLD = re.compile(r"(?:正式|并|将|决定|宣布|即日起)[^\n。!！,，]{0,14}解散(?!后|的|以前)|(?:终止|停止|结束)(?:现体制|现行体制|现体制的?|现行体制的?|团体|全部|一切)[^\n。!！,，]{0,6}(?:活动|演出)|结束现行?体制|现体制(?:正式)?(?:终了|結束|结束)")
-_ENDS = re.compile(r"毕业|畢業|卒业|卒業|结束研修|研修期?(?:终了|結束|结束)|结束[^\n,，。]{0,20}支援成员")
+_FOLD = re.compile(r"(?:正式|并|将|决定|宣布|即日起)[^\n。!！,，]{0,14}解散(?!后|的|以前)|(?:终止|停止|结束)(?:现体制|现行体制|现体制的?|现行体制的?|团体|全部|一切)[^\n。!！,，]{0,6}(?:活动|演出)|结束现行?体制|现体制(?:正式)?(?:终了|結束|结束)|(?:正式|将|决定|[于在])[^\n。!！,，]{0,14}全(?:员|体(?:成员)?)(?:毕业|畢業|卒业|卒業)(?!后|後|的|以前|公告|通知)")
+_ENDS = re.compile(r"毕业|畢業|卒业|卒業|不再(?:担任|作为|是)[^\n,，。]{0,16}成员|结束研修|研修期?(?:终了|結束|结束)|结束[^\n,，。]{0,20}支援成员")
 _NOTICE = re.compile(r"公告|通知|声明|告知|毕业|畢業|卒业|卒業|解散|暂休|休止")
 
 
@@ -3023,7 +3024,7 @@ def folding(p: dict) -> str:
         return ""
     for line in text.split("\n"):
         for s in re.split(r"(?<=[。!！])", line):
-            if not (_FOLD.search(s) or (m := _FADE.search(s)) and _key(s[:m.start()]).endswith(tuple(sides(p.get("author") or "")))) or re.search(r"特典券|退款|邮寄|兑换|毕业|畢業|卒业|卒業|退团|离队|退出|暂休|休养|(?<!全体)(?<!全)(?<!所有)(?<!所有现役)(?<!全体现役)成员\s*@?[^\s,，]{1,16}?[^,，]{0,30}(?:因|将)", s):
+            if not (_FOLD.search(s) or (m := _FADE.search(s)) and _key(s[:m.start()]).endswith(tuple(sides(p.get("author") or "")))) or re.search(r"特典券|退款|邮寄|兑换|(?<!全员)(?<!全体)(?<!全体成员)毕业|畢業|卒业|卒業|退团|离队|退出|暂休|休养|(?<!全体)(?<!全)(?<!所有)(?<!所有现役)(?<!全体现役)成员\s*@?[^\s,，]{1,16}?[^,，]{0,30}(?:因|将)", s):
                 continue  # 「某某将从某团毕业，结束团体偶像活动」：说的是一个人
             days = [d for m in _DAY.finditer(s) if (d := _date(m, p["at"]))] or re.search("当[日天]|届时", s) and [d for m in _DAY.finditer(line) if (d := _date(m, p["at"]))]
             if days and max(days) >= p["at"].date():
@@ -3089,6 +3090,7 @@ def leavers(p: dict, crew: list[dict], home: str) -> dict[str, str]:
 
 
 _HER_LAST = re.compile(r"[(\[【「]\s*([^()\[\]【】「」\n]{1,20}?)\s*的?\s*(?:最[终後后終]一?[场次]|终场|毕业场)\s*[)\]】」]")
+_GOES_ON = re.compile(rf"\(\s*(?:将?[于在])?\s*({_DAY.pattern})\s*[日号]?\s*(?:正式|将)?(?:毕业|畢業|卒业|卒業)\s*\)")  # 成员名单上「💿@甲甲 (1.17毕业)」
 
 
 def last_show(p: dict, crew: list[dict]) -> dict[str, str]:
@@ -3103,6 +3105,11 @@ def last_show(p: dict, crew: list[dict]) -> dict[str, str]:
             who = [x["u"] for x in crew if name and name in {_key(x["n"]), _key(x["r"]), _key(x["n"] + x["r"]), _key(x["a"])} or tint and x["c"] == tint]
             if len(who) == 1:
                 out[who[0]] = day.isoformat()
+        for m in _GOES_ON.finditer(line):
+            head = _key(line[:m.start()])
+            who = [x["u"] for x in crew if any(len(_key(n)) > 1 and _key(n) in head for n in (x["a"], x["n"], x["n"] + x["r"]))]
+            if len(who) == 1 and (d := _date(_DAY.search(m[1]), p["at"])):
+                out[who[0]] = d.isoformat()
     return out
 
 
@@ -3112,7 +3119,7 @@ def _leaving(line: str, crew: list[dict]) -> list[str]:
     for m in crew:
         name = "|".join([rf"@?{re.escape(unicodedata.normalize('NFKC', m['a']))}(?![\w-])", *(rf"(?<![a-z]){re.escape(x)}(?![a-z])" for x in sorted({m["n"] + m["r"], m["n"], m["r"]}, key=len, reverse=True) if len(_key(x)) > 1)])
         spot += [(x.start(), x.end(), m["u"]) for x in re.finditer(name, line, re.I)]
-    for end in re.finditer(r"(?:毕业|畢業|卒业|卒業|退团|离队|退出|脱退)(?!快乐|后|後|的|照|季)|解除[^\n,，。]{0,30}合作|结束[^\n,，。]{0,20}(?:兼任|飞行|支援|研修)|研修期?(?:终了|結束|结束)", line):
+    for end in re.finditer(r"(?:毕业|畢業|卒业|卒業|退团|离队|退出|脱退)(?!快乐|后|後|的|照|季)|不再(?:担任|作为|是)[^\n,，。]{0,16}成员|解除[^\n,，。]{0,30}合作|结束[^\n,，。]{0,20}(?:兼任|飞行|支援|研修)|研修期?(?:终了|結束|结束)", line):
         at = None
         if end[0][:2] == "解除":  # 「即日起解除与成员@某某的合作」：说的是中间那一位
             out += [u for a, b, u in spot if end.start() < a and b < end.end()]
@@ -3121,7 +3128,7 @@ def _leaving(line: str, crew: list[dict]) -> list[str]:
             if at is None:
                 gap = re.sub(r"^(?:[\s、,，和与及&/]*(?:成员|\S{1,3}担当)?\s*@[\w·\-]+)+", "", line[b:end.start()])  # 一起毕业的另一位，还没收进来
                 gap = re.sub(r"(?:公司|事务所|团队|运营组?|我们)?(?:充分|十分|完全)?(?:理解|尊重|支持|听取|征得|征求)(?:并(?:且)?(?:理解|尊重|支持))?(?:了?)(?:该|其|各位)?成员[^,，。;；@]{0,12}[,，]?|(?:公司|事务所|团队|运营组?|我们)?[和与同跟]成员(?:本人|们)?(?=[^,，。;；@]{0,14}(?:商|沟通|讨论|协|交流|谈))", "", gap)  # 「公司理解并尊重成员的意愿,运营组和成员经过多次商讨,将于1.24毕业」：没有说到别人
-                if len(gap) > 70 or re.search(r"成员|@|大学|高中|学校|参加|助演|[。!！]", gap) or not re.search(r"因|由于|经|决定|将|于|即日|正式|兼任", line):
+                if len(gap) > 70 or re.search(r"成员|@|大学|高中|学校|参加|助演|[。!！]", gap) or not re.search(r"因|由于|经|决定|将|于|即日|正式|兼任|不再(?:担任|作为|是)", line):
                     break
             elif b > at or not re.fullmatch(r"[\s、,，和与及&/]*(?:成员|以及)?[\s@]*", line[b:at]):
                 if b > at:
@@ -3367,7 +3374,7 @@ class Cast:
 
     def farewell(self, p: dict) -> None:
         """路过的微博里写了谁毕业，记下是哪天。"""
-        final = last_show(p, self.rows(str(p["uid"]))) if _HER_LAST.search(unicodedata.normalize("NFKC", p["text"])) else {}
+        final = last_show(p, self.rows(str(p["uid"]))) if any(r.search(unicodedata.normalize("NFKC", p["text"])) for r in (_HER_LAST, _GOES_ON)) else {}
         if not final and not any(r.search(p["text"]) for r in (_LEAVE, _FOLD, _FADE)):
             return self.notice(p)
         home, day = str(p["uid"]), p["at"].date().isoformat()

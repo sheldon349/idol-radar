@@ -1463,6 +1463,18 @@ class Attendance(unittest.TestCase):
             self.assertEqual({d: g["x"] for d, g in who(text).items()}, {"2026-12-27": ["莫莫"], "2026-12-28": ["莫莫"]}, text)
         self.assertEqual({d: g["x"] for d, g in who("莫莫因身体不适无法出席12.27的演出。\n琉璃因学业请假28日").items()}, {"2026-12-27": ["莫莫"], "2026-12-28": ["琉璃"]})
 
+    def test_said_on_the_day(self):
+        """当天临时发的一句「今日莫莫不参与平特!琉璃不参与终特!」：没写日期，说的就是今天；只提了终特的，参加的是另一种。"""
+        at = dt.datetime(2026, 12, 26, 15, 47)
+        says = lambda t: {d: {k: ([next(m["n"] for m in CREW if m["u"] == u) for u in v] if k in "hx" else {next(m["n"] for m in CREW if m["u"] == u): x for u, x in v.items()}) for k, v in finish(dict(g), CREW, set(), set()).items() if k in "hxo"} for d, g in seats(t, at, CREW, ["甲团"]).items()}
+        for text, want in (("今日莫莫不参与平特!琉璃不参与终特!", {"莫莫": "~终特", "琉璃": "~平特"}), ("莫莫不参与今日终特", {"莫莫": "~平特"}), ("今晚终特莫莫不参加", {"莫莫": "~平特"}), ("今天莫莫会晚到,不参与平特", {"莫莫": "~终特"}), ("莫莫今日只上台不参与特典", {"莫莫": ""})):
+            self.assertEqual(says(text), {"2026-12-26": {"o": want}}, text)
+        for text in ("莫莫今天来不了了", "今日莫莫因病不能到场", "莫莫突发高烧,今天的演出请假一次"):
+            self.assertEqual(says(text), {"2026-12-26": {"h": ["琉璃", "云羽", "可可"], "x": ["莫莫"]}}, text)
+        for text in ("今日出席成员:❤️💙🩷", "今天的出席成员有莫莫 琉璃 云羽"):
+            self.assertEqual(says(text), {"2026-12-26": {"h": ["莫莫", "琉璃", "云羽"]}}, text)
+        self.assertEqual(says("今日❤️莫莫生诞祭❤️\n来不了的宝宝可以电切"), {})
+
     def test_said_once_for_every_day(self):
         """「两日行程均全员出席」写在最后；「@某某 …将不参与本周演出」：这几天都不来。"""
         text = "近期行程\n12月27日(日)行程\n特典时间:15:00-17:00\n演出服装:私服\n\n12月28日(一)行程\n特典时间:16:00-17:00\n演出服装:打歌服\n\n"

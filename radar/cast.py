@@ -343,7 +343,7 @@ def stage_name(text: str) -> str:
     """官号介绍她的时候写的名字：「Code Name:12」「艺名:小满」。账号里没写的，照这个叫。"""
     m = re.search(r"(?im)^\W*(?:code\s*name|stage\s*name|艺名|昵称|姓名|名字|成员名)\s*[:】\]]\s*([^\n@#]{1,20}?)\s*$", unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))
     if m := m or _WELCOME.search(text):
-        return m[1]
+        return "" if re.fullmatch(r"\W*全文\W*", m[1]) else m[1]  # 正好断在「姓名:」后面：全文还没取到
     return m[3] if (m := _BY_HEART.search(unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))) else ""
 
 
@@ -760,6 +760,7 @@ def _labels(text: str) -> str:
     text = re.sub(r"(?mi)^(\W*)(?:行动(?:服装|衣装|装备)|costumes?|outfits?)\s*[:|∞]\s*", r"\1衣装:", text)  # 「Costume:新年红色系自搭」「行动衣装∞新年」
     text = re.sub(rf"(?m)^(\W*特典(?:服装|衣装))\s*[为是]\s*(?!{_NO_DRESS})(?=\S)", r"\1:", text)  # 「*特典服装为新年私服1」
     text = re.sub(r"(?m)^\W*(?:本[场次日周])?(?:舞台|演出)\s*(?:[及和与&]\s*特典会?)?\s*[,，]?\s*将?[是为]\s*[『「《【]([^』」》】\n]{2,14})[』」》】]\s*主题\W*$", r"衣装:\1主题", text)  # 「本场舞台及特典会,将是『小熊猫🐼』主题」
+    text = re.sub(r"(?m)^\W*((?:全新|新款?)?[ \t]*(?:原创)?[^\s:|@,，、。!！?？\d]{0,8}(?:打歌服|衣装))[ \t]*(?:全新)?(?:初次?登场|初披露|首次(?:登场|亮相|披露))\W*$", r"衣装:\1", text)  # 「🦋全新原创打歌服初登场」
     if re.search(r"(?m)^\W*掉落书页\s*:", text):  # 「📖中华娘」「🔍掉落书页:甲、乙」：学院的团把穿什么写成翻到哪一页
         text = re.sub(r"(?m)^\W*📖\s*([^\W\d][^\n:|@]{1,10}?)\s*$", r"衣装:\1", text)
     text = re.sub(r"(?m)^(\W*(?:仅|只有)?\s*[平終终前后後]特)\s*\(([^()\n]{1,12}(?:服装|衣装|打歌服|私服|制服|常服))\)[ \t]*$", r"\1\n特典服装:\2", text)  # 「仅后特(麻将服装)」

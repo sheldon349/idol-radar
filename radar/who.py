@@ -168,6 +168,9 @@ class Homes:
                 names = [*(r[0] for r in tt_rows(self.store, e["id"])), *(e.get("lineup") or [])]
                 for n in names:
                     if (who := star(n)) and not self.of(n) and not self.hers(n, e["id"]):
+                        if len(her := {u for x in e.get("lineup") or () if not _SOLO.search(x) and _key(who) in {_key(w) for w in (_bare(x), *_RUN.findall(unicodedata.normalize("NFKC", _bare(x))))} and (u := self.of(x))}) == 1:
+                            self.store.meta(f"who:{norm_name(n)}@{e['id']}", json.dumps({"uid": her.pop()}))  # 寿星自己就在阵容里：一个人演出的「甲甲Alpha」，时间表上写「甲甲生日SP」
+                            continue
                         near = [x for s in e.get("sources") or () if s.get("url") for o in beside[s["url"], e["date"]] if o is not e for x in o.get("lineup") or ()]  # 同一条帖子里那天的另一场，有她的团
                         self.stars[f"{norm_name(n)}@{e['id']}"] = who, [x for x in dict.fromkeys([*names, *near]) if not _SOLO.search(x)]
                 for n in map(_bare, names):

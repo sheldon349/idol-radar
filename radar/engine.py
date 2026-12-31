@@ -537,6 +537,9 @@ class Engine:
                 her = said.setdefault((x["date"], x["city"]), {}).setdefault(x["act"], (x["plan"][0], None, x["sources"][0]["url"], x["sources"][0]["at"]))
                 if not her[1] and (at := next((s for s, c in stages(x.get("venue")).items() if c == x["city"]), None)):
                     said[x["date"], x["city"]][x["act"]], wings[x["date"], x["act"], at] = (her[0], at, *her[2:]), f"{at} {wing(x['venue'], at)}".strip()
+        for x in self.store.events():  # 「毕业sp设在1月10号」没写城市：平时只在一座小城市演，那天常跟她们同台的团也写着在那里，就是那里
+            if _solo(x) and not x.get("city") and len(at := self.towns(x)) == 1 and at[0] not in ("上海", "北京", "广州", "深圳", *_BIG) and self._together(x["act"], {*said.get((x["date"], at[0]), {})} - {x["act"]}, at[0]):
+                said[x["date"], at[0]].setdefault(x["act"], (x["plan"][0], None, x["sources"][0]["url"], x["sources"][0]["at"]))
         with self.store.lock:
             self._to_fairs((day, named[day, u].strip().split("\n")[0], u, clean_group(name), url) for (day, _), who in said.items() for u, (name, _, url, *_) in who.items() if named.get((day, u)))  # 漫展的节目比她们的行程晚收到的，也接上
         same_team = lambda ns: {uid_of(n) or norm_name(n) for n in ns}  # 「空色轨迹」「空色軌跡」是同一个团，不为换个写法反复改
@@ -713,7 +716,7 @@ class Engine:
                             and not any(x.get("city") == city and not stages(x.get("venue")) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 同城还有没说在哪、也没公布阵容的，说不准是不是同一场。只有一个团写着，日子、场馆、活动名都全：「2027年1月3日 星映津湾 Vol.02 梦歌音乐现场」
                         want[day, city, spot] = [free[us[0]]]
                         lone.add((day, city, spot))
-                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city and not (x.get("venue") and fair_name(x)) for x in here))) and not any(maybe(x, city) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
+                    elif (at := stage_at(spot)) and at[1] in (city, None) and not (at[0] in _TOWER and _TOWER & {*spots} - {at[0]}) and (w := free[us[0]])[3] >= fresh and not w[4:] and (day, us[0]) not in guess | twice and (city in ("上海", "北京") or sum(not w[1] for w in free.values()) < 3 and (city == "广州" or not any(x["city"] == city and not (x.get("venue") and fair_name(x)) for x in here))) and not any(maybe(x, city) and not place(x) and not str(x.get("act") or "").isdigit() and self._open(x, bill[x["id"]]) and not (x.get("city") and born(x["title"]) and {s["kind"] for s in x["sources"]} == {"团体"}) for x in here):  # 只有一个团写着，可哪天、哪个场馆写得明明白白：「2027.1.22上海 新世界树」。那天好几个团只写了城市的（上海、北京以外），多半就是同一场，不另占
                         want[day, city, spot] = [w]
                         lone.add((day, city, spot))
                     else:
@@ -793,6 +796,11 @@ class Engine:
                     if (low, there) != (x.get("near") or [], x.get("there") or []):
                         self.store.patch(x["id"], near=low or None, there=there or None)
         return n
+
+    def _together(self, her: str, others: set[str], city: str) -> bool:
+        """这几个团里，有没有在这座城市跟她们同台过三次以上的。"""
+        met = Counter(u for e in (self.store.events("") if others else ()) if e.get("city") == city and e.get("act") != MET for us in [{self.homes.of(n) for n in e["lineup"]}] if her in us for u in us & others)
+        return any(n > 2 for n in met.values())
 
     def _near(self, x: dict, said: dict, what) -> list[str]:
         """这一场里没有依据、只是照行程推断的团。写了同一个活动名的、旗下的团连场馆都对得上的，算有依据。"""
@@ -995,7 +1003,7 @@ class Engine:
                 continue  # 只写了自己几点在哪上台的：那座城市当天已经有场次，多半就是那一场
             moved = {"lineup": e["lineup"]} if slot and x and x.get("venue") and not same_spot(x, e) else {}  # 她换了地方上台：原来同一处的别的团没有跟着去
             state, changes, ev = self.store.upsert({**e, "plan": mine}, src, x and x["id"])
-            self.store.patch(ev["id"], **moved, plan=mine, of=1, act=post.get("uid"), pv=PARSER, title=e["title"], **{"base": e["base"] if ev.get("city") == e["city"] else ev.get("base"), **knows(ev, e)})
+            self.store.patch(ev["id"], **moved, plan=mine, of=1, act=post.get("uid"), pv=PARSER, title=e["title"], tags=[t for t in ev.get("tags") or () if t != "生诞" or t in e["tags"] or born(e["title"])], **{"base": e["base"] if ev.get("city") == e["city"] else ev.get("base"), **knows(ev, e)})
             out.append(ev)
             if state != "same" and not silent:
                 self.notify_event(state, changes, ev, src)

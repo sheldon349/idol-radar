@@ -419,6 +419,7 @@ class Attendance(unittest.TestCase):
         for x, want in (("Costume:新年红色系自搭", "新年红色系自搭"), ("行动衣装∞新年🎆", "新年"), ("*特典服装为新年私服1", "新年私服1"), ("本场舞台及特典会,将是『小熊猫🐼』主题", "小熊猫主题"), ("仅后特(麻将服装)", "麻将"),
                         ("主题衣装:聚一场5号馆长宁区长宁路823号", None), ("服装:私服2号", "私服2号")):
             self.assertEqual(who(say % x)["2026-12-31"].get("w"), want, x)
+        self.assertEqual({d: x.get("w") for d, x in who("🦋1月8日不见不散!\n🦋【某某地方】首发会\n🦋全新原创打歌服初登场\n🦋超多福利").items()}, {"2027-01-08": "全新原创打歌服"})  # 只有一句宣传
         got = who("元旦出没\n\n⏳12.31 某某剧场\n📖中华娘\n🔍掉落书页:莫莫、琉璃\n\n⏳1.1 某某馆\n📖学院系\n🔍掉落书页:莫莫、可可")
         self.assertEqual({d: (g["h"], g["w"]) for d, g in got.items()}, {"2026-12-31": (["莫莫", "琉璃"], "中华娘"), "2027-01-01": (["莫莫", "可可"], "学院系")})
 
@@ -686,6 +687,7 @@ class Attendance(unittest.TestCase):
         """「@某某 / 💛:小满Man / 💛:小狐狸 / 💛:0925」：账号里看不出叫什么，第一行才是名字。册上先照账号猜了名字的，也改过来；账号里就写着的照旧。"""
         t = "甲团\n【甲团 新アー写公开】\n\n✧ ◌ ✧\n\n@{}\n\n💛:{}\n💛:小狐狸\n💛:0925\n💛:ISFP\n\n✧ ◌ ✧"
         self.assertEqual((introduced(t.format("无名小草_XwX", "小满Man")), stage_name(t.format("无名小草_XwX", "小满Man"))), (("无名小草_XwX", "黄", ""), "小满Man"))
+        self.assertEqual(stage_name("成员解禁\n昵称:...全文"), "")  # 正好断在这里
         her = lambda a, n: {"u": "1", "a": a, "n": n, "r": "", "c": "黄", "p": ""}
         self.assertEqual([misnamed(her(a, n), said, {"甲团"}) for a, n, said in (("无名小草_XwX", "无名小草", "小满Man"), ("无名小草_XwX", "无名小草", ""), ("莫莫momo_甲团", "莫莫", "小满Man"), ("莫莫momo", "莫莫", "莫莫"), ("无名小草_XwX", "小满", "小满Man"))],
                          [("小满", "Man"), None, None, None, None])

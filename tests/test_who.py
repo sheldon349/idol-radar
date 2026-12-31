@@ -162,6 +162,13 @@ class Find(unittest.TestCase):
         self.assertEqual(self.homes.stars[k], ("小夜", ["甲团", "丁团", "戊团"]))
         self.assertEqual((self.homes.seek(wb, k), self.homes.hers("小夜生日SP", e["id"])), (1, "9"))
 
+    def test_the_star_performs_alone(self):
+        """阵容里写「甲甲Alpha」，时间表上写「甲甲生日SP」：她一个人演出，主页就是阵容里的那个；名字只对上一半的不算。"""
+        eid = self.store.events()[0]["id"]; self.homes.known["小夜alpha"] = self.homes.known["小夜曲"] = "8"
+        for team, want in (("小夜Alpha", "8"), ("小夜曲", None)):
+            self.store.patch(eid, lineup=["甲团", team, "小夜生日SP"]); self.store.drop_meta([f"who:小夜生日sp@{eid}"]); self.homes.lack = None; self.homes.want()
+            self.assertEqual((self.homes.hers("小夜生日SP", eid), bool(self.homes.stars)), (want, not want))
+
     def test_a_mention_names_the_star(self):
         eid = self.store.events()[0]["id"]
         self.store.patch(eid, lineup=["甲团", "小夜生日SP"])

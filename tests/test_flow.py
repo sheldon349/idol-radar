@@ -1183,6 +1183,15 @@ class Flow(unittest.TestCase):
         self.assertEqual(told("长春", "长春 (小夏毕业SP)", "长春")[1], [("甲团 小夏毕业SP", None, ["乙团", "甲团"])])
         self.assertEqual(told("合肥", "合肥 小夏毕业公演", "合肥", "合肥")[1], [("甲团 小夏毕业公演", None, ["丙团", "乙团", "甲团"])])
         self.assertEqual(len(told("上海", "上海 (小夏毕业SP)", "上海")[1]), 1)
+        for together, want in ((3, ["甲团 小夏毕业SP × 乙团 多莉毕业SP"]), (0, ["甲团 小夏毕业SP", "乙团 多莉毕业SP"])):  # 甲团的公告没写城市：平时都在长春演，常同台的乙团那天写着长春，就是同一场
+            e = eng(); d = D(9); e.homes.known |= {"甲团": "900000000", "乙团": "900000001"}
+            for i in range(4):
+                e.store.upsert({**BLANK, "title": f"某某 LIVE {i}", "date": D(-3 - i).isoformat(), "city": "长春", "lineup": ["甲团", "乙团"] if i < together else ["甲团", "丙团"]}, src("主催", 60 + i))
+            for i, row in enumerate((f"毕业公告\n成员小夏将于{d.year}年{d.month}月{d.day}日毕业。\n{d.month}.{d.day} 小夏毕业SP", f"行程预告:\n{d.month}.{d.day} 长春 (多莉毕业SP)")):
+                n = "甲乙"[i] + "团"; p = post(text=row, author=n, uid=f"90000000{i}", id=f"wb:5{i}:0", url=f"https://weibo.com/90000000{i}/V{i}")
+                e.ingest_post(p, "团体"); e.cast.route(p)
+            e.settle_plans(); e.settle_plans()
+            self.assertEqual(sorted(x["title"] for x in cloud.fold(e.store.events()) if x["date"] == d.isoformat()), sorted(want))
         self.assertTrue(engine._solo(x := {"act": "9", "plan": ["甲团"], "title": "甲团 最终场"}))
         self.assertFalse(engine._solo({**x, "title": "甲团 1st巡演 最终场"}))  # 自己的巡演，别的团不会在这里
 
@@ -1863,6 +1872,9 @@ class Flow(unittest.TestCase):
         there = {"title": "某某 Fes", "venue": "聚一场8号馆", "lineup": ["乙团", "丙团"], "start": "13:00"}
         self.assertEqual([x[0] for x in told("上海 新世界树", [there])], ["某某 Fes", want[0]])
         self.assertEqual([x[0] for x in told("上海 新世界树", [{"title": "某某 Fes", "venue": None}])], ["某某 Fes"])
+        e = eng(); e.homes.known["甲团"] = "900000001"; e.store.upsert({**BLANK, "date": day.isoformat(), "city": "上海", "title": "多莉生诞祭", "lineup": ["戊团"]}, src("团体", 70))  # 别的团自己发的生诞，场地还没说：不是同一场
+        e.cast.route(post(text=f"近期活动行程:\n{day.month}.{day.day} 上海 新世界树\n{D(12).month}.{D(12).day} 上海", author="甲团", uid="900000001", id="wb:91:0", url="https://weibo.com/900000001/P1"))
+        self.assertEqual([x["title"] for x in self.settled(e)], ["多莉生诞祭", want[0]])
         fair, club = ({"city": "武汉", "title": t, "venue": v, "lineup": ["乙团", "丙团"], "start": "13:00"} for t, v in (("某某动漫游戏嘉年华 地下偶像", "国际博览中心"), ("某某 Fes", "ThreeLive")))
         self.assertEqual([len(told("武汉 MAO Livehouse", x)) for x in ([], [fair], [club])], [1, 2, 1])  # 外地同一天只有漫展的，场馆写得明明白白的还是另一场
         for at, n in (("琶洲保利世贸博览馆", 2), (None, 1)):  # 三个团只写了广州，那天广州有漫展：场馆写明了的是另一处

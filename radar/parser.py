@@ -506,8 +506,12 @@ def _bits(text: str, whole: bool = False) -> list[tuple[int, int, str, str]]:
     return rows if len(on) == 1 < len(rows) and (whole or on[0][1] - on[0][0] > 45) else []  # 团体自己上台的二十分钟不算
 
 
+_STARTS_ON = re.compile(r"(?i)(?:(?<![a-z\d])st(?:art)?|开演|开始)(?:时间|[ \t]*time)?[ \t]*:?[ \t]*(?:20\d\d[./年-])?(1[0-2]|0?[1-9])[./月-](3[01]|[12]\d|0?[1-9])日?[ \t]+0[0-5]:\d\d")
+
+
 def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     text = re.sub(r"((?:入场|进场|检票|开场|开演|演出)时间[ \t]*:[ \t]*)(?:20\d\d[./年-])?\d{1,2}[./月-]\d{1,2}日?[ \t]+(?=\d{1,2}:\d\d)", r"\1", text)  # 「入场时间:2026.4.12 13:40」
+    text = re.sub(r"(?i)((?<![a-z\d])(?:open|start|op|st)(?:[ \t]*time)?[ \t]*:?[ \t]*)(?:20\d\d[./年-])?(?:1[0-2]|0?[1-9])[./月-](?:3[01]|[12]\d|0?[1-9])日?[ \t]+(?=\d{1,2}:\d\d)", r"\1", text)  # 「OPEN 01.09 23:30 / START 01.10 00:00」：零点开演
     text = re.sub(r"(?:[上中下]午|傍晚|晚上?)[ \t]*(?=\d{1,2}[ \t]*:[ \t]*\d{2})", " ", text)  # 「入场时间:下午 14:30」：normalize 已经换成 24 小时的了
     if (o := re.search(r"open[ \t]*time\W{0,4}" + _TIME, text, re.I)) and (s := re.match(r"\s*\W{0,4}live[ \t]*time\W{0,4}" + _TIME, text[o.end():], re.I)):  # 「【Open time】13:00」下一行「【Live time】13:10」
         return _hm(o[1], o[2]), _hm(s[1], s[2])
@@ -3961,7 +3965,10 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
         if table and not s and (0 < table[0][0] - int(o[:2]) * 60 - int(o[3:]) <= 60 if o else table[0][0] >= 540):
             s = f"{table[0][0] // 60:02d}:{table[0][0] % 60:02d}"  # 只写了入场，或者只写了排期，第一组几点上台就是开演
         if o and s and o >= "20" and s < "06":
-            s = f"{int(s[:2]) + 24}{s[2:]}"  # 「OPEN 23:00 START 00:00」是当晚零点
+            if (z := _STARTS_ON.search(whole)) and (int(z[1]), int(z[2])) == (ds[0].month, ds[0].day):
+                o = None  # 「OPEN 01.09 23:30 / START 01.10 00:00」，演出写的是 10 日：10 日零点开演，前一晚入场
+            else:
+                s = f"{int(s[:2]) + 24}{s[2:]}"  # 「OPEN 23:00 START 00:00」是当晚零点
         if o and s and s < o and int(s[:2]) + 12 < 24 and f"{int(s[:2]) + 12:02d}{s[2:]}" > o:
             s = f"{int(s[:2]) + 12:02d}{s[2:]}"  # 「检票 12:50，start 1:00」是下午一点
         if o and s and "06" <= s < o:

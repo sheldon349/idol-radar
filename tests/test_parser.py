@@ -3640,6 +3640,13 @@ class AutumnPosts(unittest.TestCase):
         (e,) = self.read("Yuii Fes ~某某~\n星は君の目にある\n莫莫Momo生诞\n💠 11/24(月)\nOPEN 18:30/ START18:40\n🧊甲团A/乙团B/丙团C/0n!ine/丁团D\n🎫预售:75 现场:95")
         self.assertEqual((e["lineup"], e["tags"]), (["甲团A", "乙团B", "丙团C", "0n!ine", "丁团D"], ["生诞"]))
 
+    def test_a_show_that_starts_at_midnight(self):
+        """「OPEN 01.09 23:30 / START 01.10 00:00」：前一晚入场，零点开演。"""
+        (e,) = self.read("【 莫莫 生诞祭 】\n📅 2027.01.10(SUN)\n📍 NEO LIVE&BAR\n虹口区花园路128号\n🎙️ OPEN 01.09 23:30 / START 01.10 00:00\n🎫 开售时间:2027.01.05 20:00\nVIP票 ¥258 / 普票 ¥50", dt.datetime(2027, 1, 1, 1, 12))
+        self.assertEqual([e.get(k) for k in ("date", "open", "start", "sale_at")], ["2027-01-10", None, "00:00", "2027-01-05T20:00"])
+        (e,) = self.read("【 莫莫 生诞祭 】\n📅 2027.01.09(SAT)\n📍 NEO LIVE&BAR\n🎙️ OPEN 01.09 23:30 / START 01.10 00:00\n🎫 VIP票 ¥258 / 普票 ¥50", dt.datetime(2027, 1, 1, 1, 12))
+        self.assertEqual([e.get(k) for k in ("date", "open", "start")], ["2027-01-09", "23:30", "24:00"])
+
 
 if __name__ == "__main__":
     unittest.main()

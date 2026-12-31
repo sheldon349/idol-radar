@@ -42,7 +42,7 @@ jobs:
           if git fetch -q --depth 1 "$at" "mate-$PART" 2>/dev/null; then git show FETCH_HEAD:book > "copy/mate-$PART" || true; fi  # 上一次交的，扫描可能还没取走
           while [ "$SECONDS" -lt 11000 ]; do
             h=$(TZ=Asia/Shanghai date +%-H)
-            if [ "$h" -ge 1 ] && [ "$h" -lt 8 ]; then break; fi  # 后半夜很少有人发帖，扫描自己看就够
+            if [ "$h" -ge 2 ] && [ "$h" -lt 8 ]; then break; fi  # 后半夜很少有人发帖，扫描自己看就够
             # 每五分钟换一份最新的存档，跟扫描那边对齐
             if git fetch -q --depth 1 "$at" state && git archive FETCH_HEAD radar.db state.json | tar -x -C copy; then
               python3 -m radar.mate copy "$PART" 300 || sleep 60

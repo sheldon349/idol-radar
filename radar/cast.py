@@ -260,7 +260,7 @@ def missing(line: str, crew: list[dict]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-_PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?(?:[(\[【][^)\]】\n]{0,10}?|\*\s*|[)\]】\s](?=\S{2}成员\W*$))(兼任|飞行|支援|暂休|休养|休止|休团)")
+_PART = re.compile(r"@([\w·\-]+)[^\n@]{0,12}?(?:[(\[【][^)\]】\n]{0,10}?|\*\s*|[)\]】\s](?=\S{2}成员\W*$))(兼任(?!队长|隊長|运营|主催|经纪|编舞)|飞行|支援|暂休|休养|休止|休团|(?<=[(\[【])[休✈🛫](?=\s*[)\]】]))")
 _PARTS = re.compile(r"^\W*(?:现役|常驻|限定|固定)*(兼任|飞行|支援|暂休|休养)(?:(?:成员|研究员|メンバー)([^\w@]{0,8})(?=@|$)|([\s::】\])]{1,4}))(?=@|$)")
 
 
@@ -278,7 +278,7 @@ def parts(text: str) -> dict[str, str]:
         for m in _PART.finditer(line):
             if (x := re.match(r"\s*@([\w·\-]+)", line[m.end():])) and not any(len(k := _key(w)) > 1 and k in _key(x[1]) for w in re.split(r"[_\-]", m[1])[1:]):  # 「@甲_本团 *兼任@别的团」：在别的团才是兼任
                 continue
-            out[m[1]] = "暂休" if m[2] in ("休养", "休止", "休团") else m[2]
+            out[m[1]] = "暂休" if m[2][0] == "休" else "飞行" if m[2] in "✈🛫" else m[2]  # 「@某某 (休)」「@某某 (✈️)」
         if m := _PARTS.match(line) or re.match(rf"^\W*(暂休|休养)\s*:?\s*{_HEART}\s*(?=@)", line):  # 「暂休💙 @某某」
             now_in, some, near = "暂休" if m[1] == "休养" else m[1], 0, 2
         elif now_in and near and not some and "@" not in line and len(line) < 30 and re.search(r"担当", line):  # 「暂休成员」下一行「🌙某某 | 紫色担当」，再下一行才是账号

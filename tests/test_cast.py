@@ -1099,6 +1099,7 @@ class Attendance(unittest.TestCase):
 
     def test_a_sleeping_face_is_a_rest_or_an_icon(self):
         self.assertEqual(parts("💜@莫莫Momo_甲团Alpha\n🩵@琉璃Ruri_甲团Alpha 💤\n💛@可可Koko_甲团Alpha 🎓"), {"琉璃Ruri_甲团Alpha": "暂休"})
+        self.assertEqual(parts("💜@莫莫Momo_甲团Alpha (兼任队长)\n🩵@琉璃Ruri_甲团Alpha (休)\n💛@可可Koko_甲团Alpha (✈️)\n🩷@云羽_甲团Alpha (午休)"), {"琉璃Ruri_甲团Alpha": "暂休", "可可Koko_甲团Alpha": "飞行"})
         self.assertEqual(parts("💀@莫莫Momo_甲团Alpha🎚️\n🐍@琉璃Ruri_甲团Alpha💤\n👿@可可Koko_甲团Alpha🧿"), {})
         self.assertEqual([r[0] for r in enrolled("成员微博\n❤️@莫莫Momo_甲团Alpha\n💙@琉璃Ruri_甲团Alpha\n🩷@云羽Kumoha_甲团Alpha\n💛@可可Koko_甲团Alpha 🎓", {"甲团alpha"})], ["莫莫Momo_甲团Alpha", "琉璃Ruri_甲团Alpha", "云羽Kumoha_甲团Alpha"])
 

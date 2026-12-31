@@ -664,6 +664,7 @@ class Merge(unittest.TestCase):
         """「演出地址: 🎀衣装:」：地址空着，「衣装」是下一栏；「ღ᭄ꦿ꯭演出情报ღ᭄ꦿ꯭」两边是花边。"""
         self.assertIsNone(parser.clean_venue("🎀衣装:"))
         self.assertEqual(parser.clean_venue("衣装街剧场"), "衣装街剧场")
+        self.assertEqual(parser.clean_venue("某某艺术空间(mini厅)成都市武侯区某某路8号A座3层"), "某某艺术空间(mini厅) 成都市武侯区某某路8号A座3层")
         self.assertEqual(parser.normalize("—ღ᭄ꦿ꯭演出情报ღ᭄ꦿ꯭—").strip("— "), "演出情报")
         self.assertEqual(clean_title("某某live元旦晚会|ʚ话剧·天鹅之歌"), "某某live元旦晚会|话剧·天鹅之歌")
         self.assertEqual([e["title"] for e in parse_post("♡ʚ某地也有偶像拼盘Live!ɞ♡\n时间:2027年1月1日\n地点:长沙某某剧场\n出演:甲团、乙团、丙团", dt.datetime(2026, 12, 20), own=True, keep_schedule=True)], ["某地也有偶像拼盘Live!"])
@@ -690,6 +691,7 @@ class Merge(unittest.TestCase):
             self.assertEqual(trips(f"一年的最后一秒一定要在一起!\n时间:12.31\n地点:{hall}\n电切见plq", at), [("2026-12-31", "成都", "胜记冰室")])
         self.assertEqual(trips("时间:12.31\n地点:天府红不歪LIVE", at), [("2026-12-31", "成都", "不歪艺术空间")])
         self.assertEqual(trips("时间:12.31\n地点:重庆扩列space", at), [("2026-12-31", "重庆", "扩列Space")])
+        self.assertEqual(trips("12月31日(周四)\n梦境坐标:天府红7F勝記冰室\nLive时间:19:30\n\n1月1日(周五)\n梦境坐标:不歪Pro厅\nLive时间:TBA", at), [("2026-12-31", "成都", "胜记冰室"), ("2027-01-01", "成都", "不歪艺术空间")])
         self.assertEqual(trips("日程:2027-01-01\n演出时间:12:30-12:50\n停靠地点:不歪艺术空间(mini厅)\n特典时间:13:50-15:50\n\n日程:2027-01-02\n停靠地点:四川成都\n特典时间:2027-1-3 00:00-02:00", at), [("2027-01-01", "成都", "不歪艺术空间"), ("2027-01-02", "成都", None)])
 
     def test_the_day_of_a_convention(self):

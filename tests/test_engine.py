@@ -16,6 +16,7 @@ from radar.engine import DEFAULTS, SCAN, Engine, add_builtin_accounts, merge_con
 from radar.parser import find_city, is_fair, own_bill
 from radar.pics import film
 from radar.server import apply_settings, make_server, public_config
+from radar.cast import finish
 from radar.store import Store, now, mend
 from tests.test_parser import NEMULESS
 
@@ -42,6 +43,19 @@ class Hearts(unittest.TestCase):
         wb = sources.Weibo(""); wb._json = mock.Mock(return_value={})
         wb.search("甲♡Pop 出席成员"); wb.users("甲❤️Pop")
         self.assertEqual([re.search(r"q%3D(.*?)%26t", c.args[0])[1] for c in wb._json.call_args_list], [quote("甲Pop 出席成员", safe=""), quote("甲Pop", safe="")])
+
+
+class Echo(unittest.TestCase):
+    def test_what_she_adds_to_the_hosts_poster_is_heard_at_once(self):
+        """官号转发主办的海报，自己写了「出席成员…服装…」：看到就听，不等轮到她。没说谁来的转发不算。"""
+        e, day = engine(), (now().date() + dt.timedelta(days=1)); e.homes.known["甲团alpha"] = "77"
+        e.cast.keep("77", [{"u": str(i), "a": f"{n}_甲团Alpha", "n": n, "r": "", "c": c, "p": "p"} for i, (n, c) in enumerate((("莫莫", "红"), ("琉璃", "蓝"), ("云羽", "粉")))])
+        e.cast.plan([{"id": 1, "date": day.isoformat(), "start": "13:00", "city": "广州", "lineup": ["甲团Alpha", "乙团"]}], {"广州"})
+        host = post(text=f"某某祭 Vol.3\n{day.month}月{day.day}日 开演13:00", uid="1", long=True)
+        for words, want in (("见面啦", None), ("最后一场!出席成员:❤️💙 演出服装:4.0打歌服", ["0", "1"])):
+            e.heed([{**host, "said": {"author": "甲团Alpha", "uid": "77", "at": now(), "text": words, "url": "https://weibo.com/77/S"}}])
+            got = json.loads(e.store.meta("seat:77") or "{}").get(day.isoformat())
+            self.assertEqual(got and finish(got, e.cast.crew("77"))["h"], want); self.assertEqual(got and got["wear"], want and "4.0打歌服")
 
 
 class Pipeline(unittest.TestCase):

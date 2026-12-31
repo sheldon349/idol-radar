@@ -1466,6 +1466,19 @@ class Flow(unittest.TestCase):
             found = rows(*titles); eng()._own_bill(found, {"author": "永昼Eternal_Official", "text": ""})
             self.assertEqual([x["lineup"] for x in found], want)
 
+    def test_the_hall_is_not_an_act(self):
+        """场馆替她们发的「甲团两周年ONEMAN LIVE来啦!@甲团」：上台的是甲团，不是场馆；没认出是谁的就空着。"""
+        e = eng(); e.homes.known["甲团alpha"] = "8"; hall = {"author": "某某Livehouse", "uid": "55"}
+        e.cfg["weibo"]["accounts"] = [*e.cfg["weibo"]["accounts"], {"name": "某某Livehouse", "uid": "55", "role": "场地", "city": ""}]
+        for title, text, want in (("星落两幕甲团Alpha两周年ONEMAN LIVE", "来啦!@甲团Alpha @某某Livehouse", ["甲团Alpha"]), ("某某Livehouse 两周年", "@某某Livehouse", [])):
+            found = [{"title": title, "lineup": []}]; e._own_bill(found, {**hall, "text": text}); self.assertEqual(found[0]["lineup"], want)
+
+    def test_the_host_stands_above_her_guests(self):
+        """自己办的场：「@甲团」单独一行，下面「特邀嘉宾」只点了客人，自己也在。"""
+        e = eng(); e.homes.known["甲团alpha"] = "8"; p = {"author": "甲团Alpha", "uid": "8", "text": "圣诞特别活动\n@甲团Alpha\n\n特邀嘉宾:\n@乙团\n@丙团"}
+        for text, want in ((p["text"], ["甲团Alpha", "乙团", "丙团"]), (p["text"].replace("特邀嘉宾", "演出阵容"), ["乙团", "丙团"])):
+            found = [{"title": "圣诞特别活动", "lineup": ["乙团", "丙团"]}]; e._own_bill(found, {**p, "text": text}); self.assertEqual(found[0]["lineup"], want)
+
     def test_who_helps_out_at_her_own_show(self):
         """「甲团 1st Anniversary」下面写着「【助演团队】:@乙团」：那是请来助演的，不是演出名；几天都是她们俩。"""
         text = f"🌌甲团Alpha 1st Anniversary🌟\n\n🧱➕关抽三人平分126\n\n【助演团队】:\n@乙团__Official \n【免费入场】\n\n⏰{D(3).month}月{D(3).day}日·Live 时间:\n【19:50】:入场\n【20:00】:演出开始\n🏠地点:成都市成华区完美文创公园4号仓\n\n⏰{D(4).month}月{D(4).day}日·Live 时间:\n【19:20】:入场\n【19:30】:演出开始\n地点:📍北京·声花LiveHouse"

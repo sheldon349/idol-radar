@@ -1171,14 +1171,19 @@ class Engine:
 
     def _own_bill(self, found: list[dict], post: dict) -> None:
         """团体自己的专场、生诞祭，没写阵容的：就是她们自己。"""
-        for e in found if len(found) == 1 and not found[0]["lineup"] and (big_news(post["text"], post["at"].date()) or hosted(post["author"], found[0]["title"]) or meets(found[0], post) and hosting(post) < 2) else ():  # 写着「主办：自己」的见面会，来的是哪几个团要等公布
+        team = post.get("uid") in self.homes.known.values() or bool(self.cast.crew(post.get("uid") or ""))
+        host = not team and any(a["role"] in ("主催", "场地") and a.get("uid") == post.get("uid") for a in self.cfg["weibo"]["accounts"])  # 主办、场馆：自己不上台
+        for e in found if host else ():  # 场馆替她们发的「甲团两周年ONEMAN LIVE来啦!@甲团」
+            if not e["lineup"] and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|专场|周年|anniversary|生[诞誕]|生日", e["title"], re.I):
+                e["lineup"] = [*dict.fromkeys(n for a in re.findall(r"@([^\s@]{2,30})", post["text"]) if len(k := norm_name(n := clean_group(a))) > 1 and k in norm_name(e["title"]) and k != norm_name(clean_group(post["author"])) and self.homes.of(n))]
+        for e in found if not host and len(found) == 1 and not found[0]["lineup"] and (big_news(post["text"], post["at"].date()) or hosted(post["author"], found[0]["title"]) or meets(found[0], post) and hosting(post) < 2) else ():  # 写着「主办：自己」的见面会，来的是哪几个团要等公布
             e["lineup"], e["title"] = own_bill(post["text"], clean_group(post["author"]), e["title"], self.pool().near)
         for e in found:
             if not e["lineup"] and re.search("漫展|动漫节|动漫嘉年华", e["title"]):  # 自己说要去的漫展：别家去不去没写，她们是去的
                 e["lineup"] = [clean_group(post["author"])]
             elif not e["lineup"] and (e.get("city") == "日本" or re.search(r"远征\W{0,3}(?:解禁|情报|决定|公演)", post["text"])):
                 e["lineup"] = [clean_group(post["author"])]  # 「JADX首次日本远征解禁」：别家办的，她们去
-            elif not e["lineup"] and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday", e["title"], re.I) and norm_name(clean_group(post["author"])) in norm_name(e["title"]):
+            elif not host and not e["lineup"] and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday", e["title"], re.I) and norm_name(clean_group(post["author"])) in norm_name(e["title"]):
                 e["lineup"] = [clean_group(post["author"])]  # 名字里写着自己团名的专场，写了好几天的也算：至少有自己
             elif not e["lineup"] and len(found) == 1:
                 e["lineup"] = beside(post["text"], post["author"])
@@ -1187,8 +1192,11 @@ class Engine:
             if (me := clean_group(post["author"])) not in aid and e["lineup"] in ([me], aid):  # 自己的周年，「助演团队:@某团」：来助演的也上台，主角是自己
                 e["lineup"] = [me, *aid]
         for e in found:
-            if e["lineup"] and len(k := norm_name(me := clean_group(post["author"]))) > 2 and k in norm_name(e["title"]) and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday|毕业|封箱", e["title"], re.I) and all(self.homes.of(n) != post.get("uid") and norm_name(n) != k for n in e["lineup"]):
+            if not host and e["lineup"] and len(k := norm_name(me := clean_group(post["author"]))) > 2 and k in norm_name(e["title"]) and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday|毕业|封箱", e["title"], re.I) and all(self.homes.of(n) != post.get("uid") and norm_name(n) != k for n in e["lineup"]):
                 e["lineup"] = [*e["lineup"], me]  # 「某某企划 & 甲团 小夜生日sp / 参演团体:…」只点了来帮忙的团：过生日的自己也在
+        for e in found if not host and len(found) == 1 else ():  # 自己办的场，名单只写了客人：「@甲团 主催」「参演嘉宾」，或者「@甲团」单独一行、下面「特邀嘉宾:」
+            if e["lineup"] and all(norm_name(n) != norm_name(clean_group(post["author"])) for n in e["lineup"]) and re.search(rf"(?m)^[^\w\n@]*@{re.escape(post['author'])}[ \t]*(?:主[催办])?\W*$", post["text"]) and re.search(r"(?mi)^[^\w\n]*(?:特邀|参演|助演)?(?:嘉宾|guests?)[^\w\n]*$", post["text"]):
+                e["lineup"] = [clean_group(post["author"]), *e["lineup"]]
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
@@ -1268,6 +1276,8 @@ class Engine:
         s = p.get("said") or p
         if p.get("said"):
             self.cast.hear(p)
+            if s.get("uid") in self.cast.soon and (hers := self.cast._echo(p, s["uid"])):  # 转发主办的海报时自己写的「出席成员…服装…」：当场就听，不等轮到她
+                self.cast.hear(hers)
             self._comes(p)
             self._takes_back(p)
         for who, words in voices(p):

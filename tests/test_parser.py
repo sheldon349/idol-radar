@@ -3176,5 +3176,55 @@ class BillNames(unittest.TestCase):
             self.assertEqual([(e["title"], e["city"], e["venue"]) for e in feasts(f"近期行程\n1.7 {row}", dt.date(2026, 12, 29), "甲团")], [("甲团 弱弱生日SP", "广州", hall)], row)
 
 
+class AutumnPosts(unittest.TestCase):
+    """秋天的旧帖里挑出来的写法。"""
+
+    def read(self, text, at=dt.datetime(2026, 11, 20, 12)):
+        return parse_post(text, at, own=True, keep_schedule=True)
+
+    def test_when_she_is_on_is_not_when_it_starts(self):
+        """「演出时间:13:10-13:30」下面写着穿什么、谁来：是她们几点上台，不是几点开演。"""
+        text = "【某某Fes Vol.3】\n日期:12月19日\n地点:上海 某某LIVEHOUSE\n演出时间:13:10-13:30\n"
+        self.assertEqual([e["start"] for e in self.read(text + "特典时间:16:30-18:00\n演出服装:运动服\n本场全员出席")], [None])
+
+    def test_prices_with_a_count_or_cash(self):
+        for line, want in (("【VIP票】30张 ￥258\n【普通票】100张 ￥98", [("VIP票", 258), ("普通票", 98)]), ("早鸟票:58\nVIP现金128", [("早鸟票", 58), ("VIP票", 128)])):
+            self.assertEqual([(p["name"], p["price"]) for p in find_prices(normalize(line))], want, line)
+
+    def test_on_the_shelf_means_on_sale(self):
+        """「早鸟票将在25日14时上架」「票务:2026/09/28 18:30上架」是开票；「电切上架」不是。"""
+        at = dt.datetime(2026, 9, 24, 12)
+        for line, want in (("双端早鸟票将在25日14时上架", "2026-09-25T14:00"), ("🎟️票务:2026/09/28 18:30上架", "2026-09-28T18:30"), ("票后电切28日18:30上架", None)):
+            self.assertEqual(find_sale_time(normalize(line), at), want, line)
+
+    def test_halls_with_marks_and_accounts(self):
+        for line, want in (("地点:ℹ️ 广州· 某某 Livehouse(二号馆)", "广州· 某某 Livehouse(二号馆)"), ("地点:@VOX武汉 武汉VOXLIVEHOUSE", "武汉VOXLIVEHOUSE"), ("地点:📍 地址:上海市某某路2-68号新世界城12F", "上海市某某路2-68号新世界城12F")):
+            self.assertEqual(find_venue(normalize(line)), want, line)
+
+    def test_names_with_a_remark(self):
+        for raw, want in (("莫莫momo_休息中", "莫莫momo"), ("甲团(本场不参与特典)", "甲团")):
+            self.assertEqual(clean_group(raw), want)
+        self.assertEqual(split_names("X://ALPHA / 乙团 / 丙团"), ["X://ALPHA", "乙团", "丙团"]); self.assertEqual(split_names("DJ kumo/乙团/丙团"), ["乙团", "丙团"])
+        self.assertEqual(split_names("LIVE偶像GUEST:甲团/乙团/丙团"), ["甲团", "乙团", "丙团"])
+        self.assertEqual(split_names("甲团|乙团|丙团@莫莫_丙团 @琉璃_丙团|丁团"), ["甲团", "乙团", "丙团", "丁团"])
+
+    def test_titles_with_more_than_the_name(self):
+        for raw, want in (("12.26绍兴 某某LIVE1.0", "某某LIVE1.0"), ("甲团live情报", "甲团live"), ("❤️莫莫 · 2026生诞专场❤️", "莫莫 · 2026生诞专场")):
+            self.assertEqual(clean_title(raw), want)
+
+    def test_free_in_other_words(self):
+        for line, want in (("🎫:无料", True), ("观演Free", True), ("VIP🎫:98\n普通🎫:🆓免费", True), ("普通票:免费+一杯饮料60", False)):
+            self.assertEqual(is_free(normalize(line)), want, line)
+
+    def test_moved_to_another_place_still_goes_on(self):
+        """「演出地址变更通知」「由于不可抗力…地点变更为…」：换了地方，照常演。"""
+        self.assertIsNone(find_status("演出地址变更通知\n由于不可抗力,原定11月28日的演出地点变更至某某广场")); self.assertEqual(find_status("演出时间变更通知"), "postponed")
+
+    def test_one_place_for_both_days(self):
+        """两天同一场，「地点」空一行单独写在最后：两天都在那儿。"""
+        text = "【某某Fes Vol.3】\n\n11月21日\n开演 13:00\n阵容:甲团/乙团/丙团\n\n11月22日\n开演 14:00\n阵容:丁团/戊团/己团\n\n🏠地点:成都市某某路4号仓【某某剧场】"
+        self.assertEqual([(e["date"], e["venue"]) for e in self.read(text)], [("2026-11-21", "成都市某某路4号仓【某某剧场】"), ("2026-11-22", "成都市某某路4号仓【某某剧场】")])
+
+
 if __name__ == "__main__":
     unittest.main()

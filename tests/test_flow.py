@@ -2493,8 +2493,14 @@ class Seats(unittest.TestCase):
     def test_settles_in_one_go(self):
         """合并一遍改动了别的，接着再合并，直到不动为止：下一轮扫描不会又改一回。"""
         e = self.e; steps = iter([3, 1, 0, 9])
-        with mock.patch.object(e, "converge", side_effect=lambda: next(steps)):
+        def step():
+            if n := next(steps): e.store.upsert({**BLANK, "title": f"第{n}场", "date": D(n).isoformat(), "city": GZ}, src("主催", n))
+            return n
+        with mock.patch.object(e, "converge", side_effect=step):
             self.assertEqual(e.settle_plans(), 4)
+        with mock.patch.object(e, "converge", return_value=1) as again:  # 手写定死的那几项补了也还是原样：存档没变，不再跑第二遍
+            e.settle_plans()
+        self.assertEqual(again.call_count, 1)
 
     def test_city_written_later_wins(self):
         """团体的预告先没写城市、存的常驻城市；后来她自己、或者同去的团写明了在哪，就听写明的。"""

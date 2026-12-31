@@ -243,6 +243,8 @@ class Reader(unittest.TestCase):
         """名字没认出来、旁边写着「特典会」的，还是那一组在演，不是特典。"""
         rows = [cell(400, 40, "2026.12.26")] + [cell(x, 200 + 60 * i, t) for i, n in enumerate((A, B, "", D)) for x, t in ((60, f"{17 + i // 3}:{20 * (i % 3):02d}-{17 + (i > 1)}:{20 * (i + 1) % 60:02d}"), (320, n), (600, "特典会")) if t]
         self.assertEqual([i[2] for i in tt.read_tables(rows, SIZE)[0]["items"]], [A, B, "", D])
+        tt.read_tables(rows, SIZE)[0]["items"].clear()  # 读过的记着，给出去的每次是新的一份
+        self.assertEqual(len(tt.read_tables(rows, SIZE)[0]["items"]), 4)
         self.assertEqual(brief(self.fit(rows))[0][2], (1060, 1080, C))
 
     def grid(self, dy, times=("17:00-17:20", "17:20-17:40", "17:40-18:00", "18:00-18:20"), names=(A, B, C, D)):

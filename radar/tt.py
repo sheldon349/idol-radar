@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import pickle
 import re
 import statistics
 import unicodedata
@@ -197,6 +198,16 @@ def unglue(rows: list, names: list[str]) -> list:
 
 
 def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
+    """图上的字 → 几张时间表。同一张图一轮里要看好几回，读过的记着；每次给出去的都是新的一份，随便改。"""
+    return pickle.loads(_once(json.dumps([rows, size])))
+
+
+@lru_cache(maxsize=4096)
+def _once(said: str) -> bytes:
+    return pickle.dumps(_read_tables(*json.loads(said)))
+
+
+def _read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     """图上的字 → 几张时间表。几个舞台并排、一行对不齐一行的，一栏一栏地切开来读，读出来的名字更多就听切开的。"""
     full = lambda some: sum(bool(i[2]) and i[1] is not None for t in some for i in t["items"])
     best, width = _lettered(_tables(rows, size)), size[0]

@@ -587,6 +587,11 @@ class Store:
             e = json.loads(r["data"]) if r else {}
             self.patch(eid, True, date=date, redated=True, astray=list(dict.fromkeys([*(e.get("astray") or []), hand.before(e, "date"), e.get("date")])))  # 以前写错的是哪几天
 
+    def shape(self) -> int:
+        """存档里的场次现在是什么样，变没变过看它。"""
+        with self.lock:
+            return hash(tuple(map(tuple, self.db.execute("SELECT id, data FROM events ORDER BY id"))))
+
     def patch(self, eid: int, post: bool = False, /, **kw) -> bool:
         """post：原帖自己改的，更正.txt 里写着的几项也照样记着。"""
         with self.lock, self.db:

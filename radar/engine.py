@@ -437,11 +437,12 @@ class Engine:
 
     def settle_plans(self) -> int:
         """跑到不动为止：把来的团补进去以后，她们行程里写的场地、她们自己的预告，又能跟着对上。"""
-        n = k = self._settle()
-        for _ in range(3):
-            if not k:
+        n, was = 0, self.store.shape()
+        for _ in range(4):
+            k = self._settle()
+            n, had, was = n + k, was, self.store.shape()
+            if not k or was == had:  # 手写定死的那几项，补多少遍都还是原样：存档没变就不用再跑
                 break
-            n += (k := self._settle())
         return n
 
     def _settle(self) -> int:

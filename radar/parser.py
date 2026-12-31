@@ -923,6 +923,8 @@ def find_prices(text: str) -> list[dict]:
             out.append({"name": name, "price": num(m["p"])})
     if out and not seen & {"普通票", "普票", "票"} and (m := re.search(r"💰\W{0,3}(\d{2,3})(?=[ \t]+(?:早鸟|现场|当日|VIP|摄影|预售|学生)\w{0,2}[ \t]*\d)", text, re.I)):
         out.insert(0, {"name": "普通票", "price": int(m[1])})  # 「💰75 早鸟39 现场88」：第一个没写名字的就是普通票
+    if out and not seen & {"普通票", "普票", "票", "一般票"} and re.search(r"(?m)^[^\w\n]*(?:普通|一般)票?[^\w\n]*(?:无料|免费)(?!特典)", text) and not is_free(text):
+        out.append({"name": "普通票", "price": 0})  # 「【SVIP】¥598」「【普通票】无料(需购买0.1价格无料票)」
     if any(len(v) > 1 for v in hall.values()):  # 几个舞台各卖各的票
         out = [q for p in out for q in ([{"name": k + p["name"], "price": v} for k, v in hall[p["name"]].items()] if p["name"] in hall else [p])]
     if out and not hall:  # 「普通票:258R」下面一行「感谢票:198R」：单独一行的，自己起的名字也是一种票
@@ -1384,6 +1386,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
                 continue
             if (h := _LINEUP_HEAD.match(nxt)) and h["rest2"] is None:  # 下一个「地偶阵容:」小标题
                 break
+            if any(chunk) and re.match(r"\W*SP(?:环节|舞台|阶段)[^\n:@]{0,6}嘉宾\W*$", nxt, re.I):  # 「SP环节特邀嘉宾」下面 @ 的是一个个人
+                break
             if any(chunk) and (_DJS.match(nxt) or re.search(r"麻烦|求转|帮转|板板", nxt)):  # 「@某某bot @某某揭示板 麻烦各位转发~」
                 break
             if any(chunk) and "@" not in nxt and _PROSE.search(nxt):
@@ -1396,6 +1400,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
                     continue
                 if len([c for c in chunk if c]) >= 3 and re.fullmatch(r"[^\n、,，]{2,14}生日\s*sp\W*", nxt, re.I) and 1 < len(after) <= 24 and not re.search(r"[:。!?…#,，、]|网页链接", after) and not _FIELD_LINE.search(after) and not _DATE.search(after) and not _is_heading(after):
                     continue  # 「莫莫生日SP」夹在名单中间，下面还有团
+                if len([c for c in chunk if c]) >= 3 and re.fullmatch(r"\W*下半场\W*", next((l for l in rest[j + 1:] if l.strip()), "")):
+                    continue  # 「9.莫莫生日SP@莫莫」是上半场最后一个，「下半场:」还有一份
                 break
             if not re.match(r"\W*@", nxt) and (_FIELD_LINE.search(nxt) or _DATE.search(nxt) or (len(nxt) > 60 and not re.search(r"[/／、|，,]|@[^@]+@", nxt))):
                 break
@@ -1481,6 +1487,9 @@ def clean_group(name: str) -> str:
     n = re.sub(r"^(\w{2,8}?)(?:生[诞誕]|生日)(?:祭|sp)?[^\w@]*@", r"\1@", n, flags=re.I).split("@")[0].strip()  # 「团名@账号」取前面；「莫莫生诞祭@莫莫Momo」是莫莫
     n = re.sub(r"[\s」』】]+$", "", n) if not re.search("[「『【]", n) else n
     n = re.sub(r"(?:\s抽奖详情|[\s\U0001F000-\U0001FAFF\u2600-\u27BF\ufe0f])+$", "", n)
+    n = re.sub(r"(?<=[\w)])\s*[^\w\s()]+\s*(?:初披露|初次?登场|首次登场|首演)[^\w()]*$|(?<=\w)\s*\([^()]{1,12}(?:🎂|🍰)\W*\)\s*$|(?<=\w)\s*\(限定(?:组合|回归|复活)\)\s*$", "", n)  # 「某团 (长沙)✨初披露」「某团(莫莫🎂)」
+    n = re.sub(r"(?<=\w\w)\s*\([京津沪渝冀豫辽黑湘皖鲁苏浙赣鄂桂甘晋蒙陕吉闽贵粤青川宁琼广蓉杭汉深]\s*(?:[^\w()]\s*[\u4e00-\u9fff]{2,6}\s*)?\)\s*$", "", n)  # 「某团 (广)」「某团 (渝·限定回归)」
+    n = re.sub(r"^([\u4e00-\u9fff]{3,8})\1$", r"\1", n)  # 团名连着写了两遍
     n = re.sub(r"\s*\(\s*(?:%s|[双两三全]日(?:[出参]演|出席|都来)?|(?:初披露|初次?登场|首次登场|首演|首秀|初)\W*|[^()]{0,8}(?:偶像|地偶)(?:团体?|团队|组合|企划)|新体制|[^()]{0,8}(?:生日|生诞|毕业|卒业|解散)[^()]{0,4})\s*\)\s*$|:.*(?:SP|生诞|毕业|卒业).*$|\s[^\s:]*(?:生诞|生日|周年|毕业|卒业)(?:SP|祭)?$" % _FROM, "", n, flags=re.I)
     n = re.sub(r"(?<=\w)\s*[+&]\s*[^\s+&]{0,8}(?:解散|毕业|卒业|生日|生诞|初披露|出道(?:第?\d{1,2}|第?[一二三四五六七八九十两]{1,3})周年)(?:sp|祭|公演|环节)*$", "", n, flags=re.I)  # 「某团+解散sp」「某团+莫莫出道一周年SP」
     n = re.sub(r"(?<=.)[\s_\-一]*(?:official|offical|offcial|info|project|online)[_\-]*$", "", n, flags=re.I)

@@ -3182,6 +3182,24 @@ class AutumnPosts(unittest.TestCase):
     def read(self, text, at=dt.datetime(2026, 11, 20, 12)):
         return parse_post(text, at, own=True, keep_schedule=True)
 
+    def test_marks_behind_the_name(self):
+        """团名后面的地区、限定、初披露、寿星；写了两遍的名字。"""
+        for raw, want in (("@甲团Alpha (广)", "甲团Alpha"), ("@乙团_official (渝·限定回归)", "乙团"), ("@丙团Gamma_ (广·初披露)", "丙团Gamma"), ("@丁团Delta_Official (长沙)✨初披露", "丁团Delta"),
+                          ("戊团(限定组合)", "戊团"), ("己团Zeta(莫莫🎂)", "己团Zeta"), ("庚辛社庚辛社", "庚辛社"), ("Lunar(2nd)", "Lunar(2nd)"), ("DokiDoki", "DokiDoki")):
+            self.assertEqual(split_names(raw), [want], raw)
+
+    def test_the_second_half_starts_from_one_again(self):
+        """上半场最后一个是谁的生日SP，空一行「下半场:」重新从 1 编号。"""
+        up, low = ["甲甲Alpha", "乙乙Beta", "丙丙Gamma", "丁丁Delta"], ["戊戊Eta", "己己Zeta", "庚庚Iota"]
+        text = "某某之夜 Vol.9\n📅日期:2026.08.22(周六)\n⌛️入场时间 10:45\n⌛️开始时间11:00\n🎪地点:某某live house\n\n嘉宾名单(排名不分先后)\n上半场:\n" + "".join(f"{i}.{n}@{n} \n" for i, n in enumerate(up, 1)) + "5.【某某】莫莫生日SP@莫莫_zz \n\n下半场:\n" + "".join(f"{i}.{n}@{n} \n" for i, n in enumerate(low, 1)) + "\n🎭观演Free"
+        self.assertEqual(self.read(text, dt.datetime(2026, 8, 18, 18))[0]["lineup"], up + low)
+
+    def test_people_of_the_special_stage(self):
+        """「SP环节特邀嘉宾」下面 @ 的是几位个人；「普通票 无料」也是一种票。"""
+        text = "💙【8/08(六)】💙\n💫莫莫2026生誕祭🍾\n⏰OPEN 11:30/START 12:00\n🏟 MAO Livehouse(永庆坊)\n🎫TICKET\n【SVIP】¥598\n【普通票】无料(需购买0.1价格无料票)\n参演嘉宾💫\n@甲甲Alpha_official \n@乙乙Beta_Official \n@丙丙Gamma \nSP环节特邀嘉宾🍾🍾\n@小满Mio-丁丁 \n@小雨在睡觉 "
+        e = self.read(text, dt.datetime(2026, 8, 2, 20))[0]
+        self.assertEqual((e["lineup"], [(p["name"], p["price"]) for p in e["prices"]]), (["甲甲Alpha", "乙乙Beta", "丙丙Gamma"], [("SVIP票", 598), ("普通票", 0)]))
+
     def test_a_line_of_garlands_is_nobody(self):
         """阵容上下用「*･゜ﾟ･*:.｡..｡.:*･」这样的花边隔开：花边不是团名，场名两头的小图标去掉。"""
         lace = "*･゜ﾟ･*:.｡..｡.:*･'･*:.｡. .｡.:*･゜ﾟ･*"

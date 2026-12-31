@@ -1138,6 +1138,40 @@ class Attendance(unittest.TestCase):
     def names(self, text, crew=CREW, day="2026-12-27"):
         return {k: sorted(v, key=[m["n"] for m in crew].index) if k in "hxq" else v for k, v in who(text, crew).get(day, {}).items()}
 
+    def test_more_ways_the_photos_are_told(self):
+        """终演后特典、平特加终特、开卖时间、线下不设物贩：各家写特典的说法。"""
+        got = lambda t: stands("12.31\n" + t, AT, (), {}).get("2026-12-31")
+        for text, want in (
+                ("演出时间:20:10-20:25\n终演特典时间:20:40开始,队列截止时间以现场通知为准", [[1240, None, "终", "", 1210]]),
+                ("演出时间:12:00-12:20\n特典时间:平特+终特 12:40后", [[760, None, "平", "", 720], [None, None, "终", "", 720]]),
+                ("演出时间:12:00-12:20\n特典时间:终特15:40~\n物贩时间:15:20~", [[940, None, "终", "", 720]]),
+                ("演出时间:12:00-12:20\n物贩时间:15:20~\n特典时间:终特15:40~", [[940, None, "终", "", 720]]),
+                ("【上台】14:45-15:00\n【特典时间】全场演出结束后开始特典", [[None, None, "终", "", 885]]),
+                ("时间:12:55(演出)+(平特+终特)", [[None, None, "平", "", 775], [None, None, "终", "", 775]])):
+            self.assertEqual(got(text), want, text)
+        self.assertEqual([x[2] for x in got("演出时间:19:30-19:50\n物贩信息:活动当日仅开放线上留切,线下不设物贩")], ["无"])
+
+    def test_two_days_told_by_the_number_only(self):
+        """「本周活动」下面「30日」「31日」各占一行。"""
+        text = "本周活动\n30日\n某某祭 vol.1\n演出时间17:40-18:00\n特典时间1820-1950 场外c\n\n31日\n某某祭 vol.2\n演出时间20:25-20:45\n特典时间2100-2200"
+        got = stands(text, AT, (), {})
+        self.assertEqual({d: [x[:2] for x in v] for d, v in got.items()}, {"2026-12-30": [[1100, 1190]], "2026-12-31": [[1260, 1320]]})
+
+    def test_more_ways_the_names_are_told(self):
+        """「12.27 全员 场名」「全员+可可」；名单折到下一行；到几点为止；请来的那位不特典；扮的是谁。"""
+        self.assertEqual(self.names("本周安排\n12.26 全员+小满 某某计划 vol.3\n【上台】14:45-15:00\n12.27 全员 某某序曲 X 2026琉璃生日sp\n【上台】14:00-14:20")["h"], ["莫莫", "琉璃", "云羽", "可可"])
+        self.assertEqual(self.names("12.27\n出席成员:莫莫 琉璃\n云羽 可可\n演出时间:14:00-14:20")["h"], ["莫莫", "琉璃", "云羽", "可可"])
+        self.assertEqual(self.names("12.27\n出席成员:❤️💙💗\n演出时间:16:20-16:40\n特典时间:17:00-22:00\n*成员莫莫因行程原因19:40结束终特")["o"], {"1": "~19:40"})
+        got = self.names("12.27\n参演成员:\n@莫莫Momo_甲团\n@琉璃Ruri_甲团\n@小满Mio_乙团\n(小满因个人行程冲突不参与27日特典)")
+        self.assertEqual((got["g"], got["u"]), (["小满Mio_乙团"], ["小满Mio_乙团"]))
+        got = self.names("12.27\n出席成员:\n❤️@莫莫Momo_甲团 ------帕恰狗\n💙@琉璃Ruri_甲团 --酷洛米\n特邀成员:\n🌸@小满Mio_乙团 ------甜点兔")
+        self.assertEqual((got["h"], got.get("p"), got["g"]), (["莫莫", "琉璃"], None, ["小满Mio_乙团"]))
+        self.assertEqual(self.names("12.27\n出席成员:❤️💙\n演出衣装:本番为公式服,莫莫sp环节为成员私服,莫莫为sp服装")["w"][:3], "公式服")
+
+    def test_the_deadline_tells_the_day(self):
+        """全文只有「截止时间:12.27.14:00」带日期，上台在它后面：就是那一天。"""
+        self.assertEqual(self.names("电切预约开启\n演出成员:❤️💙\n截止时间:12.27.14:00\n演出时间:15:55~16:15\n特典会时间:18:30~21:00")["h"], ["莫莫", "琉璃"])
+
     def test_until_when_the_photos_go_on(self):
         """「20:15开始—最晚21:00」「下台后特典-17:00」：后面写的都是几点结束；「畅饮活动」是这一场的特典。"""
         got = lambda t: stands("12.31\n" + t, AT, (), {}).get("2026-12-31")

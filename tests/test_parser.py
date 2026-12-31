@@ -3535,5 +3535,11 @@ class AutumnPosts(unittest.TestCase):
             self.assertNotIn("某某出演", split_names("@乙团Beta\n@某某事务所 某某出演\n@丙团Gamma"))
 
 
+    def test_doors_warm_up_and_the_show(self):
+        """「12:50 开场 / 13:00 金曲暖场 / 13:20 本番表演」：开场是进场，本番才是开演；场名最后那个成对的短横留着。"""
+        got = self.read("甲甲企划×乙乙 Present\n\n🎇某某Fes -Happy New Year-🎇\n~甲团 出道100日記念~\n\n🗺演出地址:不歪艺术空间(mini厅)\n📅演出日期:2026年12月27日\n⏰演出时间:12:50 开场 / 13:00 金曲暖场 / 13:20 本番表演\n\n✨出演团体✨\n@甲团_official\n@乙团_official\n@丙团_official")[0]
+        self.assertEqual((got["title"], got["open"], got["start"], got["lineup"]), ("某某Fes -Happy New Year-", "12:50", "13:20", ["甲团", "乙团", "丙团"]))
+
+
 if __name__ == "__main__":
     unittest.main()

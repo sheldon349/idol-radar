@@ -502,6 +502,8 @@ def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
     text = re.sub(r"【((?:开场|入场|进场|检票|开演)(?:时间)?)】[ \t]*:?[ \t]*(?=\d)", r"\1:", text)  # 「【开场】14:00」下一行「【开演】14:30」
     text = re.sub(r"(?<!\d)(?<!\d:)([01]\d|2[0-3])([0-5]\d)(?=[ \t]*(?:open|start)(?![a-z]))", r"\1:\2", text.replace("開場", "开场").replace("開演", "开演"), flags=re.I)  # 「1830 OPEN 1900 START」
     text = re.sub(r"(?m)^[^\n:]{0,8}(?:特典会?|物[贩販])[^\n\d:]{0,6}\n[^\w\n]*(?:时间|时段)[ \t]*:[^\n]*", "", text)  # 「1、终演后特典」下面一行「时间:16:30~20:30」
+    if (o := re.search(_TIME + r"[ \t]*(?:开场|入场|进场)(?=[ \t]*[/|,，、])", text)) and (s := re.match(r"[^\n]{0,40}?[/|,，、][ \t]*" + _TIME + r"[ \t]*(?:正式)?本番", text[o.end():])):  # 「12:50 开场 / 13:00 金曲暖场 / 13:20 本番表演」
+        return _hm(o[1], o[2]), _hm(s[1], s[2])
     if pair := _flow(text):
         return pair
     if pair := _PAIR_AFTER.search(text):  # 「18:30开场 19:00开演」，时间写在前面
@@ -2154,7 +2156,10 @@ def _raw_title(text: str) -> str:
             t = re.sub(r"^(?:%s)\s*\|\s*(?=\S{4})" % "|".join(CITIES), "", t)  # 「2026.12.27杭州 | 某某见面会」
         if (e := re.search(r"(?<=\w)![^\w!]+$", t)) and line.strip()[:1] == t[-1]:  # 「♡ 某某拼盘Live! ♡」：两头一样的花边，名字自己带着感叹号
             t = t[:e.start() + 1]
-        t = re.sub(r"[\s\W]+$", "", t) if not re.search(r"[)）」』】》~!]$", t) else t
+        if (e := re.search(r"\w[ \t]+-(?=\S)[^\-\n]{2,30}(?<=\S)-(?=[^\w\-]*$)", t)):  # 「某某Fes -Happy New Year-🎇」：成对的短横是名字里的
+            t = t[:e.end()]
+        else:
+            t = re.sub(r"[\s\W]+$", "", t) if not re.search(r"[)）」』】》~!]$", t) else t
         if (c := re.match(r"[^「『《【」』》】]*([」』》】])", t)) and re.search(r"[^\W\d]", c[0]) and line.strip().startswith(lead := dict(zip("」』》】", "「『《【"))[c[1]]):
             t = lead + t  # 「「呼吸」-莫莫2026生诞祭」：开头的括号别剥掉半个
         told = re.match(r"\W*【([^】\n]+)】\W*(?:开催|公开|官宣|来袭|解禁)?\W*$", line)  # 「【7.11活动一宣】开催!」

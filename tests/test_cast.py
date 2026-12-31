@@ -2268,7 +2268,21 @@ class Keeping(unittest.TestCase):
         self.assertEqual((got["h"], got["w"]), (["莫莫", "琉璃"], "格纹猫猫"))
         self.assertEqual(who(f"{d}见面💧服装:水母\n出席成员:全员")["2026-12-27"]["w"], "水母")
 
-    def test_on_stage_but_not_at_the_table(self):
+    def test_odd_layouts_from_the_seventh_reading(self):
+        """两天共用一份名单、衣服一天一套；身份夹在爱心中间；「5.30-6.1上海 (全员)」；八位连写的日期。"""
+        got = who("12.27 甲地公演\n12.28 乙地公演\n12.27:\n某某路1号\n12.28:\n某某路2号\n🤍出席成员:莫莫 琉璃\n⭐️服装主题:12.27 私服\n 12.28 中华风")
+        self.assertEqual({d: (g["h"], g["w"]) for d, g in got.items()}, {"2026-12-27": (["莫莫", "琉璃"], "私服"), "2026-12-28": (["莫莫", "琉璃"], "中华风")})
+        got = who("12.27&12.28 某某公演\n出席成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha\n👗舞台衣装:\n1⃣️20261227:公式照打歌服\n2️⃣20261228:契约十字")
+        self.assertEqual({d: g["w"] for d, g in got.items()}, {"2026-12-27": "公式照打歌服", "2026-12-28": "契约十字"})
+        self.assertEqual(who("12.27 出席成员:❤️研修生💙")["2026-12-27"]["h"], ["莫莫", "琉璃"])
+        self.assertEqual({d: g["h"] for d, g in who("Live安排:\n·12.27-12.28上海 (全员:莫璃云可)").items()}, dict.fromkeys(("2026-12-27", "2026-12-28"), ["莫莫", "琉璃", "云羽", "可可"]))
+        at = dt.datetime(2026, 12, 27, 12)
+        for text, want in (("12.27\n🎤表演:21:10\n📷特典:前特/终特(19:30/21:30)", [[1170, None, "前", "", 1270], [1290, None, "终", "", 1270]]),
+                           ("12.27\n▫️19:00-23:00 吧台值班+特典互动", [[1140, 1380, "", "", None]]), ("今日派对日记\n特典延直19:45~", [[None, 1185, "", "", None]])):
+            with self.subTest(text):
+                self.assertEqual(stands(text, at), {"2026-12-27": want})
+
+    def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""
         got = who("12.27\n参演成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha (不参与特典)\n@小满Mio_乙团 (飞行嘉宾)")["2026-12-27"]
         self.assertEqual((got["h"], got["o"], got["g"]), (["莫莫", "琉璃"], {"2": ""}, ["小满Mio_乙团"]))

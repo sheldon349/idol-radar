@@ -3473,5 +3473,55 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(parser.venue_city("布谷社(北新桥总店)"), "北京")
 
 
+    def test_one_night_over_new_year(self):
+        """「12.31-1.1」只上台一次、又是零点以后：是跨年那一晚，不是连着两天。"""
+        text = "『12.31-1.1 in杭州 2026杭州某某年会』\n地点:杭州市某某区某某路1号\n舞台时间:{}\n本场特典时间为22:00-2:30"
+        days = lambda t: [x[0] for x in parser.trip_rows(t, dt.date(2026, 12, 30))]
+        self.assertEqual(days(text.format("24:40-24:55")), ["2026-12-31"])
+        self.assertEqual(days(text.format("01:10-01:25")), ["2026-12-31"])
+        self.assertEqual(days(text.format("14:40-14:55")), ["2026-12-31", "2027-01-01"])
+        self.assertEqual(days(text.format("24:40-24:55\n第二天舞台时间:14:40-14:55")), ["2026-12-31", "2027-01-01"])
+
+    def test_a_night_of_bands(self):
+        """上台的一半以上写着自己是乐队，或者名字里写着乐队、通篇没提偶像：乐队的场。「现场偶像 × ACG 乐队」说的是有哪几类，不是阵容。"""
+        band = parser.band_night
+        self.assertTrue(band("某某向上", ["甲甲乐队", "乙乙体验", "丙丙乐队-Protostar"]))
+        self.assertTrue(band("某某同人乐队年终派对", [], "超30首经典歌曲现场演绎"))
+        self.assertFalse(band("某某ACG乐队拼盘", [], "和地下偶像一起"))
+        self.assertFalse(band("某某Festival", ["甲甲乐队", "甲团", "乙团", "丙团"]))
+        self.assertFalse(band("某某Festival", ["ACG 乐队", "J-ROCK 乐队 ×", "甲团"]))
+        e = self.read("某某协办|AuNova Festival Vol 03上海\n现场偶像 × ACG 乐队 × J-ROCK 乐队 × \nAfterparty\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse")[0]
+        self.assertEqual((e["title"], e["lineup"]), ("AuNova Festival Vol 03上海", []))
+        e = self.read("夢雲海 J-pop & ACG Live\n时间:2026年12月28日\nOPEN 18:15 START 18:30\n【参演乐队】\n@Melora \n@Soul_Reset \n@某某27\n@某某弦Choream \n【门票信息】\n预售 68r")[0]
+        self.assertEqual((e["title"], len(e["lineup"])), ("夢雲海 J-pop & ACG Live", 4))
+
+
+    def test_ways_of_writing_from_the_sixth_exam(self):
+        """购票平台后面的钟点是开票、上下两部各写各的票、「@ 场馆」下一行是地址、最后一段到几点未知、福利截止日不是演出日。"""
+        e = self.read("某某 FES! × 『ECHO某某』莫莫2026生诞祭 活动情报正式解禁\n📅 2026.12.07(一)\n📍 MAO LIVE HOUSE · 中大二号馆\n⏰ OPEN 11:30 / START 12:00\n【VIP票】¥248\n【普通票】¥50\n🛒 秀动 12月2日 20:00 ")
+        self.assertEqual([(x["title"], x["date"], x["sale_at"]) for x in e], [("某某 FES! × 『ECHO某某』莫莫2026生诞祭", "2026-12-07", "2026-12-02T20:00")])
+        text = ("【Summer Fes. 1212】情报公开!\n🏠活动地点:广州·音乐唐人馆\n🗓活动日期:12月12日\n\n🥚「1212上部·某某之朏·莫莫生日Special」\nOPEN 11:40 START 12:00\n\n♠️「1212下部·某某のメロディー·琉璃生日Special」\nOPEN 15:45 START 16:00\n\n🎫TICKET\n"
+                "上部预售票:¥55\n上部现场票:¥70\n上部VIP:¥85\n\n下部预售票:¥70\n下部现场票:¥85\n下部VIP:¥99\n\n全日通票:¥105\n全日VIP:¥145")
+        e = self.read(text)[0]
+        self.assertEqual((e["open"], e["start"], tuple(e["part"]), e["tags"]), ("11:40", "12:00", ("15:45", "16:00"), ["生诞"]))
+        self.assertEqual({p["name"]: p["price"] for p in e["prices"]}, {"上部预售票": 55, "上部现场票": 70, "上部VIP票": 85, "下部预售票": 70, "下部现场票": 85, "下部VIP票": 99, "全日通票": 105, "全日VIP票": 145})
+        e = self.read("*某某 vol. 4 “ENFORCER- STAGE”\n2026.12.06(sun)\n@ 某某Lanne Bar\n陕西省西安市/碑林区某某路/某某广场街区1层\nOPEN/START 14:00\nEND 21:00\n🎫前売り￥:49.9/当日￥:59.9\n\n【IDOL】:\n@甲团Alpha \n@乙团_Official \n@丙团 \n\n【DJ】:\n奶奶\nyabai\n\n【唱见】:\n@_某某宝_\n秋秋")[0]
+        self.assertEqual((e["venue"], e["lineup"], {p["name"]: p["price"] for p in e["prices"]}), ("某某Lanne Bar(陕西省西安市/碑林区某某路/某某广场街区1层)", ["甲团Alpha", "乙团", "丙团"], {"预售票": 49.9, "当日票": 59.9}))
+        e = self.read("某某游 vol.2\n时间: 2026年12月2号\nOpen 15:20|Start 15:30\n地址:成都MAO Livehouse二号馆\n团体演出时间:\n15:30-16:00 甲团\n16:00-16:30 乙团\n16:30-16:50 丙团 (初披露)\n16:50- ?? SP环节\n🎫票务:无料演出")[0]
+        self.assertEqual((e["start"], e["end"]), ("15:30", None))
+        e = self.read("某某周年公演\n·时间:2026年12月30日(周三)20:00\n今天起到12月29日发布微博带话题#某某#可享活动当天到店免费啤酒一瓶")
+        self.assertEqual([x["date"] for x in e], ["2026-12-30"])
+        e = self.read("【Shikisai Fes Vol.1.0】✨情报公开! \n🌟活动时间:2026年12月18日(星期五)\n🌟活动地点:广州·喜邻里商业中心五楼\n\n🌟活动嘉宾:\n🌟上部:甲团 / 乙团 / 丙团 / 丁团(初披露)/ 戊团\n\n🌟下部:己团 / 庚团 / 辛团 / Mirai Mirai\n\n🎫TICKET(已更新)\n早鸟票:9.9(需12:30前检票)\n预售票:68")[0]
+        self.assertEqual(([clean_group(x) for x in e["lineup"]], {p["name"]: p["price"] for p in e["prices"]}), (["甲团", "乙团", "丙团", "丁团", "戊团", "己团", "庚团", "辛团", "Mirai Mirai"], {"早鸟票": 9.9, "预售票": 68}))
+        e = self.read("🌌【游离态(Plankton) 】🪼\n@甲团_official x @乙团_Official 2Man Live\n🔸2026.12.26 (六)\n🔸入场:19:00\n🔸开演:19:30\n📍中大Mao LiveHouse(2号馆)")[0]
+        self.assertEqual(e["lineup"], ["甲团", "乙团"])
+        self.assertEqual(split_names("@甲团\n@乙团_Official\nTwin&Tree@莫莫 @琉璃-努力版\n@丙团\n@丁团"), ["甲团", "乙团", "Twin&Tree", "丙团", "丁团"])
+        self.assertEqual(clean_title("@ JAM某某 POP Vol.6 观演指南&摄影区报名今日上线!"), "@ JAM某某 POP Vol.6")
+        self.assertEqual(self.read("某某周年!\n📍 场地 / 某某现场(某某街1号某某商城二层)\n📅时间 / 2026.12.2(星期三) 入场 / 12:45 开场 / 12:55\n🎫 预售:78")[0]["venue"], "某某现场(某某街1号某某商城二层)")
+        e = parse_post("☀️本周行程☀️\n时间:12月8日\n活动:「某某 2nd Anniversary Live」\n地点:广州·喜邻里\n\n时间:12月9日\n活动:「胧月 Fes」Vol.2\n地点:太古仓Mao Livehouse", dt.datetime(2026, 12, 1, 12), own=True, keep_schedule=True)
+        self.assertEqual([x["title"] for x in e], ["某某 2nd Anniversary Live", "胧月 Fes Vol.2"])
+        self.assertTrue(parser.band_night("秩序在尖叫 我们一周年", [], "·某某书乐队专场演出\n·时间:12月30日"))
+
+
 if __name__ == "__main__":
     unittest.main()

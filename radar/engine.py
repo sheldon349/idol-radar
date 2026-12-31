@@ -25,7 +25,7 @@ from pathlib import Path
 from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
-from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
@@ -413,7 +413,7 @@ class Engine:
             other = is_other(names=e["lineup"], title=f"{e['title']} {e.get('venue') or ''}") or any(map(is_other, own | set(e.get("hosts") or []))) \
                 or bool(e["sources"]) and all((m := re.search(r"weibo\.com/(\d+)/", s["url"] or "")) and m[1] in _SINGERS for s in e["sources"])
             if not e.get("starred") and not e.get("hand") and "手动" not in kinds and (loose or other or is_overground(e["title"]) or is_goods(e["title"])
-                                                                         or (is_band(e["title"]) or "揭示板" not in kinds and bool(own) and all(map(self._band, own))) and not self._hers(e["lineup"])):
+                                                                         or (band_night(e["title"], e["lineup"]) or "揭示板" not in kinds and bool(own) and all(map(self._band, own))) and not self._hers(e["lineup"])):
                 off.append(e["id"])
         if self._too_many(len(off), len(all_), anew):
             off = []
@@ -1833,7 +1833,7 @@ class Engine:
         if kind == "主催" and not found:
             self._undated(post)
         if kind != "手动":
-            found = [e for e in found if not is_overground(e["title"], post["author"]) and (not (band or is_band(e["title"])) or self._hers(e["lineup"]))
+            found = [e for e in found if not is_overground(e["title"], post["author"]) and (not (band or (is_band(e["title"]) if kind == "团体" else band_night(e["title"], e["lineup"], post["text"]))) or self._hers(e["lineup"]))
                      and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}") and not other_night(e["title"], post["text"], e["lineup"])
                      and (kind == "团体" or not is_fair(e["title"]) and not is_fair(post["author"]) or self._hers(e["lineup"]) or re.search(r"地下偶像|地偶|小偶像|偶像拼盘", post["text"]))]  # 漫展天天发帖，讲模玩区、签售的不是演出
         if kind == "团体":

@@ -347,6 +347,21 @@ class Attendance(unittest.TestCase):
         for raw, want in (("- 黑黑夜猫2.0🐈 -", "黑黑夜猫2.0"), ("某某(图放于plq)", "某某"), ("公式服,sp&特典服装为私服", "公式服")):
             self.assertEqual(who(f"12.31\n出席成员:全员\n演出服装:{raw}")["2026-12-31"]["w"], want, raw)
 
+    def test_one_night_over_new_year(self):
+        """「12.31-1.1」零点以后才上台的那一晚，出席成员只记在 31 日。"""
+        text = "『12.31-1.1 in杭州 2026杭州某某年会』\n出席成员:莫莫 琉璃\n本场舞台及特典会,将是『小熊猫』主题\n舞台时间:{}\n本场特典时间为22:00-2:30"
+        self.assertEqual({d: g["h"] for d, g in who(text.format("24:40-24:55")).items()}, {"2026-12-31": ["莫莫", "琉璃"]})
+        self.assertEqual(sorted(who(text.format("14:40-14:55"))), ["2026-12-31", "2027-01-01"])
+
+    def test_where_we_are_in_one_line(self):
+        """「今天在二楼G区」「我们在c区」「终特在V08房」：一句话说在哪，就是特典的位置。"""
+        read = lambda x: [r[2:4] for r in stands(_group_only(x, CREW), AT, ["甲团Alpha"]).get("2026-12-25", [])]
+        for x, want in (("今天在二楼G区🌼", "二楼G区"), ("甲团Alpha今天在场外走廊G摊位哦", "场外走廊G摊位"), ("我们在c区\n甲团Alpha_official", "C区"), ("转场在e区哦~!", "E区")):
+            self.assertEqual(read(x), [["", want]], x)
+        self.assertEqual([read(x) for x in ("今天在上海玩", "明天在A区见", "我们在聚一场8号馆等你", "今天在CC区吃饭")], [[], [], [], []])
+        for x, want in (("终特在V08房", ["终", "V08房"]), ("平特在B12卡座", ["平", "B12卡座"]), ("特典会在V08包厢", ["", "V08包厢"])):
+            self.assertEqual(read(x), [want], x)
+
     def test_perks_from_the_fifth_exam(self):
         """两段各是哪一种写在上一行；竖线后面是摊位；括号里说的是某一位到几点。"""
         read = lambda t: stands(_group_only(t, CREW), AT, ["甲团Alpha"])["2026-12-31"]
@@ -518,10 +533,11 @@ class Attendance(unittest.TestCase):
         self.assertEqual((stands(text, AT, (), ends), ends), ({"2026-12-30": [[1080, 1140, "前", "", 1170], [1290, None, "终", "", 1170]]}, {}))
 
     def test_two_days_across_the_year(self):
-        """「12.31-1.1 in杭州」一份名单，两天都算；下面每天另起一段的，各说各的。提醒注意的话不是地点。"""
+        """「12.31-1.1 in杭州」一份名单，两天都算，零点以后才上台一次的只算 31 日；下面每天另起一段的，各说各的。提醒注意的话不是地点。"""
         text = "『12.31-1.1 in杭州 某某年会』\n出席成员:莫莫 琉璃\n舞台时间:24:40-24:55\n本场特典时间为22:00-2:30,请注意舞台及特典时间"
         one = who("12.31\n出席成员:莫莫 琉璃")["2026-12-31"]
-        self.assertEqual(who(text), {"2026-12-31": one, "2027-01-01": one})
+        self.assertEqual(who(text), {"2026-12-31": one})
+        self.assertEqual(who(text.replace("24:40-24:55", "14:40-14:55")), {"2026-12-31": one, "2027-01-01": one})
         self.assertEqual(stands(text, AT), {"2026-12-31": [[1320, 1590, "", "", 1480]]})
         for days in ("2026.12.31-2027.1.1", "2026.12.31—1.1", "2026/12/31~2027/1/1", "2026-12-31~2027-01-01", "26.12.31 - 27.01.01"):
             long = text.replace("12.31-1.1", days)

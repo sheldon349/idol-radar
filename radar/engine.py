@@ -18,7 +18,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter, deque
-from functools import partial
+from functools import lru_cache, partial
 
 from pathlib import Path
 
@@ -329,6 +329,7 @@ class Engine:
         self.stop = threading.Event()
         self._warned: set[str] = set()
         self.slips: dict[str, str] = {}  # 这次运行里哪几步出过错
+        self.spent: Counter = Counter()  # 这次运行里每一步用了几秒
         self.locked: dict[str, float] = {}  # 主页要登录才能看的账号 → 发现时间
         self.word_no: dict[str, int] = {}
         self.login: sources.Weibo | None = None  # 只拿来看锁着的主页的小号（GitHub 版）
@@ -505,10 +506,11 @@ class Engine:
     def converge(self) -> int:
         """官宣以前，几个团的行程里都写着同一天、同一个地方：那里多半有一场，先占个位，公布了就换掉。那里已经有一场、还没公布阵容的，把写了要去的团补进去。"""
         today, said, want, n, known, named, twice, wings, vows, tag, pool = now().date().isoformat(), {}, {}, 0, {}, {}, set(), {}, {}, {}, None
+        uid_of = lru_cache(maxsize=None)(self.homes.of)  # 这一遍里不会变，同一个名字不反复去查
         self._days_off()
         fresh, guess = (now() - dt.timedelta(days=30)).isoformat(), set()  # guess：场地是我们照惯例推断的，不是她们写明的
         for x in sorted(self.store.names(), key=lambda x: (len(x), x)):
-            if (u := self.homes.of(x)) and x == clean_group(x):
+            if (u := uid_of(x)) and x == clean_group(x):
                 known.setdefault(u, x)
         teams = {*self.homes.known.values()}
         host = {a["uid"]: norm_name(clean_group(a["name"])) for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid") and a["uid"] not in teams and not self.cast.crew(a["uid"])}  # 只办演出、自己不上台的主催，行程里写的是它办的场，不是去演
@@ -535,7 +537,7 @@ class Engine:
                     said[x["date"], x["city"]][x["act"]], wings[x["date"], x["act"], at] = (her[0], at, *her[2:]), f"{at} {wing(x['venue'], at)}".strip()
         with self.store.lock:
             self._to_fairs((day, named[day, u].strip().split("\n")[0], u, clean_group(name), url) for (day, _), who in said.items() for u, (name, _, url, *_) in who.items() if named.get((day, u)))  # 漫展的节目比她们的行程晚收到的，也接上
-        same_team = lambda ns: {self.homes.of(n) or norm_name(n) for n in ns}  # 「空色轨迹」「空色軌跡」是同一个团，不为换个写法反复改
+        same_team = lambda ns: {uid_of(n) or norm_name(n) for n in ns}  # 「空色轨迹」「空色軌跡」是同一个团，不为换个写法反复改
         with self.store.lock:
             live = self.store.events(hidden=True)  # 更正.txt 里删掉的也在内：来的团有了去处，不用再占一个位
             for x in live:  # 以前把主催自己当成一个团补进去的
@@ -543,11 +545,11 @@ class Engine:
                     x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]
                     self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
                     n += 1
-                if x.get("act") != MET and stages(x.get("venue")) and "lineup" not in hand.fixed(x) and (off := {m for m in x.get("met") or () if (u := self.homes.of(m)) and (w := said.get((x["date"], x.get("city")), {}).get(u)) and self._moved_on(u, x, w)}):
+                if x.get("act") != MET and stages(x.get("venue")) and "lineup" not in hand.fixed(x) and (off := {m for m in x.get("met") or () if (u := uid_of(m)) and (w := said.get((x["date"], x.get("city")), {}).get(u)) and self._moved_on(u, x, w)}):
                     x["lineup"], x["met"] = [m for m in x["lineup"] if m not in off], [m for m in x["met"] if m not in off]  # 「1.9²(聚8➕新世界)」改成了「1.9(聚8)」：照旧行程并进来的，跟着去新写的那一处
                     self.store.patch(x["id"], lineup=x["lineup"], met=x["met"])
                     n += 1
-                if (came := x.get("came")) and (rest := [m for m in x["lineup"] if m not in came]) and (off := {m for m in came if (u := self.homes.of(m)) and any(self.homes.of(o) == u for o in rest) or self._me(m, rest, strict=True)}):  # 自己说要来的，主办后来用另一种写法列上了：留主办写的
+                if (came := x.get("came")) and (rest := [m for m in x["lineup"] if m not in came]) and (off := {m for m in came if (u := uid_of(m)) and any(uid_of(o) == u for o in rest) or self._me(m, rest, strict=True)}):  # 自己说要来的，主办后来用另一种写法列上了：留主办写的
                     x["lineup"], x["came"] = [m for m in x["lineup"] if m not in off], {m: v for m, v in came.items() if m not in off}
                     self.store.patch(x["id"], lineup=x["lineup"], came=x["came"])
                     n += 1
@@ -586,11 +588,11 @@ class Engine:
             lone = set()  # 只有一个团写了的占位
             mine = {(hand.before(x, "date"), hand.before(x, "city"), " ".join(filter(None, (next(iter(stages(at := hand.before(x, "venue"))), at), x.get("wing") or wing(at)))) or None): x for x in live if x.get("act") == MET}
             bill = {x["id"]: [*x["lineup"], *(x.get("came") or ()), *self._drawn(x["id"])] for x in live}
-            team = {x["id"]: {u for m in bill[x["id"]] if (u := self.homes.of(m))} | ({x["act"]} if str(x.get("act") or "").isdigit() else set()) for x in live}
+            team = {x["id"]: {u for m in bill[x["id"]] if (u := uid_of(m))} | ({x["act"]} if str(x.get("act") or "").isdigit() else set()) for x in live}
 
             def place(x: dict) -> str | None:
                 """这一场在哪。只写着「MAO Livehouse」的，看名单上的团行程里写的是哪个馆。"""
-                at = [*_one_place({w: [] for m in bill[x["id"]] if (u := self.homes.of(m)) for s in stages(x.get("venue")) if (w := wings.get((x["date"], u, s)))})]
+                at = [*_one_place({w: [] for m in bill[x["id"]] if (u := uid_of(m)) for s in stages(x.get("venue")) if (w := wings.get((x["date"], u, s)))})]
                 return at[0] if len(at) == 1 and at_hall(at[0], x["venue"]) and len(wing(at[0])) > len(wing(x["venue"])) else x.get("venue")
 
             def borrow(x: dict) -> dict:
@@ -620,7 +622,7 @@ class Engine:
                         x["title"] = re.sub(r"\s*((?:联合|共同)主)", r" \1", name[0]) + "（名字待公布）"
                         self.store.patch(x["id"], title=x["title"])
                         n += 1
-                    she = lambda m: self.homes.of(m) == u or norm_name(clean_group(m)) == norm_name(clean_group(who))
+                    she = lambda m: uid_of(m) == u or norm_name(clean_group(m)) == norm_name(clean_group(who))
                     if any(map(she, x.get("met") or ())):  # 早先是照日子猜的，现在她们自己写明了
                         x["met"] = [m for m in x["met"] if not she(m)]
                         self.store.patch(x["id"], met=x["met"])
@@ -636,7 +638,7 @@ class Engine:
             for (day, city), who in sorted(said.items()):
                 near = [x for x in live if day in (x["date"], hand.before(x, "date")) and x.get("act") != MET and not _solo(x)]  # 更正.txt 里改了日期的，团的行程里还写着原来那天：去的就是它
                 here = [x for x in near if x.get("city") in (city, None)]
-                on = lambda uid, x: x.get("act") == uid or any(self.homes.of(m) == uid or norm_name(m) == norm_name(clean_group(who[uid][0])) for m in bill[x["id"]])
+                on = lambda uid, x: x.get("act") == uid or any(uid_of(m) == uid or norm_name(m) == norm_name(clean_group(who[uid][0])) for m in bill[x["id"]])
                 free, spots = {}, {}
                 for u, w in who.items():
                     for x in near:
@@ -771,7 +773,7 @@ class Engine:
             for x in live:  # 有名字的场次里，哪几个团只是照着同一天、同一个地方推断的（near）：正文、海报、时间表、她们自己都没说
                 if x.get("act") != MET and (x.get("met") or x.get("near")):
                     low = self._near(x, said.get((x["date"], x.get("city")), {}), lambda u: named.get((x["date"], u), ""))
-                    at = lambda m, day=said.get((x["date"], x.get("city")), {}), hall=place(x): any(at_hall(wings.get((x["date"], u, s), s), hall) for u in (self.homes.of(m),) if u in day for s in (day[u][1], *day[u][4:]) if s)
+                    at = lambda m, day=said.get((x["date"], x.get("city")), {}), hall=place(x): any(at_hall(wings.get((x["date"], u, s), s), hall) for u in (uid_of(m),) if u in day for s in (day[u][1], *day[u][4:]) if s)
                     there = [m for m in low if x.get("venue") and at(m)]  # 连场馆都写的是这里：这一场的时间地点公布了，也还列着
                     if (low, there) != (x.get("near") or [], x.get("there") or []):
                         self.store.patch(x["id"], near=low or None, there=there or None)
@@ -2593,6 +2595,7 @@ class Engine:
 
     def soft(self, what: str, fn, *a, back=None):
         """一步出错不连累后面的：记下来，跳过它接着做。连着好几次运行都错的，才说。"""
+        began = time.perf_counter()
         try:
             return fn(*a)
         except Exception as ex:
@@ -2603,6 +2606,8 @@ class Engine:
             log.warning("%s 出错，先跳过：%s", what, self.slips[f"扫描·{what}"])
             log.debug(traceback.format_exc())
             return back
+        finally:
+            self.spent[what] += time.perf_counter() - began
 
     def _guard(self, name: str, fn) -> float:
         """跑一次采集，返回失败后需要额外等多久（指数退避，最多 30 分钟）。"""

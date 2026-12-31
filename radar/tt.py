@@ -43,6 +43,7 @@ _NO_COLON = re.compile(r"(?<!\d)([01]\d|2[0-4]):?([0-5][05])(\s*-\s*)([01]\d|2[0
 _STAMPED = re.compile(r"(?<!\d)([012]?\d):([0-5]\d)\s*-\s*([012]\d):?([0-5])(?=@|[A-Za-z][\w!.·-]*(?:_|official|project|idol))[^\s]+$", re.I)  # 「19:30-202某团_official」：最后一位被微博水印压住了
 
 
+@lru_cache(maxsize=16384)
 def _clean(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).translate(_DASH)
     s = _NO_COLON.sub(lambda m: f"{m[1]}:{m[2]}{m[3]}{m[4]}:{m[5]}" if 10 <= (_hm(m[4], m[5]) - _hm(m[1], m[2])) % 1440 <= 120 else m[0], s)  # 「14:55-1515」「1515-1535」：冒号太细，没读出来
@@ -440,6 +441,11 @@ _AREA = re.compile(r"(?:(?:场[内外]|[内外][场部]|走廊|[平终終前]特
 
 def many(text: list[str]) -> bool:
     """写了三段以上一个钟头左右的时间：可能是特典时间表。"""
+    return _many(tuple(text))
+
+
+@lru_cache(maxsize=4096)
+def _many(text: tuple[str, ...]) -> bool:
     alone = [_hm(m[1], m[2]) if (m := _ONE.fullmatch(_clean(s).strip())) else None for s in text]
     spans = [(_hm(m[1], m[2]), _hm(m[3], m[4])) for s in text for m in _RANGE.finditer(_clean(s))]
     if sum(5 <= x[1] - x[0] <= 60 and 0 <= y[0] - x[1] <= 15 for x, y in zip(spans, spans[1:])) >= 4:  # 一段接着一段，是各组几点上台
@@ -669,6 +675,16 @@ def _key(name: str) -> str:
     return norm_name(name).replace("0", "o")  # 图上的 0 和 O 分不清
 
 
+@lru_cache(maxsize=1 << 17)
+def _alike(x: str, y: str) -> float:
+    """两个名字有几分像；不够像的是 0。长短差得多的，不用细比也知道不够。"""
+    least = 0.72 if min(len(x), len(y)) > 3 else 0.99
+    if 2.0 * min(len(x), len(y)) / (len(x) + len(y)) < least:
+        return 0
+    r = SequenceMatcher(None, x, y).ratio()
+    return r if r >= least else 0
+
+
 def match(name: str, known: list[str], strict: bool = False) -> str | None:
     """图上读到的名字对到已知的团体名，差一两个字也认得。strict：不是这场阵容里的，第一个字得一样。"""
     x = _key(name)
@@ -684,8 +700,7 @@ def match(name: str, known: list[str], strict: bool = False) -> str | None:
         if len(y) >= 3 and y in x and (len(y) >= 0.7 * len(x) or not y.isascii()) and not _REST.search(name) or len(x) >= 3 and x in y and (len(x) >= 0.5 * len(y) or not x.isascii()):
             r = 1 + len(y) / 100 if y in x else 1
         else:
-            r = SequenceMatcher(None, x, y).ratio()
-            r = r if r >= (0.72 if min(len(x), len(y)) > 3 else 0.99) else 0
+            r = _alike(x, y)
         if r > top:
             best, top = k, r
     return best

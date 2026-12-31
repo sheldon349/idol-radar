@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 
 from . import sources
@@ -65,9 +66,14 @@ def hues(store, p: str) -> tuple[int, list[str]]:
 
 
 def notes(store, pid: str) -> dict | None:
-    """这张图读出来的东西：{"rows": 图上的字, "size": 尺寸}；没读过是 None。"""
+    """这张图读出来的东西：{"rows": 图上的字, "size": 尺寸}；没读过是 None。拿到的是同一份，只看不改。"""
+    return _notes(raw) if (raw := store.meta(f"pic:{pid}")) else None
+
+
+@lru_cache(maxsize=4096)
+def _notes(raw: str) -> dict | None:
     try:
-        n = json.loads(store.meta(f"pic:{pid}") or "null")
+        n = json.loads(raw)
     except ValueError:
         return None
     return n if n and n.get("v") == READER and not (n.get("t", 0) < TABLE and not n.get("rows") and many(n.get("text") or [])) else None
@@ -101,6 +107,11 @@ def _unblur(m: re.Match) -> str:
 
 def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
+    return set(_find_days(tuple(lines), now().date()))
+
+
+@lru_cache(maxsize=4096)
+def _find_days(lines: tuple[str, ...], _today: dt.date) -> frozenset[tuple[int, int]]:
     out = set()
     for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
         s = re.sub(r"(?<![\d./])\d{1,2}[./]\d{1,2}(?=\s*(?:个?小时|分钟|号线|倍|折|米|万(?![代达象科国])))|(?<![\d./])2[./]5(?=\s*次)", " ", s)  # 「4.5小时」「2.5次元」「5/6号线」；「12.27 万代南梦宫」「12.26 次元站」是日期
@@ -119,7 +130,7 @@ def find_days(lines: list[str]) -> set[tuple[int, int]]:
             out.add((a, b))
         out |= {(int(m[1] or m[3]), int(m[2] or m[4])) for m in _SOLID.finditer(s)}
         out |= {(_MON[(m[1] or m[4]).lower()], int(m[2] or m[3])) for m in _WORD.finditer(s)}
-    return out
+    return frozenset(out)
 
 
 def digest(rows: list, size: list, eye: int = PLAIN) -> dict:

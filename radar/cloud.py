@@ -1543,7 +1543,7 @@ def main() -> None:
         soft("微博", engine.scan_weibo, time.time() + a.minutes * 60 - 15 * bool(engine.crew.n))
         soft("帮手", engine.crew.step, 25)  # 这几分钟里又看到的
         log.info("帮手：%s，还剩 %d 件", dict(engine.crew.did), len(engine.crew.todo))
-        side.join(300)
+        soft("等别的来源", side.join, 300)
         soft("核对", engine.check_blank)
         soft("并场", engine.settle_plans)
         soft("购票页", engine.shop_pages)
@@ -1564,19 +1564,22 @@ def main() -> None:
         soft("图片", look, engine, shelf, eye)
         over.set()
         for x in aside:
-            x.join(130)
+            soft("等盯票", x.join, 130)
         soft("回执", engine.adopt)
         again = bool(engine.rush) and time.time() - engine.last.get("again", 0) > 600  # 提前收尾的，马上接着看完
         engine.last["again" if engine.rush else "full"] = time.time() if again or not engine.rush else engine.last["again"]
         soft("推送", engine.flush)
         bells = soft("网页推送", lambda: engine.bells(Hub(store).events(store.events()))) and engine.rung[-1]["n"] > engine.last.get("chime", 0)
         print_ = fingerprint(engine, shelf)
+        began = time.perf_counter()
         ver, at = put_out(engine, Path(a.out), env.get("GITHUB_REPOSITORY", ""), near, shelf, read_groups(decode(Path(a.groups).read_bytes()) if Path(a.groups).exists() else ""))
         go = env.get("PAGES_ON") == "1" and (print_ != saved.get("print") or ver != saved.get("ver") or time.time() - saved.get("published", 0) >= REPUBLISH
                                              or manual or env.get("GITHUB_EVENT_NAME") == "push"
                                              or saved.get("live") and online(page) not in ("", saved["live"]))  # 上次发布那一步没成
         if go:
             saved.update(print=print_, ver=ver, live=at, published=time.time())
+        engine.spent["生成网页"] += time.perf_counter() - began
+        log.info("用时：%s", "，".join(f"{k} {v:.0f} 秒" for k, v in engine.spent.most_common(16) if v >= 1))
         engine.own_up()
         more = soft("还要看的海报", posters.due, store, Path(a.out) / "state.json")
         if env.get("GITHUB_OUTPUT"):

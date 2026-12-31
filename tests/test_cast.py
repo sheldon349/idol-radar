@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import _dress, _group_only, _only_half, _two, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
+from radar.cast import _dress, _group_only, _only_half, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -182,6 +182,7 @@ class Leaving(unittest.TestCase):
         us = lambda d: {"1": d, "2": d, "3": d, "4": d}
         for s, want in (("【解散公告】\n甲团Alpha将在 2027年1月1日进行现体制的最后一场演出并解散。", us("2027-01-01")), ("甲团将于2027年1月15日,正式终止团体活动,并举办Final演出。\n成员 莫莫、琉璃 将从甲团 毕业。", us("2027-01-15")),
                         ("【甲团 全员毕业公告】\n甲团现体制将于1月24日全员毕业\n剩余场次:\n1月17日\n1月24日\n于1月25日-2月28日内联系官微处理退款", us("2027-01-24")), ("莫莫将于1月24日毕业,全员毕业快乐", {"1": "2027-01-24"}),
+                        ("自2027年1月24起甲团Alpha终止现体制运营。\n剩余演出场次:\n2027.1.24\n出席成员:全员", us("2027-01-24")),
                         ("经协商,甲团Alpha将在1月17日封箱演出结束后停止现体制活动。", us("2027-01-17")), ("甲团Alpha将于1月17日结束现体制,以新体制继续活动。", {}), ("甲团Alpha解散后的特典券可用到1月17日。", {}),
                         ("甲团决定在2027年1月8日举办完Oneman Live后,正式结束团体活动并解散,至此,所有现役成员也将结束作为甲团成员的活动。\n剩余演出场次如下:\n1月2日 成都\n1月8日 成都Oneman Live", us("2027-01-08")),
                         ("甲团将于2027年1月3日起暂停活动,结束现体制。\n成员莫莫,将于2027年1月4日起移籍乙团;\n成员琉璃按原定计划于2027年1月17日举办毕业式;", {"2": "2027-01-17"}),
@@ -938,6 +939,32 @@ class Attendance(unittest.TestCase):
         got = {d[5:]: (sorted(g["h"]), g.get("n")) for d, g in who("1/9(六) 深圳\n🤍❤️💙\n1/10(日) 深圳\n❤️💙", CREW[:2]).items()}
         self.assertEqual(got, {"01-09": (["琉璃", "莫莫"], 3), "01-10": (["琉璃", "莫莫"], None)})  # 成员表上还没有的那一位：人数照写着的算
         self.assertNotIn("h", who("12月31日\n出席成员🎀✨\n演出时间:21:20~21:40", crew).get("2026-12-31", {}))
+
+    def test_ways_of_writing_from_the_fourth_exam(self):
+        """「行动编队∞」、去别的团飞行的、只写了「平行特典」、团名连着「特典衣装」、写在一句话里的地点。"""
+        got = who("行动时间:2026/12/27\n行动编队∞莫莫Momo|琉璃Ruri|✈️某某Eri(@某某Eri )\n行动时段:16:10-16:40")["2026-12-27"]
+        self.assertEqual((got["h"], got["g"]), (["莫莫", "琉璃"], ["某某Eri"]))
+        text = "『12.27 in 上海 某某日』\n🌟出席成员:莫莫(将作为飞行嘉宾出席乙团)\n🌟本场演出为平行特典,请注意演出及特典时间\n————✈️以下为成员飞行行程✈️————"
+        got = who(text)["2026-12-27"]
+        self.assertEqual((got["h"], got.get("g"), got.get("p")), (["莫莫"], None, None))
+        self.assertEqual(stands(text, AT, ["甲团"], {})["2026-12-27"], [[None, None, "平", "", None]])
+        self.assertEqual(who("12.27\n出席成员:❤️💙\n🎀JOYFUL特典衣装:黄色主题私服💛")["2026-12-27"]["w"], "黄色主题私服")
+        self.assertEqual([(g["h"], g.get("g")) for g in who("12.27\n出席成员:❤️💙 🥕(飞行)\n4.飞行嘉宾@小治_乙团 12月27日跟随甲团特典").values()], [(["莫莫", "琉璃"], ["小治_乙团"])])
+        on = lambda t: [x[:4] for x in stands(t, dt.datetime(2026, 12, 27, 12), ["甲团"], {})["2026-12-27"]]
+        self.assertEqual(on("由于时间限制,本日特典更改为平特➕终特,平特时间2000-2100,地点为二楼走廊,终特时间2140-2300,地点为场内,敬请谅解"), [[1200, 1260, "平", "二楼走廊"], [1300, 1380, "终", "场内"]])
+        self.assertEqual(on("12.27\n[LIVE]12:30-12:50\n[特典会]13:10-15:40(仅平特,B区)"), [[790, 940, "平", "B区"]])
+        self.assertEqual(on("今日特典时间为17:30-19:30,位置为图中的H"), [[1050, 1170, "", "H"]])
+        self.assertEqual(on("alpha特典会开始啦 地点位于四个朋友旁边")[0][3], "四个朋友旁边")
+        for day in ("1227", "12.27"):
+            self.assertEqual(on(f"甲团{day}特典\n2000 - 2200\n平特场外C桌\n2000 - 2100限使用2枚特典券"), [[1200, 1320, "平", "场外C桌"]])
+        self.assertEqual(on("12.27\n特典时间|17:00-20:00\n特典地点|地下一层B128号(某某棋牌)2号桌"), [[1020, 1200, "", "地下一层B128号2号桌"]])
+
+    def test_two_pictures_of_the_same_animal(self):
+        """成员表上是「🐇」，名单上写「🐰」：同一位；两种都有人用的，各是各的。"""
+        crew = [{**m, "s": s} for m, s in zip(CREW, ("🐇", "🐧", "🐬", "🐢"))]
+        self.assertEqual(who("12.27\n出演成员:🐧🐢🐰🐬", crew)["2026-12-27"]["h"], ["琉璃", "可可", "莫莫", "云羽"])
+        crew = [{**m, "s": s} for m, s in zip(CREW, ("🐇", "🐰", "🐬", "🐢"))]
+        self.assertEqual(who("12.27\n出演成员:🐰🐢🐬", crew)["2026-12-27"]["h"], ["琉璃", "可可", "云羽"])
 
     def test_when_the_queue_closes(self):
         """「19:20-21:20,21:05截队列」：那是不再排队的钟点，不是另一段特典；「图示 R 区域」就是 R 区。"""
@@ -3773,3 +3800,13 @@ class Keeping(unittest.TestCase):
             wb = mock.Mock(); wb.profile.return_value = {"name": "小治_丙团", "bio": bio, "why": ""}; wb.timeline.return_value = posts; wb.search.return_value = []
             self.assertEqual(self.cast._visitor(wb, "77", lambda: None), 1)
             self.assertEqual(self.cast._load(key)["c"], want, bio or posts[0]["text"])
+
+    def test_a_guest_never_looked_up_comes_first(self):
+        """没有颜色的成员再多，还没找过颜色的嘉宾也先排一位。"""
+        self.cast.keep("7", [*CREW[:1], *(her(str(k), f"甲{k}", "", "", f"甲{k}_甲团Alpha") for k in range(20, 26))])
+        self.store.meta("seat:7", json.dumps({self.day: {"here": ["1"], "guest": ["小治_丙团"], "k": "https://weibo.com/7/a", "t": now().isoformat()}}))
+        self.store.meta("her:" + norm_name("小治_丙团"), json.dumps({"s": 2, "u": "77", "a": "小治_丙团", "n": "小治", "r": "", "c": "", "p": "p77", "t": ""}))
+        hues = lambda: [x[1] for x in self.cast.due() if x[0] == "hue"]
+        self.assertEqual(hues()[0], "77")
+        self.store.meta("hue-try:77", f"{now().isoformat()}#{HUE}")
+        self.assertNotIn("77", hues())

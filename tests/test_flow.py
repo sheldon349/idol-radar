@@ -2166,6 +2166,15 @@ class Flow(unittest.TestCase):
         bare = f"【Summer Fes. 冬】情报公开\n活动日期:{D(5).month}月{D(5).day}日\nOPEN 12:30 START 13:00\n预售票:58元"
         self.assertEqual(self._plan(self.BASE, bare)[1][5], {("Summer Fes. 冬", GZ, "喜邻里")})  # 没写城市
 
+    def test_plan_gives_way_to_the_partner_s_post(self):
+        """合办的另一家先发了公告：演出名里写着这一家，或者照行程那天要来的差不多全在里面，都是预告过的那一场。"""
+        x = {"date": "2027-01-09", "city": "成都", "title": "勝联举盃,夏至入蜀", "venue": "某某艺术空间", "lineup": list("甲乙丙丁") + ["戊团Epsilon"], "sources": [{"kind": "主催", "author": "别家主催"}]}
+        plan = {"date": "2027-01-09", "city": "成都", "title": "成都 生诞演出（名字待公布）", "venue": None, "lineup": [], "plan": ["夏至"], "sources": []}
+        self.assertTrue(engine.covers(x, plan)); x["title"] = "元旦特别公演"; self.assertFalse(engine.covers(x, plan))
+        six = [f"{c}团Alpha" for c in "甲乙丙丁戊己"]
+        self.assertTrue(engine.covers({**x, "lineup": six + [f"{n}号团" for n in range(20)]}, {**plan, "lineup": six}))
+        self.assertFalse(engine.covers({**x, "lineup": six[:4] + ["别的团"]}, {**plan, "lineup": six}))
+
     def test_plan_is_corrected(self):
         for n in (1, 2):  # 改了原帖，或者新发一份
             said, got = self._plan(self.BASE, {"n": n, "rows": [(6, "广州·喜邻里"), (9, "广州·唐人馆🎂"), (9, "成都·MAO🎂"), (20, "广州·喜邻里")]})

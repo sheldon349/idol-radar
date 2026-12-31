@@ -215,9 +215,11 @@ def covers(x: dict, plan: dict) -> bool:
     ours = ours or any(same_org(h, who) for h in x.get("hosts") or [])
     if away:
         return ours and "名字待公布" in plan["title"]
-    if ours or any(n in norm_name(x["title"]) for n in team):
+    if ours or any(n in norm_name(x["title"]) for n in [*team, *[who] * (len(who) > 1)]):  # 「勝联举盃,夏至入蜀」：跟夏至合办，是另一家发的公告
         return True
     names = [n for n in map(norm_name, x["lineup"]) if len(n) >= 3]
+    if len(mine := {norm_name(clean_group(n)) for n in plan["lineup"]}) > 4 and len(mine & {norm_name(clean_group(n)) for n in x["lineup"]}) * 10 >= len(mine) * 8:  # 照各团的行程，那天要来的差不多全在这一场里
+        return True
     ours = sum(any(n in m or m in n for m in team) for n in names)
     if same_spot(x, plan):
         return ours > 0 or not (len(names) >= 3 or x.get("hosts") or any(s["kind"] == "主催" for s in x["sources"]))

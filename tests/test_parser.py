@@ -1574,6 +1574,8 @@ class ShowsAudited(unittest.TestCase):
         self.assertEqual(got("行程\n1.22 最终场"), [("2027-01-22", "甲团Alpha 最终场")])
         self.assertEqual(got("【甲团 全员毕业公告】\n甲团现体制将于1月22日全员毕业\n目前暂定剩余场次:\n1月17日\n1月22日\n于1月25日-2月28日内联系官微处理退款"), [("2027-01-22", "甲团Alpha 最终场")])
         self.assertEqual(got("成员莫莫将于1月22日毕业\n全员感谢大家"), [])
+        self.assertEqual(got("自2027年1月22起甲团终止现体制运营。\n现体制剩余演出场次如下:\n2027.1.10\n出席成员:莫莫\n2027.1.22\n出席成员:全员"), [("2027-01-22", "甲团Alpha 最终场")])
+        self.assertEqual(got("自2027年1月22日起甲团终止现体制运营。\n最后一场演出:\n2027.1.10"), [])
         self.assertEqual([got(f"已确定行程\n1月10日 成都\n💿1月22日💿 {x}\n1月23日 成都") for x in ("甲团Alpha OM最终次", "甲团OM最终次", "最终次特典 换礼")], [[("2027-01-22", "甲团Alpha OM最终次")]] * 2 + [[]])
 
     def test_two_days_on_one_line(self):
@@ -3433,6 +3435,22 @@ class AutumnPosts(unittest.TestCase):
         e = self.read("『某某FESvol8.0(上海站) 』\n\n🗓️演出日程及会场:\n2027/12/06(土)\n【ME HUB·LIVE HOUSE】\n上海市某某区中长路869号\n\n12月7日周日和12月8日周一的票款,会由平台自动退回")
         self.assertEqual([(x["date"], x["title"], x["venue"]) for x in e], [("2027-12-06", "某某FESvol8.0(上海站)", "ME HUB·LIVE HOUSE")])
         self.assertEqual([clean_group(x) for x in ("Sora!Sora!(TH)", "某某团(FZ)", "@某某_Official (PM∞)", "@FAn甲- 蜜枣小分队", "EyesOnly.Official")], ["Sora!Sora!", "某某团", "某某", "FAn甲", "EyesOnly"])
+
+    def test_ways_of_writing_from_the_fourth_exam(self):
+        """「1.24莫莫生日sp」单独一行、两种票分开开售、礼包当门票、团名后面的钟点、话题不是场地、演出名前面的日子和城市。"""
+        at = dt.datetime(2027, 1, 17, 11)
+        e = self.read("❄️1.24相遇在冰雪消融之夜❄️\n💖全中文舞台来袭!\n\n🦚1.24莫莫Momo生日sp\n\n🌈地址:某某空间(某某店)\n❄️时间: 17:30开始入场 18:00演出开始\n🌊票价:早鸟票55 预售58", at)[0]
+        self.assertEqual((e["title"], e["date"], e["open"], e["start"]), ("莫莫Momo生日sp", "2027-01-24", "17:30", "18:00"))
+        text = "🎟️VIP 150元(11/22周日晚20:00开售)\n🎫普通 5元(11/21周六晚20:00开售)"
+        self.assertEqual(find_sale_time(text, dt.datetime(2026, 11, 20, 12)), "2026-11-21T20:00")
+        self.assertEqual(find_sale_time("开票时间:11/22 20:00\n普通票11/21 20:00开售", dt.datetime(2026, 11, 20, 12)), "2026-11-22T20:00")
+        text = "※FC会员限量礼包:268(优先入+全体团体合影)⏰开售:12. 22 20:00\n\n※普通礼包:39.9⏰开售:待解禁"
+        prices = parser.find_prices(text)
+        self.assertEqual({p["name"]: p["price"] for p in prices}, {"普通票": 39.9, "FC会员限量礼包": 268})
+        self.assertEqual(parser.sale_for(text, "2026-12-22T20:00", dt.datetime(2026, 12, 18, 13), prices, False), "FC会员限量礼包")
+        self.assertEqual(clean_group("@甲团_Official 19:20-21:00"), "甲团")
+        self.assertEqual(parser.find_venue(normalize("#某某livehouse演出预告#\n圣诞专场\n12.25 20:00|某某Livehouse\n在人声里上头")), "某某Livehouse")
+        self.assertEqual([clean_title(x) for x in ("1225|某某中文派对长沙站", "深圳宝安|11月22日本周日某某Live Vol.01", "11月22日(周日)某某Live Vol.01")], ["某某中文派对长沙站", "某某Live Vol.01", "某某Live Vol.01"])
 
 
 if __name__ == "__main__":

@@ -1429,7 +1429,7 @@ def _seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
         for m in _SOME_PERK.finditer(line) if day else ():  # 「成员莫莫仅参与平特环节」「@琉璃 于01:00结束特典」：来了，特典只参加一段（前面加「~」记下）
             before = line[:m.start()]
             before = before.rpartition("(")[2] if before.count("(") > before.count(")") else before  # 「特典时间:16:50-19:20(因行程原因莫莫&琉璃将在19:00终止特典)」
-            if hers := _these(before, crew, mine) or _these(re.sub(r"\s*(?:本场|当天|当日)?(?:因为?|由于)[^,，。:;；\n@]{0,16}[,，]?\s*$", "", before), crew, mine):
+            if hers := _these(before, crew, mine) or _these(re.sub(r"\s*(?:本场|当天|当日)?(?:因为?|由于)[^,，。:;；\n@]{0,16}[,，]?\s*$", "", before), crew, mine) or (x := re.search(rf"[,，;；。][ \t]*({_MD})?[ \t]*([^\s,，;；。]+)$", before)) and (not x[1] or f"{_date(_DAY.search(x[1]), at)}" == day) and _these(x[2], crew, mine):  # 「两日均仅有平特,1.2成员莫莫的平特时间截止13:00」
                 got, till = out.setdefault(day, fresh()), m["a"] or m["b"] or m["c"] or m["d"]
                 got["come"], got["else"] = [*got.get("come", ()), *hers], {**got.get("else", {}), **dict.fromkeys(hers, "~" + (till.zfill(5) if till else {"平": "平特", "前": "前特"}.get(m["k"][0], "终特")))}
         if day and (m := re.search(r"\s*不参[与加](?:本场|当天|当日)?的?([平終终后後前])特(?:典会?)?(?![\w券])", line)) and (hers := _these(line[:m.start()], crew, mine) or _these(re.sub(r"\s*(?:本场|当天|当日)?(?:因为?|由于)[^,，。:;；\n@]{0,16}[,，]?\s*$", "", line[:m.start()]), crew, mine)) and len(kinds := {_sorts(k) for k in re.findall(_SORTED, text.replace(m[0], ""))} - {_sorts(m[1] + "特")} or ({"平"} if m[1] in "終终后後" and _long_perk(text) else set())) < 2:  # 「*因个人行程安排,莫莫不参与后特」：那天只有这一段的，她只上台

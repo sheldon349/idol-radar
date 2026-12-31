@@ -168,6 +168,33 @@ def _late(v: int, start: int) -> int:
     return v + 1440 if v < start - 360 else v
 
 
+def _cut(key: str, book: dict[str, str], k: int) -> list[str] | None:
+    """一串字正好是 k 个团名连着写的 → 这几个团名。"""
+    if k == 1:
+        return [book[key]] if key in book else None
+    return next(([book[key[:i]], *rest] for i in range(2, len(key) - 1) if key[:i] in book and (rest := _cut(key[i:], book, k - 1))), None)
+
+
+def unglue(rows: list, names: list[str]) -> list:
+    """并排两格的团名挨得太近，识字连成了一条「甲团Alpha·乙团」：底下（或者上面）正好有这么多个钟点的，按团名拆开，各归各的钟点。"""
+    book, out = {}, []
+    clocks = [r for r in rows if re.fullmatch(r"\W*\d{1,2}[:.]\d\d\W+\d{1,2}[:.]\d\d\W*", r[1])]
+    for r in rows:
+        (a, top, b, low), key = r[0], norm_name(r[1])
+        mine = sorted((c for c in clocks if a <= (c[0][0] + c[0][2]) / 2 <= b and abs(c[0][1] - top) < 2 * (low - top)), key=lambda c: c[0][0])
+        if len(mine) > 1 and len(key) > 5 and not re.search(r"\d[:.]\d\d", r[1]):
+            book = book or {norm_name(n): n for n in reversed(names) if len(norm_name(n)) > 1}
+            for some in ([c for c in mine if c[0][1] > top], [c for c in mine if c[0][1] < top]):
+                if len(some) > 1 and key not in book and (cut := _cut(key, book, len(some))):
+                    out += [[[c[0][0], top, c[0][2], low], n, *r[2:]] for c, n in zip(some, cut)]
+                    break
+            else:
+                out.append(r)
+        else:
+            out.append(r)
+    return out
+
+
 def read_tables(rows: list, size: tuple[int, int]) -> list[dict]:
     """图上的字 → 几张时间表。几个舞台并排、一行对不齐一行的，一栏一栏地切开来读，读出来的名字更多就听切开的。"""
     full = lambda some: sum(bool(i[2]) and i[1] is not None for t in some for i in t["items"])

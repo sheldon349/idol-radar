@@ -388,6 +388,21 @@ class Shelf(unittest.TestCase):
     def says(self, pid, *lines, size=(1000, 1500)):
         self.learn(pid, [cell(10, 10 + 60 * i, x) for i, x in enumerate(lines)], size)
 
+    def test_two_names_read_as_one(self):
+        """邮票一样一格一格排的海报，并排两格的团名识字连成了一条：按团名拆开，各归各的钟点。"""
+        slot = lambda i: f"{17 + i // 3}:{i % 3 * 20:02d}-{17 + (i + 1) // 3}:{(i + 1) % 3 * 20:02d}"
+        rows = [cell(400, 40, "2026.12.26")] + [cell(60 + 240 * (i % 4), 330 + 200 * (i // 4), slot(i), 180) for i in range(8)]
+        names = ["甲团Alpha", "乙团Beta", "丙团Gamma", "丁团Delta", "戊团Eta", "己团Zeta", "庚团Iota", "辛团Kappa"]
+        rows += [cell(60 + 240 * i, 290, n, 180) for i, n in enumerate(names[:4])] + [cell(60, 490, "戊团Eta·己团ZETA", 420), cell(530, 490, "庚团Iota辛团Kappa", 430), cell(330, 440, "ZErA", 100)]
+        ev = {**self.events[0], "lineup": names}
+        self.learn(self.a, rows)
+        got = pics.timetable(ev, self.store, [ev], [])
+        self.assertEqual([r["n"] for t in got for r in t["rows"]], names)
+        book = ["甲团Alpha", "乙团Beta", "甲团Alpha乙团Beta"]
+        one = [cell(60, 200, "甲团Alpha乙团Beta", 420), cell(60, 240, "17:00-17:20", 180), cell(300, 240, "17:20-17:40", 180)]
+        self.assertEqual(tt.unglue(one, book), one)  # 本来就叫这个名字的不拆
+        self.assertEqual([r[1] for r in tt.unglue(one[:2], book[:2])], ["甲团Alpha乙团Beta", "17:00-17:20"])  # 底下只有一个钟点
+
     def test_one_broken_table_does_not_stop_the_rest(self):
         """哪一场的时间表弄坏了，只有那一场先不放，别的照常；阵容里混进只有符号的名字也不出错。"""
         rows, names = [{"n": n, "a": 600 + 20 * i, "b": 620 + 20 * i} for i, n in enumerate(("甲甲", "乙乙", "丙丙", "丁丁", "戊戊", "XNR", "己己"))], ["甲甲", "乙乙", "丙丙", "丁丁", "戊戊", "･*:.｡", "己己"]

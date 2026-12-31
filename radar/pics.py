@@ -26,7 +26,7 @@ from . import sources
 from .parser import CITIES, born, clean_group, clean_venue, ending, find_cam, find_city, find_end, find_perk, find_times, norm_name, relight, split_names, stages
 from .store import MEND, now
 from .pool import gap, key as plain_key, tidy
-from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, whose
+from .tt import _abreast, _late, _pieces, _SOLO, fit, many, match, moves, patch, read_perks, read_tables, spelled, told, unglue, whose
 
 log = logging.getLogger("radar")
 CDN = "https://wx1.sinaimg.cn"
@@ -128,9 +128,9 @@ def digest(rows: list, size: list, eye: int = PLAIN) -> dict:
     return {"v": READER, "eye": eye, "dates": sorted(find_days(text)), "size": size, **({"rows": rows} if tables else {"text": text[:150], **({"t": TABLE, "meet": rows if read_perks(rows, size) else []} if many(text) else {})})}
 
 
-def tables(n: dict | None) -> list[dict]:
-    """图上的时间表；表旁边没写日子的，看整张图写的是哪天。"""
-    ts = read_tables(n["rows"], n["size"]) if n and n.get("rows") else []
+def tables(n: dict | None, names: list[str] = ()) -> list[dict]:
+    """图上的时间表；表旁边没写日子的，看整张图写的是哪天。names：可能来的团，两个团名连成一条的照它拆开。"""
+    ts = read_tables(unglue(n["rows"], names) if names else n["rows"], n["size"]) if n and n.get("rows") else []
     return [t if t["dates"] else {**t, "dates": sorted(find_days(words(n)))} for t in ts]
 
 
@@ -480,7 +480,8 @@ def _timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[d
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     _, m, d = map(int, ev["date"].split("-"))
     at, host = posted(ev), {p for s in ev["sources"] if s["kind"] == "主催" or s.get("fresh") for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
-    mine = [(p, ts) for p in of(ev) if (ts := tables(notes(store, p)))]
+    names = [*ev["lineup"], *groups]
+    mine = [(p, ts) for p in of(ev) if (ts := tables(notes(store, p), names))]
     mine.sort(key=lambda x: at.get(x[0], ""), reverse=True)  # 时间表改过的，后贴出来的才算数
     mine.sort(key=lambda x: x[0] not in host)
     dated = [x for x in mine if any((m, d) in t["dates"] for t in x[1])]
@@ -493,7 +494,7 @@ def _timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[d
     def add(some: list) -> None:
         for p, ts in some:
             n = notes(store, p) or {}
-            for rows in fit(ts, ev, p not in others, groups, read_tables(n["fine"], n["size"]) if n.get("fine") else ()):
+            for rows in fit(ts, ev, p not in others, groups, read_tables(unglue(n["fine"], names), n["size"]) if n.get("fine") else ()):
                 if any(_STAGED.fullmatch(r["n"]) for r in rows) and not any(r["n"] in ev["lineup"] or told(r["n"], groups) for r in rows):
                     continue  # 「前特」「演出」「后特」各几点：说的是整场，没有写哪个团
                 days = {(a, b) for t in ts for a, b in t["dates"]}

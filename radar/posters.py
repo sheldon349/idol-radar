@@ -177,7 +177,7 @@ def place(ev: dict, a: dict, lines: list[str]) -> str | None:
     if halls := stages(v):
         v = re.sub(r"\s*[(].*$", "", v)  # 小字的门牌号模型会抄错，地址照图上认出来的写（见 pics.place）
         return v if ev.get("city") and {*halls.values()} <= {ev["city"], None} and ev["city"] in halls.values() else None
-    return v if re.search(r"(?i)live\s*house|livehouse|剧场|劇場|剧院|馆|空间|space|中心|广场|酒吧|\bbar\b|俱乐部|club|studio|\blive\b", v) and len(key(_ANY_HALL.sub("", v))) > 1 and any(k in key(x) for x in lines) else None
+    return v if re.search(r"(?i)live\s*house|livehouse|剧场|劇場|剧院|馆|空间|space|中心|广场|酒吧|\bbar\b|俱乐部|club|studio|\blive\b|(?:[负-]?[一二三四五六七八九十\d]\s*[楼层]|[FfBb]\d).{0,4}(?:舞台|中庭)$", v) and len(key(_ANY_HALL.sub("", v))) > 1 and any(k in key(x) for x in lines) else None
 
 
 _NOT_ONE = re.compile(r"^(?:dj|mc|vj|pa|主持|摄影|嘉宾|待公布|and\s*more|coming\s*soon|特典会|换气时间|休息|\W*)$|偶像节|事务所|制作委员会|特典会|拼盘|票价|(?:圣诞|新年|跨年|元旦|春节)\\s*(?:sp|特别|live)|个人势$|初远征|入[场場]|开演|\d:\d|小红书|微博|扫码|二维码", re.I)

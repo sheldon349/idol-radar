@@ -86,6 +86,8 @@ class Posters(unittest.TestCase):
         self.assertEqual(self.fill(["冬日公演", "2026.12.26", "MAO Livehouse 广州"], venue="MAO Livehouse 广州"), {})
         self.assertEqual(self.fill(["冬日公演", "2026.12.26", "甲社剧场"], venue="甲社"), {})  # 主办的名字
         self.assertEqual(self.fill(["冬日公演", "2026.12.26", "月光小剧场"], venue="月光小剧场"), {"venue": "月光小剧场"})  # 没见过的，图上得写着
+        self.assertEqual(self.fill(["冬日公演", "2026.12.26", "月光城负一楼舞台"], venue="月光城负一楼舞台"), {"venue": "月光城负一楼舞台"})
+        self.assertEqual(self.fill(["冬日公演", "2026.12.26", "主舞台"], venue="主舞台"), {})
 
     def test_a_lineup_needs_groups_we_know(self):
         lines = ["冬日公演", "2026.12.26", "小梨", "夏夏", "阿月"]

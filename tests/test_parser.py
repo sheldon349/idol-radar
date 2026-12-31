@@ -3820,6 +3820,16 @@ class AutumnPosts(unittest.TestCase):
         es = self.read("【“某某”行动vol.3】一宣\n时间:2026.11.29(日)\n地点:大连某某Live\n白场开演时间:13:30\n晚场开演时间:19:30\n参与团体(排名不分先后)\n@甲团\n@乙团\n@丙团")
         self.assertEqual([(e["day"], e["start"]) for e in es], [("日场", "13:30"), ("夜场", "19:30")])
 
+    def test_name_split_over_two_lines(self):
+        """「✦ JIA PRESENTS ✦」下一行才是「VOL.17」；「◉地 址:」中间空着；【主办名】后面才是场名。"""
+        text = "━━━━━━━━\n ✦ JIA PRESENTS ✦\n━━━━━━━━\n VOL.17\n 莫莫Momo 2026生日SP\n 「某某重生」 — Reborn\n\n・・・・・・\n◉ 时 间\n 2026.11.29 |周日\n 09:45 入场 |10:00 开演\n\n◉ 阵 容\n\n @甲团_Official\n @乙团_official \n @丙团 \n\n◉地 址:\n\n上海市黄浦区南京西路1号某某城12楼6号馆 某某剧场\n\n◉ 票 务\n 预售 ￥68 | 现场 ￥88"
+        (e,) = self.read(text)
+        self.assertEqual((e["title"], e["venue"], e["open"], e["start"], e["lineup"]), ("JIA VOL.17 莫莫Momo 2026生日SP", "上海市黄浦区南京西路1号某某城12楼6号馆 某某剧场", "09:45", "10:00", ["甲团", "乙团", "丙团"]))
+        (e,) = self.read(text.replace(" 莫莫Momo 2026生日SP\n 「某某重生」 — Reborn\n", " \n"))
+        self.assertEqual(e["title"], "JIA VOL.17")
+        (e,) = self.read("⚛️【某某源】宇宙的声音Vol.14-莫莫生日SP\n🕳️因为有你们,所以有了声音\n⏰演出时间:2026.11.29\n开场时间:11:45点 开演时间: 12:00\n🎫票务信息:预售票¥68 现场票¥88\n参演团队(排名不分先后):\n@甲团_official、 @乙团 、@丙团\n🅿️演出地点:安徽省合肥市蜀山区某某广场负一楼某某骑士@某某骑士Livehouse 。\n⚛️本场开设指名福利")
+        self.assertEqual((e["title"], e["city"], e["venue"]), ("某某源 宇宙的声音Vol.14-莫莫生日SP", "合肥", "安徽省合肥市蜀山区某某广场负一楼某某骑士Livehouse"))
+
 
 if __name__ == "__main__":
     unittest.main()

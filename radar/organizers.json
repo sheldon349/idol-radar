@@ -1,4 +1,4 @@
-{"version": 15, "checked": "2026-12-31", "accounts": [
+{"version": 16, "checked": "2027-01-01", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -158,5 +158,11 @@
 {"name": "ToriSaboten_official", "uid": "7987651990", "role": "主催", "city": "上海"},
 {"name": "K-night骑士之夜", "uid": "7833882991", "role": "场地", "city": "上海"},
 {"name": "天津逸叁", "uid": "6311255882", "role": "主催", "city": "天津"},
-{"name": "MaskIdolClub_Official", "uid": "7542992686", "role": "主催", "city": "北京"}
+{"name": "MaskIdolClub_Official", "uid": "7542992686", "role": "主催", "city": "北京"},
+{"name": "NexPro_Entertainment", "uid": "8481750322", "role": "主催", "city": "上海"},
+{"name": "PaletteStage", "uid": "4069702972", "role": "主催", "city": "上海"},
+{"name": "瞳歆源", "uid": "8000426036", "role": "主催", "city": ""},
+{"name": "浮岛FOO", "uid": "7899307524", "role": "主催", "city": ""},
+{"name": "星轨病毒0618", "uid": "8010691620", "role": "主催", "city": "太原"},
+{"name": "MeteorTrail流星轨迹", "uid": "8008131721", "role": "主催", "city": "济南"}
 ]}

@@ -1,4 +1,4 @@
-{"version": 13, "checked": "2026-12-29", "accounts": [
+{"version": 14, "checked": "2026-12-31", "accounts": [
 {"name": "ABVOLT_Official", "uid": "7999062851", "role": "主催", "city": ""},
 {"name": "BlazeStarFactory_星焰工厂", "uid": "4016828225", "role": "主催", "city": "北京"},
 {"name": "NARUEKO", "uid": "8306874402", "role": "团体", "city": ""},
@@ -63,7 +63,7 @@
 {"name": "KRACK_official", "uid": "5618456134", "role": "团体", "city": "成都"},
 {"name": "STARRY-WEST", "uid": "8382594266", "role": "主催", "city": "成都"},
 {"name": "梦迹YUMEATO-Official", "uid": "8305787461", "role": "团体", "city": "成都"},
-{"name": "流明LUMEN-official", "uid": "7925347861", "role": "团体", "city": "成都"},
+{"name": "流明LUMEN-official", "uid": "7925347861", "role": "主催", "city": "成都"},
 {"name": "见习魔女_kokome", "uid": "6665190780", "role": "团体", "city": "成都"},
 {"name": "-猫猫兔Momoto-", "uid": "7993106078", "role": "团体", "city": "无锡"},
 {"name": "MUSHROOM偶像事务所", "uid": "7951634323", "role": "主催", "city": "昆明"},
@@ -142,5 +142,13 @@
 {"name": "Yours_official_", "uid": "6073121292", "role": "团体", "city": "广州"},
 {"name": "抹茶核Macha_c0re", "uid": "8373471470", "role": "团体", "city": "厦门"},
 {"name": "炎空HonoSora", "uid": "8287364094", "role": "团体", "city": "厦门"},
-{"name": "NEOZ_official", "uid": "8257746955", "role": "主催", "city": "武汉"}
+{"name": "NEOZ_official", "uid": "8257746955", "role": "主催", "city": "武汉"},
+{"name": "創世Production_official", "uid": "5237631795", "role": "主催", "city": ""},
+{"name": "IUI_official", "uid": "9132562233", "role": "主催", "city": "北京"},
+{"name": "FancySet-official", "uid": "7988948716", "role": "主催", "city": "合肥"},
+{"name": "游離電波Freequency", "uid": "9121737686", "role": "主催", "city": "天津"},
+{"name": "Tianjin_IdolSummit", "uid": "7966123802", "role": "主催", "city": "天津"},
+{"name": "SemeNa_official", "uid": "7576775415", "role": "主催", "city": "郑州"},
+{"name": "PCIE_project", "uid": "7998081143", "role": "主催", "city": "武汉"},
+{"name": "天体望远镜official", "uid": "5202827032", "role": "主催", "city": "上海"}
 ]}

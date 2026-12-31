@@ -365,6 +365,11 @@ class Cloud(unittest.TestCase):
         e.store.patch(next(x["id"] for x in e.store.events() if x["title"] == "首场"), new=["乙团", "丁团"])  # 核对过写在更正表里的，和认出来的合在一起
         cloud.publish(e, self.dir / "home", "")
         self.assertEqual(next(x["new"] for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"] if x["title"] == "首场"), ["乙团", "丁团", "戊团"])
+        e.store.patch(next(x["id"] for x in e.store.events() if x["title"] == "次场"), new=["丁团", "己团"])  # 手写在后一场的，前面官宣了更早的一场：让位；图上盖着章的也算
+        e.store.upsert({**BLANK, "title": "盖章场", "date": day(5), "city": "广州", "lineup": ["庚团", "辛团"]}, {**SRC, "url": "https://weibo.com/1/stamp", "pics": ["stamp"]})
+        e.store.meta("pic:stamp", json.dumps({"v": READER, "eye": 2, "size": [1600, 2000], "rows": [[[430, 760, 555, 845], "初披露!", 1], [[350, 940, 480, 980], "庚团", 1], [[700, 940, 830, 980], "辛团", 1]]}))
+        cloud.publish(e, self.dir / "home", ""); got = {x["title"]: x.get("new") for x in json.loads((self.dir / "home/state.json").read_text("utf-8"))["events"]}
+        self.assertEqual((got["次场"], got["盖章场"]), (["己团"], ["庚团"]))
 
     def test_push_does_not_wait_for_the_scan_to_end(self):
         self.run_once(ANON)
@@ -1500,6 +1505,10 @@ class Cloud(unittest.TestCase):
 
     def test_accounts_file(self):
         (self.dir / "accounts.txt").write_text("# 说明\n新主催 # 备注\nhttps://weibo.com/u/1234567890\n@某团\n-MOMENTIA\n", "utf-8")
+        book, team = json.loads((Path(cloud.__file__).parent / "organizers.json").read_text("utf-8"))["accounts"], json.loads((Path(cloud.__file__).parent / "homes.json").read_text("utf-8"))
+        host = next(a["uid"] for a in book if a["role"] == "主催"); crew = next(u for u in team.values() if u not in {a["uid"] for a in book})
+        cfg = cloud.build_config({}, {"auto": [{"name": n, "uid": u, "role": r, "auto": True} for n, u, r in (("猜错的主催", host, "团体"), ("猜错的团", crew, "主催"), ("没核过的", "77", "主催"))]}, "")
+        self.assertEqual([a["role"] for a in cfg["weibo"]["accounts"] if a["uid"] in (host, crew, "77")], ["主催", "团体", "主催"])  # 核实过的身份说了算
         cfg = cloud.build_config({}, {"uids": {"新主催": "42"}, "auto": [{"name": "自动的", "uid": "77", "role": "主催", "auto": True}]},
                                  (self.dir / "accounts.txt").read_text("utf-8"))
         acc = {a["name"]: a["uid"] for a in cfg["weibo"]["accounts"]}

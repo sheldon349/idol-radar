@@ -50,6 +50,22 @@ def marked(text: str, loose: bool = True) -> list[str]:
     return list(dict.fromkeys(n for n in out if n))
 
 
+def stamped(rows: list, whose) -> list[str]:
+    """图上盖在格子角上的「初披露！」：团名在它正下方，取同一列里最近的一个。rows：图上的字和位置；whose(字)：是阵容里的哪个团，不是就给空的。
+    「新体制！」「新衣装」盖的是别的章；同一列里往下找到的头一个团名离得太远，也不算。"""
+    mid, out = lambda b: (b[0] + b[2]) / 2, []
+    marks = [b for b, s, *_ in rows if _MARK.search(x := _flat(s)) and not re.search(r"\w", _MARK.sub("", x))]
+    names = [(b, n) for b, s, *_ in rows if marks and (n := whose(s))]
+    for m in marks:
+        w = m[2] - m[0]
+        below = [(b, n) for b, n in names if 0 < (b[1] + b[3]) / 2 - (m[1] + m[3]) / 2 < 3 * w and abs(mid(b) - mid(m)) < 1.2 * w]
+        if below:
+            top = min(b[1] for b, _ in below)
+            line = [(b, n) for b, n in below if b[1] - top < b[3] - b[1]]  # 同一排里挨得最近的
+            out.append(min(line, key=lambda x: abs(mid(x[0]) - mid(m)))[1])
+    return list(dict.fromkeys(out))
+
+
 def _days(line: str, at: dt.date) -> list[dt.date]:
     out = []
     for m in _DATE.finditer(line):
@@ -104,10 +120,10 @@ def titled(title: str, lineup: list[str]) -> list[str]:
     return [n for n in lineup if left == norm_name(n)] or (lineup if len(lineup) == 1 and not left else [])
 
 
-def firsts(e: dict, homes: dict[str, str], days: dict[str, str], before, lines: list[str] = ()) -> list[str]:
-    """这一场里第一次登台的是哪几个团。homes：团名 → 官号；days：官号 → 自己说的初披露日期；lines：海报、时间表图上的字；
+def firsts(e: dict, homes: dict[str, str], days: dict[str, str], before, lines: list[str] = (), stamps: list[str] = ()) -> list[str]:
+    """这一场里第一次登台的是哪几个团。homes：团名 → 官号；days：官号 → 自己说的初披露日期；lines：海报、时间表图上的字；stamps：图上盖着章的团；
     before(团名)：这个团在这天之前上过台没有，上过的就是主办写的别的意思（新体制、新衣装）。"""
     names = list(dict.fromkeys([*(r["n"] for t in e.get("tt") or () for r in t["rows"] if not r.get("rest") and not r.get("dj")), *e["lineup"]]))
     told = {norm_name(n) for s in e["sources"] for n in s.get("new") or ()} | {norm_name(n) for x in lines for n in marked(x, False)}
-    told |= {norm_name(n) for n in titled(e["title"], e["lineup"])}
+    told |= {norm_name(n) for n in (*stamps, *titled(e["title"], e["lineup"]))}
     return [n for n in names if (norm_name(n) in told or n in homes and days.get(homes[n]) == e["date"]) and not before(n)]

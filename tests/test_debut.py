@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from radar.debut import firsts, marked, said, titled
+from radar.debut import firsts, marked, said, stamped, titled
 
 AT = dt.date(2026, 12, 20)
 
@@ -51,6 +51,25 @@ class Firsts(unittest.TestCase):
 
     def test_not_for_a_group_seen_before(self):
         self.assertEqual(self.pick(before=lambda n: n == "丁团"), [])
+
+
+class Stamp(unittest.TestCase):
+    """盖在格子右上角的章：团名在正下方。"""
+    ROWS = [[[60, 940, 250, 980], "甲团"], [[350, 940, 480, 980], "乙团"], [[600, 940, 740, 980], "丙团"], [[80, 980, 230, 1005], "13:30-13:45"],
+            [[60, 1210, 250, 1245], "丁团"], [[350, 1210, 480, 1245], "戊团"], [[600, 1210, 740, 1245], "己团"]]
+
+    def read(self, *marks, known="甲乙丙丁戊己"):
+        return stamped([*self.ROWS, *marks], lambda s: s if s in {f"{x}团" for x in known} else None)
+
+    def test_the_name_right_below(self):
+        self.assertEqual(self.read([[430, 760, 555, 845], "初披露!"], [[170, 1030, 300, 1110], "初披露！"]), ["乙团", "丁团"])
+
+    def test_other_stamps(self):
+        self.assertEqual(self.read([[430, 760, 555, 845], "新体制!"], [[430, 760, 555, 845], "新衣装初披露"]), [])
+
+    def test_too_far_below(self):
+        self.assertEqual(self.read([[430, 760, 555, 845], "初披露!"], known="戊"), [])
+        self.assertEqual(self.read([[1400, 760, 1525, 845], "初披露!"]), [])
 
 
 class Song(unittest.TestCase):

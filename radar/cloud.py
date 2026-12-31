@@ -28,7 +28,7 @@ from pathlib import Path
 
 from . import alarm, hand, mall, mate, posters, sources
 from .check import decode, read_cities
-from .debut import firsts
+from .debut import firsts, stamped
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
 from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, fete, feted, hall_at, hall_name, is_band_account, is_fair, is_other, named_in, norm_name, road_said, shop_url, stages, wing
@@ -94,7 +94,9 @@ def build_config(env: dict, saved: dict, accounts_txt: str, cities_txt: str = ""
         a["uid"] = a["uid"] or saved.get("uids", {}).get(a["name"], "")
     w["accounts"] += add
     have = {a["uid"] for a in w["accounts"] if a["uid"]} | {norm_name(a["name"]) for a in w["accounts"]}
-    w["accounts"] += [a for a in saved.get("auto", []) if a["uid"] not in have and norm_name(a["name"]) not in have and not is_fair(a["name"])]
+    book, teams = ({a["uid"]: a["role"] for a in json.loads((Path(__file__).parent / "organizers.json").read_text("utf-8"))["accounts"]}, set(json.loads((Path(__file__).parent / "homes.json").read_text("utf-8")).values()))
+    w["accounts"] += [{**a, "role": book.get(a["uid"]) or ("团体" if a["uid"] in teams else a["role"])} for a in saved.get("auto", [])  # 自己找来的账号当初是猜的身份：核实过的名单说了算，其次看是不是哪个团的官号
+                      if a["uid"] not in have and norm_name(a["name"]) not in have and not is_fair(a["name"])]
     add_builtin_accounts(cfg)
     w["accounts"] = [a for a in w["accounts"] if a["uid"] not in drop and norm_name(a["name"]) not in drop and not is_band_account(a["name"]) and not is_other(a["name"])]
     w["off"] = [a for a in w["accounts"] if hand.blocked(a["name"], f"https://weibo.com/{a['uid']}/")]  # 更正.txt 里屏蔽的：不去看，名单里替它留着
@@ -1186,8 +1188,11 @@ def premieres(engine: CloudEngine, events: list[dict], rows: list[dict], homes: 
             first[who(n)] = min(e["date"], first.get(who(n), "9"))
     for e in sorted((e for e in events if "who" not in e and e["id"] in raw and e.get("status") != "cancelled"), key=lambda e: (e["date"], e.get("start") or "99")):
         up = lambda n: first.get(who(n), "9") < e["date"] or days.get(who(n), e["date"]) != e["date"] or engine.cast.before(who(n), e["date"]) or who(n) in done
-        lines = [x for s in raw[e["id"]]["sources"] for p in s.get("pics") or () for x in written(notes(engine.store, p)) or ()]
-        if new := list(dict.fromkeys([*(e.get("new") or ()), *firsts({**e, "sources": raw[e["id"]]["sources"]}, homes, days, up, lines)])):  # 核对过写在更正表里的也算
+        shots = [n for s in raw[e["id"]]["sources"] for p in s.get("pics") or () if (n := notes(engine.store, p))]
+        known = list(dict.fromkeys([*(r["n"] for t in e.get("tt") or () for r in t["rows"]), *e["lineup"]]))
+        lines, stamps = [x for n in shots for x in written(n) or ()], [x for n in shots for x in stamped(n.get("rows") or [], lambda s: match(s, known))]
+        hand = [n for n in e.pop("new", None) or () if who(n) not in done]  # 核对过写在更正表里的也算；后来官宣了更早的一场，就只标那一场
+        if new := list(dict.fromkeys([*hand, *firsts({**e, "sources": raw[e["id"]]["sources"]}, homes, days, up, lines, stamps)])):
             e["new"] = new
             done |= {who(n) for n in new}
 

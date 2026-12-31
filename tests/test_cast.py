@@ -2045,6 +2045,50 @@ class Attendance(unittest.TestCase):
         self.assertEqual(row_signs(text.replace("🌻", "🍧"), crew), {})
         self.assertEqual(row_signs("❤️@莫莫_甲团\n💙@琉璃_甲团\n💛@云羽_甲团", crew), {})
 
+    def test_seats_of_the_twenty_fourth_round(self):
+        """第二十四轮盲测：谁来、谁不来、谁只上台、几个记号是谁。"""
+        seat = lambda t, crew=CREW: seats(t, AT, crew, ["甲团Alpha"])
+        fin = lambda t, day="2026-12-26", crew=CREW: finish(seat(t, crew)[day], crew)
+        got = seat("出席成员:\n12月26日莫莫 琉璃\n12月27日莫莫 云羽\n\n飞行嘉宾:\n12月26日 妮妮_乙团\n12月27日 可可 妮妮_乙团\n\n服装主题:\n12月26日&12月27日 中华风主题")
+        self.assertEqual([(sorted(finish(got[d], CREW)["h"]), got[d]["guest"], got[d]["wear"]) for d in ("2026-12-26", "2026-12-27")], [(["1", "2"], ["妮妮_乙团"], "中华风主题"), (["1", "3", "4"], ["妮妮_乙团"], "中华风主题")])
+        signs = [{**m, "s": s} for m, s in zip(CREW, "🫐🍓🥒🍋")]
+        got = fin("日期:12.26\n出席成员:🫐🍓🥒(SP飞行嘉宾👿@妮妮_乙团 )", crew=signs)
+        self.assertEqual((sorted(got["h"]), got["g"]), (["1", "2", "3"], ["妮妮_乙团"]))
+        self.assertFalse(finish(seat("日期:12.26\n演出服装:夜行线\n出席成员:❤️🫐🍓🥒")["2026-12-26"], CREW).get("h"))
+        pink = [*CREW, her(5, "小满", "", "粉")]
+        pink[4]["s"] = "🎀"
+        self.assertEqual(sorted(fin("12.26【某某Fes Vol.10】❤️💙🎀🩷参演~", crew=pink)["h"]), ["1", "2", "3", "5"])
+        got = fin("日期:12.26\n出席成员:莫莫因学业原因缺席,✈️@妮妮_乙团")
+        self.assertEqual((sorted(got["h"]), got["x"], got["g"]), (["2", "3", "4"], ["1"], ["妮妮_乙团"]))
+        got = fin("日期:12.26\n出席成员 莫莫 琉璃(特典会 琉璃不出席)")
+        self.assertEqual((sorted(got["h"]), got["o"]), (["1", "2"], {"2": ""}))
+        got = fin("日期:12.26\n出席成员:❤️💙💛(💚因受伤缺席首演\n💛不开特也不留下合影")
+        self.assertEqual((sorted(got["h"]), got["o"], got.get("p", [])), (["1", "2", "4"], {"4": ""}, []))
+        got = fin("日期:12.26\n出席成员:莫莫 琉璃 云羽\n终特时间:15:30-17:30(因莫莫行程原因不参加终特,13:45开始平特)")
+        self.assertEqual(got["o"], {"1": "~平特"})
+        self.assertEqual(fin("日期:12.26\n出席成员:莫莫 琉璃\n重磅嘉宾:@妮妮_乙团")["g"], ["妮妮_乙团"])
+        self.assertNotIn("wear", seat("日期:12.26\n出席成员:莫莫 琉璃\n演出服装:根据成员转发公布")["2026-12-26"])
+        got = seat("DAY1\n出席日期:12.26\n出席成员:莫莫\n演出时间:14:20-14:40\n\nDAY2\n出席成员:琉璃\n演出时间:15:20-15:40\n\nDAY3\n出席成员:云羽\n演出时间:16:20-16:40")
+        self.assertEqual({d: finish(g, CREW)["h"] for d, g in got.items()}, {"2026-12-26": ["1"], "2026-12-27": ["2"], "2026-12-28": ["3"]})
+        self.assertEqual({*seat("12.26 自家主催\n出席成员:莫莫 琉璃\nGuest:\n@乙团_Official\n@丙团_official\n@丁团")["2026-12-26"].get("guest", ())}, set())
+
+    def test_hours_of_the_twenty_fourth_round(self):
+        """第二十四轮盲测：几点上台、几点特典、在哪里。"""
+        up = lambda t, at=AT: stands(_group_only(t, CREW), at, ["甲团Alpha"])
+        plain = up("12.26某某Fes\n演出时间:17:50-18:10\n特典时间:18:30-20:30")["2026-12-26"]
+        self.assertEqual(up("12.26某某Fes\n演奏时间:17:50-18:10\n特典时间:18:30-20:30")["2026-12-26"], plain)
+        self.assertEqual(up("◆场次:1226 某某Vol.19 in 某某live\n演出时间:17:50-18:10\n特典时间:18:30-20:30")["2026-12-26"], plain)
+        got = up("12.26某某Fes\n演出时间:20:05-20:25\n✨ 平19:00-20:00\n✨ 终 21:10————(需前特请 DM)")["2026-12-26"]
+        self.assertEqual([x[:3] for x in got], [[1140, 1200, "平"], [1270, None, "终"]])
+        got = up("12.26某某Fes\n演出时间:14:20-14:40\n特典时间:15:00-17:00(16:30截队列)平特E")["2026-12-26"]
+        self.assertEqual(got[0][:4], [900, 1020, "平", "E"])
+        got = up("12.26某某Fes\n演出时间:14:45-15:10\n特典时间:15:30-17:00(又又中心 平行A)")["2026-12-26"]
+        self.assertEqual(got[0][:4], [930, 1020, "", "又又中心 平行A"])
+        got = up("今日甲团特典资讯\n特典位置:某某二楼活动室平特区\n特典时间:11:50-13:30\n注:因私人行程原因,今日莫莫特典会将尽早开始,至12:50结束。", dt.datetime(2026, 12, 25, 10))["2026-12-25"]
+        self.assertEqual([x[:2] + x[3:4] for x in got], [[710, 810, "某某二楼活动室"]])
+        self.assertEqual(seats("今日甲团特典资讯\n特典时间:11:50-13:30\n特典服装:夜行线\n注:因私人行程原因,今日莫莫特典会将尽早开始,至12:50结束。", dt.datetime(2026, 12, 25, 10), CREW, ["甲团Alpha"])["2026-12-25"]["else"], {"1": "~12:50"})
+        self.assertEqual(up("甲团Alpha 出演情报\nTIME 17:35-17:55\n出席成员:莫莫 琉璃\n电切:网页链接\n下单备注成员", dt.datetime(2026, 12, 25, 22, 16)), {})
+
 
 class Keeping(unittest.TestCase):
     def setUp(self):

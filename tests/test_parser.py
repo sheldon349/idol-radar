@@ -3830,6 +3830,29 @@ class AutumnPosts(unittest.TestCase):
         (e,) = self.read("⚛️【某某源】宇宙的声音Vol.14-莫莫生日SP\n🕳️因为有你们,所以有了声音\n⏰演出时间:2026.11.29\n开场时间:11:45点 开演时间: 12:00\n🎫票务信息:预售票¥68 现场票¥88\n参演团队(排名不分先后):\n@甲团_official、 @乙团 、@丙团\n🅿️演出地点:安徽省合肥市蜀山区某某广场负一楼某某骑士@某某骑士Livehouse 。\n⚛️本场开设指名福利")
         self.assertEqual((e["title"], e["city"], e["venue"]), ("某某源 宇宙的声音Vol.14-莫莫生日SP", "合肥", "安徽省合肥市蜀山区某某广场负一楼某某骑士Livehouse"))
 
+    def test_own_words_of_the_twenty_fourth_round(self):
+        """第二十四轮盲测里主催帖子的写法。"""
+        es = self.read("【某某Fes!Vol.03】\nDAY1:11月28日 OPEN 13:00 START 13:30\nDAY2:11月29日 OPEN 12:00 START 12:30\n\n📍演出地点\n11月28日:某某剧场(上海市黄浦区南京西路1号)\n11月29日:某某空间(上海市长宁区愚园路1号)\n\n🎫票务信息\n11月28日:\n预售票:68元\n现场票:88元\n11月29日:\n预售票:98元\n现场票:118元\n\n参演团体\n11月28日:\n@甲团_Official\n@乙团_Official\n@丙团_Official\n11月29日:\n@丁团_Official\n@戊团_Official\n@己团_Official")
+        self.assertEqual([(e["date"], e["start"], [p["price"] for p in e["prices"]], e["lineup"]) for e in es], [("2026-11-28", "13:30", [68, 88], ["甲团", "乙团", "丙团"]), ("2026-11-29", "12:30", [98, 118], ["丁团", "戊团", "己团"])])
+        self.assertEqual(["剧场" in es[0]["venue"], "空间" in es[1]["venue"]], [True, True])
+        tail = "\n地点:上海 某某LiveHouse\nOPEN 13:20\nSTART 13:30\n"
+        bill = "参演团体:\n@甲团_Official\n@乙团_Official\n@丙团_Official"
+        fees = lambda t: [(p["name"], p["price"]) for p in self.read(f"【某某 vol.2】\n时间:2026.11.29(日){tail}{t}\n\n{bill}")[0]["prices"]]
+        self.assertEqual(fees("🎫前区票\n三日通:698元\n单日:298元\n🎫普通票\n三日通:398元\n单日:168元"), [("前区三日通票", 698), ("前区单日票", 298), ("普通三日通票", 398), ("普通单日票", 168)])
+        self.assertEqual(fees("S票・前方区域 ¥3,000\nA票・一般 ¥1,000")[0], ("S票(前方区域)", 3000))
+        self.assertEqual(fees("票价:预售票68元 | 现场票88元 | 三人同行特惠票168元"), [("预售票", 68), ("现场票", 88), ("三人同行票", 168)])
+        self.assertEqual([p for _, p in fees("【票务信息】29.9(含1d)")], [29.9])
+        (e,) = self.read(f"甲团 × 乙团 TwoMan Live 解禁\n时间:2026.11.29(日){tail}{bill}")
+        self.assertEqual(e["title"], "甲团 × 乙团 TwoMan Live")
+        (e,) = self.read(f"由@甲企划 与@乙企划 联合主办的某某Fes!Vol.03 in 上海 盛大开催!\n时间:2026.11.29(日){tail}{bill}")
+        self.assertEqual(e["title"], "某某Fes!Vol.03 in 上海")
+        (e,) = self.read(f"【某某 vol.2】\n时间:2026.11.29(日){tail}{bill}\n\n11月25日(周三)20:00 抽2人送门票\n具体详情将于11月26日 正式公布")
+        self.assertEqual(e["date"], "2026-11-29")
+        es = self.read(f"【某某 vol.2】\n2026年11月28日(周六)\n2026年11月29日(周日)\nOPEN 13:00|START 13:30\n地点:上海 某某LiveHouse\n{bill}")
+        self.assertEqual([(e["date"], e["open"], e["start"]) for e in es], [("2026-11-28", "13:00", "13:30"), ("2026-11-29", "13:00", "13:30")])
+        es = self.read("【某某拼盘】\n活动时间:\n11月28日 13:30-20:00\n11月29日 13:30-20:00\n活动地点:天津某某Space\n参演团体:\n@甲团\n@乙团\n@丙团")
+        self.assertEqual([(e["date"], "某某Space" in (e["venue"] or "")) for e in es], [("2026-11-28", True), ("2026-11-29", True)])
+
 
 if __name__ == "__main__":
     unittest.main()

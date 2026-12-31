@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import unittest
+from unittest import mock
 
 from radar import parser
 from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fairs, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name, venue_city)
@@ -3331,6 +3332,55 @@ class AutumnPosts(unittest.TestCase):
         text = "【某某Fes Vol.3】\n日期:12月19日\n开演 13:00\n普通50|现场70|女性优惠25\n地址:浙江省 杭州市 钱塘区 某某路134号\n 某某街区负一楼B1-05\n Beach Bar\n阵容:甲团/乙团/丙团"
         e = self.read(text)[0]
         self.assertIn(("女性票", 25), [(p["name"], p["price"]) for p in e["prices"]]); self.assertTrue(e["venue"].startswith("某某街区负一楼B1-05 Beach Bar("), e["venue"])
+
+    def test_see_the_comments_for_the_place(self):
+        """「📌 具体地点及详情请看评论」不是场地；「某某乡(具体地址下单后客服发送)」只留地方名。"""
+        text = "「某某 Vol.8」\n📆 12月27日(日)\n🪩 OPEN:11:00|START:11:10\n\n🎤 出席团体\n甲团|乙团|丙团|丁团\n\n🎫 TICKET:无料入场\n\n%s"
+        for line, want in (("📌 具体详情请看评论", None), ("📌 具体地点及详情请看评论", None), ("地点:某某剧场", "某某剧场")):
+            self.assertEqual([(e["date"], e["venue"]) for e in self.read(text % line)], [("2026-12-27", want)], line)
+        self.assertEqual(parser.clean_venue("某某乡(具体地址下单后vd客服发送)"), "某某乡")
+
+    def test_when_the_door_sale_opens(self):
+        """「售票 今晚19.00开启」；「票价:」下面的「销售时间:12月24日 20:00 - …」。"""
+        at = dt.datetime(2026, 12, 24, 12)
+        for text, want in (("🎫售票 今晚19.00开启", "2026-12-24T19:00"), ("活动票价:\n甲组礼包:368元\n权益:优先入场\n销售时间:12月24日 20:00 - 12月26日 20:00", "2026-12-24T20:00"), ("周边\n销售时间:12月24日 20:00", None)):
+            self.assertEqual(parser.find_sale_time(text, at), want, text)
+
+    def test_two_groups_without_a_bar_between(self):
+        """「丙团|甲团Alpha 乙团法则」：漏了竖线，两边都是认得的团就拆开；合起来是一个团的、有一边不认得的不拆。"""
+        with mock.patch.object(parser, "_homes", return_value={parser.norm_name(n): "1" for n in ("甲团Alpha", "乙团法则", "Neo Pop", "Neo", "Pop")}):
+            self.assertEqual(split_names("丙团|丁团|戊团|甲团Alpha 乙团法则|Neo Pop|甲团Alpha某 某某"), ["丙团", "丁团", "戊团", "甲团Alpha", "乙团法则", "Neo Pop", "甲团Alpha某 某某"])
+            self.assertEqual(split_names("甲团Alpha 乙团法则"), ["甲团Alpha 乙团法则"])
+
+    def test_two_brackets_behind_a_name(self):
+        self.assertEqual(parser.clean_group("甲团新星 (重庆) (初披露)"), "甲团新星")
+
+    def test_a_birthday_told_below(self):
+        """「🎂本场设有莫莫生日sp、琉璃生日sp👑」、嘉宾一栏的「Momo Birthday Special」、票务那行「某某&某某 vol.5 莫莫生日SP」：都是生诞。"""
+        text = "某某日 vol.5\n日期:2026年12月27日\nOPEN 10:25 START 10:30\n地点:某某剧场\n%s\n参演:\n甲团/乙团/丙团"
+        for line, want in (("🎂本场设有莫莫生日sp、琉璃生日sp👑", ["生诞"]), ("票务:秀动\n北京·某某日&丁社 vol.5 莫莫生日SP", ["生诞"]), ("SPECIAL GUEST:甲团/乙团/Momo Birthday Special🎂", ["生诞"]), ("票务:秀动\n北京·某某日&丁社 vol.6 莫莫生日SP", []), ("祝莫莫生日快乐", [])):
+            self.assertEqual([e["tags"] for e in self.read(text % line)], [want], line)
+
+    def test_a_table_with_wave_dashes(self):
+        """「14:30〜14:50|甲团」一行一组：名单和几点结束都从这里来。"""
+        rows = "\n".join(f"{14 + (30 + 20 * i) // 60}:{(30 + 20 * i) % 60:02d}〜{14 + (50 + 20 * i) // 60}:{(50 + 20 * i) % 60:02d}|{n}" for i, n in enumerate(("甲团", "乙团", "丙团", "丁团", "戊团")))
+        e = self.read(f"『某某信号 Vol.4』\n📅 2026.12.27(SUN)\n📍 某某剧场\nOPEN 14:15 / START 14:30\n\n🎤 TIME TABLE\n{rows}\n\n📸 特典会 16:25〜18:00")[0]
+        self.assertEqual((e["lineup"], e["start"], e["end"]), (["甲团", "乙团", "丙团", "丁团", "戊团"], "14:30", "16:10"))
+
+    def test_the_audience_then_the_stage(self):
+        """「12:00-12:30 VIP入场」「12:30-12:40 无料观众入场」「12:40-14:10 A组演出」：几点开演。"""
+        self.assertEqual(parser.find_times("流程安排:\n12:00-12:30 VIP入场\n12:30-12:40 无料观众入场\n12:40-14:10 A组演出、B组互动\n14:30-15:30 卡拉OK大赛", True), ("12:30", "12:40"))
+
+    def test_links_and_rules_are_no_titles(self):
+        for t in ("預約URL", "预约链接", "入场次序", "会场❗️昼・夜的场地是不同的,敬請注意"):
+            self.assertTrue(parser.bad_title(normalize(t)), t)
+        self.assertFalse(parser.bad_title("预约制生日会"))
+
+    def test_a_singer_on_tour(self):
+        """「某某,男。歌手,词曲作者…2026巡演」：一位歌手的巡演；写着地偶阵容的照收。"""
+        text = "某某【夜航2.0】2026巡演-某市站\n某某。歌手,词曲作者,音乐制作人\n演出时间:12月27日20:00\n演出地点:某某剧场"
+        self.assertTrue(parser.other_night("夜航2.0", text, []))
+        self.assertFalse(parser.other_night("夜航2.0", text, ["甲团"])); self.assertFalse(parser.other_night("夜航2.0", text + "\n地下偶像", [])); self.assertFalse(parser.other_night("甲团巡演", "甲团2026巡演\n12月27日", []))
 
 
 if __name__ == "__main__":

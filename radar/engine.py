@@ -31,7 +31,7 @@ from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
 from .store import CST, MEND, WATCHED, Store, finer, fits, hall, mend, next_sale, now, own_words, redrawn, shown, unsaid
-from .tt import all_of_us, match, playing, quitters, quitting, tt_rows, whose
+from .tt import all_of_us, match, playing, quitters, gathered, quitting, tt_rows, whose
 from .who import Homes
 
 log = logging.getLogger("radar")
@@ -1308,7 +1308,7 @@ class Engine:
         for who, words in voices(p):
             if kind := tt_talk(words):
                 self._heed(who, words, kind, s, p)
-            if say := quitting(words):
+            if say := quitting(gathered(words)):
                 self._quit(who, say, s, p)
             if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
                 self._lens(who, words, cam, s, p)

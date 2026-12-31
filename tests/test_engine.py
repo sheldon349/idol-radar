@@ -616,6 +616,16 @@ class Pipeline(unittest.TestCase):
         e.heed([post(text=f"{c}因故无法参加{day.month}.{day.day}的演出", at=now() - dt.timedelta(days=3), bid="Z", url="https://weibo.com/1/Z")])
         self.assertEqual((list(e.store.events()[0]["out"]), len(e.sent)), ([a, b, c], 2))  # 过了一天才看到的，记下来就好
 
+    def test_a_group_that_misses_every_show_it_listed(self):
+        """那个团自己写「本周的演出场次:」，下面一行一场，最后「很遗憾都无法出席」：列出来的那几天都记上。"""
+        e = engine()
+        ev, day = self.show(e)
+        a, b, *_ = ev["lineup"]; late = day + dt.timedelta(days=1)
+        e.heed([post(text=f"本周的演出场次:\n{day.month}.{day.day} {ev['title']}\n{late.month}.{late.day} 某某 Fes\n\n因突发情况,很遗憾都无法出席", bid="Z", author=f"{b}_Official", url="https://weibo.com/9/Z")])
+        self.assertEqual(e.store.events()[0].get("out"), None)  # 「因突发情况」和「都无法出席」不在一行开头，说得不够清楚的先不动
+        e.heed([post(text=f"本周的演出场次:\n{day.month}.{day.day} {ev['title']}\n{late.month}.{late.day} 某某 Fes\n\n很遗憾都无法出席", bid="Y", author=f"{b}_Official", url="https://weibo.com/9/Y")])
+        self.assertEqual(e.store.events()[0]["out"], {b: "https://weibo.com/9/Y"})
+
     def test_which_show_the_group_left(self):
         e = engine()
         ev, day = self.show(e)

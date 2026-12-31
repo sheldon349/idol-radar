@@ -1575,6 +1575,13 @@ class Doors(unittest.TestCase):
         t, = tt.read_tables(rows, (1600, 2063))
         self.assertEqual([i[:2] for i in t["items"]], [[a, a + 20] for a in range(750, 910, 20)])
 
+    def test_none_of_the_shows_above(self):
+        """「本周的演出场次:」下面列了两场，最后「很遗憾都无法出席」：两场这个团都不来；说的是某位成员的不算。"""
+        rows = "本周的演出场次:\n12.26 某某生诞祭\n12.27 某某 Fes\n\n很遗憾都无法出席"
+        self.assertEqual(tt.gathered(rows), "本周的演出场次:\n12.26、12.27 本团都无法出席")
+        for text in ("成员莫莫因身体原因\n12.26 某某生诞祭\n12.27 某某 Fes\n很遗憾都无法出席", "12.26 某某生诞祭\n演出时间 13:00", "很遗憾都无法出席"):
+            self.assertEqual(tt.gathered(text), text)
+
 
 if __name__ == "__main__":
     unittest.main()

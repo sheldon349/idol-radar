@@ -752,6 +752,22 @@ def all_of_us(text: str) -> bool:
     return not re.search(r"成员|@|担当|队长|小偶像|[她他]|某位|[一两二三]位", text) and any(_WE_CANNOT.match(x[: q.start()]) for x in re.split(r"[\n。!;…]", text) if (q := _QUIT.search(x)))
 
 
+_NONE_OF = re.compile(rf"(?m)^\W*(?:很|非常|十分|实在|真的)?(?:遗憾|抱歉|对不起)?[\s,，]*(?:我们|本团|全员)?(?:都|均|全部)(?:将|会)?(?=(?:无法|不能|未能|没法|不克|暂不)(?:如期|按时)?{_ACT})")
+
+
+def gathered(text: str) -> str:
+    """「本周的演出场次: / 10.17 某某生誕祭 / 10.18 某某 Fes / 很遗憾都无法出席」：上面列的几场整个团都不来，并成一句「10.17、10.18 本团都无法出席」。说的是某一位成员的不算。"""
+    if not (m := _NONE_OF.search(text)):
+        return text
+    above, days = text[:m.start()].rstrip().split("\n"), []
+    while above and (not above[-1].strip() or (d := re.match(r"\W*((?:1[0-2]|0?[1-9])\s*[./月]\s*(?:3[01]|[12]\d|0?[1-9])日?)(?!\d)", above[-1]))):
+        if above.pop().strip():
+            days.insert(0, d[1])
+    if not days or re.search(r"@|成员(?!们|个人|行程|身体|学业|整体|集体|全员|全体|档期|安排|的?原因|突发)|队长|担当", "\n".join(above)):
+        return text
+    return "\n".join(above) + f"\n{'、'.join(days)} 本团都{text[m.end():]}"
+
+
 def quitting(text: str) -> str:
     """说有人来不了的那几句。"""
     return "\n".join(x for x in _STOP.split(text) if _QUIT.search(unicodedata.normalize("NFKC", x)))

@@ -270,7 +270,22 @@ class Mate(unittest.TestCase):
         rounds = iter([[str(6000000000 + k) for k in range(5)]])
         chores = lambda ear, lost: iter([("补全详情", partial(glance, ear, u)) for u in next(rounds, [])])
         with mock.patch.object(e, "chores", side_effect=chores), mock.patch.object(mate.time, "time", side_effect=lambda: clock[0]), mock.patch.object(mate.time, "sleep", side_effect=RuntimeError):
-            self.assertRaises(RuntimeError, mate.listen, e, Weibo(timeline=lambda u: [post(u)]), 0, out, 10 ** 9 + 900, lambda rest: sent.append(len(out)))
+            self.assertRaises(RuntimeError, mate.listen, e, Weibo(timeline=lambda u: [post(u, at=now() - dt.timedelta(hours=1))]), 0, out, 10 ** 9 + 900, lambda rest: sent.append(len(out)))
+        self.assertEqual((sent, len(out)), ([3], 5))
+
+    def test_a_post_just_written_is_handed_in_at_once(self):
+        """刚发出来的帖子也马上交；同一条再看到，不再为它多交一次。"""
+        e, clock, sent, out = self.engine(), [10 ** 9], [], []
+
+        def glance(ear, u):
+            ear.timeline(u)
+            clock[0] += 20
+
+        rounds = iter([[str(6000000000 + k) for k in range(5)]])
+        said = lambda u: [post(u, 7, at=now() - dt.timedelta(minutes=3))] if u[-1] in "23" else [post(u, int(u[-1]) + 1, at=now() - dt.timedelta(hours=1))]
+        chores = lambda ear, lost: iter([("补全详情", partial(glance, ear, u)) for u in next(rounds, [])])
+        with mock.patch.object(e, "chores", side_effect=chores), mock.patch.object(mate.time, "time", side_effect=lambda: clock[0]), mock.patch.object(mate.time, "sleep", side_effect=RuntimeError):
+            self.assertRaises(RuntimeError, mate.listen, e, Weibo(timeline=said), 0, out, 10 ** 9 + 900, lambda rest: sent.append(len(out)))
         self.assertEqual((sent, len(out)), ([3], 5))
 
     def test_strangers_are_not_written_down(self):
@@ -451,7 +466,7 @@ class Mate(unittest.TestCase):
         self.assertEqual(e.hosts_due(), [c, b, a])
 
     def test_which_groups_are_due(self):
-        """两天内要演的隔十五分钟，别的隔四十五分钟；先挑出归自己的，再取前面几件。"""
+        """今天要演的隔十分钟，两天内要演的隔十五分钟，别的隔四十五分钟；先挑出归自己的，再取前面几件。"""
         e = self.engine()
         near, far, day = [str(6000000000 + k) for k in range(60)], [str(6100000000 + k) for k in range(60)], now().date().isoformat()
         e.homes.known = {f"团{u}": u for u in [*near, *far]}
@@ -465,6 +480,16 @@ class Mate(unittest.TestCase):
             for u in [*near, *far]:
                 e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=50)).isoformat())
             self.assertEqual(len(names()), 25)
+            e.helping = lambda args: args[0] in near[-2:]
+            e.cast.soon[near[-2]]["days"] = [(now().date() + dt.timedelta(days=1)).isoformat()]
+            for u, m in ((near[-1], 12), (near[-2], 12)):
+                e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=m)).isoformat())
+            self.assertEqual(names(), [near[-1]])
+            for u, m in ((near[-1], 8), (near[-2], 16)):
+                e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=m)).isoformat())
+            self.assertEqual(names(), [near[-2]])
+            for u in near:
+                e.store.meta(f"glance:{u}", (now() - dt.timedelta(minutes=50)).isoformat())
             e.helping = None
             self.assertEqual(e.rota(), [])
 

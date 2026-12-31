@@ -1986,8 +1986,8 @@ class Engine:
 
     def pressing(self) -> list[str]:
         """这两天就要演、又有三个小时没翻过的团：每次扫描先看几个。出席成员、特典时间多半是演出前一两天才发，跟别的活一起轮，要大半天才轮到一回。"""
-        ago = (now() - dt.timedelta(minutes=15 if self.helping else 180)).isoformat()
-        due = [u for u in self._rota()[0] if (self.store.meta(f"glance:{u}") or "") < ago]
+        near = self._rota()[0]  # 帮手隔多久翻一次，_rota 里已经挑过
+        due = near if self.helping else [u for u in near if (self.store.meta(f"glance:{u}") or "") < (now() - dt.timedelta(minutes=180)).isoformat()]
         return due if self.helping else due[:4 if now().hour in range(8, 24) else 2]
 
     def _busy(self) -> set[str]:
@@ -2000,7 +2000,9 @@ class Engine:
         far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
         at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
         mine, since = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo, (now() - dt.timedelta(minutes=15 if self.helping else 90)).isoformat()
-        line = sorted((u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit() and at(u) < since and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
+        day, soon = now().date().isoformat(), (now() - dt.timedelta(minutes=10)).isoformat()  # 今天就要演的，帮手翻得再勤一点：位置、请假、改时间都是当天才说
+        due = lambda u: at(u) < (soon if self.helping and day in self.cast.soon.get(u, {}).get("days", ()) else since)
+        line = sorted((u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit() and due(u) and not self.cast.one_of(u)), key=lambda u: at(u) or f"{int(u not in self.cast.soon)}")  # 一次都没翻过的里面，近期有演出的在前
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
         near = [u for u in line if any(d <= edge for d in self.cast.soon.get(u, {}).get("days", ()))]  # 这两天就要演的：特典时间、临时改动都在这时候说，跟别的团一半一半地看
         rest = [u for u in line if u not in set(near)]
@@ -2828,7 +2830,7 @@ class Engine:
         t, fed = now(), {u for u, x in self.fed.items() if time.time() - x < 7 * 86400}
         at = lambda u: self.store.meta(f"peek:{u}") or ""
         rows = [a["uid"] for a in self.cfg["weibo"]["accounts"] if a.get("uid") and a["role"] != "揭示板" and time.time() - self.locked.get(a["uid"], 0) > 86400 and not hand.blocked(a["name"], f"https://weibo.com/{a['uid']}/")]
-        return sorted((u for u in rows if at(u) < (t - dt.timedelta(minutes=60 if u in fed else 6)).isoformat()), key=at)
+        return sorted((u for u in rows if at(u) < (t - dt.timedelta(minutes=60 if u in fed else 4)).isoformat()), key=at)
 
     def peek(self, wb: sources.Weibo, uid: str) -> int:
         """看一家主催的主页。跟自己轮着看是一样的，看过了就不用再排在前面。"""

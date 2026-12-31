@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import _dress, _group_only, _two, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, stands, turned
+from radar.cast import _dress, _group_only, _two, _twin_hearts, bio_shade, EAR, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, stands, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -673,6 +673,7 @@ class Attendance(unittest.TestCase):
 
     def test_a_table_of_members(self):
         self.assertEqual(enrolled("粉🐽@心爱_星团 🎂5.20\n黄👑🐰@梦漓_星团 🎂1.2\n紫👾@露子_星团", {"星团"}), [("心爱_星团", "粉", "🐽"), ("梦漓_星团", "黄", "👑"), ("露子_星团", "紫", "👾")])
+        self.assertEqual(enrolled("🧸 甲甲 Jia|桃色担当\n@甲甲_星团\n\n🕊️ 乙乙 Yi|绿色担当\n@乙乙_星团\n\n❄️ 丙丙 Bing|蓝色担当\n@丙丙_星团\n\n丁丁 Ding|红色担当\n@丁丁_星团", {"星团"}), [("甲甲_星团", "粉", "🧸"), ("乙乙_星团", "绿", "🕊"), ("丙丙_星团", "蓝", "❄"), ("丁丁_星团", "红", "")])  # 图标在账号上面一行
         self.assertEqual(enrolled("💚银针@银针_星团 🌱\n💙织织@织织_星团 💧\n💜璃梨@璃梨_星团 🎂", {"星团"}), [("银针_星团", "绿", "🌱"), ("织织_星团", "蓝", "💧"), ("璃梨_星团", "紫", "")])
 
     def test_welcomed_as_a_flying_member(self):
@@ -1475,8 +1476,12 @@ class Attendance(unittest.TestCase):
                            ("甲团今天在这里哦~特典位置A\n见面会时间:15:35-17:35", [935, 1055, "", "A", None]),
                            ("今日特典时间:16:00-17:00,特典位置:A", [960, 1020, "", "A", None]),
                            ("🍓:今日特典截止至20:30!大家不要错过咯!", [None, 1230, "", "", None]),
-                           ("今日平特22:00截止", [None, 1320, "平", "", None])):
+                           ("今日平特22:00截止", [None, 1320, "平", "", None]),
+                           ("平特已结束,终特见!终特时间23:30-01:00 位置场外C", [1410, 1500, "终", "场外C", None]),
+                           ("今日终特取消,平特延长到22:00", [None, 1320, "平", "", None])):
             self.assertEqual(stands(text, at, ["甲团"], {}), {"2026-12-26": [want]}, text)
+        for text in ("莫莫在路上了,特典会18:00到场", "可可临时有事,今日特典只到17:30"):  # 说的是她一个人
+            self.assertEqual(stands(text, at, ["甲团"], {}), {}, text)
         self.assertEqual(stands("今日特典会全员队列于22:00截止", at, ["甲团"], {}), {})
         self.assertEqual(stands("12.27\n演出时间:19:30-19:45\n特典时间:\n全部演出结束后\n地点:某某", at, ["甲团"], {}), {"2026-12-27": [[None, None, "终", "", 1170]]})
 
@@ -1584,6 +1589,27 @@ class Keeping(unittest.TestCase):
         self.cast._save("naps", {"7|2": ["2026-12-20", "", [], "2026-12-22T21:18:58"]})  # 刚说的暂休，预告的格式还没改
         self.cast.nap(week("🎥 本周放映预告", ats("❤️", "💙", "🩷")))
         self.assertEqual(rest(), "")
+
+    def test_whose_mark_is_it(self):
+        """名单上写的是「♣️⭐️🍀」，成员表上没有图标：去她的简介、介绍帖里找「红色梅花担当♣️」，剩一个图标、一个人的就是她。"""
+        self.cast._save("seat:7", {self.day: {"dots": ["♣", "⭐", "🍀"], "k": "https://weibo.com/7/a", "t": now().isoformat()}})
+        self.assertEqual(self.cast.odd_marks("7"), {"♣", "⭐", "🍀"})
+        self.assertEqual([x for x in self.cast.due() if x[0] == "sign"], [("sign", f"7|{u}") for u in "123"])
+        bios, said = {"1": "甲团红色梅花担当♣️//勿私信", "4": "祝你每天开心"}, {"琉璃Ruri": [("2", "甲团 蓝色星星⭐️担当\n\n琉璃不讲理")], "云羽Kumoha": [("7", "【新公式照】\n@云羽Kumoha_甲团Alpha\n应援担当花色:粉色🍀")]}
+        wb = mock.Mock()
+        wb.profile.side_effect = lambda u: {"uid": u, "bio": bios.get(u, "")}
+        wb.search.side_effect = lambda q: [self.post(t, uid=u) for u, t in said.get(q.split("_")[0], ())]
+        for u in "1234":
+            self.cast.do(wb, "sign", f"7|{u}")
+        self.assertEqual([m.get("s") or "" for m in self.cast.crew("7")], ["♣", "⭐", "🍀", ""])
+        got = finish(self.cast._load("seat:7")[self.day], self.cast.crew("7"))
+        self.assertEqual((sorted(got["h"]), got.get("q")), (["1", "2", "3"], None))
+        self.assertEqual([x for x in self.cast.due() if x[0] == "sign"], [])
+        self.cast.keep("7", [{**m, "s": s} for m, s in zip(CREW, ("♣", "⭐", "", "🐾"))])
+        self.cast.learn(self.post("甲团 紫色担当✨生日快乐 @莫莫Momo_甲团Alpha"))
+        self.assertEqual([m["s"] for m in self.cast.crew("7")], ["♣", "⭐", "🍀", "🐾"])  # 只剩她一个
+        for text in ("今天是我们的紫色担当@甲 的生日\n一起庆祝吧🎉🍰", "紫色担当💜✨", "🍀给你一颗带来好运的四叶草"):
+            self.assertEqual(emblems(text), set(), text)
 
     def test_the_same_mark_before_everyone(self):
         """成员表每一行开头都是「🎙️ 01」：不是哪一位的图标，不能盖掉各人的 🍐。"""

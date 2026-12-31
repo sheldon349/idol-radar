@@ -33,8 +33,8 @@ STAMP = {"peek": "peek:", "glance": "glance:", "visit": "visit:"}  # 做这件�
 RESTS = ("home_rest", "cast_rest", "talk_rest")
 ASIDE = {"search": "search", "users": "search", "comments": "comments"}  # 搜索、评论常常单独被拦：各歇各的，主页照看
 FRESH, REST = 12 * 60, 30 * 60  # 多久没交记录算没来；被微博拦了歇多久
-SEND, SOON, FETCH = 120, 15, 45  # 隔多少秒交一次；看到新场次的，隔这么久就能交；隔多少秒取一次
-AGAIN = 330  # 同一件至少隔多少秒
+SEND, SOON, FETCH = 120, 15, 45  # 隔多少秒交一次；看到新场次、刚发的帖子，隔这么久就能交；隔多少秒取一次
+AGAIN = 210  # 同一件至少隔多少秒
 BLANK = 8  # 连着这么多家主页打得开、里面却是空的，当作被拦了
 KEEP, MOST = 500, 64 << 20  # 扫描那台一直没来取的，最多留几件；一份记录解开最多多大
 
@@ -95,6 +95,7 @@ class Ear(_Wb):
     def __init__(self, wb, keep=lambda p: True, shut: dict | None = None):
         self.wb, self.keep, self.got, self.bad, self.hard, self.blank = wb, keep, [], None, False, 0
         self.shut = {} if shut is None else shut  # 搜索、评论各歇到什么时候
+        self.fresh: set[str] = set()  # 刚发出来的帖子
 
     def start(self, keep) -> None:
         self.keep, self.got, self.bad, self.hard = keep, [], None, False
@@ -123,6 +124,8 @@ class Ear(_Wb):
             self.blank = 0 if out else self.blank + 1
         if how == "search":
             out = [p for p in out if self.keep(p)]
+        if how in ("timeline", "search"):
+            self.fresh |= {p["id"] for p in out if p.get("at") and now() - p["at"] < dt.timedelta(minutes=10)}
         self.got.append([_key(how, what), None, "原样"] if out is what else [_key(how, what), json.loads(_plain(out))])  # 拿到的人会往上添东西，现在就抄一份
         return out
 
@@ -291,10 +294,11 @@ def keeps(engine, do: str):
 def listen(engine, wb, i: int, jobs: list, until: float, send=lambda rest: None, shut: dict | None = None) -> float:
     """一件件看，看过的添进 jobs，隔一阵交一次。被拦了的，返回歇到什么时候。"""
     ear, strikes, met, idle, sent, last = Ear(wb, shut=shut), 0, {}, 0, time.time(), max(acked(engine.store, i), jobs[-1]["n"] if jobs else 0)
-    todo, had = iter(()), len(engine.queue)
+    todo, new = iter(()), lambda: len(engine.queue) + len(ear.fresh)
+    had = new()
     while time.time() < until:
-        if time.time() - sent > (SOON if len(engine.queue) > had else SEND):
-            had = len(engine.queue)
+        if time.time() - sent > (SOON if new() > had else SEND):
+            had = new()
             engine.soft("交记录", send, 0)
             sent = time.time()
         job = engine.soft("排活", next, todo, None)

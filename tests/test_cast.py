@@ -193,13 +193,20 @@ class Leaving(unittest.TestCase):
                         ("自2027年1月24起甲团Alpha终止现体制运营。\n剩余演出场次:\n2027.1.24\n出席成员:全员", us("2027-01-24")),
                         ("经协商,甲团Alpha将在1月17日封箱演出结束后停止现体制活动。", us("2027-01-17")), ("甲团Alpha将于1月17日结束现体制,以新体制继续活动。", {}), ("甲团Alpha解散后的特典券可用到1月17日。", {}),
                         ("甲团决定在2027年1月8日举办完Oneman Live后,正式结束团体活动并解散,至此,所有现役成员也将结束作为甲团成员的活动。\n剩余演出场次如下:\n1月2日 成都\n1月8日 成都Oneman Live", us("2027-01-08")),
-                        ("甲团将于2027年1月3日起暂停活动,结束现体制。\n成员莫莫,将于2027年1月4日起移籍乙团;\n成员琉璃按原定计划于2027年1月17日举办毕业式;", {"2": "2027-01-17"}),
+                        ("甲团将于2027年1月3日起暂停活动,结束现体制。\n成员莫莫,将于2027年1月4日起移籍乙团;\n成员琉璃按原定计划于2027年1月17日举办毕业式;", {"1": "2027-01-03", "2": "2027-01-17"}),
                         ("决定:琉璃将在1月9日演出结束后,正式从甲团毕业,终止团体偶像相关活动。", {"2": "2027-01-09"})):
             with self.subTest(s):
                 self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
         self.assertEqual(leavers(self.post("乙团将在 2027年1月1日进行现体制的最后一场演出并解散。"), CREW, "7"), {})  # 别人说的不算
         for s, want in (("甲团Al pha,将在2027年1月2日画上句点。", {m["u"]: "2027-01-02" for m in CREW}), ("莫莫在甲团Alpha的研修将在2027年1月2日画上句号。", {}), ("让我们一起,将在2027年1月2日画上句号", {})):
             self.assertEqual(leavers({**self.post(s, uid="7"), "author": "甲团Alpha_Official"}, CREW, "7"), want, s)
+
+    def test_moving_to_another_group(self):
+        """「将于1月4日起移籍乙团」：到前一天为止；后面的名单上 17 日还有她，就到那一场。日期的年份写成今年的，说的也是下个月。从别处移籍过来的不算走。"""
+        for s, want in (("甲团将暂停活动。\n成员莫莫Momo,将于2027年1月4日起移籍@乙团_official ;\n剩余演出场次如下:\n2027年1月3日\n莫莫Momo/琉璃Ruri\n*2026年1月17日 琉璃生日特别本番\n莫莫Momo/琉璃Ruri", {"1": "2027-01-17"}),
+                        ("【关于成员莫莫的移籍公告】\n双方协商一致,成员莫莫Momo 将正式由甲团Alpha移籍至旗下新团体。", {"1": "2026-12-21"}), ("成员莫莫Momo 将于1月4日起由乙团移籍至甲团Alpha,请多关照!", {}), ("成员莫莫Momo 移籍后首次登台!", {})):
+            with self.subTest(s):
+                self.assertEqual(leavers({**self.post(s, uid="7"), "author": "甲团Alpha_Official"}, CREW, "7"), want)
 
     def test_a_notice_told_only_in_the_picture(self):
         """官号只写「重要公告」，内容全在图上：图读完再听一遍，一句话排成几行的先接起来。"""
@@ -2337,6 +2344,12 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(f"{d.month}.{d.day}\n出席成员:全员"))
         got = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
         self.assertEqual((len(got["h"]), got["o"]), (4, {0: ""}))
+
+    def test_the_kind_is_in_the_heading(self):
+        """标题写着「今日特典-前特」，地点是「场外平特J」：是前特。「莫莫特典会转场至某处」说的只有她。"""
+        at, go = AT.replace(hour=20, minute=41), lambda s: [x[:4] for x in stands(_group_only(s, CREW), at).get("2026-12-25", ())]
+        self.assertEqual(go("🪽今日特典-前特\n📷特典时间:20:30-22:00\n📍场外平特J"), [[1230, 1320, "前", "场外J"]])
+        self.assertEqual((go("莫莫特典会将于现在转场至红节奏对面的四个朋友(某某大厦店)"), go("特典会转场至剧场右手边红墙处")), ([], [[None, None, "", "剧场右手边红墙处"]]))
 
     def test_hearts_joined_with_plus_signs(self):
         self.assertCountEqual(who("近期行程\n12.26 郑州❤️+💙+🩷\n12.27 上海💙+💛")["2026-12-26"]["h"], ["莫莫", "琉璃", "云羽"])

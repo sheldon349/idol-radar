@@ -54,6 +54,7 @@ class Quit(unittest.TestCase):
         sick = "【病休通知】\n因成员身体不适,Vow!将遗憾缺席12.31跨年活动。\n2027.1.1 将正常演出。"  # 团名自己带着感叹号
         self.assertEqual(tt.quitters(tt.quitting(sick), [*self.L, "Vow!"], "Vow!"), ["Vow!"])
         self.assertEqual(tt.quitters("期待Aunova!Astra因故缺席", self.L), ["Astra"])
+        self.assertEqual([tt.quitting(t) for t in ("三款限定设计,完整构成。 不拆分,不缺席。", "如您1月30日前无法到场退换,请联系客服邮寄特典券。", "Aunova不得不缺席")], ["", "", "Aunova不得不缺席"])
         self.assertEqual(tt.quitters("我们的小A因身体不适无法参加12.26的演出", self.L, "Astra"), [])
 
     def test_who_is_on_tonight(self):

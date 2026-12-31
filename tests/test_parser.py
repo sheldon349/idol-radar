@@ -1452,7 +1452,7 @@ class Details(unittest.TestCase):
         """排期里夹着一行「时间调整 18:30-18:40」、开票改时间、周边延期发货：演出没有延期。"""
         base = "【霜降之夜】\n📅2027年1月9日\n📍广州·粤發Live\nOPEN 18:30 START 19:00\n"
         for more, want in (("演出排期:\n甲团 19:00-19:15\n时间调整 19:15-19:25\n乙团 19:25-19:45", None), ("甲团 19:00-19:15\n19:15-19:25 时间调整\n乙团 19:25-19:45", None), ("开票时间调整为12月26日 22:00", None),
-                           ("周边发货延期,非常抱歉", None), ("因场地原因,演出时间调整", "postponed"), ("【延期公告】非常抱歉,本场演出延期", "postponed")):
+                           ("周边发货延期,非常抱歉", None), ("① 集章活动延期\n原定于今日截止的集章活动将继续延长", None), ("霜降之夜特典会作时间变更如下:\n整体后延1小时", None), ("因场地原因,演出时间调整", "postponed"), ("【延期公告】非常抱歉,本场演出延期", "postponed")):
             self.assertEqual(self.one(base + more)["status"], want, more)
 
     def test_the_day_of_a_prize_draw(self):

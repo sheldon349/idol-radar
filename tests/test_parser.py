@@ -131,7 +131,7 @@ class RealPost(unittest.TestCase):
         text = ("AuNova Festival Vol 03上海\n▸ 时间|2026.12.25周五\n▸ 进场 15:30 开场 16:00\n▸ 场地|上海 MAO Livehouse\n"
                 "▸ 票务|全通通票:预售88 / 全价 108\n VIP权益预售 128 / 全价 208\n SVIP1权益 288/ SVIP2权益666")
         e, = parse_post(text, dt.datetime(2026, 12, 24, 20, 0))
-        self.assertEqual((e["open"], e["start"], [p["price"] for p in e["prices"]]), ("15:30", "16:00", [88, 108]))
+        self.assertEqual((e["open"], e["start"], [p["price"] for p in e["prices"]]), ("15:30", "16:00", [88, 108, 128, 208, 288, 666]))
 
     def test_basic(self):
         self.assertEqual(len(self.events), 1)
@@ -3381,6 +3381,38 @@ class AutumnPosts(unittest.TestCase):
         text = "某某【夜航2.0】2026巡演-某市站\n某某。歌手,词曲作者,音乐制作人\n演出时间:12月27日20:00\n演出地点:某某剧场"
         self.assertTrue(parser.other_night("夜航2.0", text, []))
         self.assertFalse(parser.other_night("夜航2.0", text, ["甲团"])); self.assertFalse(parser.other_night("夜航2.0", text + "\n地下偶像", [])); self.assertFalse(parser.other_night("甲团巡演", "甲团2026巡演\n12月27日", []))
+
+    def test_the_first_day_behind_a_label(self):
+        """「日程:DAY1️⃣2026年5月3日」下一行「DAY2️⃣2026年5月4日」：两天都收，各有各的阵容。"""
+        text = "「某某 Idol Live Vol.15&16 」开催!\n\n☀️日程:DAY1️⃣2026年12月30日(周三)\n DAY2️⃣2026年12月31日(周四)\n\n⏰OPEN 14:40 START 15:00\n\n地点:某某剧场\n\n🎫票务:单日酒水畅饮58元\n 双日酒水畅饮78元\n\n参演嘉宾:\n@甲团 \n@乙团 \n@丙团 (仅12.31)\n@丁团"
+        got = self.read(text)
+        self.assertEqual([(e["date"], e["day"], e["start"], e["lineup"]) for e in got], [("2026-12-30", "DAY1", "15:00", ["甲团", "乙团", "丁团"]), ("2026-12-31", "DAY2", "15:00", ["甲团", "乙团", "丙团", "丁团"])])
+        self.assertIn({"name": "单日票", "price": 58}, got[0]["prices"])
+
+    def test_titles_of_reminders(self):
+        """「⏳ 倒计时2天|某某 POP Vol.10 即将开演!」「📋 某某 POP Vol.8 演出时间表发布」：只留演出名。"""
+        for t, want in (("⏳ 倒计时2天|某某 POP Vol.10 即将开演!", "某某 POP Vol.10"), ("📋 某某 POP Vol.8 演出时间表发布", "某某 POP Vol.8"), ("某某 POP Vol.8", "某某 POP Vol.8")):
+            self.assertEqual(parser.clean_title(t), want)
+        name = lambda head: self.read(head + "\n\n📍地点:某某剧场\n⏰2026.12.27\nOPEN 14:00 / START 14:30\n出演:甲团、乙团")[0]["title"]
+        self.assertEqual(name("某某观测日2026.12.27【某某 GALAXY Vol.01】"), "某某 GALAXY Vol.01")
+        self.assertEqual(parser.find_title("📅12.27海口|甲团一日女仆咖啡活动\n📍地点:某某茶室\n\n🎫票务说明\n▪️限定套餐票(限量40份)"), "甲团一日女仆咖啡活动")
+        got = self.read("本周活动情报\n\n12月26日(六) 广州\n💚莫莫2026生诞祭\n⏰OPEN 11:00 / START 11:30\n📍某某剧场\n\n12月27日(日) 广州\n🎸SUMMER GUANGZHOU\n🎶ALPHA 2ND ANNIVERSARY\n⏰ OPEN 10:40 / START 11:00\n📍某某剧场")
+        self.assertEqual([e["title"] for e in got], ["莫莫2026生诞祭", "SUMMER GUANGZHOU ALPHA 2ND ANNIVERSARY"])
+
+    def test_tickets_named_by_a_letter(self):
+        """「【Normal】¥0.01」「【S】¥167」「【SS】¥310」「SVIP1权益 288」「观演票 9.9/人」。"""
+        got = lambda t: [(p["name"], p["price"]) for p in parser.find_prices(normalize(t))]
+        self.assertEqual(got("🎫票务:\n【Normal】¥0.01 \n(也包含抽奖名额)\n【S】¥167 \n(长袖T恤)\n【SS】¥310\n(S票福利)"), [("普通票", 0.01), ("S票", 167), ("SS票", 310)])
+        self.assertEqual(got("▪️观演票 9.9/人(仅含入场)"), [("观演票", 9.9)])
+
+    def test_small_labels(self):
+        """「场地名称:」「地点:官博私信通知」「入场时间:2026.12.27 13:40」「特典时间:」下一行才是几点。"""
+        self.assertEqual(parser.find_venue(normalize("📍场地名称:杭州某某饭店B1某某小剧场")), "杭州某某饭店B1某某小剧场")
+        self.assertIsNone(parser.find_venue(normalize("时间:12月27日18:00\n地点:官博私信通知")))
+        self.assertEqual(parser.find_times(normalize("🕐入场时间:2026.12.27 13:40\n🕑演出时间:2026.12.27 14:00"), True), ("13:40", "14:00"))
+        self.assertEqual(parser.find_perk(normalize("演出时间:15:00-18:20\n📷特典时间:\n18:25-20:30"), "15:00", "18:20"), "20:30")
+        self.assertEqual(parser.trips(normalize("【本周成员💖莫莫✈️飞行安排】:\n12.26 上海 某某剧场\n12.27 杭州 某某剧场"), dt.date(2026, 12, 20)), [])
+
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ from .parser import maybe_show
 from .store import CST, now
 
 log = logging.getLogger("radar")
-CREW = 3  # 几台帮手。改了这里，mate.yml 里的 matrix 也要改
+CREW = 4  # 几台帮手。改了这里，mate.yml 里的 matrix 也要改
 TRUST = True  # 帮手都来了，扫描那台就把这些事放手交给她们，自己多看主催；有一台没来，照旧全都自己看
 READS = ("timeline", "search", "users", "profile", "resolve", "original", "full_text", "comments")
 JOBS = {"peek": 1, "visit": 2, "overhear": 1, "glance": 1, "ask_host": 2}  # 帮手做的事，都是 Engine 里的；后面是要带几样东西

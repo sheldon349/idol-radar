@@ -918,6 +918,9 @@ class Attendance(unittest.TestCase):
         rows = "12.31厦门 全员\n1.16厦门\n1.23福州某某祭(%s)\n1.24厦门"
         self.assertEqual({d: g["h"] for d, g in who(rows % "🐧🐬", crew).items()}, {"2026-12-31": ["莫莫", "琉璃", "云羽", "可可"], "2027-01-23": ["莫莫", "琉璃"]})  # 只算那一行的日子
         self.assertNotIn("2027-01-23", who(rows % "🎂🐬", crew))
+        for t in ("1.2西安 『🐧🐬🐙』\n1.9郑州『🐧🐙🦈』", "1.2西安「🐧🐬🐙」\n1.9郑州【🐧🐙🦈】"):  # 🦈 是还没介绍的新人
+            self.assertEqual({d: g["h"] for d, g in who(t, crew).items()}, {"2027-01-02": ["莫莫", "琉璃", "云羽"], "2027-01-09": ["莫莫", "云羽"]}, t)
+        self.assertEqual(who("1.23 郑州【🐧生诞】\n1.24 郑州【🎂🎤】", crew), {})
         self.assertNotIn("h", who("12月31日\n出席成员🎀✨\n演出时间:21:20~21:40", crew).get("2026-12-31", {}))
 
     def test_beside_the_stage(self):
@@ -1143,8 +1146,23 @@ class Attendance(unittest.TestCase):
         self.assertEqual(who("12.27 某某祭\n出席成员:❤️\n✈️小夜")["2026-12-27"]["g"], ["小夜"])
 
     def test_a_show_named_after_a_fraction(self):
-        """演出名「1/24の人生」不是 1 月 24 日。"""
+        """演出名「1/24の人生」不是 1 月 24 日；转发时没写日期的，也不能套到那天去，以前套错了的重听时拿掉。"""
+        cast = Cast(Store(":memory:"), mock.Mock(of=lambda n: None, has=lambda u: True), Path("nowhere")); cast.keep("7", CREW)
+        cast.soon = {"7": {"names": ["甲团Alpha"], "days": ["2027-01-24"], "near": True, "at": "2027-01-24"}}
+        p = {"uid": "99", "author": "某主办", "text": "【1/24の人生-某某生诞祭】\n2026.12.18(五)|OPEN 20:15\n2026.12.19(六)|OPEN 14:15", "url": "https://weibo.com/99/p", "at": AT.replace(day=16),
+             "said": {"uid": "7", "author": "甲团Alpha_Official", "at": AT.replace(day=16), "url": "https://weibo.com/7/r", "text": "周六的活动在这里哦!出席:全员。衣装:打歌服"}}
+        right = {"all": 1, "t": "2026-12-20T00:00:00", "k": "https://weibo.com/7/other"}
+        cast.store.meta("seat:7", json.dumps({"2027-01-24": {"all": 1, "t": "2026-12-16T20:00:00", "k": "https://weibo.com/7/r"}, "2027-01-30": right}))
+        self.assertIsNone(cast._echo(p, "7"))
+        self.assertEqual(cast._load("seat:7"), {"2027-01-30": right})
         self.assertEqual(who("『1/24の人生-KAGAYAKI生诞祭』\n成员:❤️💙\n衣着:公式服2.0"), {})
+
+    def test_one_more_colour_than_we_know(self):
+        """「🤍💚🧡」：认识的两位都在，绿色的还没找到账号；两位照样算出席。多出好几种颜色的是花边。"""
+        crew = [her(1, "莫莫", c="白"), her(2, "可可", c="橙")]
+        for t in ("1/9(六) 深圳???\n🤍💚🧡\n1/10(日) 深圳\n🤍🧡", "1.9深圳 🤍💚🧡\n1.10深圳 🤍🧡"):
+            self.assertEqual({d: g["h"] for d, g in who(t, crew).items()}, {"2027-01-09": ["莫莫", "可可"], "2027-01-10": ["莫莫", "可可"]}, t)
+        self.assertEqual(who("1/9(六) 深圳\n❤️💛💚🤍🧡\n1/10(日) 深圳", crew), {})
 
     def test_the_same_people_twice(self):
         """「🩷💛❤️×🦭🐕🐈」：同样三位，按颜色、按扮相各写了一遍，不是六位。"""
@@ -1605,7 +1623,7 @@ class Attendance(unittest.TestCase):
         self.assertEqual([(g["h"], g.get("p"), g.get("g")) for g in who(text).values()], [(["莫莫"], ["小雨"], None)])
 
     def test_words_behind_the_dress(self):
-        for raw, want in (("私服,见各成员微博", "私服"), ("黑色私服,详见成员微博", "黑色私服")):
+        for raw, want in (("私服,见各成员微博", "私服"), ("打歌服😺。㊗️佳期生日快乐!电切已上", "打歌服"), ("黑色私服,详见成员微博", "黑色私服")):
             self.assertEqual(who(f"12.27\n出席成员:全员\n演出服装:{raw}")["2026-12-27"]["w"], want)
 
     def test_times_beside_other_dates(self):

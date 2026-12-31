@@ -139,12 +139,20 @@ class RealPost(unittest.TestCase):
         self.assertEqual((e["day"], e["date"], e["open"], e["start"]), ("DAY1", "2026-12-31", "15:45", "16:00"))
         self.assertIsNone(e["city"])  # 发布于上海，实际在广州：没写就不猜
 
+    def test_the_line_under_the_title(self):
+        """演出名正下方单独一行「🎂莫莫Momo生诞祭🎂」「🐴年封箱🧨」，接在名称后面；隔着一行花边字也算。"""
+        name = lambda t: parse_post(t + "\n⏰2027年1月23日\n📍郑州某某剧场\n出演:甲团、乙团", dt.datetime(2026, 12, 30, 18), own=True)[0]["title"]
+        self.assertEqual(name("○某某✘闪耀vol.4○\n\n✧ 夢の続きは ここから ✧\n 🎂莫莫Momo生诞祭🎂"), "某某✘闪耀vol.4 莫莫Momo生诞祭")
+        self.assertEqual(name("○某某✘闪耀vol.5○\n 🐴年封箱🧨"), "某某✘闪耀vol.5 马年封箱")
+        self.assertEqual(name("○某某✘闪耀vol.6○\n封箱以后见"), "某某✘闪耀vol.6")
+        self.assertEqual(name("○某某✘闪耀vol.7 莫莫Momo生诞祭○\n🎂莫莫Momo生诞祭🎂"), "某某✘闪耀vol.7 莫莫Momo生诞祭")
+
     def test_the_day_of_the_draw_is_no_title(self):
         """「🧱➕🍎抽1位50r / 『1.8手动开』」：哪天开奖，不是演出名；「中原区」在郑州。"""
         text = "○SameNa✘心跳闪耀vol.5○\n 🐴年封箱🧨\n⏰ 2027.01.24\n📍 某某馆|中原区岗坡路与华山路交叉口\n\n🧱➕🍎抽1位50r偶活金\n『%s』"
         for x in ("1.8手动开", "1.8号开", "1月8日晚8点开奖", "1.8 20:00准时开"):
             e, = parse_post(text % x, dt.datetime(2026, 12, 30, 18), own=True)
-            self.assertEqual((e["title"], e["date"]), ("SameNa✘心跳闪耀vol.5", "2027-01-24"), x)
+            self.assertEqual((e["title"], e["date"]), ("SameNa✘心跳闪耀vol.5 马年封箱", "2027-01-24"), x)
         for v, c in (("中原区岗坡路与华山路交叉口TZ HOUSE", "郑州"), ("TZ HOUSE", "郑州"), ("鹿城区车站大道789号", "温州"), ("徐汇滨江区域", None), ("朝阳区神路街39号", None)):
             self.assertEqual(venue_city(v), c, v)
 

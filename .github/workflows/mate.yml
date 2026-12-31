@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]  # 几台一起看，各看各的
+        part: [0, 1, 2, 3]  # 几台一起看，各看各的
     steps:
       - uses: actions/checkout@v7
         with:

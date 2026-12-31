@@ -1758,6 +1758,10 @@ def find_title(text: str) -> str:
 _TALK = re.compile(r"\s*(?:(?:活动|演出)?(?:情报|信息|详情)(?:披露|公开|解禁|公布|预告)?|披露|开催|来袭|来啦)\W*$")
 
 
+_ZODIAC = str.maketrans("🐭🐮🐯🐰🐲🐍🐴🐑🐵🐔🐶🐷", "鼠牛虎兔龙蛇马羊猴鸡狗猪")
+_UNDER = re.compile(r"[^\w@]*((?:[鼠牛虎兔龙蛇马羊猴鸡狗猪]年)?封箱|(?<=🎂)[^\W\d][^\n:@#,，。!！?？]{1,16}生[诞誕]祭)(?:\s*[^\w\s@:：,，。]+)?\s*")  # 演出名正下方单独一行：「马年封箱🧨」「🎂莫莫Momo生诞祭🎂」
+
+
 def _whole_title(text: str, title: str) -> str:
     """团体自己的大场：「重大发表」下面写着「1ST ANNIVERSARY ONEMAN LIVE」；「某某 2027 生日 SP」下一行才是「First Light」。"""
     lines = [l for l in re.sub(r"#[^#\n]{1,40}#", " ", text).split("\n") if re.search(r"\w", l)][:9]
@@ -1770,6 +1774,8 @@ def _whole_title(text: str, title: str) -> str:
     if len(lines) > 1 and re.search(r"(?:one|two|three)\s*-?\s*man|专场|周年|anniversary|生[诞誕]|生日", title, re.I) and re.fullmatch(rf"\W*{re.escape(title)}\W*(?:(?:演出)?(?:预告|情报|详情|公演)(?:公开|解禁|公布|披露)?|开催(?:决定)?)?\W*", lines[0]) \
             and (x := m[1] if (m := re.fullmatch(r"\W*[『「《]\s*([^』」》\n]{2,24}?)\s*[』」》]\W*", lines[1])) else re.search(r"man|专场", title, re.I) and _crest(lines[1])) and not re.search(r"\d\s*[月./:]\s*\d|@", x) and not _is_heading(x) and norm_name(x) not in norm_name(title):
         return f"{title}「{x}」"  # 「『某团 Final OneMan』预告」，下一行单独写着「『624光年』」
+    if norm_name(clean_title(tidy(lines[0]))) == norm_name(title) and re.search(r"vol\W*\d|fes|live|祭|第\S+[弹回场届]", title, re.I) and (x := next((m[1] for l in lines[1:4] if (m := _UNDER.fullmatch(l.translate(_ZODIAC)))), None)) and norm_name(x) not in norm_name(title):
+        return f"{title} {x}"
     if len(lines) > 1 and not _SHOW_WORD.search(title) and norm_name(clean_title(tidy(lines[0]))) == norm_name(title) and re.search(r"off\s*会|派对|茶会|见面会|轰趴", n := tidy(lines[1]), re.I) and 3 < len(n) <= 24 and not re.search(r"[\d,，。:!?@|「『《【]|预约|物贩|通贩", n) and not _is_heading(n) and not _COLUMN.search(n):
         return clean_title(n) if norm_name(title) in norm_name(n) else f"{title} {clean_title(n)}"  # 第一行只写着自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么
     if not big or (_SHOW_WORD.search(title) or "主催" in title) and not re.search(r"信息|导航", title):

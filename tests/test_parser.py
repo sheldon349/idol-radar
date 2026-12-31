@@ -701,6 +701,8 @@ class Merge(unittest.TestCase):
         self.assertEqual(days("元旦行程\n1.1\n40th广州平行线漫展\n演出时间:13:00-13:20\n1.2\n???\n1.3\n某某见面会\n地点:深圳某某LIVE"), ["2027-01-01"])
         self.assertEqual(days("一起逛平行线动漫展\n📆2027.1.2📍郑州"), ["2027-01-02"])
         self.assertEqual(days("元旦行程\n1.1\n上海 某某剧场\n1.2\n北京 某某LIVE"), [])
+        rule = "•················· ⭑·················•"
+        self.assertEqual(days(f"本周行程\n【某某生日SP】\n时间:1月1日(五)\n地点:广州某某馆\n{rule}\n平行线漫展\n参与成员:💙🩵\n时间:1月2日(六)\n地点:某某博览馆\n{rule}"), ["2027-01-02"])  # 名字写在日期上面，中间有分隔线
 
     def test_one_group_written_two_ways(self):
         self.assertEqual(norm_name("SØNICIDE"), norm_name("SONICIDE"))

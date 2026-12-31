@@ -1361,6 +1361,9 @@ class Engine:
         if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=45) or u not in self.homes.known.values() and u not in self.cast.soon or not (rows := fairs(p["text"], p["at"].date())) or self.cast.one_of(u) or "事务所" in p["author"] or self._other(p) or self._band(p["author"], p["text"]):
             return
         with self.store.lock:
+            for e in self.store.events():  # 早先算到前一天去的
+                if (off := [n for n, at in (e.get("came") or {}).items() if at == p["url"] and self.homes.of(n) == u]) and len(k := fair_name(e)) >= 2 and not any(day == e["date"] and to_fair(words, k, e["city"]) for day, words in rows):
+                    self.store.patch(e["id"], came={n: at for n, at in e["came"].items() if n not in off}, lineup=[n for n in e["lineup"] if n not in off])
             self._to_fairs((day, words, u, self.cast.soon.get(u, {}).get("names", [clean_group(p["author"])])[0], p["url"]) for day, words in rows)
 
     def _to_fairs(self, rows) -> None:
@@ -1744,6 +1747,7 @@ class Engine:
         if met and kind == "团体":  # 早就看过的不会再当新帖读，出席成员和特典时间照新的读法再听一遍
             self.soft("重听", self.cast.hear, p)
             self.soft("重听", self._by_title, p)
+            self.soft("重听", self._at_fair, p)
             p.get("via") or p.get("said") or self.soft("重听", self.cast.sort, p)
         self.loose(p, True)
         says = []

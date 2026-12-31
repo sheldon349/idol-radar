@@ -4339,6 +4339,9 @@ def fairs(text: str, ref: dt.date) -> list[tuple[str, str]]:
         return []
     if len(only := days_said(text, ref)) == 1:
         return [(min(only).isoformat(), text)]
+    parts = [(x, days_said(x, ref)) for x in re.split(r"(?m)^[^\w\n]{6,}$", text) if x.strip()]
+    if sum(bool(d) for _, d in parts) > 1 and all(len(d) < 2 for _, d in parts):  # 一段一场、中间隔着「•·····⭑·····•」：场次的名字写在「时间:1月2日」上面，也是这一段的
+        return [(min(d).isoformat(), x) for x, d in parts if d and _FAIR_TITLE.search(x)]
     for line in [*text.split("\n"), None]:
         if when := days_said(line, ref) if line is not None else {None}:
             out += [(d.isoformat(), "\n".join(block)) for d in sorted(days)]

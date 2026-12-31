@@ -800,6 +800,19 @@ class Pipeline(unittest.TestCase):
                 e.converge()
                 self.assertEqual([(x["title"], x["lineup"]) for x in e.store.events() if x["date"] == d.isoformat() and not x.get("plan")], [("平行线动漫游戏嘉年华·郑州站 地下偶像", want)], repr(line))
 
+    def test_she_goes_on_the_other_day(self):
+        """早先把写在「时间:1月2日」上面的漫展名字算到前一天去了：重听时从前一天的阵容里拿掉。"""
+        d, rule = DAY, "•················· ⭑·················•"
+        after, url = d + dt.timedelta(days=1), "https://weibo.com/77/B"
+        e = engine(); e.homes.known["某某团"] = "77"
+        for i, x in enumerate((d, after)):
+            e.store.upsert({"title": "平行线动漫游戏嘉年华·郑州站 地下偶像", "day": None, "date": x.isoformat(), "city": "郑州", "start": "10:00", "open": None, "end": None, "venue": "郑州中原会展中心 互动舞台", "prices": [], "lineup": ["甲团Alpha"], "sale_at": None, "ticket_url": None, "ticket_hint": None, "status": None, "tags": [], "detail_url": None},
+                           {"kind": "主催", "author": "平行线动漫游戏嘉年华", "url": f"https://weibo.com/9/A{i}", "at": now().isoformat(), "delay": 0})
+        at = lambda x: next(e_ for e_ in e.store.events() if e_["date"] == x.isoformat() and not e_.get("plan"))
+        e.store.patch(at(d)["id"], came={"某某团": url}, lineup=["甲团Alpha", "某某团"])
+        e._at_fair(post(text=f"本周行程\n【某某生日SP】\n时间:{d.month}月{d.day}日\n地点:郑州某某馆\n{rule}\n平行线漫展\n时间:{after.month}月{after.day}日\n地点:中原会展中心\n{rule}", author="某某团_official", uid="77", id="wb:6:0", url=url))
+        self.assertEqual([at(x)["lineup"] for x in (d, after)], [["甲团Alpha"], ["甲团Alpha", "某某团"]])
+
     def test_a_long_post_heard_before_the_crew_was_known(self):
         """听那条长帖的时候还没查到成员，名单记不下来；成员查到以后，同一条再取一次全文听一遍。"""
         d, wb = DAY, mock.Mock()

@@ -664,6 +664,8 @@ def _cams(s: str) -> list[list]:
     """一句话里说的几条。"""
     s = re.sub(r"[不无未]禁止?(?=摄影|拍摄|录像|录音|拍照|录制|摄像)", "允许", re.sub(r"[不无未]禁止?摄(?![影像])", "允许摄影", s))  # 「拍摄|全场不禁摄」
     s = re.sub(r"^\W*(?:拍摄|摄影)\s*[:|]\s*(?=\S*允许)", "", s)
+    if m := re.search(r"[仅只](?:限|有)?(?:(?:购买|持有?|凭)[^,，()]{0,4}摄影票的?(?:观众|粉丝|老师)?(?:可以?|能|允许)(?:进入|前往|[于在])[^,，()]{0,6}|[^,，()]{0,6})(?:摄影|拍摄)区[内里]?(?:可以?|能|允许)?[^,，()]{0,3}(?:使用|架设|携带)[^,，()]{1,10}", s):
+        return [[1, m[0].strip()]]  # 「仅购买摄影票观众可在二楼摄影区架设设备」「仅二楼摄影区可使用脚架」
     if m := re.search(r"[仅只](?:可|限|能|允许)([于在][^,，]{0,6}(?:摄影|拍摄)区[^,，()]{0,14})", s):
         return [[1, f"摄影票 {fee[1]}，可" + m[1].replace("进行", "").strip() if (fee := re.search(r"摄影票[^\w\n]*(\d{2,4})(?![\d:])", s[:m.start()])) else m[0].strip()]]
     if m := re.search(r"(?:禁止|严禁|不可|不得|请勿)(携带[^,，(]{0,12}(?:摄影|拍摄|录像|摄像)(?:设备|器材))", s):
@@ -829,7 +831,7 @@ def sale_for(text: str, at: str | None, ref: dt.datetime, prices: list[dict], fr
 # ---------------------------------------------------------------- 票价 / 场地 / 阵容 / 标题
 
 _TIER = r"(?:SS?R?|S|V)?VIP|联票(?=预售|现场|当日)|全日|早[鸟鳥]|预售|全价|[A-E](?=票)|现场|当日|普通|普(?=票)|一般|单日|双日|两日|通|学生|女生|女性(?=票)|前排|指名|优先|无料|入[场場]|团体|双人|单人" \
-        r"|前[售売]|预购|(?:生日|生[诞誕])(?=票)|(?:全场|[午晚日夜昼早]场|[上下]午场|全天|cosplay|cos)(?=票|券)|[三四五]人(?=票|券)|(?:[上下]部|[昼夜日晚]场)(?=票?[ \t]*[:|][ \t]*(?:[¥￥][ \t]*\d|\d{2,3}[ \t]*(?:元|r(?![a-z])|\n|\Z)))"
+        r"|前[售売]|预购|(?:生日|生[诞誕])(?=票)|(?:全场|[午晚日夜昼早]场|[上下]午场|全天|cosplay|cos)(?=票|券)|[三四五]人(?=票|券|预售|现场|早鸟)|(?:[上下]部|[昼夜日晚]场)(?=票?[ \t]*[:|][ \t]*(?:[¥￥][ \t]*\d|\d{2,3}[ \t]*(?:元|r(?![a-z])|\n|\Z)))"
 _PRICE = re.compile(
     rf"(?P<n>(?:{_TIER}){{1,3}}(?:门?票|券|礼包|价(?=[ \t]*[:|]?[ \t]*[¥￥\d]))?)(?:[」』]|】(?=[ \t]*(?:[¥￥]|\d+(?:\.\d+)?[ \t]*元)))?(?:\([^)\n]{{1,20}}\))?[ \t🎫🎟💰\ufe0f]*(?:[:|]|[-–—]{{1,2}}(?=[ \t]*(?:[¥￥$]|\d{{2,4}}[ \t]*(?:元|r(?![a-z])|HKD))))?[\s💰]*(?:¥|￥|RMB|CNY|(?:HKD?|MOP)?\$)?\s*(?P<p>\d{{1,4}}(?:\.\d{{1,2}})?)(?![ \t]*[\d:倍张名人轮点日月号天寸组期周年份位折.]|[ \t]*(?:D|drinks?)(?![a-z])|[ \t]*/[ \t]*\d|/(?=\d)|[ \t]*(?:权益|积分))\s*(?:元|r\b)?",
     re.I,
@@ -1441,7 +1443,7 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
             names = split_names("\n".join([*both, *names]))  # 「联合主催:」下面是两个团自己
         return names
     # 没有「阵容」小标题，直接一行一个 @
-    tags = re.findall(r"(?:^|\n)\s*((?:[^\n@]{1,20}[ \t])?[^\w\n@]{0,4}@[^\s@【]{2,40})[ \t]*(?:[^\w\s@()【】]{0,4}[ \t]*(?:【[^】\n]{1,8}】|\([^()\n]{1,30}\)))?\s*(?=\n|$)", text)
+    tags = re.findall(r"(?:^|\n)\s*((?:[^\n@]{1,20}[ \t])?[^\w\n@]{0,4}@[^\s@【]{2,40})[ \t]*(?:[^\w\s@()【】]{0,4}[ \t]*(?:【[^】\n]{1,8}】|\([^()\n]{1,30}\)|\(\s*(?:特邀|SP)?(?:助演|嘉宾|飞行|支援)[^()\n]{1,120}\)))?\s*(?=\n|$)", text)
     names = split_names("\n".join(tags)) if len(tags) >= 3 and not _mates([t.split("@")[1].split("(")[0] for t in tags]) else []
     if not names and (run := max(re.findall(r"(?:(?:^|(?<=\n))[^\w\n@]*[^\n@:,，。]{2,24}@[^\s@]{2,40}[ \t]*(?:\n|$)){5,}", text), key=len, default="")) and not _mates(re.findall(r"@([^\s@]+)", run)):  # 「🐱甲团@甲团_official」一行一个，连着五行以上
         names = split_names(run)
@@ -1711,6 +1713,16 @@ def _even(t: str) -> str:
 _DATED_MEET = re.compile(r"(?mi)^[^\w\n]*(?:20\d\d(?:0[1-9]|1[0-2])[0-3]\d|(?:20\d\d[年./-])?\d{1,2}[月./-]\d{1,2}日?)[^\w\n]+([^\s\d,，。@:|][^\n,，。@:|]{1,28}?off\s*会)[^\w\n]*(?:(?:紧急|正式|决定|即?[将將])*(?:[开開]催|[举舉][办辦行]|来袭|启动))?\W*$")
 
 
+_CREST = re.compile(r"([^\w\s@#:(\[【<「『《]{2,})[ \t]*([^\W\d_][^\n:@#,，。!！?？]{1,23}?)[ \t]*([^\w\s@#:)\]】>」』》]{2,})")
+_CREST_NOT = re.compile(r"入场|无料|免费|票|开[启催售演场放]|预[约告]|解禁|情报|公开|主题|宿题|演出|阵容|嘉宾|时间|地点|周边|特典|[日行]程|出席|成员|决定|定档|感谢|期待|大家|一起|我们|[你请了吧啦]")
+
+
+def _crest(line: str) -> str | None:
+    """「某团 Oneman Live开催」下面单独一行「‧₊🌱新的气息🌱₊‧」，两边花边对称：是这一场的副标题。"""
+    m = _CREST.fullmatch(line.strip())
+    return m[2] if m and {*m[1]} & {*m[3]} and not _CREST_NOT.search(m[2]) else None
+
+
 def find_title(text: str) -> str:
     if len({m[1] for m in _CREDIT.finditer(text)}) > 1 and (rows := [l for l in text.split("\n") if _SHOW_WORD.search(re.sub(r"[《「『【][^》」』】\n]*[》」』】]", "", l)) and not _CREDIT.search(l) and not _SPOKEN.match(l)]):
         text = "\n".join(re.split("[📍📌🏠]", l)[0] for l in rows)  # 新歌预览、MV：「《ONE》作词:… 作曲:…」是歌名，下面「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE 首演」才是演出名
@@ -1755,9 +1767,9 @@ def _whole_title(text: str, title: str) -> str:
         return clean_title(whole)  # 「【FINALONEMAN情报】」，下面才是「某团 Final Oneman」
     if longer := next((b for _, b in big if b.startswith(title) and len(b) > len(title)), None):
         return clean_title(longer)  # 第一行「甲团一周年」，下面才是「甲团一周年纪念Live」
-    if len(lines) > 1 and re.search(r"(?:one|two|three)\s*-?\s*man|专场|周年|anniversary|生[诞誕]|生日", title, re.I) and re.fullmatch(rf"\W*{re.escape(title)}\W*(?:(?:演出)?(?:预告|情报|详情|公演)(?:公开|解禁|公布|披露)?)?\W*", lines[0]) \
-            and (x := re.fullmatch(r"\W*[『「《]\s*([^』」》\n]{2,24}?)\s*[』」》]\W*", lines[1])) and not re.search(r"\d\s*[月./:]\s*\d|@", x[1]) and not _is_heading(x[1]) and norm_name(x[1]) not in norm_name(title):
-        return f"{title}「{x[1]}」"  # 「『某团 Final OneMan』预告」，下一行单独写着「『624光年』」
+    if len(lines) > 1 and re.search(r"(?:one|two|three)\s*-?\s*man|专场|周年|anniversary|生[诞誕]|生日", title, re.I) and re.fullmatch(rf"\W*{re.escape(title)}\W*(?:(?:演出)?(?:预告|情报|详情|公演)(?:公开|解禁|公布|披露)?|开催(?:决定)?)?\W*", lines[0]) \
+            and (x := m[1] if (m := re.fullmatch(r"\W*[『「《]\s*([^』」》\n]{2,24}?)\s*[』」》]\W*", lines[1])) else re.search(r"man|专场", title, re.I) and _crest(lines[1])) and not re.search(r"\d\s*[月./:]\s*\d|@", x) and not _is_heading(x) and norm_name(x) not in norm_name(title):
+        return f"{title}「{x}」"  # 「『某团 Final OneMan』预告」，下一行单独写着「『624光年』」
     if len(lines) > 1 and not _SHOW_WORD.search(title) and norm_name(clean_title(tidy(lines[0]))) == norm_name(title) and re.search(r"off\s*会|派对|茶会|见面会|轰趴", n := tidy(lines[1]), re.I) and 3 < len(n) <= 24 and not re.search(r"[\d,，。:!?@|「『《【]|预约|物贩|通贩", n) and not _is_heading(n) and not _COLUMN.search(n):
         return clean_title(n) if norm_name(title) in norm_name(n) else f"{title} {clean_title(n)}"  # 第一行只写着自己的名字，下一行「新年 KTV/桌游 off 会」才说是什么
     if not big or (_SHOW_WORD.search(title) or "主催" in title) and not re.search(r"信息|导航", title):

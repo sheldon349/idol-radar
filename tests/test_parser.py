@@ -557,11 +557,19 @@ class Own(unittest.TestCase):
         self.assertEqual((e["date"], e["venue"], e["title"]), ("2027-01-30", "MAO Livehouse永庆坊店", "1ST ANNIVERSARY ONEMAN LIVE(with bandset part)"))
         [e] = parse_post("阿离 Airi 2027 生日 SP\n「First Light · 熹微」\n\n2027.01.09(周六)\n上海·新世界树剧场(黄浦区南京西路 2-68 号)\n\n演出阵容 / 特典 / 周边等更多详情即将解禁", self.AT, own=True)
         self.assertEqual((e["date"], e["city"], e["title"]), ("2027-01-09", "上海", "阿离 Airi 2027 生日 SP「First Light · 熹微」"))
-        for head, name in (("『某团 Final OneMan』预告\n\n『624光年』", "某团 Final OneMan「624光年」"), ("『某团 Final OneMan』预告\n\n『2027.1.15』", "某团 Final OneMan"), ("『某团 Final OneMan』\n门票『预售』开启", "某团 Final OneMan")):
+        for head, name in (("『某团 Final OneMan』预告\n\n『624光年』", "某团 Final OneMan「624光年」"), ("『某团 Final OneMan』预告\n\n『2027.1.15』", "某团 Final OneMan"), ("『某团 Final OneMan』\n门票『预售』开启", "某团 Final OneMan"),
+                           ("💗某团 Oneman Live开催💗\n\n ‧₊🌱新的气息🌱₊‧ ", "某团 Oneman Live「新的气息」"), ("💗某团 Oneman Live开催💗\n\n‼️无料入场‼️", "某团 Oneman Live"), ("💗某团 Oneman Live开催💗\n🌱🌱新的气息~~", "某团 Oneman Live")):
             [e] = parse_post(f"{head}\n\n📍音乐唐人馆\n⏰2027年1月15日\n\nComing Soon...", self.AT, own=True)
             self.assertEqual(e["title"], name)
         self.assertTrue(big_news(text, self.AT.date()))
         self.assertFalse(big_news("1月行程\n1.2 上海\n1.3 杭州", self.AT.date()))
+
+    def test_a_long_bracket_after_the_last_act(self):
+        """「@琉璃Ruri (助演嘉宾 个人势偶像@甲 、 某某乐队主唱 @乙 、 某某乐队主唱 @丙 )」：括号里 @ 了几位助演，前面那位还是名单里的。"""
+        text = "【某某Fes Vol.01】\n\n日期 2027年1月10日\n地点 广东省深圳市原鼓live\n入场 11:45\n\n演职团队\n@甲团_official \n@乙团_Official \n@丙团_official \n@琉璃Ruri ({} )\n\n*请勿携带大型应援物"
+        for aid in ("助演嘉宾 个人势偶像@云羽_official 、 甲乙乐队主唱小黑 @可可2号 、 丙丁乐队主唱 @月月VV", "助演嘉宾 @云羽_official"):
+            [e] = parse_post(text.format(aid), self.AT, own=True)
+            self.assertEqual(e["lineup"], ["甲团", "乙团", "丙团", "琉璃Ruri"])
 
     def test_whose_show_it_is(self):
         known = {"ReNus": "ReNus", "云梦": "云梦CloudDream", "StarAxis": "STARAXIS"}.get
@@ -2718,6 +2726,7 @@ class Camera(unittest.TestCase):
         [e] = parse_post(text, AT)
         self.assertEqual((e["start"], e["part"], e["prices"], e["shop"], e["ticket_hint"]), ("16:15", ("18:50", "19:00"), [{"name": "上部", "price": 0}, {"name": "下部预售票", "price": 68}, {"name": "下部现场票", "price": 88}], "微信小程序", "微信小程序搜「某某计划」"))
         self.assertNotIn("免费", e["tags"]); self.assertEqual(find_cam(normalize(text)), [[1, "摄影票 148，可在后排摄影区拍摄"]])
+        self.assertEqual(find_cam("※摄影票 ￥98(仅二楼摄影区可使用脚架,凭摄影票前往,数量有限)\n\n※ 本场活动仅购买摄影票观众可在二楼摄影区架设设备"), [[1, "仅二楼摄影区可使用脚架"], [1, "仅购买摄影票观众可在二楼摄影区架设设备"]])
         self.assertEqual([p["price"] for p in find_prices("「上部」\n预售票:58\n\n「下部」\n预售票:68")], [58, 68])
         for t, want in (("🎫vx🔍“某某票务系统”小程序", "微信小程序搜「某某票务系统」"), ("购票渠道:芋圆小程序", "微信小程序搜「芋圆」"), ("💌电切:团切vx搜“某某偶联”小程序", None), ("🎫小程序见评论区", None)):
             self.assertEqual(ticket_hint(normalize(t)), want, t)
@@ -3230,7 +3239,7 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual([e["start"] for e in self.read(text + "特典时间:16:30-18:00\n演出服装:运动服\n本场全员出席")], [None])
 
     def test_prices_with_a_count_or_cash(self):
-        for line, want in (("普通票9.9(秀动\n摄影票9.9(限10", [("普通票", 9.9)]), ("普通票 1.31(周六)", []), ("【VIP票】30张 ￥258\n【普通票】100张 ￥98", [("VIP票", 258), ("普通票", 98)]), ("早鸟票:58\nVIP现金128", [("早鸟票", 58), ("VIP票", 128)])):
+        for line, want in (("普通票9.9(秀动\n摄影票9.9(限10", [("普通票", 9.9)]), ("票务 单人预售50.88 双人预售88 三人预售128 单人现场60.88(秀动)", [("单人预售票", 50.88), ("双人预售票", 88), ("三人预售票", 128), ("单人现场票", 60.88)]), ("普通票 1.31(周六)", []), ("【VIP票】30张 ￥258\n【普通票】100张 ￥98", [("VIP票", 258), ("普通票", 98)]), ("早鸟票:58\nVIP现金128", [("早鸟票", 58), ("VIP票", 128)])):
             self.assertEqual([(p["name"], p["price"]) for p in find_prices(normalize(line))], want, line)
 
     def test_on_the_shelf_means_on_sale(self):

@@ -299,8 +299,9 @@ class Cloud(unittest.TestCase):
         names = {ids[0]: ["初雪:小雪生诞SP", "小夜生日SP"], ids[1]: ["小夜生日SP"]}
         shelf = mock.Mock(dir=self.dir, dress=lambda x, *_: {"tt": [{"pic": None, "rows": [{"n": n} for n in names[x["id"]]]}]})
         cloud.publish(e, self.dir / "home", "", [], shelf)
-        homes = json.loads((self.dir / "home/state.json").read_text("utf-8"))["homes"]
-        self.assertEqual(homes, {"初雪": "11", "初雪:小雪生诞SP": "11"})
+        page = json.loads((self.dir / "home/state.json").read_text("utf-8"))
+        self.assertEqual(page["homes"], {"初雪": "11", "初雪:小雪生诞SP": "11"})
+        self.assertEqual([x["tags"] for x in page["events"]], [["生诞"]] * 2)  # 时间表里排了谁的生日场，演出名里没写也标上
 
     def test_a_group_that_left_is_marked(self):
         e = {"date": "2026-12-27", "lineup": ["Astra", "Astral", "Aunova"], "out": {"Astra": "u"}, "tt": [{"rows": [{"n": "Astra"}, {"n": "Astral"}, {"n": "AUNOVA"}, {"n": "合影", "rest": 1}]}]}

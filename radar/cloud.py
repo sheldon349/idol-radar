@@ -1309,6 +1309,8 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
     events, cities = [gather(hand.bare(e)) for e in events], list(dict.fromkeys(map(region, cities)))
     by_day(events, lambda n: engine.homes.of(n) or norm_name(n))
     for e in events:
+        if "生诞" not in (e.get("tags") or []) and "tags" not in hand.fixed(e) and any(born(r["n"]) for t in e.get("tt") or [] for r in t["rows"]):
+            e["tags"] = [*(e.get("tags") or []), "生诞"]  # 时间表里排了「某某生日SP」
         if re.search(r"band\s?set", e["title"], re.I) and "带乐队" not in (e.get("tags") or []):
             e["tags"] = [*(e.get("tags") or []), "带乐队"]
         if e.get("city") == "上海" and e.get("venue"):

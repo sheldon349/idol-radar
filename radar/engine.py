@@ -1229,6 +1229,9 @@ class Engine:
         for e in found if not host and len(found) == 1 else ():  # 自己办的场，名单只写了客人：「@甲团 主催」「参演嘉宾」，或者「@甲团」单独一行、下面「特邀嘉宾:」
             if e["lineup"] and all(norm_name(n) != norm_name(clean_group(post["author"])) for n in e["lineup"]) and re.search(rf"(?m)^[^\w\n@]*@{re.escape(post['author'])}[ \t]*(?:主[催办])?\W*$", post["text"]) and re.search(r"(?mi)^[^\w\n]*(?:特邀|参演|助演)?(?:嘉宾|guests?)[^\w\n]*$", post["text"]):
                 e["lineup"] = [clean_group(post["author"]), *e["lineup"]]
+            elif team and e["lineup"] and re.search(r"(?m)^[^\w\n]*(?:特邀|助演)?嘉宾(?:团[队体])?[ \t]*:[ \t]*[^\W\d]", normalize(post["text"])) and all(norm_name(n) != norm_name(clean_group(post["author"])) for n in e["lineup"]) \
+                    and (say := re.search(r"(?m)^[^\w\n]*本场[ \t]*[|:]([^\n]+)", normalize(post["text"]))) and norm_name(clean_group(post["author"])) in norm_name(say[1]):
+                e["lineup"] = [clean_group(post["author"]), *e["lineup"]]  # 「本场|某某系列 & 甲团的期末考」「嘉宾: 乙团|丙团」：主角是自己
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
@@ -1868,7 +1871,7 @@ class Engine:
                 if "act" in x:
                     held = [h for h in held if h["date"] != when] + [e]
                 elif all(h["date"] != when for h in found):
-                    found = [*found, e]
+                    found, held = [*found, e], [h for h in held if h["date"] != when]
         if kind in ("主催", "团体"):
             found, told = self._shift(found, post, kind, src, silent)
             if told and not found:

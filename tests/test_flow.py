@@ -1613,6 +1613,8 @@ class Flow(unittest.TestCase):
         e = eng(); e.homes.known["甲团alpha"] = "8"; p = {"author": "甲团Alpha", "uid": "8", "text": "圣诞特别活动\n@甲团Alpha\n\n特邀嘉宾:\n@乙团\n@丙团"}
         for text, want in ((p["text"], ["甲团Alpha", "乙团", "丙团"]), (p["text"].replace("特邀嘉宾", "演出阵容"), ["乙团", "丙团"])):
             found = [{"title": "圣诞特别活动", "lineup": ["乙团", "丙团"]}]; e._own_bill(found, {**p, "text": text}); self.assertEqual(found[0]["lineup"], want)
+        for line, want in (("本场|某某系列 & 甲团Alpha的期末考", ["甲团Alpha", "乙团", "丙团"]), ("本场|某某系列", ["乙团", "丙团"])):  # 「嘉宾: 乙团|丙团」：客人写了，主角在「本场|」那一行
+            found = [{"title": "某某系列 Vol.4", "lineup": ["乙团", "丙团"]}]; e._own_bill(found, {**p, "at": dt.datetime(2026, 12, 21), "text": f"💠某某系列 Vol.4💠\n✨{line}\n▫️嘉宾: 乙团|丙团"}); self.assertEqual(found[0]["lineup"], want)
 
     def test_who_helps_out_at_her_own_show(self):
         """「甲团 1st Anniversary」下面写着「【助演团队】:@乙团」：那是请来助演的，不是演出名；几天都是她们俩。"""

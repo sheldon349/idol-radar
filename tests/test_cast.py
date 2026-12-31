@@ -841,6 +841,14 @@ class Attendance(unittest.TestCase):
         for t, want in (("本番 中华风(不特)", "中华风"), ("3m主题服装 红色系", "红色系"), ("中华风(无特典)", "中华风"), ("跨年SP", "跨年SP")):
             self.assertEqual(who(f"12.31\n出席成员:全员\n服装:{t}")["2026-12-31"].get("w"), want, t)
 
+    def test_away_today_signed_with_the_date(self):
+        """「momo 和琉璃因突发身体原因，无法参加今日的活动。」只写了罗马字的也认；最后一行「2026.12.25」是落款。"""
+        t = "📣紧急通知\n\n🎀momo 和💙 琉璃因突发身体原因，无法参加今日的活动。\n给大家带来不便，还请谅解，也祝momo和琉璃 早日康复。\n\n甲团 运营组\n{}"
+        for sign in ("2026.12.25", "2026年12月25日", ""):
+            self.assertEqual({d: g["x"] for d, g in who(t.format(sign)).items()}, {"2026-12-25": ["莫莫", "琉璃"]}, sign)
+        self.assertEqual(who("momo因身体原因,无法参加今日的活动。")["2026-12-25"]["x"], ["莫莫"])
+        self.assertEqual(who("momoko因身体原因,无法参加今日的活动。"), {})  # 别人的名字
+
     def test_a_perk_after_midnight_is_still_that_night(self):
         """「后特:1月1号00:30-01:30」：还是前一晚那一场的特典，下面的衣装不算到第二天去。"""
         t = "2026.12.31(四)\n出席成员:❤️💙\n演出时间:21:45-22:00\n演出衣装:中华风\n特典时间:平特:22:15-23:15\n{}00:30-01:30\n特典衣装:中华风\n\n2027.01.02(六)\n出席成员:❤️\n演出时间:15:10-15:30\n演出衣装:小女仆"

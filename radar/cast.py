@@ -254,6 +254,8 @@ def missing(line: str, crew: list[dict]) -> list[str]:
             continue
         head = _key(re.split(r"[。;；!！]", line[:m.start()])[-1])
         named = lambda s: [x["u"] for x in crew if any(len(_key(k)) > 1 and _key(k) in s for k in {x["n"], x["n"] + x["r"], x["a"]})]
+        said = re.split(r"[。;；!！]", line[:m.start()])[-1]
+        out += [x["u"] for x in crew if re.fullmatch(r"[A-Za-z]{3,}", x["r"] or "") and [(y["r"] or "").lower() for y in crew].count(x["r"].lower()) == 1 and re.search(rf"(?<![A-Za-z]){x['r']}(?![A-Za-z])", said, re.I)]  # 「momo 和琉璃因身体原因,无法参加」：只写了罗马字的
         out += named(head) or (named(_key(line[m.end():b])) if re.match(r"\s*的?(?:成员|人员)", line[m.end():]) else [])  # 「(缺席成员莫莫Momo)」
     return list(dict.fromkeys(out))
 
@@ -1017,6 +1019,9 @@ def _reword(text: str) -> str:
 _TYPO = re.compile(r"((?:演出|出演|表演|上台|登台)时间\s*:\s*)(\d{1,2}):(\d\d)(\s*[-~–—]+\s*(\d{1,2}):(\d\d))(?!\d)")  # 「演出时间:16:05 - 15:25」：钟点多写了一，是 15:05
 
 
+_SIGNED = re.compile(r"\n[^\w\n]*(?=20\d\d[ \t]*[./年\-])[\d \t./年月日\-]+\s*$")
+
+
 def _even(text: str, at: dt.datetime) -> str:
     """两种读法先做的整理：全角换半角，「〜」当「~」；「12.25-27」下面只写几号的「25❤️💛」「28出席:❤️」，补上月份。"""
     text = unicodedata.normalize("NFKC", _same_hours(unicodedata.normalize("NFKC", tighten(text)))).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
@@ -1039,6 +1044,8 @@ def _even(text: str, at: dt.datetime) -> str:
     text = re.sub(r"(\d{1,2}:\d\d\s*[-~–—]\s*\d{1,2}:\d\d)[ \t]*[&、][ \t]*(\d{1,2}:\d\d\s*[-~–—]\s*\d{1,2}:\d\d)[ \t]*([\[(【]\s*前特?[^\])】\n]{0,8}[\])】])", r"\1\3 & \2\3", text)  # 「22:15-23:45 & 24:30-25:30[前特J]」：后一段是前特，前一段更是
     text = re.sub(r"(?<![\u4e00-\u9fff])([平終终前后後]特)(?:时间)?(?:待[定公]|未定)[^\w\n]{0,3}(?=[平終终前后後]特(\W{0,3}\d)?)", lambda m: f"{m[1]}{'待定' + chr(10) if m[2] else '+'}", text)  # 「特典时间:平特待定➕终特」
     text = re.sub(r"特点(?=(?:会|服装|衣装|时间|区域|地点|位置))", "特典", short_day(text))  # 「特点时间1500~1700」：打错的字
+    if (m := _SIGNED.search(text)) and re.search(r"[今明][日天晚]|本[日场]", text[:m.start()]) and not _DAY.search(text[:m.start()]) and (d := _DAY.search(text, m.start())) and _date(d, at) == at.date():
+        text = text[:m.start()]  # 「某某因身体原因,无法参加今日的活动。」最后一行署名底下的「2026.12.31」：是哪天写的，不是另起一天
     if not _DAY.search(text):  # 「2026年的最后一天也和我们一起度过吧」：全文没有别的日期，说的就是 12 月 31 日
         text = re.sub(r"(?:(20\d\d)\s*年?|今年)的?最后一(?:天|[夜晚](?!的?[^\w\n]*歌))|(?<![\w])跨年(?:夜|当晚|演出(?:情报|安排|信息))", lambda m: f" {m[1] or at.year}.12.31 " if m[1] or at.month > 10 else m[0], text, count=1)
         text = re.sub(r"(?:(20\d\d)\s*年?|新年)的?第一天", lambda m: f" {m[1] or at.year + (at.month > 6)}.1.1 ", text, count=1) if not _DAY.search(text) else text

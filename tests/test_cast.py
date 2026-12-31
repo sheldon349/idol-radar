@@ -353,6 +353,24 @@ class Attendance(unittest.TestCase):
         self.assertEqual({d: g["h"] for d, g in who(text.format("24:40-24:55")).items()}, {"2026-12-31": ["莫莫", "琉璃"]})
         self.assertEqual(sorted(who(text.format("14:40-14:55"))), ["2026-12-31", "2027-01-01"])
 
+    def test_a_perk_called_off_at_night(self):
+        """「终特22:00-24:10 取消」：那一段不开了；「(💙今日21:00结束平特)」：画着爱心说她只到几点；「转场至…」：换了地方。"""
+        text = "12月25日\n🎤演出时间:19:15-19:30\n📷特典时间:平特19:30-22:00 七楼音控室前\n (💙今日21:00结束平特)\n 终特22:00-24:10 取消\n☀️出演成员:❤️💙🩷💛"
+        self.assertEqual(stands(_group_only(text, CREW), AT, ["甲团Alpha"]), {"2026-12-25": [[1170, 1320, "平", "七楼音控室前", 1155]]})
+        self.assertEqual(seats(text, AT, CREW, ["甲团Alpha"])["2026-12-25"]["else"], {"2": "~21:00"})
+        read = lambda x: [r[2:4] for r in stands(_group_only(x, CREW), AT, ["甲团Alpha"]).get("2026-12-25", [])]
+        for x, want in (("甲团转场至剧场右手边红墙处", "剧场右手边红墙处"), ("甲团特典会将于现在转场至某某对面的四个朋友(长沙某某店)", "某某对面的四个朋友"), ("特典转移到场外C区啦!", "场外C区")):
+            self.assertEqual(read(x), [["", want]], x)
+        self.assertEqual([read(x) for x in ("已购买的电切可移到下周", "希望将重心转移至学业", "已经转场到又又中心啦~~")], [[], [], []])
+
+    def test_short_words_on_the_day(self):
+        """「时间到20:10」「今日时刻表:」「追加特典在某某俱乐部」；末尾一句「12月25日的晚上」说的也是今天。"""
+        read = lambda x: stands(_group_only(x, CREW), AT, ["甲团Alpha"]).get("2026-12-25")
+        self.assertEqual(read("今日特典会已开始⬅️\n时间到21:10 甲团Alpha的微博视频"), [[None, 1270, "", "", None]])
+        self.assertEqual(read("今日看板娘~@莫莫_甲团\n今日时刻表:23:00-01:30"), [[1380, 1530, "", "", None]])
+        self.assertEqual(read("追加特典在某某俱乐部"), [[None, None, "", "某某俱乐部", None]])
+        self.assertEqual(read("我们的前特将在19:30开始,演出21:15~21:30。\n12月25日,来收下甲团的圣诞礼物吧!"), [[1170, None, "前", "", 1275]])
+
     def test_where_we_are_in_one_line(self):
         """「今天在二楼G区」「我们在c区」「终特在V08房」：一句话说在哪，就是特典的位置。"""
         read = lambda x: [r[2:4] for r in stands(_group_only(x, CREW), AT, ["甲团Alpha"]).get("2026-12-25", [])]

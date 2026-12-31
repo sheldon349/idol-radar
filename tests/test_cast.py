@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import came_in, _dress, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
+from radar.cast import came_in, _dress, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -1992,6 +1992,58 @@ class Attendance(unittest.TestCase):
         on = lambda t: (ends := {}, stands(_group_only(t, CREW), AT, ["甲团Alpha"], ends))[0]
         self.assertEqual(on("🎤当日舞台|12:00-12:30 唱跳演出"), {})
         self.assertEqual(on("12.26\n乙团|16:40-17:00\n甲团Alpha|17:00-17:20\n丙团|17:20-17:40"), {"2026-12-26": {"1020": 1040}})
+
+    def test_plans_of_the_twenty_third_round(self):
+        """第二十三轮盲测：谁来、穿什么。"""
+        seat = lambda t: seats(t, AT, CREW, ["甲团Alpha"])
+        got = seat("场次服装:\n12月26日 流银主题\n12月27日 小镇主题\n\n出席成员:\n莫莫❤️琉璃💙 云羽💗 可可💛\n(琉璃💙可可💛仅出席26日)\n(每位成员每天限量15张)")
+        self.assertEqual([sorted(finish(got[d], CREW)["h"]) for d in ("2026-12-26", "2026-12-27")], [["1", "2", "3", "4"], ["1", "3"]])
+        got = seat("🌟┈ 261226/27活动 ┈🌟\n\n出席人员:\n❤️@莫莫Momo\n💙@琉璃Ruri\n\n🕐12月26日\n地点:某某冰室\n时间:13:20-13:40\n\n🕐12月27日\n地点:某某冰室\n时间:13:15-13:30")
+        self.assertEqual([sorted(finish(got[d], CREW)["h"]) for d in ("2026-12-26", "2026-12-27")], [["1", "2"], ["1", "2"]])
+        got = seat("🚉 12.26 SAT.\n「某某Live Vol.18」\n\nLIVE\n15:45 - 16:05\n\nMEET\n17:45 - 19:45\n\nUNIFORM\n夜行线+私服")
+        self.assertEqual(got["2026-12-26"]["wear"], "夜行线+私服")
+        self.assertEqual(seat("12.26\n演出时间:\n乙团:15:20-15:40\n甲团:17:00-17:20\n演出服装:\n乙团某:黑紫打歌服\n甲团Alpha:莫莫打歌服\n特典服装:黑紫打歌服")["2026-12-26"]["wear"], "莫莫打歌服")
+        self.assertEqual(seat("📅日期:12月26日\n👗演出/特典衣装:不良JK(🏥下周穿哦~)\n出席:❤️💙")["2026-12-26"]["wear"], "不良JK")
+        self.assertEqual(seat("💫日期:2026.12.26\n💫演出皮肤:樱桃护士\n出席成员:莫莫 琉璃")["2026-12-26"]["wear"], "樱桃护士")
+        got = seat("12月26日\n出席成员:莫莫 琉璃\n🪄飞行成员:妮妮\n @久叶_乙团\n💜登台时间:14:40-15:00")["2026-12-26"]
+        self.assertEqual({x.lstrip("@") for x in got["guest"]}, {"妮妮", "久叶_乙团"})
+        got = seat("📅日程:2026年12月26日\n出席成员:莫莫 琉璃\n飞行嘉宾:@鹿鹿_乙团\n飞行嘉宾不跟随甲团Alpha特典")["2026-12-26"]
+        self.assertEqual((got["guest"], got["mute"]), (["鹿鹿_乙团"], ["鹿鹿_乙团"]))
+        got = seat("📅日期:12月26日\n👩出席:❤️💙💛\n\n❗💙琉璃Ruri因其他行程不参与本次特典❗")["2026-12-26"]
+        self.assertEqual(finish(got, CREW)["o"], {"2": ""})
+        self.assertEqual(seat("女仆时间\n✦ 女仆营业情报 ✦\n⏰ 12.26(周六)15:00-18:00 / 20:00-23:00"), {})
+        got = seat("12.26、12.27及后续活动成员变动为莫莫、琉璃")
+        self.assertEqual(sorted(finish(got["2026-12-26"], CREW)["h"]), ["1", "2"])
+
+    def test_hours_of_the_twenty_third_round(self):
+        """第二十三轮盲测：几点上台、几点特典。"""
+        up = lambda t, crew=CREW: stands(_group_only(t, crew), AT, ["甲团Alpha"])
+        got = up("🚉 12.26 SAT.\n「某某Live Vol.18」\n\nLIVE\n15:45 - 16:05\n\nMEET\n17:45 - 19:45\n\nUNIFORM\n夜行线")["2026-12-26"]
+        self.assertEqual([x[:3] for x in got], [up("12.26\n演出时间:15:45-16:05\n特典时间:17:45-19:45")["2026-12-26"][0][:3]])
+        plain = up("12.26某某Fes\n演出时间:17:50-18:10\n特典时间:18:30-20:30")["2026-12-26"]
+        got = up("本周行程\n12.26某某Fes Vol.09\n演出时间:17:50-18:10\n特典时间:18:30-20:30\n12.272026莫莫 • 生诞祭\n演出时间:11:50-12:10\n特典时间:12:30-14:00")
+        self.assertEqual((got["2026-12-26"], got["2026-12-27"][0][:2]), (plain, [750, 840]))
+        self.assertEqual(up("12.26某某Fes\n演出时间:17:50-18:10\n特典时间:18:30-20:30\n*成员莫莫❤️因行程安排,特典时间为15:00-16:00(特典位置:检票口)")["2026-12-26"], plain)
+        self.assertEqual(up("12.26某某Fes\n演出时间:17:50-18:10\n特典时间:18:30-20:30\nps:\n眠和雾由于需要赶车只特典至19:00", [])["2026-12-26"], plain)
+        got = up("12.26 某某企划VOL.31\n演出时间: 15:00-15:20\n特典时间:18:30开始,前半小时为团切时间")["2026-12-26"]
+        self.assertEqual(got[0][:2], [1110, None])
+        got = up("12.26 in 某某\n⏰演出时间:12:55-13:15\n💌特典时间:前特12:00-12:30\n (因行程原因前特仅莫莫参与)\n 平特14:00-16:00")["2026-12-26"]
+        self.assertEqual([x[:3] for x in got], [[840, 960, "平"]])
+        self.assertEqual(up("📌活动须知\n▪️贩售日期2026年12月26日20:00至2026年12月28日00:00"), {})
+        got = up("12.26【某某Fes】\n⏰20:40-20:55 📸18:00-20:30(前特 I区)\n出席成员 莫莫 琉璃\n飞行嘉宾 武一(特典19:30-20:30)")["2026-12-26"]
+        self.assertEqual([x[:3] for x in got], [[1080, 1230, "前"]])
+        got = up("出席日期:12.26\n见面地点:广州·某某馆\n见面时间:(alpha) 16:00-16:15\n特典时间:18:10-20:10")["2026-12-26"]
+        self.assertEqual((got[0][:2], got[0][4]), ([1090, 1210], 960))
+        got = up("今日特典开始了呀\n时间:21:30~23:30\n地点:某某空间进门第一间靠冰箱房间")["2026-12-25"]
+        self.assertEqual(got[0][3], "某某空间进门第一间靠冰箱房间")
+
+    def test_marks_learnt_from_her_row(self):
+        """官号一行一位「❄️@莫莫」：图标就是她的；每行开头的「☀️」不是谁的。"""
+        crew = [{"u": u, "a": a, "n": n, "r": "", "c": ""} for u, a, n in (("1", "莫莫_甲团", "莫莫"), ("2", "琉璃_甲团", "琉璃"), ("3", "云羽_甲团", "云羽"))]
+        text = "☀️ 演出场地:某某\n☀️ 出席成员:❄️@莫莫_甲团 \n🍧@琉璃_甲团 \n 🌻@云羽_甲团"
+        self.assertEqual(row_signs(text, crew), {"1": "❄", "2": "🍧", "3": "🌻"})
+        self.assertEqual(row_signs(text.replace("🌻", "🍧"), crew), {})
+        self.assertEqual(row_signs("❤️@莫莫_甲团\n💙@琉璃_甲团\n💛@云羽_甲团", crew), {})
 
 
 class Keeping(unittest.TestCase):

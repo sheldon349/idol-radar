@@ -3785,6 +3785,41 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(days_off("由于行程安排原因,团队12/20无法前往无锡演出,给大家带来不便深感遗憾,千万不要跑空哦", dt.date(2026, 12, 8)), {"2026-12-20": "无锡"})
         self.assertEqual(days_off("由于行程安排原因,莫莫12/20无法前往无锡演出", dt.date(2026, 12, 8)), {})
 
+    def test_om_is_a_one_man(self):
+        """「某某一周年OM」：自己的专场，日子写了就收；「OMG」不是。"""
+        (e,) = self.read("2026.11.29\n甲团Alpha一周年OM\n因为、喜欢你。\n\n关➕🧱🍎抽\n团切*2\n甲团#starlink偶像计划#")
+        self.assertEqual((e["date"], e["title"]), ("2026-11-29", "甲团Alpha一周年ONEMAN"))
+        self.assertTrue(big_news("2026.11.29\n甲团Alpha一周年OM", dt.date(2026, 11, 20)))
+        self.assertEqual(parser.normalize("生日OMG"), "生日OMG")
+
+    def test_own_words_of_the_twenty_third_round(self):
+        """第二十三轮盲测里主催帖子的写法。"""
+        tail = "\n地点:某某LiveHouse\n入场时间:13:20\n开演时间:13:30\n"
+        (e,) = self.read("💫「某某Fes 04」地下偶像拼盘×「甲团周年」\n\n时间:2026年11月29日(周日)\n场地:@某某livehouse长沙\n\n✨【Part 01】甲团周年\n@甲团\n※此部分无料入场\n开场12:35\n开演12:48\n\n✨【Part 02】地下偶像拼盘\n开场14:30\n开演14:40\n\n✨演出嘉宾团队:\n乙团 @乙团_Official\n丙团 @丙团_Official\n丁团 @丁团_Official")
+        self.assertEqual((e["open"], e["start"], "Part" in e["title"], e["tags"]), ("12:35", "12:48", False, []))
+        es = self.read("🎤【@ 某某 POP Vol.2 两日POP 舞台演出时间表】\n\n📍 演出地点:某某 LIVE(上海市闵行区虹许路731号)\n🎫 票务平台:秀动\n\n📅【POP 舞台开演时间安排】\n11月28日(周六):OPEN 11:00 / START 11:30\n11月29日(周日):OPEN 12:30 / START 13:00")
+        self.assertEqual([(e["title"], e["start"]) for e in es], [("某某 POP Vol.2", "11:30"), ("某某 POP Vol.2", "13:00")])
+        (e,) = self.read("ALPHA IDOL FES VOL.5 地下偶像×高校乐队\n时间:2026.11.29(日)" + tail + "参演团体:(排名不分先后)\n『高校乐队』\n淡水鱼\n南南队\n『地偶』\n@甲团_Official\n@乙团_official\n@丙团\n■待披露???")
+        self.assertEqual(e["lineup"], ["甲团", "乙团", "丙团"])
+        (e,) = self.read("Jia_Official大连ALPHA IDOL FES 行动VOL.8◎莫莫生日sp\n时间:2026.11.29(日)" + tail + "参演团队:\n@甲团\n@乙团\n@丙团 (金属核乐队)\n限定体制:丁团")
+        self.assertEqual((e["title"], e["city"], e["lineup"]), ("ALPHA IDOL FES 行动VOL.8◎莫莫生日sp", "大连", ["甲团", "乙团", "丙团", "丁团"]))
+        (e,) = self.read("【某某IDOLFES VOL6.0】\n⏰演出时间:\n2026.11.29(周日)|Open 11:45& Start 12:00\n📍演出地址:\n上海市长宁区愚园路1号某某空间\n🎫权益包:\n💰48:入场(附赠任意一团成员三寸无签一张)\n👤演出团体:\n@甲团\n@乙团\n@ALPHA偶像事务所\n@丙团")
+        self.assertEqual(([p["price"] for p in e["prices"]], e["lineup"]), ([48], ["甲团", "乙团", "ALPHA", "丙团"]))
+        (e,) = self.read("YYY IDOL Fes -11.29场-\n时间:2026.11.29(周日)" + tail + "票务信息:\n·上半场:无料入场\n·下半场:\n预售票:¥88\n当日票:¥108\n购票平台:秀动")
+        self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("上部", 0), ("下部预售票", 88), ("下部当日票", 108)])
+        (e,) = self.read("「甲甲之夜」——某某庆典\n📍演出地点:北京·某某STAGE\n⏰演出时间:2026.11.29(星期日) 11:30(入场) / 11:50(甲台开演) / 12:20(乙台开演)\n【票务信息】\n早鸟 未雨券127元 / 现场 现世券147元 / 餐饮 饕餮券187元")
+        self.assertEqual((e["open"], e["start"], [p["price"] for p in e["prices"]]), ("11:30", "11:50", [127, 147]))
+        (e,) = self.read("某某偶像日 Vol.01\n📆 2026年11月29日(周日)\n📍深圳 某某LIVE\n开场时间:10:00\n开演时间:10:30\n🎫 无料入场\n演出阵容:\n1030-1050甲团\n1050-1110乙团\n11:10-11:30 丙团\n1130-1150丁团\n11:50-12:10 戊团")
+        self.assertEqual((e["start"], e["lineup"]), ("10:30", ["甲团", "乙团", "丙团", "丁团", "戊团"]))
+        (e,) = self.read("【活动解禁】\n某某 vol.9\n时间2026.11.29\nOPEN 13:15\nSTART 13:30\n📍某某livehouse\n——————\n@甲团_Official\n@乙团_official\n@丙团\nStarAlpha\n\n排名不分先后\n——————\n设有:🎂\n莫莫生日sp\n")
+        self.assertEqual((e["lineup"], e["tags"]), (["甲团", "乙团", "丙团", "StarAlpha"], ["生诞"]))
+        (e,) = self.read("✨某某会议vol.45✨\n日期:11月29日(周日)\n入场:13:30|开演:14:00\n📍地点:天津市南开区中南道46号增1号负107\n甲甲live bar(老乒乓)\n🎫票务信息\n预售票:68R")
+        self.assertEqual(e["venue"], "甲甲live bar(老乒乓)(天津市南开区中南道46号增1号负107)")
+        (e,) = self.read("———⋆❄️ ⋆朝 雪⋆❄️ ———\n 🩵莫莫&琉璃 2026生诞祭🧡\n\n❄️活动日期:2026.11.29\n▫️OPEN:17:45\n▫️START:18:15\n🏰演出场地:上海市黄浦区南京西路1号某某剧场")
+        self.assertEqual(e["title"], "朝雪 莫莫&琉璃 2026生诞祭")
+        es = self.read("【“某某”行动vol.3】一宣\n时间:2026.11.29(日)\n地点:大连某某Live\n白场开演时间:13:30\n晚场开演时间:19:30\n参与团体(排名不分先后)\n@甲团\n@乙团\n@丙团")
+        self.assertEqual([(e["day"], e["start"]) for e in es], [("日场", "13:30"), ("夜场", "19:30")])
+
 
 if __name__ == "__main__":
     unittest.main()

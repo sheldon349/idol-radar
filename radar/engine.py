@@ -41,8 +41,10 @@ _BLOCK = re.compile(r"([\u4e00-\u9fffA-Za-z]{2,4})\s*(\d{1,2})\s*(号楼|栋|幢
 ROLES = ("主催", "揭示板", "团体", "场地")
 MAX_ACCOUNTS = 500
 
+# 各团自己发的情报里最常见的说法，按时间搜一次就听到好几个团，主页锁着的也在里面。后三个带上演出最多的那几天
+NEARBY = ("特典 演出", "电切 链接", "starlink偶像计划", "出席成员 特典", "行程 特典", "特典券 活动", "成员 特典 地点", "本周演出情报", "地下偶像")
+NEARDAY = ("{} 特典时间", "{} 平特", "{} 演出时间")
 # 专门用来发现新主催的搜索词，每轮换一个。前几个是实测最容易搜出新账号的
-NEARBY = ("平特时间", "{} 特典时间", "出席成员 特典", "{} 平特", "衣装 平特", "{} 演出时间", "演出时间 特典时间 衣装", "终特时间")  # 团体演出前一两天发的情报里都有的词，搜一次能搜到好几个团刚发的
 DISCOVER = ["偶像拼盘 参演团体", "idol live 特典会 时间表", "live情报 偶像 购票", "偶像 生诞祭 OPEN", "偶像 live 无料", "PIKA Festival 偶像", "主催 报名私信 地偶"] + [
     f"{c} 地下偶像 拼盘" for c in "上海 北京 广州 深圳 成都 重庆 武汉 长沙 杭州 南京 西安 郑州 天津 沈阳 长春 哈尔滨 大连 "
     "济南 青岛 合肥 福州 厦门 南宁 昆明 贵阳 南昌 苏州 太原 石家庄 兰州 海口 温州".split()]
@@ -2054,28 +2056,31 @@ class Engine:
         return 0
 
     def nearby(self) -> list[str]:
-        """这两天演出多的时候，每次扫描换着说法搜几回：一个个翻主页，几百个团要大半天才轮一遍。日子挑演出最多的那两天。"""
+        """换着说法搜，最久没搜的先来：一个个翻主页，几百个团要大半天才轮一遍。这两天演出多的时候，再加上演出最多的那几天。"""
         t = now().date()
         days = Counter(d for x in self.cast.soon.values() for d in x.get("days", ()) if t.isoformat() <= d <= (t + dt.timedelta(days=2)).isoformat())
-        if sum(days.values()) < 10:
-            return []
-        turn, n, top = int(time.time() // 120) * 3 if self.helping else int(self.store.meta("near-turn") or 0), 3 if now().hour in range(8, 24) else 1, [d for d, _ in days.most_common(2)]
-        self.store.meta("near-turn", str(turn + n))
-        return [NEARBY[i % len(NEARBY)].format("{0[1]}.{0[2]}".format([int(x) for x in top[i // len(NEARBY) % len(top)].split("-")])) for i in range(turn, turn + n)]
+        busy, asked = sum(days.values()) >= 10, json.loads(self.store.meta("near-at") or "{}")
+        words = [*NEARBY, *(w.format("{0[1]}.{0[2]}".format([int(x) for x in d.split("-")])) for d, _ in days.most_common(3 if self.helping else 2) for w in NEARDAY if busy)]
+        ago = (now() - dt.timedelta(minutes=5 if self.helping and busy else 10)).isoformat()
+        due = sorted((w for w in words if asked.get(w, "") < ago), key=lambda w: asked.get(w, ""))
+        return due if self.helping else due[:3 if busy and now().hour in range(8, 24) else 1]
 
     def overhear(self, wb: sources.Weibo, word: str) -> int:
-        """按情报里常用的词搜，是认识的团发的就跟翻主页一样听。"""
+        """按情报里常用的词搜，是认识的团发的就跟翻主页一样听，是名单里的主催发的就跟看主页一样收。"""
         if (self.store.meta("home_rest") or "") > now().isoformat():
             return 0
+        old = (now() - dt.timedelta(days=1)).isoformat()
+        self.store.meta("near-at", json.dumps({**{w: t for w, t in json.loads(self.store.meta("near-at") or "{}").items() if t > old}, word: now().isoformat()}, ensure_ascii=False))
         self._rest(0.4, 1)
-        teams, new = {*self.homes.known.values(), *self.cast.soon} - _SINGERS - hand.BLOCK, {}
+        hosts = {a["uid"] for a in self.cfg["weibo"]["accounts"] if a.get("uid") and a["role"] == "主催"} - hand.BLOCK
+        teams, new = ({*self.homes.known.values(), *self.cast.soon} | hosts) - _SINGERS - hand.BLOCK, {}
         try:
             for p in self._find(wb, word):
                 if p["uid"] in teams and not p.get("said") and self.store.is_new(f"near:{p['id']}"):
                     new.setdefault(p["uid"], []).append(p)
         except Exception as ex:
             return self._unheard(word, ex)
-        return sum(self._listen(wb, u, posts) for u, posts in new.items())
+        return sum(self._take_posts(wb, posts, f"uid:{u}", self.role_of) if u in hosts else self._listen(wb, u, posts) for u, posts in new.items())
 
     def _edition(self, u: str, at: dt.datetime) -> str:
         """这条长帖按哪一版读法听过了。四天内就要演的团，这一周发的帖，听法每改进一次都再听一遍；听的时候还不知道成员的，成员查到以后再听一遍。"""

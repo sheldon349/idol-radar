@@ -312,19 +312,38 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(e.pressing(), ["88", "76"])
 
     def test_one_search_hears_many_groups(self):
-        """这两天要演的团多的时候，按情报里常用的词搜：认识的团发的都听一遍，同一条只听一次；演出少的日子不搜。"""
+        """这两天要演的团多的时候，按情报里常用的词搜：认识的团发的都听一遍，同一条只听一次；演出少的日子不带日期，慢慢搜。"""
         e, d = engine(), now().date() + dt.timedelta(days=1)
         e.homes.known = {f"团{i}": str(70 + i) for i in range(1, 13)}
         e.cast.soon = {str(70 + i): {"names": [f"团{i}"], "days": [d.isoformat()]} for i in range(1, 5)}
-        self.assertEqual(e.nearby(), [])
+        self.assertEqual(e.nearby(), ["特典 演出"])
+        e.helping = lambda args: True
+        self.assertFalse([w for w in e.nearby() if "." in w])
         e.cast.soon = {str(70 + i): {"names": [f"团{i}"], "days": [d.isoformat()]} for i in range(1, 13)}
-        words = [w for _ in range(8) for w in e.nearby()]
-        self.assertIn(f"{d.month}.{d.day} 特典时间", words); self.assertIn("平特时间", words); self.assertFalse([w for w in words if "{" in w])
+        words = e.nearby()
+        self.assertIn(f"{d.month}.{d.day} 特典时间", words); self.assertIn("starlink偶像计划", words); self.assertFalse([w for w in words if "{" in w])
+        ago = lambda m: (now() - dt.timedelta(minutes=m)).isoformat()
+        e.store.meta("near-at", json.dumps({**{w: ago(8) for w in words}, words[3]: ago(20), words[0]: ago(2)}, ensure_ascii=False))
+        self.assertEqual((e.nearby()[0], words[0] in e.nearby(), len(e.nearby())), (words[3], False, len(words) - 1))  # 最久没搜的先来，刚搜过的等一等
+        e.helping = None
+        self.assertEqual(e.nearby(), [words[3]])
+        e.store.drop_meta(["near-at"])
         says = lambda i: post(text=f"{d.month}.{d.day} 某某公演\n演出时间:18:0{i}-18:20\n平特时间:19:00-20:00", author=f"团{i}", uid=str(70 + i) if i < 9 else "999", id=f"wb:{i}:0", bid=f"P{i}", url=f"https://weibo.com/{70 + i}/P{i}")
         wb = mock.Mock(); wb.search.return_value = [says(1), says(2), says(9)]
         with mock.patch("radar.engine.time.sleep"):
             self.assertEqual([e.overhear(wb, "平特时间"), e.overhear(wb, "平特时间")], [2, 0])
         self.assertEqual([bool(json.loads(e.store.meta(f"stand:{u}") or "{}").get(d.isoformat())) for u in ("71", "72", "999")], [True, True, False])
+
+    def test_a_search_also_brings_hosts(self):
+        """按常用的词搜到名单里主催刚发的场次：跟看主页一样收进来，不用等轮到她。"""
+        e, d = engine(), now().date() + dt.timedelta(days=9)
+        e.cfg["weibo"]["accounts"].append({"name": "某某企划", "uid": "801", "role": "主催"}); e.store.meta("seeded:uid:801", "1"); e.store.learn_groups(["甲团", "乙团"])
+        says = post(text=f"【NEO Fes 3.0】\n{d.year}.{d.month}.{d.day}\n城市:武汉\n地点:元气幻界(汉街万达3F)\n入场:13:30 开演:13:40\n预售58 现场78\n出演团体(排名不分先后):\n@甲团_Official \n@乙团", author="某某企划", uid="801", id="wb:19:0", bid="Q9", url="https://weibo.com/801/Q9")
+        other = {**says, "author": "路人", "uid": "802", "id": "wb:20:0", "bid": "Q8", "url": "https://weibo.com/802/Q8"}
+        wb = mock.Mock(); wb.search.return_value = [other, says]
+        with mock.patch("radar.engine.time.sleep"):
+            e.overhear(wb, "特典 演出"); e.overhear(wb, "行程 特典")
+        [x] = e.store.events(); self.assertEqual((x["date"], x["city"], x["lineup"], [s["url"] for s in x["sources"]]), (d.isoformat(), "武汉", ["甲团", "乙团"], ["https://weibo.com/801/Q9"]))
 
     def test_who_runs_the_show_she_goes_to(self):
         """团自己写了那天要去武汉，网页上没有那一场：拿她的账号名去搜，不在名单里的主办发的宣传帖就收进来；有了那一场就不再搜。"""

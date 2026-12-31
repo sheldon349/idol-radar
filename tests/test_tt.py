@@ -973,7 +973,7 @@ class Shelf(unittest.TestCase):
         self.store.meta("loose", json.dumps({stray: "2026-12-25T10:00:00"}))
         with mock.patch.object(self.shelf, "_get", side_effect=lambda p, size, to: seen.append(p) or False), mock.patch.object(pics, "brain", return_value=None):
             self.shelf.read("python", 20)
-        self.assertEqual(list(dict.fromkeys(seen)), [self.c, self.b, stray, self.a])  # 没读过的、要放大看的，再是散图，最后才重读
+        seen = list(dict.fromkeys(seen)); self.assertEqual((set(seen[:2]), set(seen[2:])), ({self.c, self.b}, {stray, self.a}))  # 没读过的、要放大看的在前，散图和重读的在后；同一批是一起取的，先后不定
 
     def test_one_act_after_another_is_a_table(self):
         """旧的读图结果只留下了字：一段接着一段的时间，不管隔着什么，都要重读一次。"""

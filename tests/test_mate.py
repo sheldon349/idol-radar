@@ -406,6 +406,9 @@ class Mate(unittest.TestCase):
         self.assertAlmostEqual((now() - dt.datetime.fromisoformat(e.store.meta(f"peek:{uid}"))).total_seconds(), 120, delta=9)
         mate.play(e, self.job("glance", GROUP, n=round((t - 60) * 1000), got=[[f"timeline:{GROUP}", [post(GROUP, 9, at=now() - dt.timedelta(days=40))]]]))
         self.assertGreater(e.store.meta(f"glance:{GROUP}"), (now() + dt.timedelta(hours=20)).isoformat())  # 很久没动静的，照旧一天后再来
+        e.store.meta("near-at", json.dumps({"特典 演出": "2026-01-01T00:00:00"}))
+        mate.play(e, self.job("overhear", "特典 演出", n=round((t - 200) * 1000), got=[["search:特典 演出", []]]))
+        self.assertAlmostEqual((now() - dt.datetime.fromisoformat(json.loads(e.store.meta("near-at"))["特典 演出"])).total_seconds(), 200, delta=9)  # 搜的词也是
 
     def test_the_scan_knows_who_plays_first(self):
         """照记录做之前，先排好近几天哪些团有演出。"""

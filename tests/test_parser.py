@@ -3230,7 +3230,7 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual([e["start"] for e in self.read(text + "特典时间:16:30-18:00\n演出服装:运动服\n本场全员出席")], [None])
 
     def test_prices_with_a_count_or_cash(self):
-        for line, want in (("【VIP票】30张 ￥258\n【普通票】100张 ￥98", [("VIP票", 258), ("普通票", 98)]), ("早鸟票:58\nVIP现金128", [("早鸟票", 58), ("VIP票", 128)])):
+        for line, want in (("普通票9.9(秀动\n摄影票9.9(限10", [("普通票", 9.9)]), ("普通票 1.31(周六)", []), ("【VIP票】30张 ￥258\n【普通票】100张 ￥98", [("VIP票", 258), ("普通票", 98)]), ("早鸟票:58\nVIP现金128", [("早鸟票", 58), ("VIP票", 128)])):
             self.assertEqual([(p["name"], p["price"]) for p in find_prices(normalize(line))], want, line)
 
     def test_on_the_shelf_means_on_sale(self):

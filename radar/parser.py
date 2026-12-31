@@ -922,6 +922,8 @@ def find_prices(text: str) -> list[dict]:
         whole, _, frac = m["p"].partition(".")
         if len(frac) == 1 and re.match(rf"[ \t/|]*(?:{_TIER})票?[ \t:]*[¥￥]?\d{{2}}", text[m.end():]):
             pass  # 「早鸟 9.9 预售 78 现场 88」
+        elif name.endswith("票") and re.match(r"[ \t]*\((?:秀动|猫眼|大麦|线[上下]|限[ \t]*\d)", text[m.end():]):
+            pass  # 「普通票9.9(秀动)」「摄影票9.9(限10」
         elif frac and int(whole) <= 12 and 1 <= int(frac) <= 31 and not re.search(r"[¥￥]|元$|r$", m[0], re.I) and not (":" in m[0] and not re.match(r"[ \t]*[(\d周开日晚]", text[m.end():])):
             continue  # 「预售 12.22 20:00」是日期
         name = re.sub(r"礼包$|(?<!全)价$|(?<=.)入[场場](?=[票券]$)", "", name).replace("場", "场").replace("鳥", "鸟").replace("门票", "票")

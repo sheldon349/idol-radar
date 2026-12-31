@@ -971,6 +971,10 @@ class Cloud(unittest.TestCase):
         self.assertEqual([p["price"] for p in ev[low]["prices"]], [48, 68, 78])
         self.assertEqual([p["name"] for p in ev[own]["prices"]], ["早鸟", "预售", "现场票"])  # 主催写的名字留着，只补缺的
         self.assertEqual((ev[far]["prices"], ev[far].get("fin")), ([{"name": "起售价", "price": 48}], None))
+        for tiers, want in (([["普通票", 9.9]], []), ([["无料票", 0.01], ["VIP票", 128]], ["免费"]), ([["VIP票", 128]], ["免费"])):  # 起先写的无料，后来改成要买票的
+            e.store.patch(ev[low]["id"], tags=["免费"], prices=[])
+            e.price("8", {**two, "tiers": tiers})
+            self.assertEqual(next(x for x in e.store.events() if x["id"] == ev[low]["id"])["tags"], want, tiers)
 
     def test_direct_link_is_the_same_as_the_official_button(self):
         reply = {"res": {"links": [{"targetLink": "https://4v0q.t4m.cn/51299750164820189184"}], "download": "https://itunes.apple.com/cn/app/id923912459?mt=8", "iosScheme": "ssdk12de8ed9d7f0e"}}

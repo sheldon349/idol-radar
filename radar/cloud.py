@@ -606,6 +606,8 @@ class CloudEngine(Engine):
                 new["prices"] = old + more if {x["price"] for x in old} <= {x["price"] for x in paid} and not {p["name"] for p in more} & {x["name"] for x in old} else paid
             if "免费" not in tags and any(not p and "VIP" not in n for n, p in sale["tiers"]) and all("VIP" in p["name"] for p in new.get("prices", old)):
                 new["tags"] = [*tags, "免费"]
+            if "免费" in tags and (some := [p for n, p in sale["tiers"] if not re.search("VIP|优先", n)]) and min(some) >= 1:
+                new["tags"] = [t for t in tags if t != "免费"]  # 起先写的不收门票，后来改成了 9.9
             costs = [p["price"] for p in new.get("prices", old)]
             mine = {p["price"]: p["name"] for p in new.get("prices", old) if costs.count(p["price"]) == 1}  # 主催写的名字留着：同一个价钱的就是那一种
             if (tix := [[mine.get(p, n), at] for n, at, p in sale.get("from") or ()]) or e.get("tix"):

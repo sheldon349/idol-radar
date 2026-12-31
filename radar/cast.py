@@ -1234,9 +1234,13 @@ def _sooner(text: str) -> str:
     return _SOONER.sub(till, text)
 
 
+_PERK_DATED = re.compile(r"(?m)^([^\w\n]*(?:(?:特典会?|物[贩販])(?:时间)?|[平終终前后後]特)[^\w\n]*(?:[平終终前后後]特[^\w\n]*)?)(?:20\d\d[ \t]*[年./][ \t]*)?(?:1[0-2]|0?[1-9])[ \t]*[./月][ \t]*(?:3[01]|[12]\d|0?[1-9])[ \t]*[日号]?[ \t]*(?=\d{1,2}:\d\d)")
+
+
 def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dict[str, dict]:
     """官号的演出情报：哪一天谁出席、谁缺席、请了哪位飞行嘉宾、穿什么。"""
-    text = _told_above(_sooner(_marked(_even(text, at), crew)), crew)
+    text = whole = _told_above(_sooner(_marked(_even(text, at), crew)), crew)
+    text = _PERK_DATED.sub(lambda m: m[1] if _DAY.search(whole[:m.start()]) else m[0], text)  # 「后特:2027年1月1号00:30-01:30」：还是前一晚那一场的，不是另起一天
     if re.search(r"库存\s*\d|限购|售完即止", text) and not re.search(r"出席|出演|演出(?:地点|场地|时间)|(?:演出|表演|上台|舞台|本番|特典)(?:时间|会)?\W{0,3}\d{1,2}[:.]\d\d", text):  # 「主题切:本次参与成员 甲 乙 / ⏰12.25 12:00 / 库存10」：开售时间，不是演出
         return {}
     text, only = _only_on(_initials(_all_above(_by_number(_beside(text), at), at), crew), at, crew)

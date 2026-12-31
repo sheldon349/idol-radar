@@ -202,6 +202,8 @@ def play(engine, job: dict, live=None) -> Tape | None:
             store.meta(mark, was) if was else store.drop_meta([mark])
         elif mark and t <= (store.meta(mark) or "") <= now().isoformat():
             store.meta(mark, at)  # 看过的时候是帮手看的时候。往后推的（很久没动静、主页锁着）照旧
+        elif do == "overhear" and (near := json.loads(store.meta("near-at") or "{}")).get(job["x"][0], "") >= t:
+            store.meta("near-at", _plain({**near, job["x"][0]: at}))  # 搜词也一样：记成现在，下一回就白白晚两三分钟
     return tape
 
 

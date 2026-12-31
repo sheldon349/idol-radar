@@ -3415,6 +3415,21 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(parser.find_perk(normalize("演出时间:15:00-18:20\n📷特典时间:\n18:25-20:30"), "15:00", "18:20"), "20:30")
         self.assertEqual(parser.trips(normalize("【本周成员💖莫莫✈️飞行安排】:\n12.26 上海 某某剧场\n12.27 杭州 某某剧场"), dt.date(2026, 12, 20)), [])
 
+    def test_ways_of_writing_from_the_third_exam(self):
+        """「Open(入场) :18:50」「ADDR:」「正式开演」、只写通知方式的场地、分日的阵容、无料的那一天、团名后面的地区。"""
+        e = self.read("🍬【某某回响 vol.02】\n🗓2027年10月24日 (周五)\n🕛Open(入场) :18:50 Start(开演) :19:00\n📍ADDR:某某商业中心 5F")[0]
+        self.assertEqual((e["open"], e["start"], e["venue"]), ("18:50", "19:00", "某某商业中心 5F"))
+        self.assertEqual(self.read("【某某偶像日 Vol.2】\n📅 日期:2027年6月26日\n⏰ 时间:19:30 正式开演\n📍 地址:某某商场")[0]["start"], "19:30")
+        e = self.read("✨某某次元派对\n📆举办时间:\n2027年7月19日(周日)\n⏰14:00~20:00\n📍地点:\n某某live")[0]
+        self.assertEqual((e["start"], e["end"]), ("14:00", "20:00"))
+        self.assertIsNone(self.read("【甲团 x 乙团 2man LIVE】\n日期:2027-08-21\n入场时间:18:00 开演时间:18:30\n地址:將於出演前以電郵通知")[0]["venue"])
+        self.assertEqual(self.read("【紧急开催‖某某一周年特别Live】\n2027.5.24\n地点:某某空间(某某店)@某某空间")[0]["venue"], "某某空间(某某店)")
+        got = {e["date"]: e for e in self.read("『Moon Fes』先行解禁!\n📅DATE:2027年06月05日~06月07日\n📍ADDR:某某商业中心 5F\n🎫TICKET\n06.05:【 完 全 无 料 】\n06.06 :预售票¥68 // 现场票¥78\n06.07 :预售票¥58 // 现场票¥68\n🎵GUEST\n🍺 0605 - 「Moon Fes. 前夜祭」\n甲团Alpha(SH) // 乙团Beta //\n丙团Gamma\n\n👊 0606 - 「Moon Fes. Day1」\n甲团Alpha(SH) // 丁团Delta //\n戊团Epsilon // 乙团Beta\n\n☀️ 06.07 - 「Moon Fes. Day2」\n丙团Gamma // 丁团Delta //\n戊团Epsilon")}
+        self.assertEqual({d[-2:]: e["lineup"] for d, e in got.items()}, {"05": ["甲团Alpha", "乙团Beta", "丙团Gamma"], "06": ["甲团Alpha", "丁团Delta", "戊团Epsilon", "乙团Beta"], "07": ["丙团Gamma", "丁团Delta", "戊团Epsilon"]})
+        self.assertEqual([d[-2:] for d, e in got.items() if "免费" in e["tags"]], ["05"])
+        e = self.read("『某某FESvol8.0(上海站) 』\n\n🗓️演出日程及会场:\n2027/12/06(土)\n【ME HUB·LIVE HOUSE】\n上海市某某区中长路869号\n\n12月7日周日和12月8日周一的票款,会由平台自动退回")
+        self.assertEqual([(x["date"], x["title"], x["venue"]) for x in e], [("2027-12-06", "某某FESvol8.0(上海站)", "ME HUB·LIVE HOUSE")])
+        self.assertEqual([clean_group(x) for x in ("Sora!Sora!(TH)", "某某团(FZ)", "@某某_Official (PM∞)", "@FAn甲- 蜜枣小分队", "EyesOnly.Official")], ["Sora!Sora!", "某某团", "某某", "FAn甲", "EyesOnly"])
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come
+from .parser import _FROM_TO, _RUNS, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
@@ -775,6 +775,13 @@ class Engine:
             for x in live:  # 一个团只写了自己几点在哪上台，别的团写明了那天那里是谁的生诞：是同一场，网页上合成一条
                 if x.get("plan") and x.get("start") and str(x.get("act") or "").isdigit():
                     both = sorted(y["id"] for y in live if x["title"].endswith("演出") and _solo(y) and not y.get("start") and y["act"] != x["act"] and y["date"] == x["date"] and y.get("city") == x.get("city") and (same_spot(x, y) or at_hall(x.get("venue"), y.get("venue"))))
+                    if both != (x.get("fold") or []):
+                        self.store.patch(x["id"], fold=both or None)
+                        n += 1
+            for x in live:  # 主办的日程里那天写着「南宁🎂」，来的团自己也预告了「01/16 南宁 ???🎂」：是同一场
+                if x.get("plan") and not x.get("act") and x.get("city") and "生诞" in (x.get("tags") or ()) and x.get("status") != "cancelled":
+                    hers = {u for m in bill[x["id"]] if (u := uid_of(m))}
+                    both = sorted(y["id"] for y in live if _solo(y) and not y.get("start") and y["act"] in hers and y["date"] == x["date"] and y.get("city") == x["city"] and (not x.get("venue") or not y.get("venue") or same_spot(x, y) or at_hall(x["venue"], y["venue"])))
                     if both != (x.get("fold") or []):
                         self.store.patch(x["id"], fold=both or None)
                         n += 1
@@ -1810,7 +1817,7 @@ class Engine:
             self._undated(post)
         if kind != "手动":
             found = [e for e in found if not is_overground(e["title"], post["author"]) and (not (band or is_band(e["title"])) or self._hers(e["lineup"]))
-                     and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}")
+                     and not is_other(names=e["lineup"], title=f"{e['title']} {e['venue'] or ''}") and not other_night(e["title"], post["text"], e["lineup"])
                      and (kind == "团体" or not is_fair(e["title"]) and not is_fair(post["author"]) or self._hers(e["lineup"]) or re.search(r"地下偶像|地偶|小偶像|偶像拼盘", post["text"]))]  # 漫展天天发帖，讲模玩区、签售的不是演出
         if kind == "团体":
             fresh = self.role_of(post) == "微博"  # 名单以外的团，是在她们自己的主页上看到的：自己的大场才另算一场，别家办的只给已经有的补资料

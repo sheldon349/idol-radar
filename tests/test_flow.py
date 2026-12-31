@@ -637,6 +637,36 @@ class Flow(unittest.TestCase):
         self.assertEqual([(x["venue"], x["lent"]) for x in e.store.events() if names[1] in x["lineup"]], [(None, "不歪艺术空间 Pro厅")])
         self.assertEqual(e.converge(), 0)
 
+    def test_a_birthday_in_the_plan_and_on_her_own_page(self):
+        """主办的日程里写着「南宁🎂」，来的团自己也预告了「南宁 ???🎂」：网页上合成一条；日程里没写🎂的、寿星不在里面的，不合。"""
+        for tags, who, n in ((["生诞"], ["甲团Alpha", "乙团Beta"], 1), ([], ["甲团Alpha", "乙团Beta"], 2), (["生诞"], ["乙团Beta", "丙团Gamma"], 2)):
+            e, day = eng(), D(9).isoformat()
+            e.homes.known |= {"甲团alpha": "900000001", "乙团beta": "900000002", "丙团gamma": "900000003"}
+            at = {**BLANK, "date": day, "city": "南宁", "venue": None, "start": None}
+            e.store.upsert({**at, "title": "某某 Idol Party", "lineup": who, "tags": tags}, src("主催")); a = e.store.events()[0]["id"]
+            e.store.upsert({**at, "title": "甲团Alpha 生诞", "lineup": ["甲团Alpha"], "tags": ["生诞"], "plan": ["甲团Alpha"], "act": "900000001"}, {**src("团体"), "url": "https://weibo.com/900000001/B"})
+            b = next(x["id"] for x in e.store.events() if x["id"] != a)
+            e.store.patch(a, plan=["某某"], met=who); e.store.patch(b, plan=["甲团Alpha"], act="900000001")
+            e.settle_plans(); rows = cloud.fold(e.store.events())
+            self.assertEqual((len(rows), any({*who, "甲团Alpha"} == {*x["lineup"]} for x in rows)), (n, n == 1 or tags == []), (tags, who))
+            self.assertEqual(e.converge(), 0)
+
+    def test_a_night_of_old_songs(self):
+        """办地偶拼盘的主办发的「跨年金曲晚会」：一个团也没写，通篇没提偶像、特典，不收；写了的照收。"""
+        for more, n in (("", 0), ("\n出演团体:甲团Alpha/乙团Beta", 1), ("\n特典会:21:00", 1)):
+            e = eng(); d = D(9)
+            e.ingest_post(post(text=f"【跨年金曲晚会】\n📍演出地点:某声空间(天津市南开区某某道46号)\n📅演出日期:{d.year}年{d.month}月{d.day}日晚\n⏰开演时间:START 20:00\n🎫票务信息:早鸟票 99{more}", author="某离电波", uid="99", id="wb:71:0", url="https://weibo.com/99/S"), "主催")
+            self.assertEqual(len(e.store.events()), n, more)
+
+    def test_the_number_of_the_hall_is_filled_in(self):
+        """主办只写了大楼和门牌，来的团写明了几号馆：换成写得细的，不算变更；反过来不换，写着别处的也不换。"""
+        road, five = "又又中心(某区某某路823号(地铁站8号口旁))", "又又中心 某区某某路823号又又中心B1F 5号馆"
+        for a, b, want in ((road, five, five), (five, road, five), (road, "聚一场8号馆", road)):
+            e = eng(); at = dict(title="某某冬日大特典会", date=D(9).isoformat(), city="上海", start="13:00", lineup=["甲团", "乙团"])
+            e.store.upsert({**BLANK, **at, "venue": a}, src("主催"))
+            _, changes, x = e.store.upsert({**BLANK, **at, "venue": b}, {**src("团体"), "author": "甲团", "url": "https://weibo.com/8/K"})
+            self.assertEqual((x["venue"], changes), (want, []), (a, b))
+
     def test_a_stage_time_without_a_place(self):
         """城里那天只有一处占位、没有公布别的场：只写了几点上台、没写在哪的团，时间又正好空着，就是那里的；撞了时间、离得太远、没写几点的，都不算。"""
         def held(*more, **o):

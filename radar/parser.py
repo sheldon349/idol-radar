@@ -3998,6 +3998,13 @@ def _date_range(s: str) -> list[str]:
 # 「千禧偶像回忆杀」这类怀旧拼盘、翻唱演唱会，名字里有「偶像」但不是地偶
 _BAND = re.compile(r"少女乐队|乐队专场|(?<![a-z])band\s*only(?![a-z])|音乐番|rock\s*专场|摇滚专场|(?<![a-z])kuria(?![a-z])", re.I)  # 乐队的场
 _NOT_IDOL = re.compile(_BAND.pattern + r"|回忆杀|致敬|翻唱|华语乐团|金曲|虚拟偶像|love\s*live", re.I)
+
+
+def other_night(title: str, text: str, lineup: list[str]) -> bool:
+    """办地偶拼盘的主办，也办「跨年金曲晚会」这样的流行歌之夜：名字是这一类，一个团也没写，通篇没提偶像和特典。"""
+    return bool(_NOT_IDOL.search(title)) and not lineup and not re.search(r"偶像|地偶|idol|アイドル|chika|特典|チェキ", text, re.I)
+
+
 # 账号简介像主办方：既说自己做偶像，又说自己是事务所、厂牌、主办
 _ORG_BIO = re.compile(r"(?=.*(?:偶像|地偶|idol))(?=.*(?:事务所|厂牌|主办|主催|制作|剧场|拼盘|运营))", re.I | re.S)
 _NOT_ORG_BIO = re.compile(r"虚拟偶像|成员$|队长$|练习生|粉丝|后援|超话主持|(?:旗下|所属)[^\s:@|｜，,。]{1,12}(?:团体?|组合)")

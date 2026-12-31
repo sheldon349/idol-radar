@@ -59,6 +59,8 @@ def finer(a: str, b: str) -> bool:
     """b 说的是同一个地方，还写明了是哪家店、哪个馆。"""
     if (x := wing(a)) and x != (y := wing(b)) and y.startswith(x) and len(a) <= len(b):  # 「中大MAO」→「MAO Livehouse 中大二号馆」
         return True
+    if not re.search(r"\d\s*号馆", a) and len({*re.findall(r"(\d)\s*号馆", b)}) == 1 and one_hall(a, b):  # 「又又中心(某路823号)」→「某路823号又又中心B1F 5号馆」
+        return True
     return len(x := hall(a)) >= 2 and x in hall(b) and bool(re.search("店(?!区)|馆", b)) and not re.search("店|馆", a)
 
 

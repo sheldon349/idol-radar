@@ -1568,6 +1568,23 @@ class Keeping(unittest.TestCase):
     def post(self, text, **o):
         return {"id": "1", "uid": "7", "author": "甲团Alpha_Official", "text": text, "at": now(), "url": "https://weibo.com/7/a", "mentions": [], "long": False, **o}
 
+    def test_news_about_today_is_marked(self):
+        """今天要演的团新说了特典时间、出席：记下来，扫描早点收尾。同一条再听一遍、几个小时前的帖、说明天的，都不算。"""
+        today = now().date()
+        self.cast.plan([{"id": n, "date": (today + dt.timedelta(days=n)).isoformat(), "start": "13:00", "city": "广州", "lineup": ["甲团Alpha", "乙团"]} for n in (0, 1)], {"广州"})
+
+        tick = iter(range(60, 0, -5))  # 一条比一条晚几秒
+
+        def heard(day, perk, who="❤️💙", ago=0):
+            self.cast.fresh = 0.0
+            self.cast.hear(self.post(f"{day.month}.{day.day} 某某现场\n出席成员:{who}\n演出时间:13:00-13:20\n特典时间:{perk}", at=now() - dt.timedelta(hours=ago, seconds=next(tick))))
+            return bool(self.cast.fresh)
+        self.assertFalse(heard(today + dt.timedelta(days=1), "14:00-15:00"))
+        self.assertFalse(heard(today, "14:00-15:00", ago=5))
+        self.assertTrue(heard(today, "14:30-15:30"))
+        self.assertFalse(heard(today, "14:30-15:30"))
+        self.assertTrue(heard(today, "14:30-15:30", who="❤️"))
+
     def test_looked_for_again_once_the_way_is_better(self):
         """名单上还没认出来的人，四天才再找一次；找人的办法改进以后，这几天就要来的马上再找。"""
         self.store.meta("her-on:丁丁", (now() - dt.timedelta(hours=9)).isoformat()); self.cast._unknown = lambda u: ["丁丁"] if u == "7" else []

@@ -5,6 +5,7 @@ import datetime as dt
 import itertools
 import json
 import re
+import time
 import unicodedata
 import zlib
 from collections import Counter
@@ -3045,6 +3046,7 @@ class Cast:
         self.at_day = None  # 上面这张表是哪天排的
         self.teams: set[str] = set()
         self.soon: dict[str, dict] = {}
+        self.fresh, self.told = 0.0, dt.datetime.min  # 什么时候听到了今天要演的团新说的特典时间、出席；正在听的这条是几点写的
         self.shows: dict[str, set] = {}  # 主页 → 接下来哪天、哪一场
         self.tags: dict[str, list[str]] = {}
         self.near: dict[str, list[str]] = {}
@@ -3081,6 +3083,10 @@ class Cast:
         return json.loads(self.store.meta(k) or "{}")
 
     def _save(self, k: str, x: dict) -> None:
+        kind, _, u = k.partition(":")
+        if not self.fresh and kind in ("stand", "seat") and now() - self.told < dt.timedelta(hours=2) and (day := now().date().isoformat()) in self.soon.get(u, {}).get("days", ()):
+            said = lambda d: {a: b for a, b in (d.get(day) or {}).items() if a not in ("at", "t", "k", "own", "more")}
+            self.fresh = time.time() * (said(x) != said(self._load(k)))
         self.store.meta(k, json.dumps(x, ensure_ascii=False, separators=(",", ":")))
 
     def rows(self, home: str) -> list[dict]:
@@ -3548,6 +3554,7 @@ class Cast:
         self.first(p)
         if (deep := first_words(p)) and not p.get("long"):  # 转发自己的行程：原文先听一遍，再听转发时说了什么
             self.hear(deep, names)
+        self.told = p["at"]
         if not crew and home not in self.soon and not self.homes.has(home) or (p := own_words(p)) is None or now() - p["at"] > dt.timedelta(days=40) or self.stale(p):
             return 0
         p = self.named(p)

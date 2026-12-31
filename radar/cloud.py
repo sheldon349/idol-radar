@@ -295,7 +295,9 @@ class CloudEngine(Engine):
                 self.rang = x["rang"]
 
     def late(self) -> bool:
-        """有了新消息，该收尾让网页先更新了。没看完的下一轮接着看。"""
+        """有了新消息，该收尾让网页先更新了。没看完的下一轮接着看。今天要演的团改了特典时间、出席的也算。"""
+        if not self.rush and self.cast.fresh and time.time() - self.last.get("full", 0) < 600:
+            self.rush = self.cast.fresh
         return bool(self.rush) and time.time() - self.rush > HURRY
 
     def _notify_loose_status(self, post, status):
@@ -745,7 +747,9 @@ class CloudEngine(Engine):
             self.last["gap"] = max(least, round(gap * 0.8, 1))
         self.batch, self.login_left = 45, 2 * (time.time() > self.peeked.get("rest", 0))
         wb = sources.Weibo()  # 平时都不登录；小号只用来读一次关注流，和看锁着的主页
-        if self.cfg["weibo"]["cookie"]:
+        if self.cfg["weibo"]["cookie"] and self.last.get("again", 0) > self.last.get("full", 0) and time.time() - self.last.get("feed", 0) < 240:  # 上一轮提前收尾、这一轮来得早：小号还照原来的间隔用
+            self.feed_ok = bool(self.health.get("微博关注流", {}).get("ok"))
+        elif self.cfg["weibo"]["cookie"]:
             self.login = sources.Weibo(self.cfg["weibo"]["cookie"])
             if not self.health.get("微博关注流", {}).get("ok"):  # 上次读到了关注流，就不用再问有没有登录：小号一小时里请求越少越不会被拦
                 try:
@@ -1528,7 +1532,7 @@ def main() -> None:
         soft("更正", engine.tell_hand)
         soft("推送", engine.flush)  # 上次没发出去的
         soft("开票提醒", engine.remind_sales, 1800)  # 定时不准，提前量放宽到半小时
-        engine.rush = 0.0
+        engine.rush, engine.last["again"] = 0.0, 0.0 if manual else engine.last.get("again", 0.0)  # 手动扫的，小号也照常看一眼
         side = threading.Thread(target=engine.scan_others, daemon=True)
         side.start()
         over = threading.Event()  # 到要生成网页的时候才停
@@ -1566,7 +1570,7 @@ def main() -> None:
         for x in aside:
             soft("等盯票", x.join, 130)
         soft("回执", engine.adopt)
-        again = bool(engine.rush) and time.time() - engine.last.get("again", 0) > 600  # 提前收尾的，马上接着看完
+        again = bool(engine.rush) and time.time() - engine.last.get("again", 0) > 240  # 提前收尾的，马上接着看完
         engine.last["again" if engine.rush else "full"] = time.time() if again or not engine.rush else engine.last["again"]
         soft("推送", engine.flush)
         bells = soft("网页推送", lambda: engine.bells(Hub(store).events(store.events()))) and engine.rung[-1]["n"] > engine.last.get("chime", 0)

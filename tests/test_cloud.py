@@ -1289,6 +1289,18 @@ class Cloud(unittest.TestCase):
             e.rush, e.last["full"] = 0.0, full
             e.notify_event("updated", ["秀动上架"], {**ev, "city": "上海"}, src)
             self.assertEqual(bool(e.rush), hurry)
+            e.rush, e.cast.fresh = 0.0, cloud.time.time() - cloud.HURRY - 1  # 今天要演的团改了特典时间、出席
+            self.assertEqual(e.late(), hurry)
+
+    def test_a_round_that_comes_early_leaves_the_alt_account_alone(self):
+        """上一轮提前收尾、马上接着看的这一轮：小号还照原来的间隔用。"""
+        for ago, early, times in ((100, 90, 0), (290, 280, 1), (100, 0, 1)):
+            e = cloud.CloudEngine(cloud.build_config({"WEIBO_COOKIE": "SUB=x"}, {}, "", ""), Store(":memory:"), {})
+            e.last.update(feed=cloud.time.time() - ago, full=cloud.time.time() - 500, again=cloud.time.time() - (early or 900))
+            wb = mock.Mock(); wb.why_not_logged_in.return_value = ""; wb.following.return_value = []
+            with mock.patch.object(sources, "Weibo", return_value=wb), mock.patch.object(e, "_sleep"), mock.patch.object(e, "weibo_jobs", return_value=iter(())):
+                e.scan_weibo(cloud.time.time() + 5)
+            self.assertEqual((wb.following.call_count, bool(e.login)), (times, bool(times)))
 
     def test_waits_count_from_when_the_request_went_out(self):
         """微博回话要一两秒，这段时间也算在间隔里；很久没请求了就不用等。"""

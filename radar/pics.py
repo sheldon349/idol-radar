@@ -125,6 +125,20 @@ def _unblur(m: re.Match) -> str:
     return f"{m[1]}{m[2]}{m[3]}{fit[0] if len(fit) == 1 or m[4].upper() in 'ODQCUILJZ' else fit[-1]}" if fit else m[0]
 
 
+def _num(s: str) -> int:
+    """「二十三」→ 23。"""
+    a, ten, b = s.rpartition("十")
+    return ("一二三四五六七八九".find(a) + 1 or 1) * 10 * bool(ten) + "一二三四五六七八九".find(b[:1] or "x") + 1
+
+
+_CN_DAY = re.compile(r"(?<![一二三四五六七八九十第每])(十[一二]?|[一二三四五六七八九])月(三十一?|二?十[一二三四五六七八九]?|[一二三四五六七八九])日(?:\s*[-~–—至到]\s*(三十一?|二?十[一二三四五六七八九]?|[一二三四五六七八九])日)?")
+
+
+def _arabic(s: str) -> str:
+    """「一月二日至三日」→「1月2-3日」。"""
+    return _CN_DAY.sub(lambda m: f"{_num(m[1])}月{_num(m[2])}" + (f"-{_num(m[3])}" if m[3] else "") + "日", s)
+
+
 def find_days(lines: list[str]) -> set[tuple[int, int]]:
     """图上写着的日子：2026.12.26、26/12/26、12月26-27日、20261226、1226(Sat)、DEC 26。"""
     return set(_find_days(tuple(lines), now().date()))
@@ -136,6 +150,8 @@ def _find_days(lines: tuple[str, ...], _today: dt.date) -> frozenset[tuple[int, 
     for s in (re.sub(r"(?i)\bvo[l1i]\W{0,2}\d+", " ", unicodedata.normalize("NFKC", x)) for x in lines):  # 「Vol.4」读成「Vo1.4」的，不是 1 月 4 日
         s = re.sub(r"(?<![\d./])\d{1,2}[./]\d{1,2}(?=\s*(?:个?小时|分钟|号线|倍|折|米|万(?![代达象科国])))|(?<![\d./])2[./]5(?=\s*次)", " ", s)  # 「4.5小时」「2.5次元」「5/6号线」；「12.27 万代南梦宫」「12.26 次元站」是日期
         s = re.sub(r"^\W*([67])([/.])(1[0-2]|0?[1-9])\2(3[01]|[12]\d|0?[1-9])(?!\d)", r"202\1/\3/\4", _BLUR.sub(_unblur, s))  # 「2026/12/31」前面几个字被装饰盖住了
+        s = _arabic(s)
+        s = re.sub(r"(?<![\d.:/])((?:1[0-2]|[1-9])[./](?:3[01]|[12]\d|[1-9]))(?=(?:1\d|2[0-3]):[0-5]\d\s*[-~–—])", r"\1 ", s)  # 「1.112:30-20:30」：日子和几点粘在一起
         for m in _DAY.finditer(s):
             a, b = int(m[1]), int(m[2])
             if b < 10 and re.match(r"[A-Z](?![A-Za-z])", s[m.end():]):
@@ -167,7 +183,7 @@ def tables(n: dict | None, names: list[str] = ()) -> list[dict]:
 
 _PLAIN = re.compile(r"(?:%s)站?|\d+(?:st|nd|rd|th)|第?[\d一二三四五六七八九十]+[回场届弹周]年?|周年|生日|生诞祭?|诞生|圣诞|跨年|新年|特别|专场|演出|公演|活动|纪念|偶像|地下|拼盘|主催|待公布|名字|"
                     r"anniversary|birthday|festival|special|oneman|one man|idol|live|mini|party|stage|vol|fes|in" % "|".join(CITIES), re.I)
-_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|(?<![送赠])应援|(?<!签名)歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货")
+_ASIDE = re.compile(r"分布图|平面图|分区|观演区|贩卖|販売|通[贩販]|物[贩販](?:相关|清单|价|表|时间)|(?<![送赠])应援|(?<!签名)歌单|价目|招募|招新|须知|注意事项|流程|时间安排|闲鱼|抽选|长按识别|识别小程序|仅退货|导航(?!者|员|星)|指路|路线指引|[左右][拐转]|楼梯间|洗手间")
 
 
 _PACK = re.compile(r"(?:礼包|福利|权益|票档|特典|周边)(?:一览|明细|内容|对照|说明|详情|清单)|(?:一览|明细).{0,4}(?:礼包|福利|权益)|票[种档](?:福利|权益|说明)")  # 买票送什么的那张，不是海报
@@ -244,12 +260,23 @@ def _acts(ev: dict, text: str) -> int:
 
 
 _CUTS = r"(?:应援|拍立得|宿题|主题切|生写)"
-_SHOP = re.compile(rf"{_CUTS}\W{{0,3}}(?:贩售|販售)|(?:贩售|販售)(?:开始|启动|中)\W{{0,8}}{_CUTS}|{_CUTS}[^\n]{{0,8}}(?:共\s*\d+\s*张|[¥￥]\s*\d+)")  # 「生日应援拍立得 贩售开始」：卖周边的图
+_SHOP = re.compile(rf"电切(?:购买)?链接|{_CUTS}\W{{0,3}}(?:贩售|販售)|(?:贩售|販售)(?:开始|启动|中)\W{{0,8}}{_CUTS}|{_CUTS}[^\n]{{0,8}}(?:共\s*\d+\s*张|[¥￥]\s*\d+)")  # 「生日应援拍立得 贩售开始」：卖周边的图
 
 
 def _split_day(lines: list[str], ev: dict) -> bool:
     """左下角一个「2027」、右下角一个「0102」：年份和日子分开印着的，就是这一天。"""
     return not find_days(lines) and {ev["date"][:4], ev["date"][5:].replace("-", "")} <= {x.strip() for x in lines}
+
+
+def _between(line: str, day: str) -> bool:
+    """这一行写的「几月几日到几月几日」包不包括这一天；隔得太久的不算。"""
+    for x in re.finditer(r"(?<![\d.:/])(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])日?\s*[-~–—至到]+\s*(1[0-2]|0?[1-9])[./月](3[01]|[12]\d|0?[1-9])(?![\d:])", _arabic(line)):
+        with contextlib.suppress(ValueError):
+            at = dt.date.fromisoformat(day)
+            a, b = (min((dt.date(y, int(m), int(d)) for y in (at.year - 1, at.year, at.year + 1)), key=lambda t: abs(t - at)) for m, d in ((x[1], x[2]), (x[3], x[4])))
+            if a <= at <= b and (b - a).days <= 10:
+                return True
+    return False
 
 
 def proof(ev: dict, n: dict) -> tuple | None:
@@ -263,6 +290,8 @@ def proof(ev: dict, n: dict) -> tuple | None:
     many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))
     if not days and re.search(rf"(?<!\d)0?{m}[/1l|]?0?{d}[/1l|]?{ev['date'][:4]}(?!\d)", " ".join(lines)) or _split_day(lines, ev):  # 斜线读成了 1：「1/9/2027」→「119/2027」
         days = {(m, d)}
+    if (m, d) not in days and (named or many) and any(_between(x, ev["date"]) for x in lines):  # 「12月31日-1月3日」：中间的几天也在内
+        days = days | {(m, d)}
     was = tuple(map(int, d0.split("-")[1:])) if (d0 := (ev.get("old") or {}).get("date")) and re.fullmatch(r"[\d-]{10}", d0) else None
     moved = (m, d) not in days and was in days  # 改期前印的海报：封面照用，上面的时间不能当真
     if len(lines) <= 6 and re.search(r"birthday|生日快乐", " ".join(lines), re.I) and not re.search(r"open|start|开演|入场", " ".join(lines), re.I):  # 「Happy Birthday 某某 1224」：当天的贺图，顺带说了生日 SP 是哪天
@@ -423,12 +452,16 @@ def cover(ev: dict, store) -> str | None:
     return min(old)[3] if old else art(ev, store) or frame(ev, store) or cake(ev, store) or next(iter(of({"sources": [], "pic": ev.get("pic")})), None)  # 字还没留下来的，先看日子对不对。更正表里给的不是这几条帖子的图：海报没出以前先用它
 
 
+_KIND = re.compile(r"anniversary|one ?man|two ?man|birthday|周年|生诞|专场|公演", re.I)
+
+
 def art(ev: dict, store) -> str | None:
-    """演出名写成了艺术字，图上几乎读不出字：单独一条帖子里只配了这一张竖图，就是它的海报。"""
+    """演出名写成了艺术字，图上几乎读不出字：单独一条帖子里只配了这一张竖图，就是它的海报。横着的，要有「3rd Anniversary Oneman Live」这样两处都写着的。"""
+    kinds = lambda s: {x.lower().replace(" ", "") for x in _KIND.findall(s)}
     for s in sorted((s for s in ev["sources"] if s["kind"] in ("主催", "团体") and len(s.get("pics") or ()) == 1 and not s.get("still") and not ev.get("plan")), key=lambda s: RANK[s["kind"]]):
         n = notes(store, s["pics"][0])
         lines = [x for x in _wrote(n) if x.strip()] if words(n) is not None else None
-        if lines is not None and len("".join(lines)) <= 6 and n["size"][1] >= 1.2 * n["size"][0] and not find_days(lines) and not _ASIDE.search("".join(lines)) and store.told_by(s["url"]) == 1:
+        if lines is not None and (len(said := "".join(lines)) <= 6 and n["size"][1] >= 1.2 * n["size"][0] or len(said) <= 60 and len(kinds(said) & kinds(ev["title"])) > 1) and not find_days(lines) and not _ASIDE.search("".join(lines)) and store.told_by(s["url"]) == 1:
             return s["pics"][0]
     return None
 
@@ -454,7 +487,7 @@ def cake(ev: dict, store) -> str | None:
         for p in s.get("pics") or ():
             n = notes(store, p)
             lines = _wrote(n) if n and words(n) is not None else []
-            if _CAKE.search(text := " ".join(lines)) and len(lines) <= 16 and (_named(ev["title"], [], norm_name(text)) or len(s["pics"]) == 1 and store.told_by(s["url"]) == 1):
+            if _CAKE.search(text := " ".join(lines)) and len(lines) <= 16 and not re.search(r"[¥￥]\s*\d|\d\s*元|共\s*\d+\s*张", text) and (_named(ev["title"], [], norm_name(text)) or len(s["pics"]) == 1 and store.told_by(s["url"]) == 1):
                 return p
     return None
 

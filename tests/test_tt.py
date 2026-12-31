@@ -477,6 +477,8 @@ class Shelf(unittest.TestCase):
         self.assertEqual(pics.cover(show({"kind": "主催", "author": "乙社", "url": "u2", "pics": [self.b]}, title="冬日公演", pic=self.c), self.store), self.b)  # 团体的公式照先顶着，海报出来照样换
         self.says(self.a, "生日宿题", *(f"{n} 80元" for n in range(20)))
         self.assertIsNone(pics.cover(show(), self.store))
+        self.says(self.a, "Aoyi生日拍立得", "主题切 ￥66(共20张)", "白边相纸共5张")
+        self.assertIsNone(pics.cover(show(), self.store))
         self.says(self.a, "Happy Birthday")  # 图上没写是谁的：这条帖子只说了这一场才算
         with mock.patch.object(self.store, "told_by", side_effect=[1, 3]):
             self.assertEqual([pics.cover(show(plan=["甲团"]), self.store) for _ in range(2)], [self.a, None])
@@ -709,6 +711,27 @@ class Shelf(unittest.TestCase):
         for end, ok in (("感谢大家", False), ("OPEN 13:00", True)):
             self.says(self.a, "小苏毕业公告", "小苏生诞将于12月26日举行" + "很高兴在这里遇见大家" * 11, end)
             self.assertEqual(bool(pics.proof(ev, pics.notes(self.store, self.a))), ok, end)
+
+    def test_the_way_there_or_a_shop_link_is_not_the_poster(self):
+        """指路的长图、电切的购买链接上也写着场名：封面用海报。海报只写「12月31日-1月3日」「一月二日至三日」，中间那天也算。"""
+        ev = {**self.events[0], "title": "某某工社·新次元嘉年华", "date": "2027-01-01", "lineup": ["甲团"]}
+        ev["sources"] = [{"kind": "团体", "author": "甲团", "url": "u1", "pics": [self.a, self.b]}]
+        for way in (["高德导航某某工社", "新次元嘉年华", "进入大楼左拐", "上三楼"], ["电切链接", "【1.1电切】某某工社·新次元嘉年华", "¥30.00"]):
+            self.says(self.a, *way)
+            for when, ok in (("12月31日-1月3日", True), ("十二月三十一日至一月三日", True), ("1月2日-1月3日", False)):
+                self.says(self.b, "某某工社", "新次元嘉年华", when)
+                self.assertEqual(pics.cover(ev, self.store) == self.b, ok, (way[0], when))
+        self.says(self.b, "另一处的活动", "12月31日-1月3日")  # 只有日子挨得上
+        self.assertIsNone(pics.cover(ev, self.store))
+        self.assertEqual([pics.find_days([x]) for x in ("一月二日至三日", "1.112:30-20:30", "1.112:30", "十二月三十一日")], [{(1, 2), (1, 3)}, {(1, 1)}, {(1, 11)}, {(12, 31)}])
+
+    def test_the_key_visual_with_a_name_in_fancy_letters(self):
+        """横着的主视觉图，场名是花体字读不出：两处都写着「3rd Anniversary Oneman Live」，一条帖子只有这一张，就是它。"""
+        ev = {**self.events[0], "title": "3rd Anniversary Oneman Live「ABCD:EF;GHI」", "lineup": ["甲团"], "sources": [{"kind": "团体", "author": "甲团", "url": "u1", "pics": [self.a]}]}
+        with mock.patch.object(self.store, "told_by", return_value=1):
+            for lines, ok in ((("0", "QWRTYPSD", "3rdAnniversary OnemanLive"), True), (("QWRTYPSD", "Oneman Live"), False), (("3rdAnniversary OnemanLive", "2026.12.10"), False)):
+                self.says(self.a, *lines, size=(1600, 873))
+                self.assertEqual(pics.cover(ev, self.store), self.a if ok else None, lines)
 
     def test_a_face_cut_from_the_photo(self):
         def run(args, **k):

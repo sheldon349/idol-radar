@@ -1747,8 +1747,9 @@ def _seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
             for d in filter(None, (_date(x, at) for x in _DAY.finditer(line))):
                 trips.setdefault(d.isoformat(), {"dots": hs} if m else {"all": 1})
         elif (m := _ROW_MARKS.match(line)) and (hs := _own_marks(m[1], crew, True)):  # 「1.30福州某某祭(🍑🐟)」：只有这一天是这两位
+            more = len(re.findall(_ICON, m[1])) - len(hs)  # 还没介绍的新人：对不上是谁，只算进人数
             for d in filter(None, (_date(x, at) for x in _DAY.finditer(line))):
-                trips.setdefault(d.isoformat(), {"dots": hs})
+                trips.setdefault(d.isoformat(), {"dots": hs, **({"more": more} if more else {})})
     for line in text.split("\n"):
         line = line.strip()
         days.append(day)
@@ -2562,6 +2563,8 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     text = re.sub(r"[(（]\s*[^\W\d][\w·]{0,11}?[ \t]*[仅只]特典?[到至]\s*\d{1,2}:\d\d\s*[)）]", "", text)  # 「(莫莫仅特典到16:40)」：说的是她一个人
     text = re.sub(r"(?m)([平终終前]特(?:典会?)?)[ \t]*-?[ \t]*位置在([^,，\n()]{2,20}?)(?:\([^()\n]{1,8}\))?[,，][ \t]*时间[为是:]?[ \t]*(\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d)", r"\1:\3(\2)", text)  # 「平特-位置在天台四楼电梯口(如图1),时间为15:40-17:00」
     text = re.sub(r"(?m)^([^\w\n]*)地[点址](?=\W{0,3}:[^\w\n]*(?:场[内外])?特典(?:区|台|桌|处))", r"\1特典地点", text)  # 「平特:16:30-18:00」下一行「地点:场外特典区域」
+    if not re.search(r"特典(?!券)|物[贩販]|[平终終前]特", text):  # 「⏰|14:30-15:00」下一行「🕤|13:30-14:10;15:00-16:00」：一行上台，一行特典
+        text = re.sub(r"(?m)^([^\w\n]*⏰[^\w\n]*(\d{1,2}:\d\d)[ \t]*[-~–—]+[ \t]*(\d{1,2}:\d\d)[^\w\n]*\n)[^\w\n]*[🕐-🕧][^\w\n]*(?=\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d)", lambda m: f"{m[1]}特典时间:" if 5 <= _mins(m[3]) - _mins(m[2]) <= 45 else m[0], text)
     if re.search(r"特典(?!券)|物[贩販]|[平终前]特", text) and not re.search(r"(?:演出|上台|出演|表演|舞台|登台|出席|live|stage)(?:时间)?\W{0,3}\d{1,2}[:.]\d", text, re.I):  # 「🕒2026.06.14 15:55-16:15」单独一行，特典写在别处：几点上台
         text = _BARE_STAGE.sub(lambda m: f"{m[1]}\n演出时间:{m[2]}-{m[3]}" if 5 <= _mins(m[3]) - _mins(m[2]) <= 45 and not re.search(r"(?:特典|物[贩販]|特)\S{0,4}\W*\n?\W*$", text[max(0, m.start() - 24):m.start()]) else m[0], text)
     text = _FROM_TILL.sub(r"\1-\3(\2)", text)

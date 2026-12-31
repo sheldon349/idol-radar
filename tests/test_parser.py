@@ -3576,5 +3576,15 @@ class AutumnPosts(unittest.TestCase):
             self.assertEqual(parser.at_hall(a, b), want)
 
 
+    def test_a_bar_between_the_icon_and_the_words(self):
+        """「🗓️|1月2日」「🏟️|马鞍山体育会展中心」「⏰|14:30-15:00」：图标后面隔着一竖；场馆名开头就是城市。"""
+        at = dt.datetime(2027, 1, 1, 0, 37)
+        for hall, want in (("马鞍山体育会展中心", ("马鞍山", None)), ("上海又又中心", ("上海", "又又中心"))):
+            for icon in ("🏟️|", "🏟️ ", "📍|", "🏠"):
+                text = f"🔎 对局·38🔎\n🗓️|1月2日\n{icon}{hall}\n⏰|14:30-15:00\n📷| 15:00-16:00\n👗| 蕾服"
+                self.assertEqual([x[:3] for x in parser.trip_rows(text, at.date(), at.date(), False)], [("2027-01-02", *want)], icon)
+        self.assertEqual([find_city(x) for x in ("芜湖国际会展中心", "马鞍山", "鞍山市体育馆", "过了马鞍山路口")], ["芜湖", "马鞍山", "鞍山", None])
+
+
 if __name__ == "__main__":
     unittest.main()

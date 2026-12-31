@@ -1008,6 +1008,7 @@ class Attendance(unittest.TestCase):
         self.assertNotIn("2027-01-23", who(rows % "🎂🐬", crew))
         for t in ("1.2西安 『🐧🐬🐙』\n1.9郑州『🐧🐙🦈』", "1.2西安「🐧🐬🐙」\n1.9郑州【🐧🐙🦈】"):  # 🦈 是还没介绍的新人
             self.assertEqual({d: g["h"] for d, g in who(t, crew).items()}, {"2027-01-02": ["莫莫", "琉璃", "云羽"], "2027-01-09": ["莫莫", "云羽"]}, t)
+            self.assertEqual({d: g.get("n") for d, g in who(t, crew).items()}, {"2027-01-02": None, "2027-01-09": 3}, t)  # 对不上是谁，人数照算
         self.assertEqual(who("1.23 郑州【🐧生诞】\n1.24 郑州【🎂🎤】", crew), {})
         got = {d[5:]: (sorted(g["h"]), g.get("n")) for d, g in who("1/9(六) 深圳\n🤍❤️💙\n1/10(日) 深圳\n❤️💙", CREW[:2]).items()}
         self.assertEqual(got, {"01-09": (["琉璃", "莫莫"], 3), "01-10": (["琉璃", "莫莫"], None)})  # 成员表上还没有的那一位：人数照写着的算
@@ -2344,6 +2345,12 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(f"{d.month}.{d.day}\n出席成员:全员"))
         got = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
         self.assertEqual((len(got["h"]), got["o"]), (4, {0: ""}))
+
+    def test_two_clocks_one_for_the_stage_one_for_the_perks(self):
+        """「⏰|14:30-15:00」下一行「🕤|13:30-14:10;15:00-16:00」：没写哪个是特典，上面短的那段是上台。"""
+        go = lambda s: [x[:5] for x in stands("【福利】前三位随赠一张特典券。\n🗓️|12月27日\n🏟️|某某会展中心\n" + s + "\n👗| 蕾服", AT).get("2026-12-27", ())]
+        self.assertEqual(go("⏰|14:30-15:00\n🕤| 13:30-14:10;15:00-16:00"), [[810, 850, "", "", 870], [900, 960, "", "", 870]])
+        self.assertEqual(go("⏰|14:35-14:55\n🕤|15:25-17:00"), [[925, 1020, "", "", 875]])
 
     def test_the_kind_is_in_the_heading(self):
         """标题写着「今日特典-前特」，地点是「场外平特J」：是前特。「莫莫特典会转场至某处」说的只有她。"""

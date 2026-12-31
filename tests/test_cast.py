@@ -359,9 +359,9 @@ class Attendance(unittest.TestCase):
         self.assertEqual(stands(_group_only(text, CREW), AT, ["甲团Alpha"]), {"2026-12-25": [[1170, 1320, "平", "七楼音控室前", 1155]]})
         self.assertEqual(seats(text, AT, CREW, ["甲团Alpha"])["2026-12-25"]["else"], {"2": "~21:00"})
         read = lambda x: [r[2:4] for r in stands(_group_only(x, CREW), AT, ["甲团Alpha"]).get("2026-12-25", [])]
-        for x, want in (("甲团转场至剧场右手边红墙处", "剧场右手边红墙处"), ("甲团特典会将于现在转场至某某对面的四个朋友(长沙某某店)", "某某对面的四个朋友"), ("特典转移到场外C区啦!", "场外C区")):
+        for x, want in (("甲团转场至剧场右手边红墙处", "剧场右手边红墙处"), ("甲团特典会将于现在转场至某某对面的四个朋友(长沙某某店)", "某某对面的四个朋友"), ("特典转移到场外C区啦!", "场外C区"), ("甲团Alpha 转场1楼某某劳啦!!🩷🧡🩵", "1楼某某劳")):
             self.assertEqual(read(x), [["", want]], x)
-        self.assertEqual([read(x) for x in ("已购买的电切可移到下周", "希望将重心转移至学业", "已经转场到又又中心啦~~")], [[], [], []])
+        self.assertEqual([read(x) for x in ("已购买的电切可移到下周", "希望将重心转移至学业", "已经转场到又又中心啦~~", "转场地点在这里~")], [[], [], [], []])
 
     def test_short_words_on_the_day(self):
         """「时间到20:10」「今日时刻表:」「追加特典在某某俱乐部」；末尾一句「12月25日的晚上」说的也是今天。"""
@@ -2260,13 +2260,23 @@ class Keeping(unittest.TestCase):
         d, at = "12.27", AT
         read = lambda t, crew=CREW: [r[:3] for r in stands(_group_only(f"{d}\n演出时间:16:00-16:20\n{t}", crew), at).get("2026-12-27", ())]
         self.assertEqual(read("*演出前特典 本番演出后平特 无终特"), [[None, None, "前"], [None, None, "平"]])
-        self.assertEqual(read("特典时间:平特+终特至 19:00"), [[None, None, "平"], [None, None, "终"]])
+        self.assertEqual(read("特典时间:平特+终特至 19:00"), [[None, None, "平"], [None, 1140, "终"]])
         self.assertEqual(read("*本番演出后平特➕终特"), [[None, None, "平"], [None, None, "终"]])
         self.assertEqual(read("成员莫莫特典时间为19:10-19:30,其他成员特典时间不变"), read(""))
         self.assertEqual(read("19:10-19:30为团切时间,期间优先拍摄团切"), read(""))
         got = who(f"{d}\n出席成员:❤️💙/if线:💚@小丁dd\n服装是格纹猫猫\n演出时间:16:00-16:20")["2026-12-27"]
         self.assertEqual((got["h"], got["w"]), (["莫莫", "琉璃"], "格纹猫猫"))
         self.assertEqual(who(f"{d}见面💧服装:水母\n出席成员:全员")["2026-12-27"]["w"], "水母")
+
+    def test_on_stage_but_not_at_the_table(self):
+        """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""
+        got = who("12.27\n参演成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha (不参与特典)\n@小满Mio_乙团 (飞行嘉宾)")["2026-12-27"]
+        self.assertEqual((got["h"], got["o"], got["g"]), (["莫莫", "琉璃"], {"2": ""}, ["小满Mio_乙团"]))
+        got = who("12.27\n出席成员 莫莫 琉璃\n飞行嘉宾 小满(不出席特典)")["2026-12-27"]
+        self.assertEqual((got["h"], got["g"], got["u"]), (["莫莫", "琉璃"], ["小满"], ["小满"]))
+        got = who("12.27 ❤️💙✈️\n出席成员:莫莫、琉璃、小满\n12.28 ❤️💙\n出席成员:莫莫、琉璃")
+        self.assertEqual([(got[d]["h"], got[d].get("g")) for d in ("2026-12-27", "2026-12-28")], [(["莫莫", "琉璃"], ["小满"]), (["莫莫", "琉璃"], None)])
+        self.assertEqual(who("12.27\n出席成员:莫莫、琉璃 (不参与特典)")["2026-12-27"]["o"], {"2": ""})
 
     def test_where_it_is_tonight(self):
         """「地点在场外特典A」后面跟着一句「因特殊原因,暂时不售卖5寸」：地点照记。"""
@@ -3965,6 +3975,9 @@ class Keeping(unittest.TestCase):
             self.cast.keep("7", CREW); self.store.meta("card:7", "{}")
             self.cast._card(self.post(text))
             self.assertEqual(colour()["莫莫"], want, text)
+        with mock.patch.object(self.cast, "book", {"7": [["1", "莫莫_甲团", "莫莫", "", "红", "p1"]]}):
+            self.cast._merge()  # 核对过的名单换了一版，上面还是旧颜色
+        self.assertEqual(colour()["莫莫"], "紫")
 
     def test_the_colour_of_a_guest(self):
         """请来的人不在成员表上：看她自己写的应援色；别人写的、写了两种的不算。"""

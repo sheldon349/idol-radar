@@ -26,7 +26,7 @@ from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
+from .parser import _FROM_TO, _RUNS, only_span, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
@@ -1217,6 +1217,8 @@ class Engine:
                 e["lineup"] = [clean_group(post["author"])]  # 名字里写着自己团名的专场，写了好几天的也算：至少有自己
             elif not e["lineup"] and len(found) == 1:
                 e["lineup"] = beside(post["text"], post["author"])
+        if len(found) == 1 and "路演" in found[0]["title"] and len(found[0]["lineup"]) == 1 and not found[0]["end"]:
+            found[0]["end"] = only_span(post["text"], found[0]["start"])  # 「🕐时间:20:30-21:10」：就她们一组，下台就是结束
         aid = helpers(post["text"], post["at"].date()) if re.search("助演|guest", post["text"], re.I) else []
         for e in found if aid else ():
             if (me := clean_group(post["author"])) not in aid and e["lineup"] in ([me], aid):  # 自己的周年，「助演团队:@某团」：来助演的也上台，主角是自己

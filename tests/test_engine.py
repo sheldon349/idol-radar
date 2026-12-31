@@ -876,7 +876,7 @@ class Pipeline(unittest.TestCase):
         for (a, b, c), n in ((("", "路演", "🕐时间:20:30-21:10\n"), 1), (("", "路演", ""), 0), (("大赛", "观赛", "🕐时间:20:30-21:10\n"), 0)):
             e = engine(); e.homes.known["某某团alpha"] = "77"
             e.herald(mock.Mock(), [post(text=text % (a, b, c), author="某某团ALPHA", uid="77", id="wb:6:0")])
-            self.assertEqual([(x["title"], x["start"], x["city"], x["tags"], x["lineup"]) for x in e.store.events()], [("某某团ALPHA新年路演", "20:30", "北京", ["免费"], ["某某团ALPHA"])] * n, (a, c))
+            self.assertEqual([(x["title"], x["start"], x["end"], x["city"], x["tags"], x["lineup"]) for x in e.store.events()], [("某某团ALPHA新年路演", "20:30", "21:10", "北京", ["免费"], ["某某团ALPHA"])] * n, (a, c))
 
     def test_a_trip_to_japan(self):
         """「JADX首次日本远征解禁」：别家在东京办的，她们去。以前按团的常驻城市猜过「上海」的，重读时改过来。"""

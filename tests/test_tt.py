@@ -1585,5 +1585,18 @@ class Doors(unittest.TestCase):
             self.assertEqual(tt.gathered(text), text)
 
 
+
+class WhenItWasShown(unittest.TestCase):
+    def test_an_old_picture_in_an_edited_post(self):
+        """来演的团只改了正文，图还是两天前那张旧表：不能盖过主办后来发的新表。图是编辑时才传上去的，按传上去的时候算。"""
+        old, new, late = "008abcdegy1ikiyxitterj30s20gogqy", "00fghijkgy1ikj6f5wo9kj20s20go7pc", "008abcdegy1ikjzcb1jtxj30lu0r3767"
+        ev = {"sources": [{"kind": "团体", "url": "https://weibo.com/7/Rylynrvlp", "at": "2026-12-30T16:22:00", "pics_at": "2026-12-31T13:11:38", "pics": [old, late]},
+                          {"kind": "团体", "url": "https://weibo.com/8/Ryng4bZ6m", "at": "2026-12-30T20:43:17", "pics": [new]}]}
+        at = pics.posted(ev)
+        self.assertEqual(sorted(at, key=at.get), [old, new, late])
+        self.assertEqual((at[old][:15], at[late][:15]), ("2026-12-30T16:2", "2026-12-31T13:1"))
+        self.assertEqual([pics.shown_at(p, u) for p, u in (("t_12345678901234567890", "https://weibo.com/8/Ryng4bZ6m"), (new, "https://www.showstart.com/event/1"))], ["", ""])
+
+
 if __name__ == "__main__":
     unittest.main()

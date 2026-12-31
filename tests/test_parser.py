@@ -2316,7 +2316,8 @@ class Missed(unittest.TestCase):
         self.assertEqual(got, [("2026-12-31", "杭州", "None"), ("2027-01-02", "宁波", "None")])
 
     def test_one_price_for_three(self):
-        self.assertEqual([(x["name"], x["price"]) for x in find_prices("🎫票务:\n未雨票 ¥77\n现世票 ¥97\n同窗共赴 两票三人(限预售) ¥140")], [("未雨票", 77), ("现世票", 97), ("两票三人", 140)])
+        for text in ("🎫票务:\n未雨票 ¥77\n现世票 ¥97\n同窗共赴 两票三人(限预售) ¥140", "🎫:未雨票 ¥77 / 现世票 ¥97 / 同窗共赴 两票三人(研究生、本科生及教职工) ¥140"):  # 限学生的票，名字的前半截也要留着
+            self.assertEqual([(x["name"], x["price"]) for x in find_prices(text)], [("未雨票", 77), ("现世票", 97), ("同窗共赴 两票三人", 140)], text)
 
 
 class Camera(unittest.TestCase):
@@ -3521,6 +3522,17 @@ class AutumnPosts(unittest.TestCase):
         e = parse_post("☀️本周行程☀️\n时间:12月8日\n活动:「某某 2nd Anniversary Live」\n地点:广州·喜邻里\n\n时间:12月9日\n活动:「胧月 Fes」Vol.2\n地点:太古仓Mao Livehouse", dt.datetime(2026, 12, 1, 12), own=True, keep_schedule=True)
         self.assertEqual([x["title"] for x in e], ["某某 2nd Anniversary Live", "胧月 Fes Vol.2"])
         self.assertTrue(parser.band_night("秩序在尖叫 我们一周年", [], "·某某书乐队专场演出\n·时间:12月30日"))
+
+    def test_whose_birthday_it_is(self):
+        """「🗡莫莫MOMO2027生诞·「某某之夜」🗡」：名字不能只剩引号里的那一截。"""
+        text = "甲甲甲\n🗡MOMO BIRTHDAY 2027·「某某之夜」🗡\n&\n🧜RURI BIRTHDAY 2027·「某某的海」🧜\n\n两日出演团体:\n@甲团Alpha\n@乙团Beta\n@丙团Gamma\n\n🗡莫莫MOMO2027生诞·「某某之夜」🗡\n🎂@莫莫MOMO_生诞版\n\n日期:2027年1月9日\n地点:昆明市盘龙区某某城空格现场\n⏰Open Time11:30\n📍Start Time12:00\n\n🧜琉璃RURI2027生诞·「某某的海」🧜\n🎂@琉璃RURI_生诞版\n\n日期:2027年1月10日\n地点:昆明市盘龙区某某城空格现场\n⏰Open Time11:30\n📍Start Time12:00"
+        self.assertEqual([(e["date"], e["title"]) for e in parse_post(text, dt.datetime(2026, 12, 21, 12))], [("2027-01-09", "莫莫MOMO2027生诞·「某某之夜」"), ("2027-01-10", "琉璃RURI2027生诞·「某某的海」")])
+
+    def test_a_group_after_its_agency(self):
+        """「@某某事务所 甲团(限定组合)」：来的是后面那一家；后面不是认得的团，照原来的。"""
+        with mock.patch.object(parser, "_homes", lambda: {"甲团alpha": "7"}):
+            self.assertEqual(split_names("@乙团Beta\n@某某事务所 甲团Alpha(限定组合)\n@丙团Gamma"), ["乙团Beta", "甲团Alpha", "丙团Gamma"])
+            self.assertNotIn("某某出演", split_names("@乙团Beta\n@某某事务所 某某出演\n@丙团Gamma"))
 
 
 if __name__ == "__main__":

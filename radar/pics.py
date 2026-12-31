@@ -48,12 +48,32 @@ def of(ev: dict) -> list[str]:
     return list(dict.fromkeys(p for p in [*(p for s in own for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]), ev.get("pic") or ""] if PID.fullmatch(p)))
 
 
+_CODE = re.compile(r"[0-9A-Za-z]{8}(?:gy1|ly1|ly8)([0-9a-z]{8})")  # 微博图片的编号里带着上传的时刻
+_ABC = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+@lru_cache(maxsize=4096)
+def shown_at(pid: str, url: str) -> str:
+    """这张图最早什么时候能在这条微博里看到：发帖的时候就在，或者后来编辑时才传上去的。看不出来是空的。"""
+    code, bid = _CODE.match(pid), url.rsplit("/", 1)[-1]
+    if not code or "weibo.com/" not in url or not re.fullmatch("[0-9A-Za-z]{9}", bid):
+        return ""
+    mid = 0
+    for part in (bid[:1], bid[1:5], bid[5:]):
+        mid = mid * 10 ** 7 + sum(_ABC.index(c) * 62 ** i for i, c in enumerate(reversed(part)))
+    made, up = (mid >> 22) + 515483463, int(code[1], 36) * .00123596 + 2810  # 换算有一分钟上下的出入
+    t = up if up > made + 600 else made
+    return (dt.datetime(1970, 1, 1, 8) + dt.timedelta(seconds=t)).isoformat(timespec="seconds")
+
+
 def posted(ev: dict) -> dict[str, str]:
-    """每张图是什么时候贴出来的。编辑微博换的图，按编辑的时间算；主办贴过的，别人后来转贴不算。"""
+    """每张图是什么时候贴出来的。编辑微博换的图，按编辑的时间算；只改了字、图还是原来那几张，按图贴出来的时候算；主办贴过的，别人后来转贴不算。"""
     out: dict[str, str] = {}
     host = {p for s in ev["sources"] if s["kind"] == "主催" for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
     for s in ev["sources"]:
         for p, at in [*((p, (s.get("kept") or {}).get(p) or s.get("pics_at") or s.get("at") or "") for p in s.get("pics") or []), *(s.get("more") or [])]:
+            if at and (up := shown_at(p, s.get("url") or "")):
+                at = min(at, up)
             if s["kind"] == "主催" or p not in host:
                 out[p] = max(out.get(p, ""), at)
     return out

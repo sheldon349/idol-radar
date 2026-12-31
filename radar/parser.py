@@ -738,6 +738,12 @@ def _cams(s: str) -> list[list]:
 _OPEN_ROW = re.compile(r"(?m)^[^\w\n]*\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*[?？]{1,2}[ \t:]*(?=\S)")
 
 
+def only_span(text: str, start: str | None) -> str | None:
+    """整条帖子只写了一段「20:30-21:10」，又是从开演那一刻起的：到几点。"""
+    spans = _SPAN.findall(normalize(text))
+    return f"{int(spans[0][2]):02d}:{spans[0][3]}" if start and len(spans) == 1 and f"{int(spans[0][0]):02d}:{spans[0][1]}" == start < f"{int(spans[0][2]):02d}:{spans[0][3]}" else None
+
+
 def find_end(text: str, start: str | None, whole: bool = False) -> str | None:
     """帖子里写明的散场时间：「END 18:00」「14:00-19:00」、排期表最后一组下台、终演后特典开始。start 是这一场的开场或开演；whole 是说写的是整场，不是自己上台那一段。"""
     if not start:
@@ -1006,11 +1012,11 @@ def find_prices(text: str) -> list[dict]:
     if any(len(v) > 1 for v in hall.values()):  # 几个舞台各卖各的票
         out = [q for p in out for q in ([{"name": k + p["name"], "price": v} for k, v in hall[p["name"]].items()] if p["name"] in hall else [p])]
     if out and not hall:  # 「普通票:258R」下面一行「感谢票:198R」：单独一行的，自己起的名字也是一种票
-        for m in re.finditer(r"(?m)^[^\w\n]*(?!特典|兑换|抽奖|摄影|门票|票价|[^\n]*(?:积分|赠))([\u4e00-\u9fff]{2,6}票(?:[二三四五六]人)?|[两三四]票[三四五六]人)[ \t]*(?:[:|][ \t]*[¥￥]?|[¥￥])[ \t]*(\d{2,4})(?!\d|[ \t]*[:./月年张位]|[^\n]*(?:➜|→|->))", text):
+        for m in re.finditer(r"(?m)^[^\w\n]*(?!特典|兑换|抽奖|摄影|门票|票价|[^\n]*(?:积分|赠))([\u4e00-\u9fff]{2,6}票(?:[二三四五六]人)?|(?:[\u4e00-\u9fff]{2,6}[ \t]+)?[两三四]票[三四五六]人)[ \t]*(?:[:|][ \t]*[¥￥]?|[¥￥])[ \t]*(\d{2,4})(?!\d|[ \t]*[:./月年张位]|[^\n]*(?:➜|→|->))", text):
             if m[1] not in seen and all(p["price"] != num(m[2]) and p["name"] not in m[1] and m[1] not in p["name"] for p in out):
                 out.append({"name": m[1], "price": num(m[2])})
-    if not out:  # 自己起名的票种，写了 ¥ 才认：「未雨票 ￥77 / 现世票 ￥97 / 两票三人(学生及教职工) ￥140」
-        out = [{"name": re.sub(r"\s*\(.*", "", m[1]), "price": num(m[2])} for m in re.finditer(r"([\u4e00-\u9fff]{1,6}(?:票|(?<!特典)(?<!优惠)(?<!抽奖)(?<!指名)(?<!饮品)(?<!代金)(?<!合影)(?<!切)券)(?:[二三四五六]人(?:[ \t]*\([^)\n]*\))?)?)\s*[:|]?\s*[¥￥]\s*(\d{1,4}(?:\.\d{1,2})?)(?!\d)", text) if m[1] != "摄影票"]
+    if not out:  # 自己起名的票种，写了 ¥ 才认：「未雨票 ￥77 / 现世票 ￥97 / 同窗共赴 两票三人(学生及教职工) ￥140」
+        out = [{"name": re.sub(r"\s*\(.*", "", m[1]), "price": num(m[2])} for m in re.finditer(r"((?:(?:(?<=\n)|(?<=[/|])|(?<=[/|] ))[\u4e00-\u9fff]{2,6}[ \t]+(?=[两三四]票[三四五六]人))?[\u4e00-\u9fff]{1,6}(?:票|(?<!特典)(?<!优惠)(?<!抽奖)(?<!指名)(?<!饮品)(?<!代金)(?<!合影)(?<!切)券)(?:[二三四五六]人(?:[ \t]*\([^)\n]*\))?)?)\s*[:|]?\s*[¥￥]\s*(\d{1,4}(?:\.\d{1,2})?)(?!\d)", text) if m[1] != "摄影票"]
     if not out:
         for m in re.finditer(r"(?:票价|门票|(?<![切影得典恤衣套品物])(?<!典券)价格|料金|TICKET)\s*[:|]?\s*(?:(?:[¥￥]|CNY|RMB)\s*|(?!20[2-4]\d\s*[./年\-]|(?:0?[1-9]|1[0-2])\s*[./月]\s*\d{1,2}(?!\d|\s*[元起])))(\d{1,4}(?:\.\d{1,2})?)(?![\d.:]|\s*(?:[张位名个份年月日号点]|人(?!民币)))", text, re.I):
             more = re.match(r"[ \t]*元?[ \t]*/[ \t]*[¥￥][ \t]*(\d{2,4})(?![\d.:])", text[m.end():])  # 「票价:¥68/¥88」
@@ -1667,6 +1673,7 @@ def split_names(s: str) -> list[str]:
     s = re.sub(r"(?<=[|:])([^|@\n]*[^\s|@][ \t]*)@[^|\n]*", r"\1", s) if re.search(r"(?m)^(?=[^\n@|]*\|)[^\n]*(?:\|[^\n]*){3}$", s) else s  # 「甲|乙|丙@莫莫_丙 @琉璃_丙|丁」：竖线隔开的一格是一家，后面 @ 的是她们的人
     s = re.sub(r"(?<!\w)([A-Za-z])://(?=[A-Za-z])", "\\1:\u2215\u2215", s)  # 「X://某某」是团名
     s = re.sub(r"[^()\n]*(?:事[务務]所|企划)[ \t]*\(([^()\n]*[、/,，][^()\n]*)\)", r"\1", s)  # 「@某某事务所 (甲团、乙团)」：来的是这几家
+    s = re.sub(r"(?m)^([^\w\n@]*)@\S*(?:事[务務]所|厂牌|文化)[ \t]+([^\s@(][^\n@]*)$", lambda m: m[1] + m[2] if norm_name(clean_group(m[2])) in _homes() else m[0], s)  # 「@某某事务所 甲团(限定组合)」：来的是后面那一家
     s = re.sub(r"\([^()\n]*[、/,，|][^()\n]*\)", lambda m: re.sub(r"\s*[、/,，|]\s*", " ", m[0]), s)  # 「@甲团 (莫莫、琉璃)」：括号里的不拆
     s = _KIND.sub(r"\1", _PLAYER.sub("", s)) if "@" in s else s  # 「乐队@甲团」「琵琶@某某」
     s = re.sub(r"\(\s*@([^()\s@]{2,40})\s*\)", r"@\1 ", s)  # 「甲团(@甲团官方 )」
@@ -2223,6 +2230,9 @@ def _row_name(line: str, linked: bool = False, loose: bool = False) -> str | Non
     return clean_title(t)
 
 
+_WHOSE_DAY = re.compile(r"^[^\w\n]*([^\W\d_][^\n:|,，。【「『《@#]{1,24}?(?:生[诞誕]|生日|birthday)(?:祭|sp)?[ \t]*(?:20\d\d)?)[ \t]*[·・][ \t]*$", re.I)
+
+
 _BOXED = re.compile(r"(?:[^\w\n]*【\d+】)?[^\n【】]*\n\s*【((?![^】\n]*(?:特典|成员|阵容|名单|规则|须知|说明|福利|购票|票价|票务|时间|地[点址]))[^】\n]{4,60})】[ \t]*(?:\n|$)")
 
 
@@ -2272,6 +2282,8 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
                 continue  # 「原创曲「某某」新衣装初披露」是歌名
             if b and b[2] and near is not above and not re.search(r"\w", line.replace(b[0], "")) and not _SHOW_WORD.search(name) and (i := near.index(line)) and (up := _row_name(near[i - 1])) and _SHOW_WORD.search(up):
                 return f"{up}『{name}』"  # 「莫莫Momo 2026生诞祭」下一行「『 某某之夜 』」
+            if b and b[2] and (whose := _WHOSE_DAY.search(line[:b.start()])) and not re.search(r"\w", line[b.end():]) and sum(bool(_WHOSE_DAY.search(x.partition("「")[0])) for x in near[max(0, near.index(line) - 3):near.index(line) + 4]) == 1:  # 两天的名字挨着写在开头的，分不清是哪一天
+                return clean_title(f"{whose[1]}·「{name}」")  # 「🗡莫莫MOMO2027生诞·「某某之夜」🗡」：谁的生诞也要留着
             if b and not _is_heading(name) and not _NOISE.search(name) and not _COLUMN.search(name) and not _STOP.fullmatch(name) and _SHOW_WORD.search(line if near is before else "\n".join(near)):
                 return clean_title(name)
             if b and b[1] and near is not above and not re.search(r"\w", line.replace(b[0], "")) and not bad_title(name) and not _STOP.fullmatch(name) and (re.search(r"之夜|之宴|音乐会|派对", name)  # 「【2026偶像之夜】」单独一行

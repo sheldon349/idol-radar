@@ -2282,6 +2282,34 @@ class Keeping(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(stands(text, at), {"2026-12-27": want})
 
+    def test_odd_layouts_from_the_eighth_reading(self):
+        """时间和名单写在同一个标题下；「演出降临」；「本周出勤」最后列着人；最后一句话才说下一场；特典跟着别的团。"""
+        day, both = "2026-12-27", dict.fromkeys(("2026-12-27", "2026-12-28"), ["莫莫", "琉璃"])
+        self.assertEqual(who("12.27\n🕙演出时间&出席成员:\n12:50-13:10 ❤️ 💙")[day]["h"], ["莫莫", "琉璃"])
+        self.assertEqual(who("12月27日\n🪐本场演出降临:@莫莫Momo_甲团Alpha ❤️(红色形态)")[day]["h"], ["莫莫"])
+        self.assertCountEqual(who("甲团、本周出勤!\n12.27(日)见!\n⏰演出:12:00-12:20\n\n来听我们唱歌吧\n\n❤️ 莫莫Momo 💙 Ruriii\n🩷 云羽羽 💛 可可")[day]["h"], ["莫莫", "琉璃", "云羽", "可可"])
+        self.assertEqual({d: g["h"] for d, g in who("12.27-12.28·来见面吧!\n···❤️💙···").items()}, both)
+        got = who("感谢各位~甲团的下一周演出为年前倒数第2场全员出席哦!12.27厦门,衣装为某某女仆主题 ~")[day]
+        self.assertEqual((got["h"], got["w"]), (["莫莫", "琉璃", "云羽", "可可"], "某某女仆主题"))
+        got = who("12.27 某某fes\n出席成员:全员\n【特典时间】13:15 - 14:40(14:15截队列哦!)(莫莫将随乙团Beta进行单人特典)\n【演出衣装】私服")[day]
+        self.assertEqual(([*got["o"].values()], got["w"]), (["乙团Beta"], "私服"))
+        at = dt.datetime(2026, 12, 25, 12)
+        for text, want in (("12.27\n🕙演出时间&出席成员:\n12:50-13:10 ❤️ 💙\n特典安排:终特", [[None, None, "终", "", 770]]),
+                           ("12.27\n特典|20:00-21:30\n服装|二代打歌服(走廊F)", [[1200, 1290, "", "走廊F", None]]),
+                           ("12月27日(日)\n演出:15:30左右,以实际为准\n(本场无特典,如需留切可联系官号预约)", [[None, None, "无", "", 930]])):
+            with self.subTest(text):
+                self.assertEqual(stands(text, at), {day: want})
+        self.assertEqual(_group_only("12.27\n甲团 成员 莫莫本周受邀飞行 乙团\n演出时间:16:50-17:20\n特典时间:18:25-20:30", CREW), "")
+        self.assertIn("18:25", _group_only("12.27\n甲团 成员 莫莫本周受邀飞行 乙团\n出席成员:琉璃\n特典时间:18:25-20:30", CREW))
+        self.assertEqual(parts("限定组支援成员\n💙 @莫莫_乙团\n💜 @琉璃_乙团"), {"莫莫_乙团": "支援", "琉璃_乙团": "支援"})
+
+    def test_after_midnight(self):
+        """过了零点说「现在已经开始了」是前一晚那一场；没说正在进行的「今日特典」不猜。「平特(2:00前)」「后特(2:00后)」是到几点、从几点。"""
+        late = dt.datetime(2026, 12, 28, 0, 24)
+        self.assertEqual(stands("甲团特典在5栋2楼左手边,现在已经开始了", late), {"2026-12-27": [[None, None, "", "5栋2楼左手边", None]]})
+        self.assertEqual(stands("今日特典在走廊A", late), {})
+        self.assertEqual(stands("🌙12.27\n平特(22:00前)区域:A区\n终特(22:00后)区域:B区", late.replace(day=27, hour=16)), {"2026-12-27": [[None, 1320, "平", "A区", None], [1320, None, "终", "B区", None]]})
+
     def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""
         got = who("12.27\n参演成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha (不参与特典)\n@小满Mio_乙团 (飞行嘉宾)")["2026-12-27"]
@@ -3769,7 +3797,7 @@ class Keeping(unittest.TestCase):
 
     def test_no_meeting_at_all(self):
         at = dt.datetime(2026, 12, 24, 16, 25)
-        self.assertEqual(stands("12.27\n演出时间:23:05-23:30(无特典环节)", at), {"2026-12-27": [[None, None, "无", "", None]]})
+        self.assertEqual(stands("12.27\n演出时间:23:05-23:30(无特典环节)", at), {"2026-12-27": [[None, None, "无", "", 1385]]})
         for text in ("12.27\n演出时间:13:00-13:20\n莫莫因行程原因特典时间为16:05-16:35", "12.27\n活动时间:12:00-19:00"):
             self.assertEqual(stands(text, at), {}, text)
 

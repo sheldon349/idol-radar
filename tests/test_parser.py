@@ -3486,6 +3486,8 @@ class AutumnPosts(unittest.TestCase):
     def test_a_night_of_bands(self):
         """上台的一半以上写着自己是乐队，或者名字里写着乐队、通篇没提偶像：乐队的场。「现场偶像 × ACG 乐队」说的是有哪几类，不是阵容。"""
         band = parser.band_night
+        self.assertTrue(band("某某ACG Live 3.0 术力口专场", ["甲甲", "乙乙"], "🎤本场演出嘉宾:\n甲甲\n乙乙\n⏰演出时间:2027.1.3 14:30-18:40"))
+        self.assertFalse(band("术力口Only", ["甲团"], "地下偶像拼盘,特典会在二楼"))
         self.assertTrue(band("某某向上", ["甲甲乐队", "乙乙体验", "丙丙乐队-Protostar"]))
         self.assertTrue(band("某某同人乐队年终派对", [], "超30首经典歌曲现场演绎"))
         self.assertFalse(band("某某ACG乐队拼盘", [], "和地下偶像一起"))
@@ -3539,6 +3541,13 @@ class AutumnPosts(unittest.TestCase):
         """「12:50 开场 / 13:00 金曲暖场 / 13:20 本番表演」：开场是进场，本番才是开演；场名最后那个成对的短横留着。"""
         got = self.read("甲甲企划×乙乙 Present\n\n🎇某某Fes -Happy New Year-🎇\n~甲团 出道100日記念~\n\n🗺演出地址:不歪艺术空间(mini厅)\n📅演出日期:2026年12月27日\n⏰演出时间:12:50 开场 / 13:00 金曲暖场 / 13:20 本番表演\n\n✨出演团体✨\n@甲团_official\n@乙团_official\n@丙团_official")[0]
         self.assertEqual((got["title"], got["open"], got["start"], got["lineup"]), ("某某Fes -Happy New Year-", "12:50", "13:20", ["甲团", "乙团", "丙团"]))
+
+    def test_doors_are_not_sessions(self):
+        """「VIP入场时间」「普通观众入场时间」是检票的先后，不是两场；「专场料金」是晚上那场自己的票；入场晚于开演是写错了。"""
+        got = self.read("· ❤️莫莫 · 2026生诞专场❤️ ·\n『 只此一刻 』\n\n🕞演出时间\n2026.12.19(周六)┊Open 10:30 & Start 11:00\n\n🐹参演团体\n甲团\n乙团\n丙团\n\n📍演出地址\n某某Livehouse广州\n\n💰料金:\n🎫普通票:80\n🎫VIP:150(物贩优先进场)\n*VIP入场时间:10:30-10:45\n*普通观众入场时间:10:45-11:00\n\n💰专场料金:\n🎫普通票:免费入场\n🎫VIP:188(物贩优先)\n🎫SVIP:328(物贩最优先)\n*VIP入场时间:18:50-18:55\n*普通观众入场时间:18:55-19:00")
+        self.assertEqual([(e["day"], e["open"], e["start"], [p["price"] for p in e["prices"]]) for e in got], [(None, "10:30", "11:00", [80, 150])])
+        got = self.read("某某meet ~ \n\n📅 时间:12月12日(周六)\n📍 地点:又又中心聚一场6号馆\n⏰ 18:45入场|17:00正式开演\n💰普通:48元")[0]
+        self.assertEqual((got["title"], got["open"], got["start"]), ("某某meet", None, "17:00"))
 
 
 if __name__ == "__main__":

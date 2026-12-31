@@ -941,6 +941,8 @@ _HALF_FEE = re.compile(r"(?m)^[^\w\n]*([上下](?:半[部场]|部))[ \t]*((?:VIP
 def find_prices(text: str) -> list[dict]:
     if parts := _by_part(text):
         return parts
+    if re.search(r"(?m)^[^\w\n]*(?:料金|票价|票务)[ \t]*:", text):  # 「料金:」一段，「专场料金:」又一段：后一段是晚上那场自己的
+        text = re.sub(r"(?m)^[^\w\n]*专场(?:料金|票价|票务)[ \t]*:[^\n]*(?:\n[^\n]*\S[^\n]*)*", "", text)
     halves = [*_HALF_FEE.finditer(text)]
     if len({m[1] for m in halves}) > 1:  # 「上部预售票:¥55」「下部预售票:¥70」「全日通票:¥105」
         own = [{"name": m[1][0] + "部" + re.sub(r"(?<!票)$", "票", m[2]).replace("vip", "VIP"), "price": num(m[3])} for m in halves]
@@ -1738,6 +1740,7 @@ PAIR = r"^\W*?([\u2600-\u27bf\U0001F300-\U0001FAFF])\ufe0f?[ \t]*(\S.{3,}?)[ \t]
 def clean_title(t: str) -> str:
     """去掉演出名前后的套话：「重磅官宣|」「正式官宣!」「-@某某 生日SP」、多出来的括号。"""
     t = re.sub(r"\s*(?:\.{3}|…)\s*全文\s*$", "", t)
+    t = re.sub(r"(?<=\w)[ \t]+[~～][ \t]*$", "", t) if len(re.findall("[~～]", t)) == 1 else t  # 「某某meet ~」
     t = re.sub(r"(?<=[祭场演会Pp])[ \t]+(?:活动|演出)?情报(?:正式)?(?:解禁|公开|公布)\W*$", "", t)
     t = re.sub(r"(?i)(\bvol\.?\s*\d+(?:\.\d+)?)[ \t]+[^\n]{0,12}(?:观演(?:指南|须知)|摄影(?:区|位)?报名|购票指南|入场须知)[^\n]*$", r"\1", t)  # 「某某 Vol.6 观演指南&摄影区报名今日上线!」
     t = re.sub(r"(?<=[|/·])\s+|\s{2,}", lambda m: " " * (len(m[0]) > 1), _FRILLS.sub(" ", t)).strip() if _FRILLS.search(t) else t  # 「某某晚会|ʚ话剧」：早先收下的名字里还留着花边
@@ -3462,7 +3465,7 @@ _DANCE = re.compile(r"宅舞|随舞|随机舞蹈|cos(?:play)?\s*(?:大赛|比赛
 _LIVE = re.compile(r"地偶|偶像|演出|公演|出演|\blive\b", re.I)
 
 
-_HALL = re.compile(r"^\W*([^\s:@]{1,6}[场厅馆])\s*(票价|票务|时间|地点|阵容)?\s*:[ \t]*(.*)$")
+_HALL = re.compile(r"^\W*([^\s:@]{0,5}[^\s:@入进开散退离登][场厅馆])\s*(票价|票务|时间|地点|阵容)?\s*:[ \t]*(.*)$")
 
 
 def split_halls(text: str) -> list[tuple[str, str]]:
@@ -3891,6 +3894,8 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
             s = f"{int(s[:2]) + 24}{s[2:]}"  # 「OPEN 23:00 START 00:00」是当晚零点
         if o and s and s < o and int(s[:2]) + 12 < 24 and f"{int(s[:2]) + 12:02d}{s[2:]}" > o:
             s = f"{int(s[:2]) + 12:02d}{s[2:]}"  # 「检票 12:50，start 1:00」是下午一点
+        if o and s and "06" <= s < o:
+            o = None  # 「18:45入场|17:00正式开演」：入场写错了，不照着放
         if table and s and abs(table[0][0] + 720 - int(s[:2]) * 60 - int(s[3:])) <= 60:
             table = [(a + 720, b + 720, *x) for a, b, *x in table]
         before = [l for l in text[: text.find(block)].split("\n") if re.search(r"\w", l)][-3:]
@@ -4208,6 +4213,8 @@ def is_band(title: str) -> bool:
 def band_night(title: str, lineup: list[str], text: str = "") -> bool:
     """乐队的场：名字就是这么起的；上台的一半以上自己写着是乐队；名字里写着乐队，通篇没提偶像和特典。"""
     bands = sum(bool(re.search(r"乐队|樂隊", n)) and len(re.sub(r"乐队|樂隊|ACG|J-?ROCK|二次元|参演|特邀|[\W_]", "", n, flags=re.I)) > 1 for n in lineup)
+    if re.search(r"术力口|vocaloid|ボカロ|ボーカロイド", title, re.I) and not re.search(r"偶像|地偶|idol|アイドル|chika|特典|チェキ|女团", text, re.I):
+        return True  # 「某某Live 3.0 术力口专场」：翻唱虚拟歌手的乐队夜
     return is_band(title) or bands > 1 and bands * 2 >= len(lineup) and not re.search(r"地下偶像|地偶|女团", text) or bool(text) and bool(re.search(r"乐队|樂隊", title) or re.search(r"乐队.{0,2}专场", text)) and not re.search(r"偶像|地偶|idol|アイドル|chika|特典|チェキ|女团", text, re.I)
 
 

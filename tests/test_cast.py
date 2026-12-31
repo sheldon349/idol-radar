@@ -1464,6 +1464,26 @@ class Attendance(unittest.TestCase):
             self.assertEqual({d: g["x"] for d, g in who(text).items()}, {"2026-12-27": ["莫莫"], "2026-12-28": ["莫莫"]}, text)
         self.assertEqual({d: g["x"] for d, g in who("莫莫因身体不适无法出席12.27的演出。\n琉璃因学业请假28日").items()}, {"2026-12-27": ["莫莫"], "2026-12-28": ["琉璃"]})
 
+    def test_the_time_stands_on_the_next_line(self):
+        """「特典时间安排为前特:」下一行才写几点；「甲团 21:00-21:15」单独一行是几点上台，写着整场几点开门的不算。"""
+        at, perk = dt.datetime(2026, 12, 30, 22, 0), lambda *x: {"2026-12-31": [[*x, "", None]]}
+        for head, kind in (("晚特典时间安排为前特:", "前"), ("特典时间调整为平特", "平"), ("特典时间为:", ""), ("晚特典时间安排:", "")):
+            self.assertEqual(stands(f"【12.31日跨年场通知】\n因次日前往外地,12 月 31 日{head}\n🕗 20:00—22:30\n🕥 22:00 截队列", at, ["甲团"], {}), perk(1200, 1350, kind), head)
+        ends = {}
+        self.assertEqual(stands("12月31日\n▷ OPEN 18:00 / START 18:30\n▷ 甲团 21:00–21:15\n▷ 预售 ¥88", at, ["甲团"], ends), {})
+        self.assertEqual(ends, {"2026-12-31": {"1260": 1275}})
+        self.assertEqual(stands("12月31日\n乙团 14:25-14:45\n甲团 14:45-15:05\n特典时间:平特\n17:40-19:40 演出", at, ["甲团"], {})["2026-12-31"][0][2:], ["平", "", 885])
+
+    def test_an_old_day_left_in_the_list(self):
+        """行程改了几回，前几天的「【12月26日 星期六】」还夹在中间：那一段不是 31 日的；「Shining Time」是她们自己的叫法。"""
+        at, ends = dt.datetime(2026, 12, 31, 11, 9), {}
+        day = lambda d, a, b, c, e: f"【{d}】\n地点:广州·某某LIVE\nShining Time:{a}-{b}\nShining Dress: 某某女仆\n特典安排:平特 {c}-{e}\n特典衣装:私服\n"
+        text = "甲团 第34、35、36次闪耀信息\n" + day("12月31日 星期四", "21:30", "21:45", "22:10", "23:10") + day("12月26日 星期六", "12:00", "12:20", "12:50", "14:50") + day("1月1日 星期五", "14:05", "14:25", "15:10", "17:10")
+        self.assertEqual(stands(text, at, ["甲团"], ends), {"2026-12-31": [[1330, 1390, "平", "", 1290]], "2027-01-01": [[910, 1030, "平", "", 845]]})
+        self.assertEqual(ends, {"2026-12-31": {"1290": 1305}, "2027-01-01": {"845": 865}})
+        self.assertEqual({d: who["w"] for d, who in ((d, finish(dict(g), CREW, set(), set())) for d, g in seats(text, at, CREW, ["甲团"]).items())}, {"2026-12-31": "某某女仆", "2027-01-01": "某某女仆"})
+        self.assertEqual(stands("甲团12月27演出须知\n\n12月11日\n🎤:14:00-14:20\n📸:终特", dt.datetime(2026, 12, 25, 21, 49), ["甲团"], {}), {"2026-12-27": [[None, None, "终", "", 840]]})  # 忘了改的日期
+
     def test_where_the_meeting_is_today(self):
         """当天临时发的一句「今日特典位置在过道处~特典时间15:20-16:50」：地方和时间都要。"""
         at = dt.datetime(2026, 12, 26, 15, 3)

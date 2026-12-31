@@ -3182,6 +3182,12 @@ class AutumnPosts(unittest.TestCase):
     def read(self, text, at=dt.datetime(2026, 11, 20, 12)):
         return parse_post(text, at, own=True, keep_schedule=True)
 
+    def test_a_line_of_garlands_is_nobody(self):
+        """阵容上下用「*･゜ﾟ･*:.｡..｡.:*･」这样的花边隔开：花边不是团名，场名两头的小图标去掉。"""
+        lace = "*･゜ﾟ･*:.｡..｡.:*･'･*:.｡. .｡.:*･゜ﾟ･*"
+        e = self.read(f"『🧧某某 FES 2026 🧧』\n\n⏰2026.12.5 20:40\n🗺️地点:某某艺术空间(mini厅)成都市武侯区某某路8号\n\n🎁本场活动🎡无料观演!!!\n{lace}\n各个团队摊位及活动以团队官方通知📢为准\n🎆参与团队:\nAlpha/Bravo/±Zero/甲甲青隙/丙丙Eos\n{lace}\n‼️本场活动禁止摄影摄像‼️")[0]
+        self.assertEqual((e["title"], e["lineup"], e["start"]), ("某某 FES 2026", ["Alpha", "Bravo", "±Zero", "甲甲青隙", "丙丙Eos"], "20:40"))
+
     def test_when_she_is_on_is_not_when_it_starts(self):
         """「演出时间:13:10-13:30」下面写着穿什么、谁来：是她们几点上台，不是几点开演。"""
         text = "【某某Fes Vol.3】\n日期:12月19日\n地点:上海 某某LIVEHOUSE\n演出时间:13:10-13:30\n"

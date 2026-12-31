@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from . import hand
-from .parser import KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, feted, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
+from .parser import PAIR, KNOWN, _PLATFORM, _blank, at_hall, bare_venue, born, clean_group, feted, is_other, norm_name, same_event, shop_url, showstart_id, stages, wing
 
 CST = dt.timezone(dt.timedelta(hours=8))
 
@@ -108,8 +108,8 @@ def own_words(e: dict, src: dict) -> dict:
 
 
 def shown(title: str) -> str:
-    """给人看的名字：占着位、还没起名的，只写是谁办的、在哪。"""
-    return re.sub(r"\s*[(（]名字待公布[)）]", "", title)
+    """给人看的名字：占着位、还没起名的，只写是谁办的、在哪；两头同一个小图标的去掉。"""
+    return re.sub(PAIR, r"\2", re.sub(r"\s*[(（]名字待公布[)）]", "", title))
 
 
 def opens(e: dict) -> tuple[str | None, list[list], bool]:

@@ -61,6 +61,7 @@ class Quit(unittest.TestCase):
         e = {"date": "2027-01-01", "title": "起承转合", "sources": [], "lineup": ["DARENANO_ (仅1.2日)", "甲(仅1)", "空絵shiroi (仅跨年sp出演)", "银河系偶像事务所", "尼比鲁驻地球事务所", "MOD(24)"]}
         self.assertEqual(tt.tonight(e), ["甲", "空絵shiroi", "尼比鲁驻地球事务所", "MOD(24)"])
         self.assertEqual(tt.tonight({**e, "date": "2027-01-02"})[0], "DARENANO")
+        self.assertEqual(tt.tonight({**e, "lineup": ["甲", "ﾟ･*:.｡..｡.:*･'･*:.｡･゜ﾟ･*"]}), ["甲"])
         self.assertEqual([tt.tonight({**e, "day": d, "lineup": ["甲(DAY2)"]}) for d in ("DAY1", "DAY2", None)], [[], ["甲"], ["甲"]])
         own = lambda title, who, kind="团体": tt.tonight({"date": "2027-01-01", "title": title, "lineup": [], "sources": [{"kind": kind, "author": who}]})
         self.assertEqual(own("月に誓う、二人の歌 午前4時 2ND ANNIVERSARY ONEMANLIVE", "午前4時_official"), ["午前4時"])
@@ -386,6 +387,15 @@ class Shelf(unittest.TestCase):
 
     def says(self, pid, *lines, size=(1000, 1500)):
         self.learn(pid, [cell(10, 10 + 60 * i, x) for i, x in enumerate(lines)], size)
+
+    def test_one_broken_table_does_not_stop_the_rest(self):
+        """哪一场的时间表弄坏了，只有那一场先不放，别的照常；阵容里混进只有符号的名字也不出错。"""
+        rows, names = [{"n": n, "a": 600 + 20 * i, "b": 620 + 20 * i} for i, n in enumerate(("甲甲", "乙乙", "丙丙", "丁丁", "戊戊", "XNR", "己己"))], ["甲甲", "乙乙", "丙丙", "丁丁", "戊戊", "･*:.｡", "己己"]
+        tt._fill(rows, names, set()); self.assertEqual(rows[5]["n"], "XNR")
+        good, bad = {**self.events[0], "id": 1}, {**self.events[0], "id": 2, "date": None}
+        self.learn(self.a, self.table())
+        with mock.patch.object(pics, "STRICT", False), mock.patch.object(pics, "WOES", {}) as woes:
+            self.assertEqual([bool(pics.timetable(e, self.store, [good, bad], [A, B, C])) for e in (good, bad)], [True, False]); self.assertEqual([*woes], [2])
 
     def test_the_organizers_poster_comes_first(self):
         self.assertEqual(pics.of(self.events[0]), [self.a, self.b, self.c])

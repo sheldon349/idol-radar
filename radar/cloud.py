@@ -32,7 +32,7 @@ from .debut import firsts
 from .engine import DEFAULTS, Engine, add_builtin_accounts
 from .ledger import Ledger
 from .parser import _STREETS, _near, CITIES, bare_venue, born, buy_page, fete, feted, hall_at, hall_name, is_band_account, is_fair, is_other, named_in, norm_name, road_said, shop_url, stages, wing
-from .pics import TINT, Pics, after, notes, ready, words as written
+from .pics import TINT, WOES, Pics, after, notes, ready, words as written
 from .server import WEB, apply_settings, public_config
 from .store import Store, alone, next_sale, now, opens, shown
 from .hk import Desk
@@ -1004,6 +1004,9 @@ def look(engine: CloudEngine, shelf: Pics, eye: Path) -> None:
             log.info("待识别图片 %d 张", left)
     for what, step in (("收图", shelf.finish), ("封面", shelf.covers), ("读图", tables), ("图片", rest), ("成员照片", people), ("时间表变动", moved)):
         soft(what, step)
+    if WOES:
+        engine.slips["扫描·时间表"] = "、".join([*WOES.values()][:3])
+        log.warning("有几场的时间表没弄出来：%s", engine.slips["扫描·时间表"])
 
 
 def placed(e: dict) -> dict:

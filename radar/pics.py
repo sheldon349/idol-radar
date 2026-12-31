@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import unicodedata
 import urllib.error
 import urllib.request
@@ -458,7 +459,22 @@ def retold(ev: dict, dated: list[tuple[str, list[dict]]], read, at: dict[str, st
     return out
 
 
+STRICT, WOES = False, {}  # 测试里出了错就停下来；WOES：哪几场的时间表没弄出来
+
+
 def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
+    """一场的时间表弄坏了，只有那一场先不放，别的照常。"""
+    try:
+        return _timetable(ev, store, events, groups)
+    except Exception as ex:
+        if STRICT:
+            raise
+        at = traceback.extract_tb(ex.__traceback__)[-1]
+        WOES[ev["id"]] = f"{type(ex).__name__}（{Path(at.filename).name} 第 {at.lineno} 行，场次 {ev['id']}）"
+        return []
+
+
+def _timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
     ev, out, seen, away = spelled(ev, groups), [], [], set()  # away：别的日子那一场的图
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}

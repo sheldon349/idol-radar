@@ -3479,6 +3479,8 @@ class Cast:
         vague = bare | only
         alias = self._alias(p["uid"], {d: x for d, x in got.items() if d in had and had[d][0] == x[0] and had[d][2] != x[2]}, had, only, bare)
         for d, x in got.items():
+            if d in days and not whole and x[2] == (o := days[d])[2] and x[0] == o[0] and {*filter(None, (x[1], *x[4:]))} < {*filter(None, (o[1], *o[4:]))}:  # 同一条帖子，这回只看到半截，第二个场地在后半截里
+                continue
             if d in days and x[2] != (o := days[d])[2] and x[0] == o[0]:  # 一天赶两处：一条把两处都列了，另一条只说其中一场的，听列全了的那条
                 here, there = ({*map(_tower, filter(None, (s[1], *s[4:])))} for s in (x, o))
                 if here and here < there:

@@ -739,7 +739,7 @@ def _only(name: str, date: str, day: str | None) -> str | None:
 
 def tonight(e: dict) -> list[str]:
     """这一天上台的团：只来某一天的看日子，经纪公司的名字不算；一个团自己的专场没写阵容，也知道是谁。"""
-    names = [n for x in e.get("lineup") or () if (n := _only(x, e["date"], e.get("day"))) and not n.endswith("偶像事务所")]
+    names = [n for x in e.get("lineup") or () if (n := _only(x, e["date"], e.get("day"))) and not n.endswith("偶像事务所") and re.search(r"[^\W_\uff9e\uff9f]", n)]  # 早先把一行花边也收进来的，不算
     title = e.get("title") or ""
     if names or _MANY.search(title):
         return list(dict.fromkeys(names))
@@ -890,7 +890,7 @@ def _fill(rows: list[dict], lineup: list[str], known: set) -> None:
 
     def like(i: int, n: str) -> bool:
         x, y = _key(rows[i]["n"]), _key(n)
-        return not x or x[0] == y[0] and (rows[i].get("dim") or not x[0].isascii()) or SequenceMatcher(None, x, y).ratio() >= (0.3 if rows[i].get("dim") else 0.45)
+        return not x or x[0] == y[:1] and (rows[i].get("dim") or not x[0].isascii()) or SequenceMatcher(None, x, y).ratio() >= (0.3 if rows[i].get("dim") else 0.45)
 
     seen = [(i, at[r["n"]]) for i, r in enumerate(rows) if r["n"] in at]
     if len(seen) >= 5 and sum(a[1] < b[1] for a, b in zip(seen, seen[1:])) >= 0.9 * (len(seen) - 1):

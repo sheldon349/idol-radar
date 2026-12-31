@@ -1548,7 +1548,7 @@ def split_names(s: str) -> list[str]:
     out, keys = [], []
     for raw, p in zip(parts, map(clean_group, parts)):
         k = norm_name(p)
-        if (1 < len(p) or p in _ONE_CHAR or re.search(r"(?<![\w一-鿿])[一-鿿]\s*\((?:初披露?|首演|出道)\)", raw)) and len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"\w", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
+        if (1 < len(p) or p in _ONE_CHAR or re.search(r"(?<![\w一-鿿])[一-鿿]\s*\((?:初披露?|首演|出道)\)", raw)) and len(p) <= 32 and not any(_same_name(k, x) for x in keys) and re.search(r"[^\W_\uff9e\uff9f]", p) and not _NOT_NAME.search(p) and not _is_heading(p) and p.count(")") <= p.count("("):
             out.append(p)
             keys.append(k)
     crew = {n for n in out if (m := re.search(r"[_\-]([^_\-]{2,})$", n)) and norm_name(m[1]) in keys and re.search(rf"@{re.escape(n)}[\s\S]*\n[ \t]*{re.escape(m[1])}[ \t]*$|(?i:{re.escape(m[1])}[ \t]*@[^\n]*@{re.escape(n)}|{re.escape(m[1])}[ \t]*@{re.escape(n)})", first)}  # 「甲团@莫莫_甲团 @琉璃_甲团」：后一位是甲团的人
@@ -1576,7 +1576,8 @@ def _is_heading(t: str) -> bool:
     return not s or bool(_HEADING.match(s) or re.fullmatch(r"(?:open|live|start|end)time", s, re.I) or re.match(r"定[档檔]\d*[月日]?\d*日?$|(?:\d+[月日]?\d*日?)?(?:活动|演出)?[初一二三四五六]宣(?:活动|演出)?\d*[月日]?\d*日?$", s) or re.fullmatch(r"\W*@?[^\s@]+[_-]official\W*", t, re.I) or re.match(r"转.{0,3}关|关.{0,3}转|转发?.{0,4}抽|[关评赞转砖]{1,4}抽|[关评赞转砖]{2,4}$|\d+[月日]\d*日?$|第[一二三四1-4]场$", s))  # 「转➕关,抽福利」「🧱+关 抽66」「🧱+🥫」是抽奖说明；「7月18日」是日子
 
 
-_HEART = "[❤🧡💛💚💙💜🤍🖤🤎🩷🩵🩶]"
+
+PAIR = r"^\W*?([\u2600-\u27bf\U0001F300-\U0001FAFF])\ufe0f?[ \t]*(\S.{3,}?)[ \t]*\1\ufe0f?$"  # 「❤️莫莫 · 2026生诞专场❤️」「🧧某某 FES 2026 🧧」
 
 
 def clean_title(t: str) -> str:
@@ -1614,7 +1615,7 @@ def clean_title(t: str) -> str:
     t = re.sub(r"^(?:举行|舉行|举办|舉辦)\s*(?=[A-Za-z])|(?<=\d)!share#.*$", "", t)
     t = re.sub(r"(?<=\w)#(?=\s+\w)", "", t) if t.count("#") == 1 else t  # 「#某某# 夏日派对」剩下的半个话题
     t = re.sub(r"(?<=.{4})[\s·|]*[他她它]?(?:正式|强势|重磅|火热|震撼)*(?:开冲|(?<!场)来袭|[首初]宣|即刻起航|来啦|来咯|冲呀)\W*$", "", t)  # 「10月某某偶像拼盘开冲!」
-    t = re.sub(rf"^\W*?({_HEART})\ufe0f?[ \t]*(\S.{{3,}}?)[ \t]*\1\ufe0f?$", r"\2", t)  # 「❤️莫莫 · 2026生诞专场❤️」
+    t = re.sub(PAIR, r"\2", t)
     t = re.sub(r"^[\s.*·•]+(?=[\U0001F300-\U0001FAFF\u2600-\u27bf])", "", t)  # 「 .*👑某某Vol.1」
     t = t if (m := re.match(r"\s*([\U0001F300-\U0001FAFF\u2600-\u27bf])", t)) and t.count(m[1]) > 1 else re.sub(r"^[\U0001F300-\U0001FAFF\u2600-\u27bf\ufe0f\s]+(?=\w.{3,}[^\s\U0001F300-\U0001FAFF\u2600-\u27bf\ufe0f]$)", "", t)  # 「🎸乐队偶像日—杭州场」；前后都有的是花边，留着
     t = re.sub(r"(?<=.{5})\s+(?:自?主[催办]|承办)活动$", "", t) if re.search(r"vol|fes|live|祭", t, re.I) else t  # 「某某祭vol.2 主催活动」

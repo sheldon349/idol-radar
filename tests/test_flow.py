@@ -832,6 +832,16 @@ class Flow(unittest.TestCase):
         self.assertEqual({x["venue"]: sorted(x["lineup"]) for x in e.store.events()}, {"聚一场8号馆": ["丁团", "甲团Alpha"], "新世界树剧场": ["乙团Beta", "甲团Alpha"]})
         self.assertEqual(e.converge(), 0)
 
+    def test_only_half_of_the_post_is_shown(self):
+        """一天赶两处，列表里那条帖子只显示到第一场：全文里读到的第二个场地留着。全文改成只去一处的，听新的。"""
+        e, day = eng(), D(9); d = day.isoformat(); e.homes.known["甲团alpha"] = "900000001"
+        one, two = "「第一场」\n演出时间:20:05-20:25\n地点:聚一场8号馆\n", "「第二场」\n演出时间:22:15-22:30\n地点:新世界树剧场\n"
+        says = lambda text, i: e.cast.route(post(text=f"【行程更新】\n『{day:%Y.%m.%d}』\n{text}", author="甲团Alpha", uid="900000001", id=f"wb:91:{i}", at=now() - dt.timedelta(hours=5 - i), url="https://weibo.com/900000001/P1"))
+        have = lambda: json.loads(e.store.meta("trip:900000001"))["days"][d][1::3]
+        says(one + two, 0); self.assertEqual(have(), ["聚一场8号馆", "新世界树剧场"])
+        says(one + "「第二场」\n演出时间: ...全文", 0); self.assertEqual(have(), ["聚一场8号馆", "新世界树剧场"])
+        says(one, 1); self.assertEqual(have(), ["聚一场8号馆"])
+
     def test_a_group_says_it_cannot_make_that_day(self):
         """「1.16 武汉【身体原因遗憾缺席】」：不拿她去占位、补阵容；主催名单里有她的，记成来不了；行程改回来就撤掉。"""
         e, day, late = eng(), D(9), D(10)

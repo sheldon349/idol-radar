@@ -1106,7 +1106,7 @@ def clean_venue(v: str | None) -> str | None:
     return None if re.match(_LATER + r"|TB[AD]\b", v, re.I) or _SENTENCE.search(v) or re.fullmatch(r"(?:演出|特典|出演|本场)?(?:[衣服][装裝]|时间|主题|成员|票价|嘉宾|阵容)\W*", v) else v or None  # 「演出地址: 🎀衣装:」：地址空着，后面是下一栏
 
 
-_FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|演出|参加|观看)|免费活动|入场免费|(?<!\w)(?:购票|票价|门票|入场|票务)(?:方式)?\s*:\s*(?:无料|無料|免费)(?![ \t]*(?:[+➕]|\([^)\n]*[限需]))|^\W*(?:无料|無料|免费)\W{0,4}【|(?m:^[^\w\n]*观演\W{0,6}(?:无料|無料|免费)[^\w\n]*$)|(?m:^[^\w\n]*(?:🆓|🎫\ufe0f?\s*[:|]?\s*(?:无料|無料|免费)(?=\s|$)|free(?=[ \t]*(?:$|\(|入场))))|(?<!\w)普通[ \t]*(?:票|入场)?[ \t]*🎫?\ufe0f?[ \t]*:[ \t]*(?:🆓\ufe0f?[ \t]*)?(?:无料|無料|免费)(?![ \t]*[+➕])|观演[ \t]*free(?![a-z])|(?:全场|本场|全程|两天)均?(?:无料|無料|免费)(?![ \t]*(?:[+➕]|特典|周边|[^\n]{0,6}领))", re.I)
+_FREE = re.compile(r"(?:无料|無料|免费|免票)(?:观演|入场|入場|公演|路演|演出|参加|观看)|免费活动|入场免费|(?<!\w)(?:购票|票价|门票|入场|票务)(?:方式)?\s*:\s*(?:无料|無料|免费)(?![ \t]*(?:[+➕]|\([^)\n]*[限需]))|^\W*(?:无料|無料|免费)\W{0,4}【|(?m:^[^\w\n]*观演\W{0,6}(?:无料|無料|免费)[^\w\n]*$)|(?m:^[^\w\n]*(?:🆓|🎫\ufe0f?\s*[:|]?\s*(?:无料|無料|免费)(?=\s|$)|free(?=[ \t]*(?:$|\(|入场))))|(?<!\w)普通[ \t]*(?:票|入场)?[ \t]*🎫?\ufe0f?[ \t]*:[ \t]*(?:🆓\ufe0f?[ \t]*)?(?:无料|無料|免费)(?![ \t]*[+➕])|观演[ \t]*free(?![a-z])|(?:全场|本场|全程|两天)均?(?:无料|無料|免费)(?![ \t]*(?:[+➕]|特典|周边|[^\n]{0,6}领))", re.I)
 _CLUB = re.compile(r"仅限?会员制?[可能]?观演|(?:本场|本次|此次)[^\n,。]{0,4}仅限?会员|会员制[^\n,。]{0,4}观演|入场(?:方式|条件)?\s*:[^\n,。;]{0,12}(?<!非)会员入场(?!\s*(?:免|优先|[\d¥]))")
 _BORN = re.compile(r"生[诞誕]|(?<!先)(?<!周年庆)生日(?![记常])|(?<![聖圣])[诞誕](?=[ \t·]*20\d\d)|birthday|\bb-?day\b", re.I)
 
@@ -2018,7 +2018,7 @@ def _raw_title(text: str) -> str:
     return good[first]
 
 
-_SHOW = re.compile(r"live(?!\s*house)|fes|vol|公演|(?:one|two|three)\s*-?\s*man|专场|生诞|祭|party|拼盘|派对|周年|anniversary|bandset|\btour\b|idol\s*stage|巡演|off\s*会|大特典会", re.I)
+_SHOW = re.compile(r"live(?!\s*house)|fes|vol|公演|(?:one|two|three)\s*-?\s*man|专场|生诞|祭|party|拼盘|派对|周年|anniversary|bandset|\btour\b|idol\s*stage|巡演|路演(?!大赛)|off\s*会|大特典会", re.I)
 _SHOW_WORD = re.compile(_SHOW.pattern + r"|生日\s*(?:sp(?![a-z])|会|公演)", re.I)
 
 
@@ -3628,6 +3628,7 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
     out: dict[tuple, dict] = {}
     clear: dict[str, set] = {}  # 哪天的哪一段，自己写了演出名和场地
     mini = keep_schedule and len(distinct) == 1 and not (visit and re.search(r"(?m)^[^\w\n]*特典时间[ \t]*:", text) and re.search(r"出席|全员|飞行", text)) and not _SCHEDULE.search(title) and not _SCHEDULE.search(find_title(text))
+    mini = mini or own_post and len(distinct) == 1 and "路演" in title  # 自己办的路演，写的钟点就是整场
     kin = {(b, on): [x for x, d in [*((x, d) for _, x, d in blocks), *spans] if d == on and x != b] for _, b, on in blocks if on and not names}  # 「12.18参演团体:…」「12.18 全场票 ￥47」：同一天的几栏
     if len(parts) > 1 and [b for _, b, _ in blocks] == [text[m.start():(parts[i + 1].start() if i + 1 < len(parts) else len(text))] for i, m in enumerate(parts)]:
         kin = {(b, on): [x for _, x, _ in blocks[i + 1:]] for i, (_, b, on) in enumerate(blocks)}  # 分了午场、晚场的：写在午场那段里的名单、票价是午场自己的；写在最后的才可能是两场共用
@@ -3706,6 +3707,8 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
             e["lineup"].insert(0, host[1])  # 「甲团专场 / 嘉宾团队:乙团、丙团」：主角没写在名单里
         if own_post and len(blocks) > 1 and not name and e["title"] == title and venue and norm_name(title) in norm_name(venue):
             e["title"] = "未命名场次"  # 「2026.12.24 / 📍某某LiveHouse」：第一行带字的是场地
+        if (m := re.match(r"\W*(\d{1,2})[./](\d{1,2})[ \t]*(?=[^\W\d].{3})(?!次元)", e["title"])) and [int(m[1]), int(m[2])] == [ds[0].month, ds[0].day]:
+            e["title"] = e["title"][m.end():]  # 「1.1甲团新年路演」：名字前面粘着日子
         e["tags"] += ["生诞"] * _fete_day(e["title"], text)
         if not e["prices"] and (_CLUB.search(block) or "非公开" in block and "无门票" in block):
             e["ticket_hint"] = "会员可入场"

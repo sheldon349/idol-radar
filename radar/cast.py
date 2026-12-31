@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .cameo import SONGS, invited, pairs
 from .debut import said as first_day
-from .parser import CITIES, billed, clean_group, close_up, days_off, fete, find_city, is_other, is_overground, mall_only, norm_name, outings, short_day, trip_rows, vowed
+from .parser import CITIES, billed, born, clean_group, close_up, days_off, fete, find_city, is_other, is_overground, mall_only, norm_name, outings, short_day, trip_rows, vowed
 from .pics import notes, words
 from .sources import Blocked, Locked
 from .store import now
@@ -938,9 +938,10 @@ _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法
     (r"(?m)^(\W*(?:今[日天晚]|本[日场]))的?特典[ \t]*:[ \t]*(?=[^\n\d:,，。]{0,12}(?:场[内外]|[区桌楼口层]|走廊|过道)\W*$)", r"\1特典位置:"),  # 「今日特典:聚八场场内」
     (r"(?m)^(\W*(?:今[日天晚]|本[日场])[^\n\d:,，。]{0,10}特(?:典会?)?)[,，][ \t]*位置[ \t]*(?=就?在|位于|[:为是])", r"\1\n特典位置"),  # 「今日特典改平特,位置在五楼D区」
     (r"([~～,，。!！;；])[ \t]*(?=特典会?(?:位置|地[点址]|区域)(?:就?在|位于|[:为是]|[ \t]?[A-Z](?![A-Za-z])))", "\n"),  # 「甲团今天在这里哦~特典位置A」
-    (r"(?mi)^([^\w\n]*)(?!(?:meet|photo|after|talk|chat|sign|cheki|goods|open|start|door|end|event|sale)[a-z]*[ \t])[a-z]{3,14}[ \t]+time[ \t]*:[ \t]*(\d{1,2}:[0-5]\d)[ \t]*[-~–—]+[ \t]*(\d{1,2}:[0-5]\d)(?=[^\w\n]*$)",
-     lambda m: f"{m[1]}演出时间:{m[2]}-{m[3]}" if 5 <= _mins(m[3]) - _mins(m[2]) <= 45 else m[0]),  # 「Shining Time:21:30-21:45」「Card Time:0:15-0:30」：各家自己的叫法
+    (r"(?mi)^([^\w\n]*)(?!(?:meet|photo|after|talk|chat|sign|cheki|goods|open|start|door|end|event|sale)[a-z]*[ \t])(?:[a-z]{3,14}[ \t]+)?time[ \t]*[:|][ \t]*(\d{1,2}:[0-5]\d)[ \t]*[-~–—]+[ \t]*(\d{1,2}:[0-5]\d)(?:[ \t]*\([^()\n]*(?:开始|开演|开场)[^()\n]*\))?(?=[^\w\n]*$)",
+     lambda m: f"{m[1]}演出时间:{m[2]}-{m[3]}" if 5 <= _mins(m[3]) - _mins(m[2]) <= 45 else m[0]),  # 「Shining Time:21:30-21:45」「Card Time:0:15-0:30」：各家自己的叫法；「TIME|14:50–15:10(12:20开始演出)」
     (r"(?mi)^([^\w\n]*)(?!(?:meet|photo|after|talk|chat|sign|cheki)[a-z]*[ \t])[a-z]{3,14}[ \t]+dress[ \t]*:", r"\1演出服装:"),
+    (r"(?m)^([^\w\n]*)阵容[ \t]*[:|](?=[ \t]*@)([^\n]*)$", lambda m: f"{m[1]}出席成员:{m[2]}" if re.search(r"@(?:[\w·]*[_\-](?!(?i:offi|proj|idol))([\w·]{3,})|([\w·]{3,})[_\-][\w·]*)(?![\w·\-])[^\n]*@(?:[\w·]*[_\-]\1|\2[_\-][\w·]*)(?![\w·\-])", m[2]) else m[0]),  # 「阵容:@某某团-莫莫 @某某团-琉璃」：@ 的都是同一个团的人，不是几个团
     (r"(?m)((?:特典会?|物[贩販])时间)(?=\S)(?:的?(?:安排|调整|更改|变更|变动|更新|改动))?(?:更?改?[为是]|如下)?[ \t]*:?[ \t]*((?:[平終终前后後]特(?:典会?)?)?)(?<!时间)(?<!时间:)[ \t]*:?[^\w\n]*\n[^\w\n]*(?=\d{1,2}:[0-5]\d[ \t]*[-~–—]+[ \t]*\d{1,2}:[0-5]\d(?![^\n]*(?:演出|上台|出演|舞台|(?i:live|stage))))", r"\1:\2"),  # 「特典时间安排为前特:」下一行「🕗 20:00-22:30」
     (r"(?m)(特典(?:会|时间)[ \t]*:)[ \t]*\n[^\w\n]*(?=(?:全部|所有|全场)?(?:演出|公演|舞台|LIVE)(?:全部|全场)?结束(?:之?后)?[^\w\n]*$)", r"\1"),  # 「特典时间:」下一行「全部演出结束后」
     (r"(?m)^(\W*)(今[日天晚]|本日)的?((?:出席|出演|参演|登场)(?:成员|人员))(?:有|是|为)?[ \t]*:?[ \t]*(?=\S)", r"\1\2\n\3:"),  # 「今日出席成员:❤️💙」「今天的出席成员有莫莫 琉璃」
@@ -1732,7 +1733,7 @@ def _row(s: str, kind: str, crew: list[dict], mine: set[str], got: dict) -> bool
     return True
 
 
-_NOT_LIST = re.compile(r"情况|切|宿题|贩|售|特典|飞行|嘉宾|休|毕业|退团|缺席|请假|生日|生诞|寿星|MC|队长|C位|抽|歌|曲|唱|限定|队列|应援|担当|颜?色|约|新|签|价|券|周边|衣|服|装|妆|谢|制作|编舞|词|摄|工作|主[办催]|联系|客服|关注|微博|介绍|信息|了解|指路|资料|目录|昵称|兼任|支援|养|礼|福利|名额|合影|电|团体|(?<!^)阵容|账号|solo|sp(?![a-z])|^(?:全体|所属|现役|当前)?(?:成员|members?)(?:表|列表)?$", re.I)
+_NOT_LIST = re.compile(r"情况|切|宿题|贩|售|特典|飞行|嘉宾|休|毕业|退团|缺席|请假|生日|生诞|寿星|MC|队长|C位|抽|歌|曲|唱|限定|队列|应援|担当|颜?色|约|新(?!年|春|世界|的一[年天])|签|价|券|周边|衣|服|装|妆|谢|制作|编舞|词|摄|工作|主[办催]|联系|客服|关注|微博|介绍|信息|了解|指路|资料|目录|昵称|兼任|支援|养|礼|福利|名额|合影|电|团体|(?<!^)阵容|账号|solo|sp(?![a-z])|^(?:全体|所属|现役|当前)?(?:成员|members?)(?:表|列表)?$", re.I)
 
 
 def _crewed(lines: list[str], days: list, crew: list[dict], mine: set[str], at: dt.datetime) -> dict[str, dict]:
@@ -3347,6 +3348,11 @@ class Cast:
                     x["near"] |= e.get("city") in near
         for k, name in self._load("fetes").items():  # 来演的团写了「参演莫莫生日sp环节」，莫莫是同场另一个团的成员：这一场有生诞
             hit = [e for e, here in there if e["date"] == k[-10:] and k[:-11] in here and any(name in (m["n"], m["r"]) for h in here - {k[:-11]} for m in self.crew(h))]
+            told = [e for e, _ in there if e["date"] == k[-10:] and any(name in n and re.search(r"(?i)生日|生[诞誕]|SP", n) for n in e.get("lineup") or ())]
+            if len(told) == 1 and len(hit) == 1 and told != hit:  # 同一天下一场的阵容里单列着「莫莫生日SP」：是那一场，以前贴错的拿掉
+                if "生诞" in (hit[0].get("tags") or []) and not born(hit[0].get("title") or ""):
+                    self.store.patch(hit[0]["id"], tags=[t for t in hit[0]["tags"] if t != "生诞"])
+                hit = told
             if len(hit) == 1 and "生诞" not in (hit[0].get("tags") or []):
                 hit[0]["tags"] = [*(hit[0].get("tags") or []), "生诞"]
                 self.store.patch(hit[0]["id"], tags=hit[0]["tags"])

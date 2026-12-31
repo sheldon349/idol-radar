@@ -1474,6 +1474,21 @@ class Attendance(unittest.TestCase):
         self.assertEqual(ends, {"2026-12-31": {"1260": 1275}})
         self.assertEqual(stands("12月31日\n乙团 14:25-14:45\n甲团 14:45-15:05\n特典时间:平特\n17:40-19:40 演出", at, ["甲团"], {})["2026-12-31"][0][2:], ["平", "", 885])
 
+    def test_time_place_and_her_own_names(self):
+        """「TIME|14:50–15:10(12:20开始演出)」「阵容:@某某团-莫莫 @某某团-琉璃」：几点上台、谁来；「阵容:」后面 @ 的是几个团，不是出席名单。"""
+        crew = [{**m, "a": f"某某团Alpha-{m['r']}"} for m in CREW]
+        say = lambda who: f"☠️12.27|某某音乐节 宁波|☠️\n——————\n\n🕘 TIME|14:50–15:10(12:20开始演出)\n📍 PLACE|宁波 某某\n🎸 阵容:{who}\n\n🎵 SET LIST:\n蒲公英 / 倒影"
+        ends = {}
+        self.assertEqual((stands(say("@甲"), AT, ["某某团Alpha"], ends), ends), ({}, {"2026-12-27": {"890": 910}}))
+        self.assertEqual({d: finish(dict(g), crew, set(), set())["h"] for d, g in seats(say(" ".join("@" + m["a"] for m in crew[:3])), AT, crew, ["某某团Alpha"]).items()}, {"2026-12-27": [m["u"] for m in crew[:3]]})
+        self.assertEqual(seats(say("@甲团_official @乙团_official"), AT, crew, ["某某团Alpha"]), {})
+
+    def test_a_line_of_names_alone(self):
+        """「2026/12/27 某某 live house」下面单独一行「👼莫莫、琉璃、云羽」就是那天来的人；上一行「在新年的第一天见面吧」的「新」不是上新。"""
+        say = "🦷甲团 One Man Live 某地站开催🪽\n\n2026/12/27\n-某某live house\n-无料入场\n\n{}\n👼莫莫、琉璃、云羽\n\n更多情报即将解禁…"
+        for line, want in (("在新年的第一天见面吧", 1), ("新世界树见", 1), ("新品上架", 0), ("本月新周边", 0)):
+            self.assertEqual(who(say.format(line)), {"2026-12-27": {"h": ["莫莫", "琉璃", "云羽"]}} if want else {}, line)
+
     def test_an_old_day_left_in_the_list(self):
         """行程改了几回，前几天的「【12月26日 星期六】」还夹在中间：那一段不是 31 日的；「Shining Time」是她们自己的叫法。"""
         at, ends = dt.datetime(2026, 12, 31, 11, 9), {}
@@ -2636,6 +2651,7 @@ class Keeping(unittest.TestCase):
         both = ["甲团Alpha", "乙团"]
         self.assertEqual(tags("本场💜参演小夜生日sp环节", both), [["生诞"]])
         self.assertEqual(tags("本场💜参演小夜生日sp环节", both, ["甲团Alpha", "丙团"]), [["生诞"], []])
+        self.assertEqual(tags("本场💜参演小夜生日sp环节", both, ["丙团", "小夜生日SP"]), [[], ["生诞"]])  # 单列在同一天下一场的阵容里
         for text, bills in (("本场💜参演小夜生日sp环节", (both, both)), ("本场💜参演小夜生日sp环节", (["甲团Alpha"],)), ("本场💜参演路人生日sp环节", (both,)), ("成员参演生日SP环节", (both,)), ("本场💜将飞行参与小夜本番环节", (both,))):
             self.assertEqual(tags(text, *bills), [[]] * len(bills), text)
 

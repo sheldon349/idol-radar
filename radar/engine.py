@@ -1185,7 +1185,7 @@ class Engine:
                 e["lineup"] = [clean_group(post["author"])]
             elif not e["lineup"] and (e.get("city") == "日本" or re.search(r"远征\W{0,3}(?:解禁|情报|决定|公演)", post["text"])):
                 e["lineup"] = [clean_group(post["author"])]  # 「JADX首次日本远征解禁」：别家办的，她们去
-            elif not host and not e["lineup"] and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday", e["title"], re.I) and norm_name(clean_group(post["author"])) in norm_name(e["title"]):
+            elif not host and not e["lineup"] and re.search(r"(?<![a-z\d])(?:one|1)\s*-?\s*man(?![a-z])|周年|anniversary|生[诞誕]|生日|birthday|路演", e["title"], re.I) and norm_name(clean_group(post["author"])) in norm_name(e["title"]):
                 e["lineup"] = [clean_group(post["author"])]  # 名字里写着自己团名的专场，写了好几天的也算：至少有自己
             elif not e["lineup"] and len(found) == 1:
                 e["lineup"] = beside(post["text"], post["author"])
@@ -1980,7 +1980,7 @@ class Engine:
     @staticmethod
     def _sells(p: dict) -> bool:
         """自己卖票的：派对、专场，票价和地点都写明了。自己办的免费公演、公开排练，写明了几点在哪的也算。"""
-        return maybe_show(p["text"]) and any(((e["prices"] or "免费" in e["tags"] and len(e["lineup"]) > 2) and e["venue"] or "免费" in e["tags"] and e["venue"] and (e["start"] or e["open"]) and re.search(r"公开排练|公演|专场|one[\s-]?man", e["title"], re.I) or meets(e, p)) and e["date"] >= now().date().isoformat() for e in parse_post(p["text"], p["at"], own=True))  # 商场里的免费拼盘也是自己办的
+        return maybe_show(p["text"]) and any(((e["prices"] or "免费" in e["tags"] and len(e["lineup"]) > 2) and e["venue"] or "免费" in e["tags"] and e["venue"] and (e["start"] or e["open"]) and re.search(r"公开排练|公演|路演|专场|one[\s-]?man", e["title"], re.I) or meets(e, p)) and e["date"] >= now().date().isoformat() for e in parse_post(p["text"], p["at"], own=True))  # 商场里的免费拼盘也是自己办的
 
     def rota(self) -> list[str]:
         """名单以外的团也轮流翻一翻主页：自己办的派对、专场，常常只在那里说。"""

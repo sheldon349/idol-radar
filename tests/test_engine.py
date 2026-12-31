@@ -797,6 +797,14 @@ class Pipeline(unittest.TestCase):
             e.herald(mock.Mock(), [post(text=text % hours, author="某某团", uid="77", id="wb:6:0")])
             self.assertEqual([(x["title"], x["start"], x["city"]) for x in e.store.events()], [("某某团公开排练企划 vol.3", "11:00", "北京")] * n)
 
+    def test_a_free_roadshow(self):
+        """自己在商场办的「路演」：不收门票，写明了几点在哪，也是一场。名字前面粘着的日子去掉；只说了哪天的、路演大赛不收。"""
+        text = f"新地图点亮!印象城我们来啦!\n❄️{DAY.month}.{DAY.day}某某团ALPHA新年路演%s❄️\n携手某某城 无料%s开启 新年歌单惊喜🦋\n🧭地点:北京某某城1楼(1号门进)\n%s{DAY.year}.{DAY.month}.{DAY.day}这一天也要在一起!"
+        for (a, b, c), n in ((("", "路演", "🕐时间:20:30-21:10\n"), 1), (("", "路演", ""), 0), (("大赛", "观赛", "🕐时间:20:30-21:10\n"), 0)):
+            e = engine(); e.homes.known["某某团alpha"] = "77"
+            e.herald(mock.Mock(), [post(text=text % (a, b, c), author="某某团ALPHA", uid="77", id="wb:6:0")])
+            self.assertEqual([(x["title"], x["start"], x["city"], x["tags"], x["lineup"]) for x in e.store.events()], [("某某团ALPHA新年路演", "20:30", "北京", ["免费"], ["某某团ALPHA"])] * n, (a, c))
+
     def test_a_trip_to_japan(self):
         """「JADX首次日本远征解禁」：别家在东京办的，她们去。以前按团的常驻城市猜过「上海」的，重读时改过来。"""
         text = f"【甲团首次日本远征解禁】\n「某某 大忘年会」\n🕐 {DAY.year}/{DAY.month}/{DAY.day}\n📍 吉祥寺SEATA\n⏰ OPEN23:30 / START23:45\n🎫 VIP ¥5,000 一般 ¥1,000"

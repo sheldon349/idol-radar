@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from radar import parser
-from radar.parser import (beside, big_news, clean_group, feasts, hosted, is_free, own_bill, fairs, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name, venue_city)
+from radar.parser import (beside, days_off, big_news, clean_group, feasts, hosted, is_free, own_bill, fairs, fete, feted, clean_title, clean_venue, extract_links, find_cam, find_city, find_event_dates, find_guests, find_lineup, find_prices, find_rows, find_sale_time, find_status, find_table, find_times, find_venue, html_to_text, idol_score, is_hers, is_organizer_bio, is_other, is_overground, norm_name, normalize, parse_approval, parse_plan, parse_post, parse_roundup, relight, same_event, split_names, ticket_hint, ticket_links, stage_at, trips, find_title, find_shop, hall_name, venue_city)
 
 POSTED = dt.datetime(2026, 12, 23, 5, 37)
 
@@ -3756,6 +3756,34 @@ class AutumnPosts(unittest.TestCase):
         self.assertTrue(is_free("🎤演出团体:甲团\n🎫 无料场\n"))
         (e,) = self.read("🎡甲企划 x 乙事务所 Present\n🎇某某Fes Vol.3🎇\n时间:2026.12.5\n地点:某某剧场\n入场12:30 开演13:00\n演出阵容:@甲团 @乙团 @丙团")
         self.assertEqual(e["title"], "某某Fes Vol.3")
+
+    def test_own_words_of_the_twenty_second_round(self):
+        """阵容写在招呼话下面、按地方分着写、用竖线隔开；ADV / DOOR、「预28.8💰」、「当日券 ✙100HKD」；零点的场；凭第一部的票看第二部。"""
+        (e,) = self.read("【某某Rock 11月情报公开!❄️】\n参演阵容现已公开!!🔥\nLet's rock together! 🤘\n\n@甲团Alpha \n@乙团Beta_offical Band Set🎸\n@丙团Gamma_Official \n\n◎11/21(周六) OPEN 11:30/START 11:55\n\n◎上海·MAO LIVEHOUSE\n\n◎VIP票280/预售票125")
+        self.assertEqual(e["lineup"], ["甲团Alpha", "乙团Beta", "丙团Gamma"])
+        (e,) = self.read("Jia_Official大连某某 IDOL FES “赶海”行动 VOL.6◈琉璃Ruri生日sp 【二宣更新了时间表】\n\n时间:2026.11.27 \n开演:13:30\n地点:大连某某空间\n\n参演团体:(该顺序不分先后)\n@甲团Alpha\n@-乙团- 【新披露】\n@丙团_official")
+        self.assertEqual((e["title"], e["lineup"]), ("大连某某 IDOL FES “赶海”行动 VOL.6◈琉璃Ruri生日sp", ["甲团Alpha", "乙团", "丙团"]))
+        (e,) = self.read("第二届「某某 Idol Fes」\n🎤 参演团体阵容揭晓:\n📍泰国:@甲团Alpha_OFFiCiAL \n📍上海:@乙团_Official\n @丙团_OFFICIAL\n📍北京:@丁团_official \n📍西安:@戊团_Official\n@己团_official \n\n🗓 日期:2026年11月27日 OPEN13:30 START14:00\n🏟 地点:西安市某某中心")
+        self.assertEqual((e["city"], e["lineup"]), ("西安", ["甲团Alpha", "乙团", "丙团", "丁团", "戊团", "己团"]))
+        (e,) = self.read("✨某某 Fes.2026✨\n事务所首次全员拼盘公演官宣❣️\n甲团Alpha|乙团|丙团|丁团♡CREAM\n \n 🌸全新打歌服 \n 全员合作曲舞台 \n\n📅时间:12月04日 \n📍地点:上海世界树剧场\n🎫入场:无料!")
+        self.assertEqual(e["lineup"], ["甲团Alpha", "乙团", "丙团", "丁团♡CREAM"])
+        fees = lambda t: [(x["name"], x["price"]) for x in self.read(f"【某某 vol.2 莫莫生日Special】\n📅 2026.11.27 Fri.\n📍 某某剧场\n⏰ OPEN 18:30 | START 19:00\n{t}\n演出嘉宾:@甲团 @乙团 @丙团")[0]["prices"]]
+        self.assertEqual(fees("🎫 票价:\nADV:58元 \nDOOR:68元 \nVIP:168元(含优先入场)"), [("预售票", 58), ("现场票", 68), ("VIP票", 168)])
+        self.assertEqual(fees("预28.8💰 \n现68.8💰\nV268💰"), [("预售票", 28.8), ("现场票", 68.8), ("VIP票", 268)])
+        self.assertEqual(fees("票价:一般预售券 - 300HKD / 当日券 ✙100HKD"), [("一般预售券", 300), ("当日券", 400)])
+        a, b = self.read("👑某某夜巡Vol.1👑\n⏰演出时间:2026.11.27\n▷第一部 OPEN 19:00 | START 19:30\n\n甲团 19:30-19:45\n乙团 19:45-20:00\n丙团 20:00-20:15\n\n▷第二部 START 20:40\n<凭第一部入场凭证【无料观演】>\n\n📍地址:上海市某某空间\n🎫票种\n▷普通票58\n▷VIP票98\n\n🎶演出团体:\n@甲团 \n@乙团 \n@丙团")
+        self.assertEqual(([x["price"] for x in a["prices"]], a["tags"], b["start"], b["prices"], b["tags"]), ([58, 98], [], "20:40", [], ["免费"]))
+        (e,) = self.read("【❗️💙@莫莫Momo-甲团 2026生日特别LIVE情报更新💙❗️】\n\n 🌗2026.11.28 START 0:00\n 📍上海·MAO Livehouse\n ALPHA GAME \n & \n 📡莫莫Momo Birthday Special🛸\n\n🌗OPEN 0:45 START 1:00\n1:00-1:30 乙团\n1:30-2:30 甲团 +莫莫生日SP\n3:00-5:00 莫莫特典会\n\n🛸GUEST \n@乙团_official \n\n🛸TICKET\nVIP票:¥160 优先入场\n普通票:¥100")
+        self.assertEqual((e["date"], e["title"], e["open"], e["start"]), ("2026-11-28", "ALPHA GAME & 莫莫Momo Birthday Special", "00:45", "01:00"))
+        (e,) = self.read("👑某某幻响 莫莫生诞sp👑\n\n⏰演出时间:2026.11.29\nOPEN 16:40 | START 17:00\n📍地址:上海市某某中心\n🎫票种\n▷预售票128\n\n🎶演出团体:\n@甲团 \n@乙团 \n@丙团 \n\n▷SP特邀嘉宾:\n彩虹Nikki@-彩虹Nikki- \n罐头Kiya@罐头Kiya ")
+        self.assertEqual(e["lineup"], ["甲团", "乙团", "丙团"])
+        got = self.read("某某乐团 \n\n最新活动预定:\n2026.11.22 三周年special event vol13.0「某某的星期日」 in 上海某处\n2026.12.04 「您已登入」vol14.0 in 上海某某天空Modern Lab. \n————————\n往期活动:\n2022.3.10 「某某的星期日」vol0.5 in 上海某某公园\n2022.10.5「某某之歌」vol1.0 in 上海某某公园")
+        self.assertEqual([(e["date"], e["title"], e["city"], e["venue"]) for e in got], [("2026-11-22", "三周年special event vol13.0「某某的星期日」", "上海", None), ("2026-12-04", "您已登入 vol14.0", "上海", "上海某某天空Modern Lab.")])
+
+    def test_the_whole_team_stays_home(self):
+        """「由于行程安排原因,团队12/20无法前往无锡演出」：那天整个团不去。"""
+        self.assertEqual(days_off("由于行程安排原因,团队12/20无法前往无锡演出,给大家带来不便深感遗憾,千万不要跑空哦", dt.date(2026, 12, 8)), {"2026-12-20": "无锡"})
+        self.assertEqual(days_off("由于行程安排原因,莫莫12/20无法前往无锡演出", dt.date(2026, 12, 8)), {})
 
 
 if __name__ == "__main__":

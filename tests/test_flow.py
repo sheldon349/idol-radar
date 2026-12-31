@@ -1626,6 +1626,12 @@ class Flow(unittest.TestCase):
         for line, want in (("本场|某某系列 & 甲团Alpha的期末考", ["甲团Alpha", "乙团", "丙团"]), ("本场|某某系列", ["乙团", "丙团"])):  # 「嘉宾: 乙团|丙团」：客人写了，主角在「本场|」那一行
             found = [{"title": "某某系列 Vol.4", "lineup": ["乙团", "丙团"]}]; e._own_bill(found, {**p, "at": dt.datetime(2026, 12, 21), "text": f"💠某某系列 Vol.4💠\n✨{line}\n▫️嘉宾: 乙团|丙团"}); self.assertEqual(found[0]["lineup"], want)
 
+    def test_her_birthday_has_her_own_group(self):
+        """团体给自己人办的生诞祭，「🎤 嘉宾:」下面 @ 的都是客人：过生日的是自己团的，自己也在；替别家发的不加。"""
+        e = eng(); e.homes.known["甲团alpha"] = "8"; e.cast.crew = lambda home: [{"n": "莫莫", "r": "Momo", "u": "1", "a": "莫莫_甲团", "c": "", "s": ""}] if home == "8" else []
+        for title, head, want in (("莫莫2026生诞祭", "🎤 嘉宾:", ["甲团Alpha", "乙团", "丙团"]), ("ALPHA GAME & Momo BIRTHDAY SPECIAL", "🩶GUEST", ["甲团Alpha", "乙团", "丙团"]), ("小白2026生诞祭", "🎤 嘉宾:", ["乙团", "丙团"]), ("莫莫2026生诞祭", "演出阵容:", ["乙团", "丙团"])):
+            found = [{"title": title, "lineup": ["乙团", "丙团"]}]; e._own_bill(found, {"author": "甲团Alpha", "uid": "8", "at": dt.datetime(2026, 12, 21), "text": f"『{title}』\n{head}\n@乙团\n@丙团"}); self.assertEqual(found[0]["lineup"], want, title + head)
+
     def test_who_helps_out_at_her_own_show(self):
         """「甲团 1st Anniversary」下面写着「【助演团队】:@乙团」：那是请来助演的，不是演出名；几天都是她们俩。"""
         text = f"🌌甲团Alpha 1st Anniversary🌟\n\n🧱➕关抽三人平分126\n\n【助演团队】:\n@乙团__Official \n【免费入场】\n\n⏰{D(3).month}月{D(3).day}日·Live 时间:\n【19:50】:入场\n【20:00】:演出开始\n🏠地点:成都市成华区完美文创公园4号仓\n\n⏰{D(4).month}月{D(4).day}日·Live 时间:\n【19:20】:入场\n【19:30】:演出开始\n地点:📍北京·声花LiveHouse"

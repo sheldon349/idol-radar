@@ -1232,6 +1232,9 @@ class Engine:
             elif team and e["lineup"] and re.search(r"(?m)^[^\w\n]*(?:特邀|助演)?嘉宾(?:团[队体])?[ \t]*:[ \t]*[^\W\d]", normalize(post["text"])) and all(norm_name(n) != norm_name(clean_group(post["author"])) for n in e["lineup"]) \
                     and (say := re.search(r"(?m)^[^\w\n]*本场[ \t]*[|:]([^\n]+)", normalize(post["text"]))) and norm_name(clean_group(post["author"])) in norm_name(say[1]):
                 e["lineup"] = [clean_group(post["author"]), *e["lineup"]]  # 「本场|某某系列 & 甲团的期末考」「嘉宾: 乙团|丙团」：主角是自己
+            elif team and born(e["title"]) and e["lineup"] and all(norm_name(n) != norm_name(clean_group(post["author"])) and self.homes.of(n) != post.get("uid") for n in e["lineup"]) and re.search(r"(?mi)^[^\w\n]*(?:特邀|参演|助演)?(?:嘉宾|guests?)(?:团[队体])?[ \t]*:?[^\w\n]*$", normalize(post["text"])) \
+                    and any(len(k := norm_name(m.get(x) or "")) > 1 and k in norm_name(e["title"]) for m in self.cast.crew(post.get("uid") or "") for x in "nr"):
+                e["lineup"] = [clean_group(post["author"]), *e["lineup"]]  # 「莫莫2025生诞祭」「🎤 嘉宾:」下面 @ 的都是客人：莫莫是自己团的
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])

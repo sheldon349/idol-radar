@@ -1565,11 +1565,11 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
                 break
             if any(chunk) and re.match(r"[^\w\n]*[📍📌🚩⏰🎫🎟]", nxt):  # 「Guest:甲团」下面一行就是场地
                 break
+            if any(chunk) and re.match(r"\W*SP(?:环节|舞台|阶段)?[^\n:@]{0,6}嘉宾\W*$", nxt, re.I):  # 「SP环节特邀嘉宾」「▷SP特邀嘉宾:」下面 @ 的是一个个人
+                break
             if re.fullmatch(r"[^\s:@]{1,8}:", nxt) and not _FIELD_LINE.search(nxt) and not re.search("生日|生[诞誕]|毕业", nxt):
                 continue
             if (h := _LINEUP_HEAD.match(nxt)) and h["rest2"] is None:  # 下一个「地偶阵容:」小标题
-                break
-            if any(chunk) and re.match(r"\W*SP(?:环节|舞台|阶段)[^\n:@]{0,6}嘉宾\W*$", nxt, re.I):  # 「SP环节特邀嘉宾」下面 @ 的是一个个人
                 break
             if any(chunk) and (_DJS.match(nxt) or re.search(r"麻烦|求转|帮转|板板", nxt)):  # 「@某某bot @某某揭示板 麻烦各位转发~」
                 break
@@ -3086,6 +3086,9 @@ def days_off(text: str, ref: dt.date) -> dict[str, str]:
                 continue
             if day and day >= ref:
                 out[day.isoformat()] = city
+    for m in re.finditer(r"(?:本团|团队|我们|全员|全体)[^\n\d,，。]{0,6}(\d{1,2})[/.月](\d{1,2})日?[^\n\d,，。]{0,8}?(?:无法|不能|取消)(?:前往|参加|出席|出演)([^\n\d,，。]{2,14}?)(?:的?演出|活动)", normalize(text)):  # 「由于行程安排原因,团队12/20无法前往某地演出」
+        if (day := _near(int(m[1]), int(m[2]), ref)) and day >= ref and (city := find_city(m[3])):
+            out[day.isoformat()] = city
     return out
 
 
@@ -3786,6 +3789,22 @@ _SEASON = re.compile(r"(?m)^[^\w\n]*(?:本季|本月|后续|接下来的?)(?:日
 _SPOT_ROW = r"(?m)^[^\w\n]*(?:演出|活动)?(?:地点|场地|会场)(?:[ \t]*:|[^\w\n]*$)"  # 「🏠地点:」；「🗺演出场地🗺」单独一行
 
 
+def _by_place(m: re.Match) -> str:
+    """「📍上海:@甲团」「📍西安:@乙团」：来的团按地方分着写，去掉前面的地名。"""
+    row = rf"(?m)^([^\w\n]*)(?:{'|'.join(sorted(CITIES, key=len, reverse=True))}|泰国|日本|韩国|香港|澳门|台湾|海外)[ \t]*:[ \t]*(?=@)"
+    return re.sub(row, r"\1", m[0]) if len(re.findall(row, m[0])) > 2 else m[0]
+
+
+def _in_place(m: re.Match) -> str:
+    """「2026.05.04 「某某」vol14.0 in 某地某馆」，一行就是一场。"""
+    return f"时间:{m[1]}\n【{m[2].strip()}】\n" + (f"城市:{m[3].strip()[:2]}\n" if re.search(r"某处|待定|未定", m[3]) else f"地点:{m[3].strip()}\n")
+
+
+def _short_fees(m: re.Match) -> str:
+    """「预28.8💰」「现68.8💰」「V268💰」。"""
+    return f"{m[1]}预售票:{m[2]}元\n现场票:{m[3]}元" + (f"\nVIP票:{m[4]}元" if m[4] else "")
+
+
 _OWN_WORDS = [(re.compile(a), b) for a, b in (
     (r"(?m)^([^\w\n]*)【(将[于在][^】\n]*(?:售票|预售|开票))】", r"\1\2"),  # 「【将于11月4-5日漫展开启线下售票】」不是演出名
     (r"(?m)((?:\d{1,2}月\d{1,2}日[、,，与和及]*){2,})的([^\n,，。]{4,30}?)(?:的)?相关活动[ \t]*[,，]?[ \t]*$", r"\1「\2」"),  # 「12月6日、7日与8日的某某Fes vol 8.0相关活动,」
@@ -3802,6 +3821,21 @@ _OWN_WORDS = [(re.compile(a), b) for a, b in (
     (r"(?m)^[^\w\n]*活动时间[ \t]*:?[ \t]*\d{1,2}:\d\d[ \t]*[-~–—][ \t]*\d{1,2}:\d\d[^\w\n]*\n([^\w\n]*)舞台演出[^\w\n]*(?=\d{1,2}:\d\d[ \t]*[-~–—][ \t]*\d{1,2}:\d\d)", r"\1演出时间:"),  # 「活动时间 12:00-19:00」下一行「舞台演出 ~14:00-16:30」
     (r"(?s)\A([^\w\n]*#?([^#\n]{2,20}?(?:[Ll]ive[Hh]ouse|LIVEHOUSE|剧场|空间))演出预告#.*?)[ \t]+[\u4e00-\u9fff]{2,4}·\2[^\w\n]*\Z", r"\1\n地点:\2"),  # 「#某某livehouse演出预告#」，最后的定位也是它
     (r"(?s)\A(?!.*(?:出演|参演|演出|出席|登场|嘉宾|参与)(?:团体|阵容|团队|嘉宾|名单|组合|成员|偶像))(.*?\n)((?:[^\n:@/#|【】「」]{2,20}(?:[ \t]*/[ \t]*[^\n:@/#|【】「」]{2,20}){2,}[ \t]*\n){2,}(?:[^\n:@/#|【】「」]{2,20}[ \t]*/[ \t]*[^\n:@/#|【】「」]{2,20}[ \t]*\n)?)", r"\1\n出演阵容:\n\2\n"),  # 没有标签，一行四个团、写了几行
+    (r"(?m)^[^\w\n]*(?:参演|出演|演出)(?:阵容|团体|名单)(?:现已|已经?|正式|全员?)*(?:公开|揭晓|解禁|发布)[^\w\n]*$(?=(?:\n[^\n@]*){0,3}\n[^\w\n]*@)", "参演团体:"),  # 「参演阵容现已公开!!🔥」下面 @ 了一串
+    (r"(?i)(@[\w·\-]+)[ \t]+band[ \t]*set\b", r"\1"),  # 「@甲团_official Band Set🎸」
+    (r"\((?:由于|因为?)?[^()\n]{0,6}原因,[^()\n]*特典时间[^()\n]*\)", ""),  # 「(行程原因,莫莫7月5日特典时间为:18:10 - 19:40)」
+    (r"\A([^\w\n]*)(?:[A-Za-z\d]+_(?i:official))?(?=[\u4e00-\u9fff])([^\n【】]{6,80}?)[ \t]*【[一二三四终]宣[^】\n]*】[ \t]*(?=\n)", r"\1【\2】"),  # 「Jia_Official某地某某 FES VOL.6◈琉璃生日sp 【二宣更新了时间表】」
+    (r"(?m)^([^\w\n]*@[^\s【】]+)[ \t]*【新披露】[ \t]*$", r"\1"),
+    (r"(?s)\A.*\Z", _by_place),
+    (r"(?m)^([^\n]*(?:拼盘|公演|阵容)[^\n]{0,8}(?:官宣|公开|解禁)[^\w\n]*\n)[^\w\n]*([^\s|:@][^\n|:@]{1,24}(?:\|[^\n|:@]{2,24}){3,})[ \t]*$", lambda m: f"{m[1]}参演团体:{m[2].replace('|', ' / ')}\n演出内容:"),  # 「全员拼盘公演官宣」下一行「甲团|乙团|丙团|丁团」
+    (r"(?m)(预售[券票][^\d\n]{0,6}(\d{2,4})[ \t]*(?:HKD|元)?[ \t]*/[ \t]*(?:当日|现场)[券票]?)[ \t]*[✙+➕][ \t]*(\d{2,4})(?!\d)", lambda m: f"{m[1]} {int(m[2]) + int(m[3])}"),  # 「一般预售券 - 300HKD / 当日券 ✙100HKD」
+    (r"(?s)\A(.*?(?:最新|近期)(?:活动|演出)(?:预定|预告|安排)[ \t]*:.*?)\n[^\w\n]*(?:往期|过往)(?:活动|演出)[ \t]*:.*\Z", r"\1"),  # 「最新活动预定:」列完了，下面是「往期活动:」
+    (r"(?m)^[^\w\n]*(20\d\d[./]\d{1,2}[./]\d{1,2})[ \t]*([^\n]{0,24}「[^」\n]+」[^\n]{0,16}?)[ \t]*(?<![A-Za-z])in[ \t]+([\u4e00-\u9fff][^\n]{2,40}?)[ \t]*$", _in_place),
+    (r"(?m)^[^\w\n]*【[^\w\n]*@[^】\n]*(?:情报|信息|详情)(?:更新|公开|解禁)[^】\n]*】[^\w\n]*$", ""),  # 「【❗️💙@莫莫-甲团 2026生日特别LIVE情报更新💙❗️】」：下面才是演出名
+    (r"(?m)^([^\w\n]*)([A-Z][A-Z ]{5,30}?)[ \t]*\n[ \t]*&[ \t]*\n[^\w\n]*([^\n:@]{4,40}?(?i:special|live|birthday)[^\n:@]*?)[^\w\n]*$", r"\1【\2 & \3】"),  # 「ALPHA GAME」「&」「📡莫莫 Birthday Special🛸」一个名字写成三行
+    (r"(?s)(20\d\d[./]\d{1,2}[./]\d{1,2})[ \t]+START[ \t]*0?0:00(?=[ \t]*\n.*?OPEN[ \t]*0?0:\d\d[ \t]*[/|]?[ \t]*START[ \t]*0?[01]:\d\d)", r"\1"),  # 「2026.08.16 START 0:00」下面写明「OPEN 0:45 START 1:00」
+    (r"(?mi)^([^\w\n]*)ADV[ \t]*:?[ \t]*([¥￥$]?\d{2,4}(?!\d)[^\n:]*\n[^\w\n]*)DOOR[ \t]*:?[ \t]*(?=[¥￥$]?\d{2,4}(?![\d:]))", r"\1预售票:\2现场票:"),  # 「ADV:58元」下一行「DOOR:68元」
+    (r"(?m)^([^\w\n]*)预[ \t]*(\d{2,4}(?:\.\d{1,2})?)[ \t]*(?:💰|元|r)?[^\w\n]*\n[^\w\n]*现[ \t]*(\d{2,4}(?:\.\d{1,2})?)[ \t]*(?:💰|元|r)?[^\w\n]*(?:\n[^\w\n]*V(?:IP)?[ \t]*(\d{2,4}(?:\.\d{1,2})?)[ \t]*(?:💰|元|r)?[^\w\n]*)?$", _short_fees),
 )]
 
 
@@ -4145,6 +4179,8 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
             e["ticket_url"] = None  # 「无料入场」的那一场，跟卖票的那一场写在同一条帖子里：链接是卖票那场的
         elif len(blocks) > 1 and e["ticket_url"] and (asks := [m.start() for m in _GOODS_NAME.finditer(text)]) and (lo := text.find(block)) >= 0 and all(text.find(blocks[0][1]) <= p < text.rfind(last) for p in asks) and not any(lo <= p < lo + len(block) for p in asks):
             e["ticket_url"] = None  # 一周的行程，「购票方式:北京·某某in北京」只写在 12 月 31 日那一段里：不是另一天天津那场的
+        if len(blocks) > 1 and re.search(r"凭(?:第?[一上]部|[日午]场)[^\n]{0,10}(?:无料|免费)", block):  # 「第二部」「<凭第一部入场凭证【无料观演】>」：下面共用的票价是第一部的
+            e.update(prices=[], ticket_url=None, tags=[*dict.fromkeys(["免费", *e["tags"]])])
         key = (e["date"], e["day"], e["start"], name if names else None)
         if len(blocks) > 1 and not day and name and find_venue(block):
             clear.setdefault(e["date"], set()).add(key)
@@ -4196,7 +4232,7 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
         for e, u in zip(done, pages):
             e["ticket_url"] = u
     for e in done:
-        if (first := e["start"] or e["open"]) and "01:00" <= first < "06:30" and first < (e["end"] or "24") and (e["end"] or first) < "10:00" and not re.search(r"凌晨|通宵|深夜|跨年|次日|(?<![a-z])a\.?m(?![a-z])", text, re.I):
+        if (first := e["start"] or e["open"]) and "01:00" <= first < "06:30" and first < (e["end"] or "24") and (e["end"] or first) < "10:00" and not (e["open"] or "").startswith("00:") and not re.search(r"凌晨|通宵|深夜|跨年|次日|(?<![a-z])a\.?m(?![a-z])", text, re.I):
             e.update({k: f"{int(e[k][:2]) + 12:02d}{e[k][2:]}" for k in ("open", "start", "end") if e[k]})  # 「时间:12.12 2:00-5:00」在商场中庭：说的是下午
         if kind := sale_for(text, e["sale_at"], posted_at, e["prices"], "免费" in e["tags"]):
             e["sale_for"] = kind

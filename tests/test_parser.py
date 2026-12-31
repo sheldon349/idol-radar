@@ -3455,5 +3455,23 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual([clean_title(x) for x in ("1225|某某中文派对长沙站", "深圳宝安|11月22日本周日某某Live Vol.01", "11月22日(周日)某某Live Vol.01")], ["某某中文派对长沙站", "某某Live Vol.01", "某某Live Vol.01"])
 
 
+    def test_ways_of_writing_from_the_fifth_exam(self):
+        """📌 后面是演出名、场贩票、100% 不是票价、谁几点结束特典不是散场、一个团上台的十几分钟不是整场开演。"""
+        e = self.read("📌深圳【Some Candy Vol.01 ~ Other Candy 1st Anniversary Live Tour 1/4 ~】\n📅 26/12/27(日)\n📍广东省深圳市宝安区某某广场五楼某某club\n⏰OP/ST 14:00/14:10")[0]
+        self.assertEqual((e["title"], e["venue"], e["start"]), ("Some Candy Vol.01 ~ Other Candy 1st Anniversary Live Tour 1/4 ~", "广东省深圳市宝安区某某广场五楼某某club", "14:10"))
+        price = lambda t: {p["name"]: p["price"] for p in parser.find_prices(normalize(t))}
+        self.assertEqual(price("年前封箱场,主办说入场100%送红包?!\n🎟早鸟 30(限量出售)\n预售 44.9 (售卖至24:00)\n场贩59.9(当日出售)"), {"早鸟票": 30, "预售票": 44.9, "现场票": 59.9})
+        self.assertEqual(price("■ 料金\n60元(含指名票及现场投票权)"), {"票价": 60})
+        self.assertIsNone(parser.find_end("OPEN 19:20 START 19:30\n特典时间:21:00\n*@莫莫_甲团 于21:40结束特典,@琉璃 于22:00结束特典。", "19:30"))
+        self.assertEqual(parser.find_times("出席成员:🩵💙\n演出时间:15:00–15:15", True), (None, None))
+        self.assertEqual(parser.find_times("演出时间:15:00-15:40", True)[1], "15:00")
+        for raw, want in (("@甲团_official 训练生", "甲团 训练生"), ("镜花_公式", "镜花"), ("乙团Serenitas(按演出顺序排序)", "乙团Serenitas"), ("Some Some(曼谷)", "Some Some")):
+            self.assertEqual(clean_group(raw), want)
+        self.assertEqual(self.read("「打破界限,今夜重新认识一下。」\n甲团 FES.2 男装主题公演\n📍 地点:成都某某剧场\n📅 时间:12月27日 14:00")[0]["title"], "甲团 FES.2 男装主题公演")
+        self.assertEqual(clean_title("甲团 × 乙团 』演出情报"), "甲团 × 乙团")
+        self.assertEqual(parser.clean_venue("某市某区某路102号 某某乐园 免费停车"), "某市某区某路102号 某某乐园")
+        self.assertEqual(parser.venue_city("布谷社(北新桥总店)"), "北京")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -333,6 +333,30 @@ class Leaving(unittest.TestCase):
 
 
 class Attendance(unittest.TestCase):
+    def test_ways_of_writing_from_the_fifth_exam(self):
+        """总名单不算最后一天的、简称后面一个个 @、日子写在「服装」前面、括号里说的是某一位。"""
+        text = "1月1日\n参与成员:莫莫、琉璃\n演出 11:45-12:00\n1月2日\n参与成员:莫莫、云羽\n演出 16:40-17:00\n\n参加成员:\n@莫莫Momo-甲团 \n@琉璃Ruri-甲团 \n@云羽-甲团 \n@可可-甲团 "
+        self.assertEqual({d: g["h"] for d, g in who(text).items()}, {"2027-01-01": ["莫莫", "琉璃"], "2027-01-02": ["莫莫", "云羽"]})
+        got = seats("12.31\n参与成员:莫琉云可+✈️yorumi@甲团Alpha_莫莫 @甲团Alpha_琉璃 @甲团Alpha_云羽 @甲团Alpha_可可 @_夜見_ ", AT, CREW, ["甲团Alpha"])["2026-12-31"]
+        self.assertEqual((got["here"], got["guest"]), (["1", "2", "3", "4"], ["_夜見_"]))
+        self.assertEqual({d: g["w"] for d, g in who("出席成员:莫莫、琉璃\n12.31服装:黑色主题\n12.31时间:15:15-15:30\n1.1服装:毛茸茸主题\n1.1时间:16:30-16:45").items()}, {"2026-12-31": "黑色主题", "2027-01-01": "毛茸茸主题"})
+        head = "12月31日(四)\n出席成员:❤️💙💕💛\n演出时间:18:50-19:10\n"
+        for more, want in (("特典时间:21:30-23:30\n(⚠️@莫莫_甲团Alpha 特典至22:00)", "~22:00"), ("前特 17:00-18:30(莫莫只参与至18:00)", "~18:00"), ("前特 17:00-18:30(莫莫只参与至18:00)\n后特 21:00-22:30", None),
+                           ("特典时间:21:30-23:30\nps:莫莫Momo仅参加乙团信号特典会,需要拍立得请到微店", "乙团信号"), ("特典时间:21:30-23:30\n莫莫仅参加本场特典会", None), ("特典时间:20:50-22:20(C桌)\n莫莫因身体原因仅特典30分钟,30分钟后仅留切", "~特典30分钟")):
+            self.assertEqual((who(head + more)["2026-12-31"].get("o") or {}).get("1"), want, more)
+        for raw, want in (("- 黑黑夜猫2.0🐈 -", "黑黑夜猫2.0"), ("某某(图放于plq)", "某某"), ("公式服,sp&特典服装为私服", "公式服")):
+            self.assertEqual(who(f"12.31\n出席成员:全员\n演出服装:{raw}")["2026-12-31"]["w"], want, raw)
+
+    def test_perks_from_the_fifth_exam(self):
+        """两段各是哪一种写在上一行；竖线后面是摊位；括号里说的是某一位到几点。"""
+        read = lambda t: stands(_group_only(t, CREW), AT, ["甲团Alpha"])["2026-12-31"]
+        head = "12月31日(四)\n演出时间:14:30-14:55\n"
+        for k, sep, want in (("前特+终特(细则详见评论区)", "+", "前终"), ("前特+平特", "/", "前平")):
+            self.assertEqual(read(f"{head}本场演出为{k}\n特典时间为12:30~13:30{sep}15:50~17:20(含电切)"), [[750, 810, want[0], "", 870], [950, 1040, want[1], "", 870]])
+        self.assertEqual(read(head + "特典时间|17:50开始终特|摊位L区"), [[1070, None, "终", "摊位L区", 870]])
+        self.assertEqual(read(head + "特典时间|17:50-19:00|摊位I区"), [[1070, 1140, "", "摊位I区", 870]])
+        self.assertEqual(read(head + "特典时间:21:30-23:30\n(⚠️@甜甜_甲团Alpha 特典至22:00)"), [[1290, 1410, "", "", 870]])
+
     def test_what_is_worn_under_other_names(self):
         """只写了特典服装的，那天穿的就是它；「上台服装」「年会服装」「任务装备」「12.31👗」说的都是当天穿什么。"""
         wear = lambda t: {d: g.get("w") for d, g in who(t).items()}

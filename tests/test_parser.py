@@ -3249,6 +3249,46 @@ class AutumnPosts(unittest.TestCase):
         text = "【某某Fes Vol.3】\n\n11月21日\n开演 13:00\n阵容:甲团/乙团/丙团\n\n11月22日\n开演 14:00\n阵容:丁团/戊团/己团\n\n🏠地点:成都市某某路4号仓【某某剧场】"
         self.assertEqual([(e["date"], e["venue"]) for e in self.read(text)], [("2026-11-21", "成都市某某路4号仓【某某剧场】"), ("2026-11-22", "成都市某某路4号仓【某某剧场】")])
 
+    def test_when_the_tickets_or_goods_go_on_sale(self):
+        """「01/20(二) 20:00秀动上架」「开启时间:6月15日 20:00起」：不是演出那天。"""
+        text = "✨【12/19(六)】✨\n「某某之约」莫莫2026生诞祭\n🕛OPEN 12:30 / START 13:00\n📍Mao Livehouse(永庆坊店)\n🎫普票75\n%s\n参演嘉宾\n@甲团_official\n@乙团_official\n@丙团_official"
+        for line in ("🎫11/24(二) 20:00秀动上架 🔗见评论区", "掉落物品\n开启时间:11月25日 20:00起"):
+            self.assertEqual([(e["date"], e["start"]) for e in self.read(text % line)], [("2026-12-19", "13:00")], line)
+
+    def test_two_shows_on_one_day(self):
+        """「午场|「某某」 v3」「晚场|…」：两场，午场的名单、票价不带到晚场；晚场无料。"""
+        text = "「某某之花」 v3 ✖️ 「猫 倒影」琉璃生诞&毕业SP\n📅2026.12.19(六)\n📍某某俱乐部:北京市朝阳区某某街39号地下一层\n\n午场|「某某之花」 v3\n🕐OPEN 11:10\n🎤START 11:20\n🎫预售¥88|现场¥98\n🌺出演阵容\n@甲团_Official |@乙团_Official |@丙团_Official\n\n晚场|「猫 倒影」琉璃生诞&毕业SP\n🕐OPEN 15:40\n🎤START 15:50\n🎁无料入场"
+        self.assertEqual([(e["title"], e["start"], e["lineup"], len(e["prices"])) for e in self.read(text)], [("某某之花 v3", "11:20", ["甲团", "乙团", "丙团"], 2), ("「猫 倒影」琉璃生诞&毕业SP", "15:50", [], 0)])
+
+    def test_the_name_above_each_date(self):
+        """三段里后两段是「活动:「某某 Vol.2」」「日期:…」，头一段另一种排法：名字跟着自己下面的日子；「门票:无料入场」不借别段的票价。"""
+        text = "某某二周年OM情报公开!\n\n日期:2026年12月19日(六)\n时间:OPEN15:30 START 15:40\n地点:MAOLivehouse(某某店)\n门票:\nSVIP票 ¥328\nVIP票 ¥128\n\n---------------\n\n活动:「Idol Live Vol.19」\n日期:2026年12月12日(六)\n时间:OPEN 10:40 START 11:00\n地点:某某SPACE\n门票:酒水畅饮¥58\n参演嘉宾:\n@甲团\n@乙团\n@丙团\n\n---------------\n\n活动:「Idol Live Vol.20」\n日期:2026年12月19日(六)\n时间:OPEN 13:40 START 14:00\n地点:MAOLivehouse(某某店)\n门票:无料入场"
+        self.assertEqual({(e["date"], e["start"]): (e["title"], len(e["prices"])) for e in self.read(text) if "Vol" in e["title"]}, {("2026-12-12", "11:00"): ("Idol Live Vol.19", 0), ("2026-12-19", "14:00"): ("Idol Live Vol.20", 0)})
+
+    def test_each_day_from_when_to_when(self):
+        """「入场:13:45」「Day1:14:00-17:30」：几点开演；「正式开催!」不是场名。"""
+        text = "甲社 x 乙社 联合主办Live\n某某偶像日 Vol.2正式开催!\n\n日期:2026.12.19/20\n入场:13:45\nDay1:14:00-17:30\nDay2:14:30-16:00\n\n地点:武昌区某某路1号\n\n参演团体:\n@甲团_official\n@乙团_official\n@丙团_official"
+        self.assertEqual([(e["date"], e["title"], e["open"], e["start"]) for e in self.read(text)], [("2026-12-19", "某某偶像日 Vol.2", "13:45", "14:00"), ("2026-12-20", "某某偶像日 Vol.2", "13:45", "14:30")])
+
+    def test_one_number_for_each_day(self):
+        """开头「某某 Vol.04」「某某 Vol.05」各占一行，下面两天，「🗺演出场地🗺」只写了一处。"""
+        text = "甲社与乙社 idol live Vol.04\n甲社与乙社 idol live Vol.05\n\n🗓12月19日(六)\n⏰OPEN 11:00\n@甲团_Official\n@乙团_Official\n@明天见Dela\n\n🗓12月20日(日)\n⏰OPEN 11:15\n@丙团_Official\n@丁团_Official\n@戊团_Official\n\n🗺演出场地🗺\n沈阳市沈河区某某街 某某剧场Livehouse"
+        out = self.read(text)
+        self.assertEqual([(e["date"], e["title"]) for e in out], [("2026-12-19", "甲社与乙社 idol live Vol.04"), ("2026-12-20", "甲社与乙社 idol live Vol.05")]); self.assertIn("明天见Dela", out[0]["lineup"]); self.assertEqual(len({e["venue"] for e in out}), 1)
+
+    def test_who_is_not_a_group(self):
+        for raw, want in (("@甲团_Official (🎂SP)", ["甲团"]), ("@月团tsuki_7月26日月诞备战版", ["月团tsuki"]), ("甲团/乙团/丙团/@莫莫_甲团 生日SP", ["甲团", "乙团", "丙团"]), ("@甲团/@明天见Dela/@丙团", ["甲团", "明天见Dela", "丙团"])):
+            self.assertEqual(split_names(raw), want, raw)
+
+    def test_names_of_shows(self):
+        for raw, want in (("某某日 Vol.2正式开催!", "某某日 Vol.2"), ("「某某计划」vol.2", "某某计划 vol.2"), ("某某企划|某某大典 杭州启幕", "某某企划|某某大典 杭州")):
+            self.assertEqual(clean_title(raw), want, raw)
+
+    def test_a_discount_and_a_folded_address(self):
+        text = "【某某Fes Vol.3】\n日期:12月19日\n开演 13:00\n普通50|现场70|女性优惠25\n地址:浙江省 杭州市 钱塘区 某某路134号\n 某某街区负一楼B1-05\n Beach Bar\n阵容:甲团/乙团/丙团"
+        e = self.read(text)[0]
+        self.assertIn(("女性票", 25), [(p["name"], p["price"]) for p in e["prices"]]); self.assertTrue(e["venue"].startswith("某某街区负一楼B1-05 Beach Bar("), e["venue"])
+
 
 if __name__ == "__main__":
     unittest.main()

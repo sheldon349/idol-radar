@@ -2388,6 +2388,27 @@ class Keeping(unittest.TestCase):
         plan = "▪️公开排练地点:某某舞房\n排练时间:15:25-15:45\n▪️特典地点:某某街道17幢\n特典时间:18:30-21:00"
         self.assertEqual((when(plan), when("今日公开排练\n" + plan)["2026-12-26"][0][:2]), ({}, [1110, 1260]))  # 没写哪天：不当成今天
 
+    def test_ways_of_writing_from_the_fifteenth_round(self):
+        """第十五轮考到的写法：环节、几号出席、OFF会的钟点、零点以后说的今日、称呼后面跟着账号。"""
+        self.assertEqual({d: sorted(g["h"]) for d, g in who("本周行程\n26出席❤️💙+从乙团借来的小青\n27出席❤️+云羽").items()}, {"2026-12-26": sorted(["莫莫", "琉璃"]), "2026-12-27": sorted(["莫莫", "云羽"])})
+        got = who("12.26 某某馆\n出席成员:❤️💙\n飞行嘉宾:\n安安 @Kuraa_AN")["2026-12-26"]
+        self.assertEqual((got["g"], got.get("p")), (["Kuraa_AN"], None))
+        self.assertEqual(who("12.26\n出席成员:莫莫 kaguya", crew=[*CREW, her(9, "KKaguya", "", "蓝")])["2026-12-26"]["h"], ["莫莫", "KKaguya"])
+        self.assertEqual(who("甲团1.1某某站\n演出时间:18:00\n前特:16:00-17:30\n后特:20:30(某某女仆服装)")["2027-01-01"]["w"], "某某女仆")
+        when = lambda text, at=dt.datetime(2026, 12, 26, 14, 50), ends=None: stands(_group_only(text, CREW), at, ["甲团Alpha"], ends)
+        span = lambda text, **k: [v[:4] for v in when(text, **k)["2026-12-26"]]
+        self.assertEqual(span("时间:12月26日(周六)17:00–21:00\n流程:17:00-19:00是特典环节,19:00-20:30是吃饭➕畅聊环节,20:00-21:30是特典环节~"), [[1020, 1140, "", ""], [1200, 1290, "", ""]])
+        self.assertEqual(span("12.26 某某馆\n演出时间:17:10-17:30\n特典时间:平行特典18:00-19:00|终演后特典"), [[1080, 1140, "平", ""], [None, None, "终", ""]])
+        self.assertEqual(span("甲团平行特典开始啦!\n时间:13:00-14:00"), [[780, 840, "平", ""]])
+        self.assertEqual(span("12.26\n演出时间:\n15:20-15:40\n特典时间:\n18:20演出结束后"), [[1100, None, "终", ""]])
+        self.assertEqual(span("甲团特典会开始了💧在E区\n平特14:40-16:40\n终特18:00-20:00"), [[880, 1000, "平", "E区"], [1080, 1200, "终", "E区"]])
+        self.assertEqual(span("📆日期:2026年12月26日(周六)\n⏰时间:21:20-21:40\n📍地址:某某公园(某某路1398号B1层)\n🎁互动:21:55-22:55 某某空间5层"), [[1315, 1375, "", "某某空间5层"]])
+        self.assertEqual(span("今日晚场特典在四楼特典区,00:00开始至00:30。", at=dt.datetime(2026, 12, 27, 0, 15)), [[1440, 1470, "", "四楼特典区"]])  # 说的是前一晚那场
+        self.assertEqual(span("今天特典时间【24:40~清场】\n- 平特(2:00前)区域:一楼门口;后特(2:00后)区域:等通知", at=dt.datetime(2026, 12, 26, 20, 0))[:2], [[1480, 1560, "平", ""], [1560, None, "终", ""]])
+        ends = {}
+        when("12.26(周六)某某 Vol 59 in 某某馆\n🎤演出:15:45-16:10❤️💙\n12.26(周六)🎄甲团OFF会🎄 in 某某路55号\n时间:20:00-21:30❤️💙", ends=ends)
+        self.assertEqual(ends, {"2026-12-26": {"945": 970}})
+
     def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""
         got = who("12.27\n参演成员:\n@莫莫Momo_甲团Alpha\n@琉璃Ruri_甲团Alpha (不参与特典)\n@小满Mio_乙团 (飞行嘉宾)")["2026-12-27"]

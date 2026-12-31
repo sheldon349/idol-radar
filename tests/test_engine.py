@@ -311,6 +311,21 @@ class Pipeline(unittest.TestCase):
         e.cast.soon["88"] = {"names": ["新来的"], "days": [now().date().isoformat()]}  # 主页是程序自己认出来的，一样要翻
         self.assertEqual(e.pressing(), ["88", "76"])
 
+    def test_a_quiet_group_on_stage_today_is_looked_at_again(self):
+        """锁着的主页早上什么都没搜到：今天就演的一小时后再来，这两天要演的三小时，别的过一天。早先排到明天的，今天要演就当没翻过。"""
+        e, t = engine(), now().replace(hour=9)
+        e.homes.known, e.helping = {"甲团": "71", "乙团": "72", "丙团": "73"}, lambda args: True
+        e.cast.soon = {u: {"names": ["x"], "days": [(t.date() + dt.timedelta(days=d)).isoformat()]} for u, d in (("71", 0), ("72", 1), ("73", 9))}
+        wb = mock.Mock(profile=lambda u: {"name": "x"}, timeline=mock.Mock(side_effect=sources.Locked("要登录")), search=lambda w: [])
+        with mock.patch("radar.engine.time.sleep"), mock.patch("radar.engine.now", return_value=t):
+            for u in ("71", "72", "73"):
+                e.glance(wb, u)
+            self.assertEqual([e.store.meta(f"glance:{u}")[5:16] for u in ("71", "72", "73")], [f"{t + dt.timedelta(hours=h):%m-%dT%H:%M}" for h in (1, 3, 24)])
+            self.assertEqual(e.pressing(), [])
+            for u in ("71", "73"):
+                e.store.meta(f"glance:{u}", (t + dt.timedelta(hours=20)).isoformat())
+            self.assertEqual((e.pressing(), "73" in e.rota()), (["71"], False))
+
     def test_one_search_hears_many_groups(self):
         """这两天要演的团多的时候，按情报里常用的词搜：认识的团发的都听一遍，同一条只听一次；演出少的日子不带日期，慢慢搜。"""
         e, d = engine(), now().date() + dt.timedelta(days=1)

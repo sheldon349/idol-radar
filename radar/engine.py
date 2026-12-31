@@ -2072,8 +2072,8 @@ class Engine:
 
     def _rota(self) -> tuple[list[str], list[str]]:
         """（这两天就要演的，其余的），都是越久没翻的越前。"""
-        far = (now() + dt.timedelta(hours=26)).isoformat()  # 以前锁着的主页一放就是三天，现在搜得到了，当作没翻过
-        at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far else x
+        far = [(now() + dt.timedelta(hours=h)).isoformat() for h in (26, 3.1, 1.1)]  # 以前锁着的主页一放就是三天，昨天没动静的放到今天、今天正好要演：当作没翻过
+        at = lambda u: "" if (x := self.store.meta(f"glance:{u}") or "") > far[2 if self._today(u) else bool(self._this_close(u))] else x
         mine = {a.get("uid") for a in self.cfg["weibo"]["accounts"]} | Desk(self.store).weibo
         ours = [u for u in {*self.homes.known.values(), *self.cast.soon} - mine - _SINGERS - hand.BLOCK if u.isdigit()]
         edge = (now() + dt.timedelta(days=2)).date().isoformat()
@@ -2086,7 +2086,7 @@ class Engine:
         return near, rest
 
     def glance(self, wb: sources.Weibo, u: str) -> int:
-        """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来。"""
+        """翻一个团的主页，锁着的用搜索找。很久没有动静的过一天再来；今天就演的过一小时、这两天要演的过三小时：早上什么都没搜到，下午才发特典在哪。"""
         if (self.store.meta("home_rest") or "") > now().isoformat():
             return 0
         mark = lambda **later: self.store.meta(f"glance:{u}", (now() + dt.timedelta(**later)).isoformat())
@@ -2095,7 +2095,7 @@ class Engine:
         try:
             posts = self._home_posts(wb, u, mark)
             if not any(now() - p["at"] < dt.timedelta(days=21) for p in posts):
-                mark(days=1)
+                mark(hours=1 if self._today(u) else 3 if self._this_close(u) else 24)
         except Exception as ex:
             return self._unheard(u, ex)
         return self._listen(wb, u, self._reopen(wb, u, posts))

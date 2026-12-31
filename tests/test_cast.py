@@ -896,7 +896,7 @@ class Attendance(unittest.TestCase):
         """「特典时间」下一行「(❤️💙参与特典」：别人只参加前面的平特；「莫莫仅参与团切」。"""
         got = seats("1.3\n出席成员:❤️💙🩷💛\n平特时间:16:20-17:30\n特典时间:20:50-22:50\n(❤️💙参与特典\n", AT, CREW, ["甲团Alpha"])["2027-01-03"]
         self.assertEqual(got["else"], {"3": "~平特", "4": "~平特"})
-        self.assertNotIn("else", seats("1.3\n出席成员:❤️💙🩷💛\n特典时间:20:50-22:50\n(❤️💙参与特典)", AT, CREW, ["甲团Alpha"])["2027-01-03"])  # 只有这一段：没写别人在哪一段
+        self.assertEqual(seats("1.3\n出席成员:❤️💙🩷💛\n特典时间:20:50-22:50\n(❤️💙参与特典)", AT, CREW, ["甲团Alpha"])["2027-01-03"]["else"], {"3": "", "4": ""})  # 只有这一段：别人只上台
         got = seats("12.31\n出席成员:❤️💙\n⚠️本场莫莫仅参与甲团团切⚠️\n1.1\n出席成员:❤️💙", AT, CREW, ["甲团Alpha"])
         self.assertEqual([g.get("else") for g in got.values()], [{"1": "~团切"}, None])
 
@@ -2445,11 +2445,30 @@ class Keeping(unittest.TestCase):
         self.cast.hear(self.post(f"{self.md()}\n出席成员：全员、Xiang"))
         self.assertIsNone(self.cast.face("Xiang", "7"))
         self.assertIn("+Xiang", self.cast._unknown("7"))
+        self.store.meta("her-on:xiang", now().isoformat())  # 介绍她以前刚找过同名的：照样要按介绍的账号去找
+        self.assertIn(("face", "7|+Xiang"), self.cast.due())
         wb = mock.Mock(**{"resolve.return_value": None, "timeline.return_value": [], "search.return_value": []})
         wb.users.side_effect = lambda q: [user(62, "我是路人甲", "丁团偶像团体成员", "☀️金色担当")] if q == "我是路人甲" else []
         self.assertEqual(self.cast.do(wb, "face", "7|+Xiang"), 1)
         self.assertEqual([self.cast.face("Xiang", "7")[k] for k in "unrc"], ["62", "丁香", "Ding Xiang", "金"])
         self.assertEqual(self.cast.face("Xiang")["u"], "61")
+        self.assertNotIn(("face", "7|+Xiang"), self.cast.due())
+
+    def test_her_name_is_in_her_own_tag(self):
+        """账号「哈哈哈-」认证是某团成员，每条都带「#人生就是丁香又哈哈#」：名单上的「丁香」就是她。只有一条的、没有认证的，不算。"""
+        wb = mock.Mock(**{"resolve.return_value": None, "timeline.return_value": [], "users.return_value": []})
+        mine = [{**self.post(f"今天 #人生就是丁香又哈哈##偶像#", url=f"https://weibo.com/62/{i}"), "uid": "62", "author": "哈哈哈-"} for i in range(3)]
+        fan = [{**self.post("丁香今天好可爱", url=f"https://weibo.com/63/{i}"), "uid": "63", "author": "路人"} for i in range(3)]
+        for posts, why, n in ((mine + fan, "丁团偶像团体成员", 1), (mine[:1] + fan, "丁团偶像团体成员", 0), (mine + fan, "娱乐博主", 0)):
+            self.setUp()
+            wb.search.side_effect = lambda q: posts if q == "丁香 特典" else []
+            wb.profile.side_effect = lambda u: user(int(u), "哈哈哈-", why) if u == "62" else None
+            self.assertEqual(self.cast.do(wb, "face", "7|丁香"), n)
+        wb.search.side_effect = lambda q: mine if q == "丁香 特典" else []
+        wb.profile.side_effect = lambda u: user(62, "哈哈哈-", "丁团偶像团体成员")
+        self.setUp()
+        self.cast.do(wb, "face", "7|丁香")
+        self.assertEqual([self.cast.face("丁香", "7")[k] for k in "unt"], ["62", "丁香", "丁团"])
 
     def test_a_guest_one_fan_wrote_beside_the_group(self):
         """一个人的帖里同时 @ 了官号、队友和她：算数；只 @ 了她的，要两个人以上。"""

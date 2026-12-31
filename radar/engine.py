@@ -1376,6 +1376,35 @@ class Engine:
                 if names and not self._me(name, names, strict=True) and all(self.homes.of(n) != u for n in names) and all(s["author"] != p["author"] for s in e["sources"]):
                     self.store.patch(e["id"], came={**(e.get("came") or {}), name: p["url"]})
 
+    def _heard_off(self, p: dict) -> None:
+        """「原定1.1在某地举行的「某某 LIVE」不得已取消」：来演的团在自己主页写着那一场的名字，说整场不办了，主办还没有说。主办、别的团在那以后又发过这一场的，听后来的。只说自己原定的那场取消了的，算她们不来。"""
+        if p.get("said") or p.get("via") or p.get("long") or now() - p["at"] > dt.timedelta(days=14) or not re.search("取消|中止", p["text"]):
+            return
+        text, at = normalize(p["text"]), p["at"].isoformat()
+        with self.store.lock:
+            hit = []
+            for e in self.store.events(max(p["at"], now()).date().isoformat()):
+                title = re.sub(r"\s", "", normalize(shown(e["title"])))
+                if e.get("status") == "cancelled" or e.get("plan") or len(norm_name(title)) < 5 or not any(self.homes.of(n) == p["uid"] for n in e["lineup"]) or any(s["at"] > at and s["author"] != p["author"] for s in e["sources"]) or at <= max(e.get("moved_at") or "", (e.get("off") or {}).get("at") or ""):
+                    continue
+                name = re.compile(r"[「『《【\[\"“]?\s*" + r"\s*".join(map(re.escape, title)) + r"(?!\s*vol|\s*\d)\s*[」』》】\]\"”]?", re.I)
+                for line in re.split(r"[\n。!;…]", text):
+                    if not name.search(line) or _IFFY.search(why := _CAUSE.sub("因故", line)):
+                        continue
+                    days = {d.isoformat() for d in days_said(line, p["at"].date()) or days_said(text, p["at"].date())}
+                    held = re.sub(r"(?:在[^,\n]{1,40}?)?(?:举[行办]|开催)的?(?=本场)", "", bare := name.sub("本场", why))
+                    if _OFF.search(held) and (not days or e["date"] in days):
+                        hit.append((e, held != bare))
+                        break
+            if len(hit) != 1:  # 同名的有几场：分不清是哪一场
+                return
+            (e, whole), = hit
+            if not whole:
+                return self._gone(e, [n for n in e["lineup"] if self.homes.of(n) == p["uid"]], p)
+            self.store.patch(e["id"], status="cancelled", off={"st": "cancelled", "at": at})
+            if now() - p["at"] < dt.timedelta(days=1) or e.get("told"):
+                self.notify_event("updated", ["状态：取消"], {**e, "status": "cancelled"}, {"kind": "团体", "url": p["url"]})
+
     def _retimed(self, p: dict) -> None:
         """时间表改了，主办没有另外发：来演的团自己写的上台时间跟表上差了几十分钟，又比那张表写得晚。连图一起记到那一场上，两个团说的一样、有团附了新表，网页就照新表（见 pics.retold）。"""
         u = p.get("uid")
@@ -1731,6 +1760,7 @@ class Engine:
         if kind == "团体":
             self.cast.route(p)  # 还不知道成员的团，行程也要记
         self.cast.hear(p)  # 早就收过的来源帖不会再走一遍收帖：当时还不认识成员、后来改进了听法的，顺手再听
+        self._heard_off(p)
         return len(says)
 
     def _sell(self, rows: list[dict], links: dict[str, str], src: dict, new: set[str]) -> None:
@@ -2120,6 +2150,7 @@ class Engine:
                 self._rehoused(p)
                 self._at_fair(p)
                 self._by_title(p)
+                self._heard_off(p)
                 self._retimed(p)
                 self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                 p.get("via") or p.get("said") or self.cast.sort(p)
@@ -2686,6 +2717,7 @@ class Engine:
                     self._rehoused(p)
                     self._at_fair(p)
                     self._by_title(p)
+                    self._heard_off(p)
                     self._retimed(p)
                     self.cast.roll(wb, p, lambda: self._rest(0.4, 1))
                     p.get("via") or p.get("said") or self.cast.sort(p)

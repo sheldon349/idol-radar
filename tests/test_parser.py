@@ -681,6 +681,7 @@ class Merge(unittest.TestCase):
             self.assertEqual(trips(f"一年的最后一秒一定要在一起!\n时间:12.31\n地点:{hall}\n电切见plq", at), [("2026-12-31", "成都", "胜记冰室")])
         self.assertEqual(trips("时间:12.31\n地点:天府红不歪LIVE", at), [("2026-12-31", "成都", "不歪艺术空间")])
         self.assertEqual(trips("时间:12.31\n地点:重庆扩列space", at), [("2026-12-31", "重庆", "扩列Space")])
+        self.assertEqual(trips("日程:2027-01-01\n演出时间:12:30-12:50\n停靠地点:不歪艺术空间(mini厅)\n特典时间:13:50-15:50\n\n日程:2027-01-02\n停靠地点:四川成都\n特典时间:2027-1-3 00:00-02:00", at), [("2027-01-01", "成都", "不歪艺术空间"), ("2027-01-02", "成都", None)])
 
     def test_the_day_of_a_convention(self):
         """一天一段的行程：漫展写在哪天那一段；全文只说了一天的，日期写在漫展名前面、后面都算。"""

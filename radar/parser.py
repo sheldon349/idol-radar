@@ -2831,6 +2831,7 @@ def trips(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = F
 def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool = False) -> list[tuple[str, str, str | None, str]]:
     """团体行程里往后两个月的每一行：[哪天, 哪座城市, 哪个场地, 场地是哪家店、哪个馆（没写是空的）]。「1.3 广州」「12.31🏷粤发LIVE」。没写年份的从写的那天（ref）算，往后两个月从今天（today）算。一天跑两个场地的，那天有两项。
     stale：只知道是哪天发的，不知道后来改没改过，见 _redone。"""
+    text = re.sub(r"(?<![\d\-])(20[2-9]\d)-(1[0-2]|0?[1-9])-(3[01]|[12]\d|0?[1-9])(?![\d\-])", r"\1.\2.\3", text)  # 「日程:2027-01-01」
     gone, rows, part, last, lines, ticks, blank, fore, year = False, [], 0, 0, _by_the_day(_rows(right_years(text, ref))), 0, [], set(), None
     for i, line in enumerate(lines):
         if x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?\W*", line):  # 「2027:」单独一行，下面几行都是那一年的

@@ -636,6 +636,23 @@ class Flow(unittest.TestCase):
         self.assertEqual(held(("丁团", "上海", "16:00-16:20"), start="13:00"), sorted([*base, "丁团"]))  # 另一场的阵容已经公布全了，没有她
         self.assertEqual(held(("丁团", "上海", "16:00-16:20"), lineup=["戊方"]), base)  # 另一场的阵容还没公布全
 
+    def test_a_guest_says_the_whole_show_is_off(self):
+        """「原定1.1在某地举行的「第四届 某某 LIVE」不得已取消」：来演的团在自己主页说的，写着那一场的名字，就是整场不办了；主办后来又发过的听主办的。只说自己原定的取消了，算她们不来。"""
+        day, was = D(5), f"{D(5).year}.{D(5).month}.{D(5).day}"
+        def told(line, title="第四届星光 LIVE", **kw):
+            e = eng(); e.homes.known["甲团"] = "900000101"
+            e.store.upsert({**BLANK, "title": title, "date": day.isoformat(), "city": GZ, "venue": "某某小镇", "lineup": ["甲团", "乙团"]}, {**src("主催"), "at": kw.pop("at", (now() - dt.timedelta(days=9)).isoformat())})
+            e._heard_off(post(text=f"‼️重要通知‼️\n\n因一些不可抗力因素\n{line}\n希望原本要来参加活动的宝宝们千万不要跑空了呀!\n\n▪️已购买电切的宝宝也会通过平台全额退款~", author="甲团", uid="900000101", id="wb:72:0", url="https://weibo.com/900000101/Q2", at=now() - dt.timedelta(hours=1), **kw))
+            e.flush(); x, = e.store.events(); return x.get("status"), list(x.get("out") or ()), [t.split("｜")[0] for t, *_ in e.out]
+        for line in (f"原定{was}在广州花田小镇举行的「第四届 星光 LIVE」不得已取消", f"很遗憾,原定于{day.month}月{day.day}日举办的第四届星光LIVE取消", f"接主办通知,{day.month}月{day.day}日举办的『第四届星光LIVE』因故取消"):
+            self.assertEqual(told(line), ("cancelled", [], ["状态"]), line)
+        self.assertEqual(told(f"原定{day.month}月{day.day}日的「第四届星光 LIVE」取消")[:2], (None, ["甲团"]))
+        for line in (f"原定{D(6).month}月{D(6).day}日举办的「第四届星光 LIVE」取消", "「第五届星光 LIVE」取消", f"{day.month}月{day.day}日举办的「第四届星光 LIVE」取消限购", f"{day.month}月{day.day}日举办的「第四届星光 LIVE」照常,特典会取消", "如「第四届星光 LIVE」取消将全额退款"):
+            self.assertEqual(told(line)[:2], (None, []), line)
+        line = f"原定{was}在广州花田小镇举行的「第四届 星光 LIVE」不得已取消"
+        self.assertEqual(told(line, at=now().isoformat())[:2], (None, []))
+        self.assertEqual(told(line, said={"author": "丙", "uid": "3", "at": now(), "text": "x", "url": "y"})[:2], (None, []))
+
     def test_the_show_is_in_the_past_list(self):
         """「【历史行程】」下面写着去年元旦的「1.1 上海 某某 IDOL Fes」：不是今年元旦这一场；早先认错的去掉。"""
         e = eng(); day = D(9)

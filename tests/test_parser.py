@@ -3566,5 +3566,15 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual([x[0] for x in trips("本周情报\n参演:12.31🈚️本番💙💖✈️@某某团\n1.1💛💚\n🌸 12.31\n📍地点:成都胜记冰室\n🌸1.1\n📍地点:成都不歪艺术空间")], ["2027-01-01"])
 
 
+    def test_two_places_of_one_name(self):
+        """育音堂有两处：愚园路的音乐公园（YYTP）、昭化路的小镇（B 厅、C 厅，YYTC）。没写明的，跟哪一处都不冲突。"""
+        for text, want in (("1.10 上海 @ YYTP", "音乐公园"), ("上海市长宁区愚园路1398号B1层(育音堂音乐公园)", "音乐公园"), ("长宁区昭化路658号B1层(育音堂小镇C厅)", "小镇C厅"), ("育音堂音乐小镇B厅", "小镇B厅"), ("10.6上海yytc", "小镇C厅"),
+                           ("上海.育音堂C厅", "小镇C厅"), ("育音堂小镇 YYTOWN", "小镇"), ("1.9 yyt 某诞", ""), ("育音堂特典B", ""), ("育音堂音乐公园 → 育音堂小镇C厅", "")):
+            with self.subTest(text):
+                self.assertEqual((parser.stage_at(text), parser.wing(text)), (("育音堂", "上海"), want))
+        for a, b, want in (("育音堂", "育音堂 音乐公园", True), ("育音堂 小镇", "育音堂 小镇C厅", True), ("育音堂 小镇B厅", "育音堂 小镇C厅", False), ("育音堂 音乐公园", "育音堂 小镇", False)):
+            self.assertEqual(parser.at_hall(a, b), want)
+
+
 if __name__ == "__main__":
     unittest.main()

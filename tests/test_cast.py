@@ -133,6 +133,14 @@ class Leaving(unittest.TestCase):
                 self.assertEqual(leavers(self.post(s, uid="7"), CREW, "7"), want)
         self.assertEqual(leavers(self.post("甲团成员毕业公告\n即日起解除与成员@琉璃Ruri_甲团Alpha 的合作,正式从甲团脱退,不再参与任何公演。\n剩余成员将继续前行。", uid="7"), CREW, "7"), {"2": "2026-12-21"})
 
+    def test_the_day_is_not_set_yet(self):
+        """「举办毕业SP。(日期暂时未定)」后面列着剩余场次：哪一天都不是毕业那天；没展开的「1.16 i ...全文」也不拿最后看到的那天当真。"""
+        from radar.cast import leavers, undated
+        said = "关于成员【琉璃Ruri】毕业的通知\n\n成员 琉璃Ruri 因学业原因难以兼顾,决定年后从甲团毕业。按照本人意愿将于年后举办毕业SP。(日期暂时未定)\n\n琉璃活动剩余场次\n12.31 in 杭州\n1.16 in 杭州\n1.23 in 合肥\n生日+毕业SP(日期暂定)"
+        for s, want, open_ in ((said, {}, {"2"}), (said[:said.index("n 杭州\n1.23")] + " ...全文", {}, set()), ("关于成员琉璃Ruri毕业的通知\n成员琉璃Ruri因学业,将于1月16日毕业。\n剩余场次\n1.9 上海\n1.16 ...全文", {"2": "2027-01-16"}, set())):
+            with self.subTest(s):
+                self.assertEqual((leavers(self.post(s, uid="7"), CREW, "7"), undated(self.post(s, uid="7"), CREW)), (want, open_))
+
     def test_trainees_and_helpers_leave_too(self):
         """「研修生某某将于12月31日后结束研修」「某某将于1月31日…正式结束在某团的支援成员身份」：也是离开。"""
         from radar.cast import leavers
@@ -2315,6 +2323,23 @@ class Keeping(unittest.TestCase):
     def test_her_own_word_for_members(self):
         """「🀦出席雀娘🀦❤️💙」：自家对成员的叫法，后面跟着一排颜色的就是出席成员。"""
         self.assertCountEqual(who("12月27日\n🎨出席雀娘🎨❤️💙🩷\n网页链接")["2026-12-27"]["h"], ["莫莫", "琉璃", "云羽"])
+
+    def test_on_stage_only_from_a_day_on(self):
+        """「且从 1 月开始仅参与预定演出不开设特典环节」：从那天起她来的场次都标成只上台。"""
+        from radar.cast import no_table
+        text = "【重要通知】\n感谢大家的支持。经过慎重考虑,莫莫决定将于2027年1月23日正式从组合毕业,且从27年1月开始仅参与预定演出不开设特典环节。所有已售电切将会完成交付。"
+        self.assertEqual(no_table(text, CREW, AT), {"1": "2027-01-01"})
+        self.assertEqual(no_table("琉璃将从12月28日起不参加特典会", CREW, AT), {"2": "2026-12-28"})
+        for other in ("从1月开始特典会不再排队取号", "莫莫将于1月23日毕业", "1月3日 莫莫、琉璃出席,特典会照常"):
+            self.assertEqual(no_table(other, CREW, AT), {})
+        d = dt.date.fromisoformat(self.day)
+        self.cast.farewell(self.post(f"【重要通知】\n莫莫将从{d.month}月{d.day}日起不参加特典会。", id="2", url="https://weibo.com/7/b"))
+        self.cast.hear(self.post(f"{d.month}.{d.day}\n出席成员:全员"))
+        got = self.cast.tell({"甲团Alpha": "7"})["7"]["s"][self.day]
+        self.assertEqual((len(got["h"]), got["o"]), (4, {0: ""}))
+
+    def test_hearts_joined_with_plus_signs(self):
+        self.assertCountEqual(who("近期行程\n12.26 郑州❤️+💙+🩷\n12.27 上海💙+💛")["2026-12-26"]["h"], ["莫莫", "琉璃", "云羽"])
 
     def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""

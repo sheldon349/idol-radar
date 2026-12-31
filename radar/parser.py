@@ -2676,7 +2676,7 @@ _AT_HALL = re.compile(r"新?世界树(?:剧场)?|又又(?:中心)?|聚[一八五
 
 _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
     ("新世界树剧场", "上海", r"世界[树樹]|(?<![\u4e00-\u9fff])新世界(?![\u4e00-\u9fff]|\s*12\s*夜剧)"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\W{0,2}(?:[8八]|新世界城)|新世界城\W{0,3}聚一[场場](?!\W{0,2}[5五])"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\W{0,2}[5五]"),
-    ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yytp?(?![a-z])"), ("CAVE ART VENUE", "上海", r"cave\s*art|(?<!by )(?<!coven )(?:^|(?<=[^a-z]))cave(?![a-z]|\s*洞穴)"), ("萌趣厂", "上海", "萌趣[厂场]"),
+    ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yyt(?:[pc]|own)?(?![a-z])"), ("CAVE ART VENUE", "上海", r"cave\s*art|(?<!by )(?<!coven )(?:^|(?<=[^a-z]))cave(?![a-z]|\s*洞穴)"), ("萌趣厂", "上海", "萌趣[厂场]"),
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|(?:天府[红紅]|成都市?\s*)冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
@@ -2708,7 +2708,7 @@ def stage_at(text: str | None) -> tuple[str, str | None] | None:
 
 _PLACES = "|".join(sorted({x for v in VENUE_CITY if re.fullmatch(r"[\u4e00-\u9fff]{2,4}", x := re.sub(r"(?i)mao$|(?<=..)[一二三]?(?:号馆|店)$", "", v)) and not stages(x)}, key=len, reverse=True))
 _WING = re.compile(rf"(?:(?:{'|'.join(CITIES)})市?)?(?:(?P<at>{_PLACES}|[\u4e00-\u9fff]{{2,4}}(?=(?<![微商])店))(?:(?P<shop>[一二三四1-4])?店)?)?(?:(?P<no>[一二三四五六1-6])号?馆|(?P<side>[东南西北])场?馆)?")
-_WING_SPLIT = re.compile(r"(.*?)([一二三四五六]号馆|[东南西北]馆)?")
+_WING_SPLIT = re.compile(r"(.*?)([一二三四五六]号馆|[东南西北]馆|[BC]厅)?")
 
 
 def wing(text: str | None, hall: str | None = None) -> str:
@@ -2717,6 +2717,11 @@ def wing(text: str | None, hall: str | None = None) -> str:
     if hall == "不歪艺术空间":  # 「不歪 mini厅」「不歪艺术空间.Pro厅」：同一天常常各办各的。大厅就是 Pro厅
         rooms = {"mini厅" if (x or y).lower() in ("mini", "小") else "Pro厅" for x, y in re.findall(r"(?i)(mini|pro)(?=\s*厅|\W*(?:全文)?\W*$)|([大小])\s*厅", unicodedata.normalize("NFKC", text))}
         return rooms.pop() if len(rooms) == 1 else ""
+    if hall == "育音堂":  # 两处地方：愚园路的音乐公园（YYTP）、昭化路的小镇 B 厅和 C 厅（YYTC）
+        t = unicodedata.normalize("NFKC", text)
+        park, town = re.search(r"(?i)音乐公园|yytp|愚园路", t), re.search(r"(?i)育音堂[^\n]{0,8}小镇|yytc|yytown|昭化路|育音堂\s*[BC]\s*厅", t)
+        rooms = {x.upper() for x in re.findall(r"(?i)(?:小镇|育音堂)\s*([BC])\s*厅|yyt(c)(?![a-z])", t) for x in x if x}
+        return "" if park and town else "音乐公园" if park else "小镇" + (f"{rooms.pop()}厅" if len(rooms) == 1 else "") if town else ""
     if not hall.endswith("Livehouse"):
         return ""
     t = unicodedata.normalize("NFKC", text).replace("倉", "仓").replace("慶", "庆").replace("號", "号").replace("館", "馆")

@@ -756,7 +756,7 @@ class Engine:
                 near = {*map(norm_name, names)}
                 hours = {t for w in here.values() if re.search(r"open|入场|开场", w, re.I) and all(t := find_times(w))}  # 「OPEN 12:00/START 12:30」：整场的入场、开演，有团写了就带上
                 gate = dict(zip(("open", "start"), next(iter(hours)))) if len(hours) == 1 else {"open": None, "start": None}
-                k = (day, city, at) if (day, city, at) in mine else next((k for k in mine if k[:2] == (day, city) and k not in want and len({*map(norm_name, mine[k]["lineup"])} & near) > 1), None)
+                k = (day, city, at) if (day, city, at) in mine else next((k for k in mine if k[:2] == (day, city) and k not in want and len({*map(norm_name, mine[k]["lineup"])} & near) > (0 if at and k[2] and at.startswith(k[2]) else 1)), None)  # 先前只写了「育音堂」，现在写明是音乐公园：还是那一条
                 if k and k[2] and at and k[2] != at and k[2].startswith(at):  # 以前写明过是南馆，这回的行程里只写了「SD Livehouse」：还是南馆
                     at, part = k[2], wing(k[2])
                 if (x := mine.pop(k, None)) and k[2] != at:  # 场地刚知道的，还是那一场

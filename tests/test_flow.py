@@ -1082,6 +1082,15 @@ class Flow(unittest.TestCase):
             return [y["id"] for y in e.store.events() if y.get("act") == engine.MET] == [x["id"]]
         self.assertEqual([held("7"), held("7", home="成都"), held("7", home="广州"), held("900000001", "乙团")], [True, True, False, False])
 
+    def test_the_hall_is_written_more_precisely_later(self):
+        """行程里先写「育音堂」，后来写明是音乐公园：还是原来那一条，不算新的一场；同一天小镇 C 厅的是另一场。"""
+        e = eng(); self.going(e, {"甲团": "上海 育音堂"}); e.settle_plans(); [x] = e.store.events()
+        self.assertEqual((x["venue"], x.get("wing") or ""), ("育音堂", ""))
+        self.going(e, {"甲团": "上海 YYTP"}); e.settle_plans(); [y] = e.store.events()
+        self.assertEqual((y["id"], y["venue"], y["wing"]), (x["id"], "育音堂", "音乐公园"))
+        self.going(e, {"乙团": "上海 育音堂小镇C厅"}); self.settled(e)
+        self.assertEqual(sorted((z["wing"], z["lineup"]) for z in e.store.events()), [("小镇C厅", ["乙团"]), ("音乐公园", ["甲团"])])
+
     def test_two_halls_of_one_livehouse(self):
         """同一天，两个团在 MAO 中大二号馆，两个团在 MAO 太古仓：是两场。只写了「MAO」的，那天写明的只有一处就算在那里，有两处就不猜。"""
         day = f"{D(9).month}.{D(9).day}"

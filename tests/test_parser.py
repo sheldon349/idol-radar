@@ -3549,6 +3549,22 @@ class AutumnPosts(unittest.TestCase):
         got = self.read("某某meet ~ \n\n📅 时间:12月12日(周六)\n📍 地点:又又中心聚一场6号馆\n⏰ 18:45入场|17:00正式开演\n💰普通:48元")[0]
         self.assertEqual((got["title"], got["open"], got["start"]), ("某某meet", None, "17:00"))
 
+    def test_odd_ways_of_listing_trips(self):
+        """场名和场地写在两天上面、简称连着城市写、先按年份列再一天天细说、去外地的才标✈️、本团不演只有两位去飞行。"""
+        at = dt.date(2026, 12, 30)
+        trips = lambda text: parser.trips(text, at, at)
+        text = "元旦活动\n12月31日\n某某之夜\n聚8场\n演出时间20:40-21:00\n\n1月1日\n世界树\n演出时间17:00-17:20\n特典时间1740-1910 场外a\n\n@ 某某 POP Vol.1\n聚8场\n网页链接\n1月2日\n演出时间17:50-18:10\n特典时间1830-2000 f桌\n1月3日\n演出时间12:00-12:20\n特典时间1240-1410 c桌\n\n电🍎"
+        self.assertEqual([x[::2] for x in trips(text)], [("2026-12-31", "聚一场8号馆"), ("2027-01-01", "新世界树剧场"), ("2027-01-02", "聚一场8号馆"), ("2027-01-03", "聚一场8号馆")])
+        names = parser.outings(text, at)
+        self.assertNotIn("POP", names[1, 1])
+        self.assertIn("某某 POP Vol.1", names[1, 3])
+        self.assertEqual(trips("行程\n1.3深圳HOU网页链接\n1月9日 上海-聚一场(新世界城)\n1.16 榆次 某某次元派对"), [("2027-01-03", "深圳", "HOU LIVE"), ("2027-01-09", "上海", "聚一场8号馆"), ("2027-01-16", "晋中", None)])
+        self.assertEqual([x[0] for x in trips("元旦情报\n——* 2026 *——\n12.31(Thu.)【某某联合跨年专场】\n——* 2027 *——\n1.3(Sun.)【某某一周年】\n\n🎆 12.31\n【活动地点】西安·某某广场\n\n🎆 1.3\n【活动地点】陕西省西安市莲湖区某某街33号")], ["2026-12-31", "2027-01-03"])
+        trip = "行程一览:\n12.31 新世界树\n1.2 mao\n1.9 长沙✈️\n1.10 长沙✈️\n1.16 ✈️\n1.21 新世界树\n1.23 新世界树"
+        self.assertIn(("2027-01-02", "上海", "MAO Livehouse"), trips(trip))
+        self.assertNotIn("2027-01-02", [x[0] for x in trips(trip.replace("✈️", ""))])
+        self.assertEqual([x[0] for x in trips("本周情报\n参演:12.31🈚️本番💙💖✈️@某某团\n1.1💛💚\n🌸 12.31\n📍地点:成都胜记冰室\n🌸1.1\n📍地点:成都不歪艺术空间")], ["2027-01-01"])
+
 
 if __name__ == "__main__":
     unittest.main()

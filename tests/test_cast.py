@@ -2308,7 +2308,13 @@ class Keeping(unittest.TestCase):
         late = dt.datetime(2026, 12, 28, 0, 24)
         self.assertEqual(stands("甲团特典在5栋2楼左手边,现在已经开始了", late), {"2026-12-27": [[None, None, "", "5栋2楼左手边", None]]})
         self.assertEqual(stands("今日特典在走廊A", late), {})
+        self.assertEqual(stands("跨年夜特典在二楼门口a桌", dt.datetime(2027, 1, 1, 0, 38)), {"2026-12-31": [[None, None, "", "二楼门口A桌", None]]})
+        self.assertEqual([*stands("跨年夜特典在二楼门口a桌", dt.datetime(2026, 12, 31, 21, 38))], ["2026-12-31"])
         self.assertEqual(stands("🌙12.27\n平特(22:00前)区域:A区\n终特(22:00后)区域:B区", late.replace(day=27, hour=16)), {"2026-12-27": [[None, 1320, "平", "A区", None], [1320, None, "终", "B区", None]]})
+
+    def test_her_own_word_for_members(self):
+        """「🀦出席雀娘🀦❤️💙」：自家对成员的叫法，后面跟着一排颜色的就是出席成员。"""
+        self.assertCountEqual(who("12月27日\n🎨出席雀娘🎨❤️💙🩷\n网页链接")["2026-12-27"]["h"], ["莫莫", "琉璃", "云羽"])
 
     def test_a_word_right_behind_her_name(self):
         """「@琉璃Ruri_甲团Alpha (不参与特典)」「飞行嘉宾 某某(不出席特典)」：上台，不参加特典；画着飞机的那一位算飞行。"""

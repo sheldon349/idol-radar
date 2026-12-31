@@ -61,7 +61,7 @@ DISTRICT_CITY = {d: c for c, ds in {"广州": "越秀 荔湾 海珠 天河 番�
                                     "大连": "沙河口 甘井子", "佛山": "禅城 顺德", "珠海": "香洲", "温州": "鹿城 瓯海 龙湾", "徐州": "云龙 泉山", "呼和浩特": "赛罕"}.items() for d in ds.split()}
 
 # 归哪座城市管的县级市：「江阴 南门八佰伴A馆」在无锡
-_COUNTY = {"江阴": "无锡", "昆山": "苏州", "义乌": "金华"}
+_COUNTY = {"江阴": "无锡", "昆山": "苏州", "义乌": "金华", "榆次": "晋中"}
 KNOWN = {*CITIES, *TOWNS, *_COUNTY.values(), "台湾", "日本"}  # 场次的城市只会是这些
 _COUNTY_AT = re.compile(r"(?<![\u4e00-\u9fff])(%s)(?=市|站|$|[^\u4e00-\u9fff])" % "|".join(_COUNTY))
 
@@ -2675,12 +2675,12 @@ _AT_HALL = re.compile(r"新?世界树(?:剧场)?|又又(?:中心)?|聚[一八五
 
 
 _STAGES = [(n, c, re.compile(p, re.I)) for n, c, p in (
-    ("新世界树剧场", "上海", r"世界[树樹]|(?<![\u4e00-\u9fff])新世界(?![\u4e00-\u9fff]|\s*12\s*夜剧)"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\W{0,2}[8八]"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\W{0,2}[5五]"),
+    ("新世界树剧场", "上海", r"世界[树樹]|(?<![\u4e00-\u9fff])新世界(?![\u4e00-\u9fff]|\s*12\s*夜剧)"), ("又又中心", "上海", "又又"), ("聚一场8号馆", "上海", r"聚\s*[8八]|聚一[场場]\W{0,2}(?:[8八]|新世界城)|新世界城\W{0,3}聚一[场場](?!\W{0,2}[5五])"), ("聚一场5号馆", "上海", r"聚\s*[5五]|聚一[场場]\W{0,2}[5五]"),
     ("十二夜剧场", "上海", r"十二夜|(?<!\d)12\s*夜剧[场場]"), ("1933老场坊", "上海", r"(?<![\d.:])1933(?![\d年.\-/])"), ("鼎植偶像公园", "上海", "鼎植"), ("可游米剧场", "上海", "可游米"), ("7HERTZ LIVE", "上海", r"7\s*hertz"), ("育音堂", "上海", r"育音堂|(?:^|[^a-z])yytp?(?![a-z])"), ("CAVE ART VENUE", "上海", r"cave\s*art|(?<!by )(?<!coven )(?:^|(?<=[^a-z]))cave(?![a-z]|\s*洞穴)"), ("萌趣厂", "上海", "萌趣[厂场]"),
     ("粤发LIVE", "广州", "粤[发發]|喜邻里"), ("音乐唐人馆", "广州", "唐人[馆館]"), ("SD Livehouse", "广州", r"(?:^|[^a-z])sd\s*(?:live|[南北](?:场?馆|(?!\w)))"),
     ("门空间", "北京", r"门空间|the\s?door"), ("梓驿Space", "北京", "梓驿"), ("Mask", "北京", r"(?:^|[^a-z])mask(?:\s*stage)?(?![a-z])"), ("DDC黄昏黎明俱乐部", "北京", "(?:^|[^a-z])ddc(?![a-z])|黄昏黎明"),
     ("WeShow Live", "北京", r"we\s*show"), ("魅现场", "北京", "魅现场"), ("幸会剧场", "北京", "幸会剧场"), ("不歪艺术空间", "成都", "不歪"), ("胜记冰室", "成都", r"[胜勝][记記义義]冰室|(?:天府[红紅]|成都市?\s*)冰室|天府[红紅](?:购物中心|商[场城])?\s*7\s*(?:F(?![a-z])|[楼层])(?![^\n]{0,4}不歪)"), ("扩列Space", "重庆", r"扩列\s*(?:space|(?!\S))"),
-    ("九序音乐中心", "深圳", "九序"), ("原鼓LIVE", "深圳", "原鼓(?!励)"), ("南岸Livehouse", "苏州", r"南岸\s*live|苏州\W{0,3}南岸"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live|^\W*hou\W*$|kk\s*one(?![a-z])"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
+    ("九序音乐中心", "深圳", "九序"), ("原鼓LIVE", "深圳", "原鼓(?!励)"), ("南岸Livehouse", "苏州", r"南岸\s*live|苏州\W{0,3}南岸"), ("HOU LIVE", "深圳", r"(?:^|[^a-z])hou[\s_]*live|^\W*hou\W*$|深圳\W{0,3}hou(?![a-z])|kk\s*one(?![a-z])"), ("梦歌音乐现场", "天津", "梦歌"), ("游声空间", "天津", "游声"), ("迷笛", "杭州", "迷笛"), ("Beach No.11", "武汉", r"beach\s*no"), ("元气幻界", "武汉", "元气幻界"), ("ThreeLive", "武汉", r"three\s*live"),
     ("Tonton Stage", "郑州", "tonton"), ("整点剧场", "沈阳", "整点(?:剧场|现场)"), ("红节奏Livehouse", "长沙", "红节奏"), ("回响福气厂", "福州", "福气厂"), ("E-FIVE BOX", "厦门", r"(?:^|[^a-z])e-?\s?five(?![a-z])"), ("新歌空间", "上海", r"新歌空间|^\W*新歌\W*$"), ("白驹Monoceros", "北京", "白驹"), ("VeinLab未来俱乐部", "西安", r"vein\s*lab"),
     ("候朋现场", "南宁", "[候侯]朋"), ("1701 Live House", "南京", r"(?<!\d)1701\s*live|南京\W{0,3}1701(?!\d)"), ("空格现场", "昆明", "空格现场"), ("TK360", "郑州", r"(?:^|[^a-z])tk\s*360"), ("首章新所", "杭州", "首章新所"), ("锡上MONO", "无锡", r"锡上\s*mono"), ("哦哦Live", "西安", r"哦哦\s*live"),
     ("背影骑士", "合肥", "背影骑士"), ("上升气流", "福州", "上升气流"), ("木西有戏剧场", "长春", "木西有戏"), ("黄色潜水艇MAX", "台州", "[黄黃]色[潜潛]水艇"), ("RIFF LIVE", "长沙", r"(?:^|[^a-z])riff(?![a-z])"),
@@ -2856,6 +2856,20 @@ _CITY_FIRST = re.compile(rf"^(\W*)({'|'.join(CITIES)})市?\s*((?:(?:20)?2\d\s*[�
 _STAGE_NO = re.compile(r"^\W*【[^】\n]{0,4}(?:关卡|场次|行程|演出|活动|公演|stage|day|vol\.?|no\.?|第)[^】\n]{0,5}】\s*(?=20\d\d\s*[年./\-]\s*\d{1,2}\s*[月./\-]\s*\d{1,2}\s*日?\s*(?:$|[(周星]))", re.I)  # 「【关卡015】2027.01.01」：每场一个编号
 
 
+def _spread(lines: list[str]) -> list[str]:
+    """「@ 某某 POP Vol.1 / 聚8场 / 1月2日 / 演出时间… / 1月3日 / 演出时间…」：空行隔开的一段，场名和场地写在最上面，下面几天共用。抄到每一天的日期下面。"""
+    edge, out = [-1, *(i for i, l in enumerate(lines) if not l.strip()), len(lines)], []
+    for a, b in zip(edge, edge[1:]):
+        block = lines[a + 1:b]
+        when = [i for i, l in enumerate(block) if _TRIP.match(l)]
+        head = block[:when[0]] if len(when) > 1 else []
+        if head and len(head) < 5 and any(len(l) < 40 and stages(l) for l in head) and not any(re.search(r"\d:\d\d|\d\s*[月.]\s*\d", l) for l in head) \
+                and not any(re.search(r"\w", _WEEKDAY.sub("", block[i][_TRIP.match(block[i]).end():])) for i in when) and not any(stages(l) or find_city(l) for l in block[when[0]:]):
+            block = [x for i, j in zip(when, [*when[1:], len(block)]) for x in (block[i], *head, *block[i + 1:j])]
+        out += [*block, *lines[b:b + 1]]
+    return out
+
+
 def _rows(text: str) -> list[str]:
     """行程一天一行：「12.06长春、12.16长春」拆开；「13.31 成都」夹在 12.27 和 1.1 中间，只能是 12.31；「深圳12.19 某某中心」一行行都把城市写在前面的，换成日期在前。"""
     out = []
@@ -2868,6 +2882,7 @@ def _rows(text: str) -> list[str]:
             far = lambda mo, d: ((int(mo) - int(a[1])) % 12, int(d))  # 从上一行那个月数起
             if len(fit := [mo for mo in range(1, 13) if int(m[3]) <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mo - 1] and far(*a.groups()) < far(mo, m[3]) < far(*b.groups())]) == 1:
                 out[i] = f"{m[1]}{fit[0]}{m[2]}"
+    out = _spread(out)
     turned = [_CITY_FIRST.match(l) for l in out]
     return [f"{m[1]}{m[3].rstrip()} {m[2]} {m[4].lstrip()}".rstrip() if m else l for m, l in zip(turned, out)] if sum(map(bool, turned)) > 1 else out
 
@@ -3043,6 +3058,8 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
             part += bool(re.search(r"[-—─=_~·✦┈]{5}", line))
         elif not gone or m["y"] or m["y2"]:  # 「往期行程」下面一路排到往后的，每行都写着年份：没到的那几天照样算
             g = m.groupdict()
+            if year and any(r[0] and int(r[0]) % 100 < int(year) % 100 and r[1:3] == (int(g["m"] or g["m2"]), int(g["d"] or g["d2"])) for r in rows):
+                year = None  # 「2026」「2027」各列了几天，下面又从 12.31 起一天一天细说：年份抬头管不到这里
             y, mo, d = g["y"] or g["y2"] or year, int(g["m"] or g["m2"]), int(g["d"] or g["d2"])
             at = (mo - ref.month + 1) % 12 * 31 + d  # 从上个月算起，排在一年里的第几天
             part, last = part + (at < last), at
@@ -3126,7 +3143,13 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
     if not out and (x := re.search(r"(?:改为|改到|变更为|调整为|更改为)[ \t]*(1[0-2]|0?[1-9])[月./](3[01]|[12]\d|0?[1-9])日?[ \t]*(?:的|在|去)?[ \t]*(%s)" % "|".join(CITIES), whole)):  # 「原定9.25/9.26西安，改为9.26郑州」
         if (day := _near(int(x[1]), int(x[2]), ref)) and ref <= day <= max(ref, today or ref) + dt.timedelta(days=60):
             out[day.isoformat()] = [(day.isoformat(), find_city(x[3]) or x[3], None)]
-    late = [x[0][1] for k, x in out.items() if k >= (today or ref).isoformat()]  # 过去的几行去过别处，不碍着往后的
+    for line in lines:  # 「参演:12.31 无本番 甲、乙✈️@某团」：下面又写了那天的地点，也是她们两位去别的团
+        for m in re.finditer(r"(?<![\d./])(?<!\d:)(1[0-2]|0?[1-9])[月./](3[01]|[12]\d|0?[1-9])日?(?=\s*(?:[无無🈚]\ufe0f?|没有)\s*本番)", line):
+            if not_going(line[m.end():]) and (day := _near(int(m[1]), int(m[2]), ref)):
+                out.pop(day.isoformat(), None)
+    flown = {d.isoformat() for y, mo, x, rest, _ in rows if re.search("[✈🛩]", rest) and (d := _near(mo, x, ref))}
+    late = [x[0][1] for k, x in out.items() if k >= (today or ref).isoformat() and k not in flown]  # 过去的几行去过别处，不碍着往后的；去外地的都标了✈️，没标的就在本地
+    bare = {k: v for k, v in bare.items() if k not in flown}
     if len(out) >= 3 and len(home := {*(late if len(late) >= 3 else [x[0][1] for x in out.values()])}) == 1:  # 别的几行都在同一座城市
         out.update({k: [(k, *home, v)] for k, v in bare.items() if k not in out})
     return [(*x, wings.get((k, x[2]), "")) for k in (sorted(out) if bare else out) for x in out[k]]

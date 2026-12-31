@@ -1019,6 +1019,7 @@ def _planes(m: re.Match) -> str:
 
 _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法，换成常见的那种
     (r"延直(?=[ \t]*\d{1,2}:\d\d)", "延至"),  # 打错的字
+    (rf"(?m)^([^\w\n]*)出席(?!成员|人员|名单|情况|活动|演出|阵容)[\u4e00-\u9fff]{{1,3}}(?:\1)?(?=[^\w\n:]*(?:{_HEART}\ufe0f?[ \t]*){{2,}}[^\w\n]*$)", r"\1出席成员:"),  # 「🀦出席雀娘🀦💗🧡」：自家对成员的叫法，两边画的是花边
     (r"([平前]特(?:典会?)?)[ \t]*\([ \t]*(\d{1,2}:\d\d)[ \t]*[之以]?前[ \t]*\)(?:[ \t]*(?:区域|位置|地点)[ \t]*:?)?", r"\1 至\2 "),  # 「平特(2:00前)区域:甲;终特(2:00后)区域:乙」
     (r"([终后]特(?:典会?)?)[ \t]*\([ \t]*(\d{1,2}:\d\d)[ \t]*[之以]?后[ \t]*\)(?:[ \t]*(?:区域|位置|地点)[ \t]*:?)?", r"\1 \2 "),
     (rf"(?m)^([^\w\n]*{_MD}(?:[ \t]*[-~–—&][ \t]*{_MD})?)[^\w\n]*快?来?见面吧[^\w\n]*\n[^\w\n]*?((?:{_HEART}\ufe0f?[ \t]*){{2,}})[^\w\n]*$", r"\1\n出席成员:\2"),  # 「12.19-12.20·来见面吧!」下一行只有几颗心
@@ -2527,6 +2528,8 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
     if (w := {x for x in re.findall(r"(?m)^\W*本?(?:周|星期)([一二三四五六日天])[ \t]*(?=(?:特典会?|[平終终前后後]特)(?:时间|位置|地点)\W{0,2}(?:\d|$))", text)}) and len(w) == 1 and not _DAY.search(text):  # 「周日特典时间:」「周日特典位置:」：接下来的那个周日
         that = at.date() + dt.timedelta(days=("一二三四五六日".index(w.pop().replace("天", "日")) - at.weekday()) % 7)
         text = f"{that.month}.{that.day}\n" + re.sub(r"(?m)^\W*本?(?:周|星期)[一二三四五六日天][ \t]*(?=(?:特典|[平終终前后後]特))", "", text)
+    if (at.month, at.day) in ((12, 31), (1, 1)) and not _DAY.search(text):
+        text = re.sub(r"跨年夜(?:晚上?)?的?(?=[平前终后]?特)", "今晚" if at.month == 12 else "现在", text)  # 「跨年夜特典在聚八场门口a桌」
     if at.hour <= 5 and not _DAY.search(text) and re.search(r"现在|已经?开始|开始[啦了咯]|正在|进行中", text):  # 过了零点说「特典在二楼,现在已经开始了」：还是前一晚那一场
         at = dt.datetime.combine(at.date() - dt.timedelta(days=1), dt.time(23, 59))
     text = _NEXT_DAY.sub(lambda m: f"{m[1]}{m[2]}:{m[3] or ('30' if m[4] else '00')}", _laps(_till(_even(close_up(text), at).replace("\ufe0f", ""))))  # 「22:35-次日1:00」

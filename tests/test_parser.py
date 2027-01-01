@@ -2723,6 +2723,25 @@ class Camera(unittest.TestCase):
         e = parser.parse_post("某某跨年偶像拼盘\n⏰时间:2027.1.1 2:00-5:00\n📍地点:上海某某剧场\n🎫预售票68", at)[0]
         self.assertEqual(e["start"], "02:00")
 
+    def test_a_diary_under_the_coming_trips(self):
+        """上面「活动预告」只有一行，下面「某某观测日记」列着去年从头到尾的每一场：上面那一行照读，日记里的不算接下来的；一开头就叫「行程记录」的照旧。"""
+        from radar.parser import trip_rows
+        past = "\n".join(f"{m:02}/{m + 5:02}「某某Party Vol.{m}」 - 南宁市青秀区中山路某某现场" for m in range(2, 13))
+        got = lambda t: [r[:2] for r in trip_rows(t, dt.date(2026, 12, 31), dt.date(2026, 12, 31))]
+        for head in ("₊ 星群观测日记 ₊", "∞ 目击记录 2026ver. ∞", "▶︎2026年活动记录◀︎"):
+            self.assertEqual(got(f"₊ 活动预告 ₊\n01/16「 」 - 南宁市青秀区中山路某某现场\n\n{head}\n{past}"), [("2027-01-16", "南宁")], head)
+        self.assertEqual(got("🌧行程记录🌧\n2026:\n1219 in福州某某\n2027:\n01.02 in温州某某\n01.03 in台州某某"), [("2027-01-02", "温州"), ("2027-01-03", "台州")])
+
+    def test_two_days_with_a_space_and_a_name_that_begins_with_a_digit(self):
+        """「1.16 1.17 武汉」是两天；「1.2 7.in GuangZhou Fes」「1.9 4EYEZ生诞」后面的数字是活动名，「60s加时券」不是。"""
+        got = lambda t: [r[:3] for r in trips(t, dt.date(2026, 12, 30))]
+        self.assertEqual(got("1.3 北京 某某\n1.16 1.17 武汉 某某\n1月23日 1月24日 上海 某某"), [("2027-01-03", "北京", None), ("2027-01-16", "武汉", None), ("2027-01-17", "武汉", None), ("2027-01-23", "上海", None), ("2027-01-24", "上海", None)])
+        self.assertEqual(got("☪1.2 7.in GuangZhou Fes Vol.2|广州|音乐唐人馆\n☪1.9 4EYEZ生诞|上海|聚一场8号馆"), [("2027-01-02", "广州", "音乐唐人馆"), ("2027-01-09", "上海", "聚一场8号馆")])
+        self.assertEqual(got("1.16 1.23 武汉"), [("2027-01-16", "武汉", None), ("2027-01-23", "武汉", None)])
+        self.assertEqual(parser.outings("1.3 北京 甲甲\n1.16 1.17 武汉 乙乙")[1, 3], "北京 甲甲")  # 前一行的活动名到自己那行为止
+        for t in ("1.3 60s加时券 武汉", "1.16 1.17"):
+            self.assertEqual(got(t), [], t)
+
     def test_dated_rows_under_past_trips(self):
         text = "甲团某某 \n🌟往期行程:\n2025.3.9 宁波 某某嘉年华 地下偶像专场 \n2026.4.12 杭州 某某专场\n2026.4.25 杭州 某某周年\n2026.5.16 厦门 某某演出"
         ref = dt.date(2026, 4, 21)

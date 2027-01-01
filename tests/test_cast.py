@@ -5378,3 +5378,17 @@ class ChangedLater(unittest.TestCase):
         got, crew = self.cast._load("seat:7"), self.cast.crew("7")
         first, second = (finish(got[d.isoformat()], crew, set()) for d in (a, b))
         self.assertEqual((first.get("x"), first.get("o")), (["1"], None)); self.assertEqual((second.get("x"), second.get("o")), (None, {"1": "乙团"}))
+
+    def test_the_list_is_read_again_after_a_notice(self):
+        """行程帖后来又改过；中间先听到了一条「莫莫那天来不了」的公告：行程帖照样再听，来不了的人照旧划掉。"""
+        a, b = dt.date.fromisoformat(self.day), dt.date.fromisoformat(self.day) + dt.timedelta(days=1)
+        text = f"{a.month}月{a.day}日 某某Land\n地点:广州·某某厅\n出席成员:莫莫 琉璃 云羽\n服装:%s\n\n{b.month}月{b.day}日 某某Fes\n地点:广州·某某馆\n出席成员:%s\n服装:公式服"
+        hear = lambda t, h, url: self.cast.hear(self.post(t, at=now() - dt.timedelta(hours=h), url=f"https://weibo.com/7/{url}"))
+        hear(text % ("公式服", "莫莫 琉璃"), 30, "Ta")
+        hear(f"【公告】莫莫因身体原因无法出席{a.month}月{a.day}日的演出", 10, "Tb")
+        hear(text % ("女仆装", "琉璃 云羽"), 20, "Ta")
+        got, crew = self.cast._load("seat:7"), self.cast.crew("7")
+        first, second = (finish(got[d.isoformat()], crew, set()) for d in (a, b))
+        self.assertEqual((first["h"], first["x"], first["w"]), (["2", "3"], ["1"], "女仆装")); self.assertEqual(second["h"], ["2", "3"])
+        hear(text % ("公式服", "莫莫 琉璃"), 30, "Ta")  # 搜索里又搜到旧的那一版
+        self.assertEqual(self.cast._load("seat:7"), got)

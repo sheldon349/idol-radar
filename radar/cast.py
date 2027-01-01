@@ -5355,7 +5355,7 @@ class Cast:
         u, url, at = p["uid"], p.get("url"), p["at"].isoformat()
         return bool(url) and (any(x[2] == url and x[3] > at for x in self._load(f"trip:{u}").get("days", {}).values())
                               or any(x["at"] > at for v in self._load(f"stand:{u}").values() for k, x in pieces(v).items() if k == url)
-                              or any(x.get("k") == url and (x.get("t") or "") > at for x in self._load(f"seat:{u}").values()))
+                              or any(x.get("k") == url and (x.get("of") or x.get("t") or "") > at for x in self._load(f"seat:{u}").values()))  # of：有人临时来不了的，名单自己是什么时候发的
 
     def hear(self, p: dict, names: list[str] = ()) -> int:
         """官号发的演出情报：哪天谁出席。同一天听最新的一条。"""
@@ -5425,7 +5425,9 @@ class Cast:
                 new = {**(had if only(g) else new), "wear": last.get("wear") or had.get("wear") or g.get("wear")}
             elif had and not only(g) and bare(had if at < had["t"] else g):  # 临时有人来不了：在名单上划掉她，其他人照旧
                 less = [u for u in (*had.get("gone", ()), *(had if at < had["t"] else g).get("away", ())) if at < had["t"] or u not in g.get("come", ())]  # 「1.1 将正常演出」：说了照常来的，不再划掉
-                new = {**(new if at < had["t"] else had), "gone": list(dict.fromkeys(less)), "t": max(at, had["t"])}
+                new = {**(new if at < had["t"] else had), "gone": list(dict.fromkeys(less)), "t": max(at, had["t"]), "of": at if at < had["t"] else had.get("of") or had["t"]}
+            elif had and had.get("of") and had["k"] == p["url"] and had["of"] <= at < had["t"]:  # 名单那条重读一遍：公告里说来不了的人照旧划掉
+                new = {**new, "gone": had.get("gone", []), "t": had["t"], "of": at}
             elif had and at < had["t"]:
                 if had.get("wear") or not g.get("wear"):
                     continue

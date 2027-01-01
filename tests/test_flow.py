@@ -2296,6 +2296,49 @@ class Flow(unittest.TestCase):
             out, (x,) = self._two(a, text, **b); self.assertIsNone(x["status"]); self.assertEqual(len(out), 1)
         e = eng(); e.ingest_post(post(text=a + "\n因故演出取消", author="眠梦莉丝IDOLworks"), "主催"); e.flush(); self.assertTrue(e.out[0][0].startswith("状态｜")); self.assertIn("取消", e.out[0][1])
 
+    def test_notices_in_other_words(self):
+        """主办另发一条说不办了、改到哪天：名字加没加括号、原来是哪天写没写，都要记到那一场上。"""
+        name, b = "霜降之夜 Vol.3", dict(id="wb:2:0", url="https://weibo.com/9/B"); a, d, to = show(name, D(9)), f"{D(9).month}月{D(9).day}日", f"{D(23).month}月{D(23).day}日"
+        for text in (f"原定于{d}举办的「{name}」因场地原因无法如期举行", f"很遗憾地通知大家,{d}「{name}」不得已取消", f"各位观众:\n{name}因场地原因停办", f"「{name}」将不再举办"):
+            out, (x,) = self._two(a, text + "。\n已购票的观众可全额退款。", **b); self.assertEqual((x["status"], x["date"], [t[:3] for t in out]), ("cancelled", D(9).isoformat(), ["状态｜"]), text)
+        for text in (f"{d}「{name}」因场地原因暂缓举办", f"各位观众:\n{name}将延后举行,时间另行通知"):
+            _, (x,) = self._two(a, text, **b); self.assertEqual((x["status"], x["date"]), ("postponed", D(9).isoformat()), text)
+        for text in (f"{d}「{name}」因场地原因延期至{to}", f"「{name}」因场地原因推迟至{to}举行", f"各位观众:\n{name}由于不可抗力因素,改至{to}举办", f"「{name}」({D(9).month}.{D(9).day} 广州)时间变更为{to}"):
+            _, (x,) = self._two(a, text + "。\n已购的票继续有效。", **b); self.assertEqual((x["status"], x["date"]), (None, D(23).isoformat()), text)
+        for text in (f"「{name}」开票时间延期至{to}", f"{name}特典券延期至{to}使用", f"「{name}」成员莫莫的特典取消"):
+            _, (x,) = self._two(a, text, **b); self.assertEqual((x["status"], x["date"]), (None, D(9).isoformat()), text)
+
+    def test_a_new_hour_or_hall_in_another_post(self):
+        """主办另发一条说开演改到几点、场地换到哪：记到那一场上，照常演，不是延期。说的是哪个团几点上台、特典在哪、开票几点的不算。"""
+        name, b = "霜降之夜 Vol.3", dict(id="wb:2:0", url="https://weibo.com/9/B"); a, d = show(name, D(9), "参演团体:\n甲星Alpha\n乙团Beta"), f"{D(9).month}月{D(9).day}日"
+        hall = lambda x: "SD" if "SD" in x["venue"] else "MAO"
+        for text, want in ((f"{d}「{name}」开演时间由13:00变更为14:30", ("14:30", "MAO")), (f"「{name}」因场地原因,演出将延后至14:30开始", ("14:30", "MAO")), (f"【变更通知】\n【{name}】\n{d}\n开演时间:13:00→14:30", ("14:30", "MAO")),
+                           (f"原定于{d}举办的「{name}」场地变更至广州SD Livehouse", ("13:00", "SD")), (f"{name}将改在广州SD Livehouse举办", ("13:00", "SD")), (f"「{name}」\n场地变更通知\n原场地:广州MAO\n新场地:广州SD Livehouse", ("13:00", "SD")),
+                           (f"{d}「{name}」甲星Alpha演出时间变更为14:30", ("13:00", "MAO")), (f"「{name}」特典场地变更至SD二楼", ("13:00", "MAO")), (f"「{name}」开票时间改为14:30", ("13:00", "MAO")), (f"「{name}」开演时间改为14:30左右,以现场为准", ("13:00", "MAO"))):
+            out, (x,) = self._two(a, text + "。\n已购的票继续有效。", **b); self.assertEqual(((x["start"], hall(x)), x["status"]), (want, None), text); self.assertEqual(sum(n.startswith(("开演时间｜", "场地｜")) for n in out), want != ("13:00", "MAO"), (text, out))
+
+    def test_what_was_changed(self):
+        """改了几点、换到哪，从一句话里抽出来；很长、翻来覆去的字也读得完。"""
+        told = lambda t: engine.revised(t, "霜降之夜 Vol.3", ["甲星Alpha", "乙团"])
+        for text, want in (("入场时间变更为14:00,开演时间变更为14:30", {"open": "14:00", "start": "14:30"}), ("今日演出时间变更为14:30-18:00", {"start": "14:30", "end": "18:00"}), ("因不可抗力,本次活动调整场地至广州某某广场,全场无料", {"venue": "广州某某广场"}),
+                           ("由于不可抗力 原定于11月28日(周六)广州某厂的演出场地变更至广州某某中轴广场 以下为活动信息", {"venue": "广州某某中轴广场"}), ("场地变更通知\n演出地点:广州SD Livehouse", {"venue": "广州SD Livehouse"}),
+                           ("演出地点变更,详情见图", {}), ("本场活动由户外改为室内进行", {}), ("退票时间调整至12:30截止", {}), ("第一部开演时间改为12:00", {}), ("演出时间改至1月24日13:00", {}), ("演出结束后移至二楼进行特典会", {}), ("现场真的不太好找,更换至指定地点", {}),
+                           *((w * (145 // len(w)), {}) for w in ("重要通知", "场地变更", "演出时间", "12:00→", "→", " "))):
+            self.assertEqual(told(text), want, text)
+
+    def test_the_first_post_does_not_undo_the_change(self):
+        """场地换了以后，原来那条公告又读到一遍：还是新的场地。转发自己的公告说的也一样。"""
+        name = "霜降之夜 Vol.3"; first = dict(text=show(name, D(9)), author=HOST, uid="9020801408", id="wb:1:0", url="https://weibo.com/9/A")
+        for way in ("另发一条", "转发自己"):
+            e = eng(); e.ingest_post(post(**first, at=now() - dt.timedelta(days=3)), "主催"); words = f"「{name}」场地变更至广州SD Livehouse"
+            if way == "另发一条":
+                e.ingest_post(post(text=words, author=HOST, uid="9020801408", id="wb:2:0", url="https://weibo.com/9/B", at=now() - dt.timedelta(hours=1)), "主催")
+            else:
+                e.heed([{**post(**first, at=now() - dt.timedelta(days=3)), "via": HOST, "said": {"author": HOST, "uid": "9020801408", "at": now() - dt.timedelta(hours=1), "text": "⚠️场地变更至广州SD Livehouse", "url": "https://weibo.com/9/B"}}])
+            for _ in range(2):
+                x, = e.store.events(); self.assertIn("SD", x["venue"], way); self.assertIsNone(x["status"])
+                e.ingest_post(post(**first, at=now() - dt.timedelta(days=3)), "主催")
+
     def test_failed_full_text_is_read_again(self):
         """长文没取到全文：下轮再取，不能就此漏掉；同一句原话也只转一次。"""
         e = eng(); wb = mock.Mock(); full = show("霜降之夜 Vol.3", D(9)); p = {**post(text="【霜降之夜 Vol.3】情报公开! ...全文", author="眠梦莉丝IDOLworks", id="wb:5:0", url="https://weibo.com/9/L"), "long": True}

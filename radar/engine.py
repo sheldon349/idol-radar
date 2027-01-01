@@ -25,7 +25,7 @@ from pathlib import Path
 from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
-from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, find_venue, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, new_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, only_span, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
@@ -101,6 +101,42 @@ def _says(end: str, more: str = "") -> re.Pattern:
 _OFF = _says(r"(?:取消|中止)[了啦]?(?:举[办行]|进行|[本此该这][场次場]|\d+[./月]\d+日?|原定|的|演出|公演|活动|活動|场次|专场|公告|通知|のお知らせ)*(?<!的)(?=$|\W|并|请|敬|给|非常|感谢|后续)(?!\s*:)")
 _PUT_OFF = _says(r"(?:延期|改期|推迟)(?!\W{0,3}[至到]?\s*(?:今[晚天日]|晚上|[上下]午)?\s*\d{1,2}\s*(?::\d\d|点))(?![^\n]{0,6}(?:分钟|小时|\d分))(?=$|\W|[至到]|举[办行]|[了啦]|进行|公告|通知|另行|\d+[./月]\d)")
 _SOLD = _says(r"(?:售罄|完售|SOLD\s*OUT)", "|门票|票[务種种档]?|预售|所有|线上")
+_TO = r"(?:(?:变更|调整|更改|更换|修改|推迟|延后|延迟|顺延|提前|迁移|转移|[改换挪移])(?:至|到|为|成|在|师)|[→➡]\ufe0f?|->)"  # 「变更为」「改到」「→」
+_KIND = "|变更|更改|调整|更换|时间|日期|场馆|地点|地址|温馨|提示|更正|说明"  # 跟 _says 里已有的词不能重，重了会越试越慢
+_NEW_TIME = _says(rf"(?P<k>入场|进场|检票|open|开演|开场|开始|start)?(?:时间)?(?:[^\w,]|将|会|已|现|由|从|临时|整体|统一|原定?|\d{{1,2}}:\d{{2}}){{0,12}}?{_TO}[^\w,]{{0,4}}(?P<t>\d{{1,2}}:\d{{2}})(?:\s*[-~–—]\s*(?P<e>\d{{1,2}}:\d{{2}}))?", _KIND)
+_HALL_WORD = r"(?:场[地馆]|地[点址]|会场|举办地)"
+_NEW_PLACE = (_says(rf"{_HALL_WORD}(?:[^\n,]{{0,40}}?{_TO}|更换|变更)\W*(?P<v>[^\n,]{{3,60}})", _KIND),
+              re.compile(rf"(?:原定|本[场次]|演出|公演|活动)[^\n,]{{0,40}}?{_HALL_WORD}[^\n,]{{0,40}}?{_TO}\W*(?P<v>[^\n,]{{3,60}})"),
+              _says(rf"(?:变更|调整|更[换改]|[改换])(?:演出|活动|公演)?{_HALL_WORD}(?:至|到|为|成)\W*(?P<v>[^\n,]{{3,60}})"),
+              _says(r"(?:改[在至到]|移[至到师]|转移[至到]|迁移?[至到])\W*(?P<v>[^\n,\d][^\n,]{2,50}?)(?:举[办行]|进行|开展|上演)"),
+              re.compile(rf"(?:新|(?:变更|更改|调整|更换)后)的?(?:演出|活动|公演)?{_HALL_WORD}\s*(?:为|是|:)\W*(?P<v>[^\n,]{{3,60}})"))
+
+
+def _new_place(said: str) -> str | None:
+    said = re.sub(r"(?:举[办行]|进行|开展|上演)\W*$", "", re.split(r"\s*(?:以下|如下|详[情见]|请)", said)[0]).strip()
+    return None if re.search(r"另行|待定|通知|公告|变更|更[改换]|调整|见图|如图|\d:\d|\d月|时间|室[内外]|户外", said) else find_venue("地点:" + said)
+
+
+def revised(text: str, title: str, lineup: list[str]) -> dict:
+    """主办另发一条说「某某派对开演时间改为14:30」「场地变更至某某LiveHouse」：{改了的那几项: 新的}。说的是哪个团几点上台、特典在哪，不算。"""
+    out, name = {}, r"\s*".join(map(re.escape, re.sub(r"\s", "", normalize(title))))
+    for line in re.split(r"[\n。!;…]", normalize(text)):
+        if len(line := re.sub(r"(\W)\1+", r"\1", line)) > 150:
+            continue
+        line = _CAUSE.sub("因故", re.sub(r"\((?:[^()\n]*(?:\d[./月]\d|(?:周|星期)[一二三四五六日天])[^()\n]*|[^()\n]{2,3})\)", " ", re.sub(rf"[「『《【\[\"“]?\s*{name}(?!\s*\d)\s*[」』》】\]\"”]?", "本场", line, flags=re.I)))
+        if _SIDE.search(line) or _IFFY.search(line) or re.search(r"成员|队员|各团|团体|顺序|候场|彩排|可能|大约|左右|暂定|预计", line) or any(len(n) > 1 and norm_name(n) in norm_name(line) for n in lineup):
+            continue
+        for m in _NEW_TIME.finditer(line):
+            if m["k"] or re.search(r"演出|公演|活动|本场|时间|开始", line):
+                out.update({"open" if re.match("入|进|检|open", m["k"] or "", re.I) else "start": m["t"].zfill(5)}, **({"end": m["e"].zfill(5)} if m["e"] else {}))
+        for pat in _NEW_PLACE:
+            if "venue" not in out and (m := pat.search(line)) and (v := _new_place(m["v"])):
+                out["venue"] = v
+    if "venue" not in out and (h := re.search(rf"{_HALL_WORD}\W{{0,2}}(?:变更|更[改换]|调整)(?:通知|公告|说明)?\W*(?:\n|$)", text)) and (m := re.search(rf"(?m)^[^\w\n]*(?:演出|活动|公演)?{_HALL_WORD}\s*:(?P<v>[^\n]{{3,60}})$", normalize(text[h.end():]))) and (v := _new_place(m["v"])):
+        out["venue"] = v  # 「场地变更通知」下面只写「演出地点:某某LiveHouse」
+    return out
+
+
 _IFFY = re.compile(r"\?|吗|谣|误传|传[言闻]|网传|玩笑|骗你|须知|规则|不退不换|其[他余它][^\n]{0,8}(?:照常|正常|不变|继续)|第[一二三\d][部场]|(?:[昼夜早晚午]|(?<![\d今明当])日)[场場]|(?:不会|没有|并未|别)[^\n,]{0,6}取消|(?:如(?![期约图下上此])|若|倘|万一|一旦|要是|除(?!夕))[^\n]{0,24}(?:取消|中止|延期|改期|推迟)")  # 问句、辟谣、购票须知、只说其中一部的
 _MEETING = re.compile(r"(?:见面|特典|签售|握手)会\W*(?:vol\W*\d+)?\W*$", re.I)
 _AGAIN = re.compile(r"(?:演出|公演|活动|本场)[^\n,。]{0,8}(?:照常|如期|恢复|继续(?:举|进))|([加补放余]票|追加[^\n,。]{0,6}[票张]|票[^\n,。]{0,4}(?:追加|回流))")  # 演出照常；又有票了
@@ -1345,6 +1381,11 @@ class Engine:
         if says and s.get("uid") == p["uid"]:
             with self.store.lock:
                 self._called_off(p, p["url"], says, self._spans(p, p["url"]))
+        if s.get("uid") == p["uid"] and norm_name((mine := voices(p)[0])[0]) == norm_name(p["author"]):  # 「⚠️场地变更至某某LiveHouse //@自己」
+            with self.store.lock:
+                kind = next((x["kind"] for e in self.store.events() for x in e["sources"] if x["url"] == p["url"]), "")
+                if kind in ("主催", "团体") and (x := self._revision({"text": mine[1], "author": p["author"], "at": s["at"], "url": s["url"]}, kind, p["url"])):
+                    self._revise(*x, {"kind": kind, "author": p["author"], "url": s["url"], "at": s["at"].isoformat(), "delay": 0}, now() - s["at"] > dt.timedelta(days=1))
 
     def _spans(self, p: dict, url: str) -> set[str]:
         """这条帖子写过的日子，过了的、改掉的也算。"""
@@ -1891,6 +1932,13 @@ class Engine:
             found, told = self._shift(found, post, kind, src, silent)
             if told and not found:
                 return told
+            if not into and (x := self._revision(post, kind)):
+                if not found:
+                    return [self._revise(*x, src, silent)]
+                for e in found:
+                    if e["date"] == x[0]["date"] and same_event({**x[0], "start": None, "venue": None}, {**e, "start": None, "venue": None}):
+                        self._revise(*x, src, silent)
+                        e.update(x[1], status=None if e["status"] == "postponed" else e["status"])
         out = []
         target = next((e for e in self.store.events("") if e["id"] == into), None) if into else None
         if target and kind in ("主催", "团体") and len(found) == 1 and found[0]["date"] != target["date"] \
@@ -1952,7 +2000,7 @@ class Engine:
             self._discover(post, kind, trusted=bool(into) or self._is_board(post.get("via")), titles=[e["title"] for e in found])
         elif len(post.get("mentions", [])) >= 30:  # 「官博指路」这类名录，用来认团体名
             self.store.learn_groups([clean_group(n) for n in post["mentions"]])
-        elif kind in ("主催", "团体") and (st := find_status(post["text"])):
+        elif kind in ("主催", "团体") and (st := find_status(post["text"]) or find_status(self._quoted(post))):
             self._loose_status(post, src, kind, st, silent)
         elif kind in ("主催", "团体"):
             self._on_sale(post, src, silent)
@@ -2006,6 +2054,33 @@ class Engine:
         return [x for x in day if x.get("id") != e.get("id") and not x.get("plan") and x.get("status") != "cancelled" and x.get("city") == e["city"] and len(bill := [*x["lineup"], *self._drawn(x["id"])]) > 2 and self._me(who, bill, True)
                 and (mine(x) if not e.get("venue") else same_spot({"venue": (at := x.get("venue") or x.get("lent") or pics.place(x, self.store))}, e) or at_hall(at, e["venue"]))]  # 场地只写在海报上的，也认得出；一家写「某馆(mini厅) - 某路8号」，一家写「某路8号某馆.Mini厅」
 
+    def _revision(self, post: dict, kind: str, of: str = "") -> tuple[dict, dict] | None:
+        """主办另发的「开演时间改为…」「场地变更至…」说的是哪一场、改成了什么。名字、日子都对不上，或者对得上几场的，不猜。团体只算自己办的场。of：转发的是自己哪一条公告，说的就是那里面的场次。"""
+        if not re.search(rf"{_TO}|{_HALL_WORD}\W*(?:变更|更[改换]|调整)|(?:变更|更[改换]|调整)后", post["text"]) or len(post["text"]) > 900:
+            return None
+        text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())} - {post["at"].date().isoformat()}
+        mine = [e for e in self.store.events() if e.get("status") != "cancelled" and not e.get("plan") and not hand.added(e) and any(s["author"] == post["author"] and s["url"] != post["url"] for s in e["sources"])
+                and (kind == "主催" or self._hers_to_call(e, post["author"])) and (not of or any(s["url"] == of for s in e["sources"]))]
+        named = [e for e in mine if _named(e, text)]
+        hit = [e for e in named or mine if e["date"] in days] if days else named or of and mine or [e for e in mine if e["date"] == post["at"].date().isoformat() and re.search("今[日天晚]|本场", post["text"])]
+        return (hit[0], new) if len(hit) == 1 and (new := {k: v for k, v in revised(post["text"], hit[0]["title"], hit[0]["lineup"]).items() if v != hit[0].get(k)}) else None
+
+    def _revise(self, e: dict, new: dict, src: dict, silent: bool) -> dict:
+        blank = {k: ([] if isinstance(v, list) else None) for k, v in e.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
+        state, changes, ev = self.store.upsert({**blank, "title": e["title"], "date": e["date"], "city": e.get("city"), **new}, src, e["id"])
+        if state != "same" and (not silent or ev.get("told")):
+            self.notify_event(state, changes, ev, src)
+        return ev
+
+    def _quoted(self, post: dict) -> str:
+        """「霜降之夜 Vol.3因场地原因无法如期举行」：名字没加括号的，照自己发过的场次补上，认得出说的是哪一场。"""
+        text = post["text"]
+        if re.search(r"取消|中止|停办|无法|不再|延期|延后|推迟|顺延|暂缓|暂停|改[至到为]", text):
+            for t in {shown(e["title"]) for e in self.store.events(hidden=True) if any(s["author"] == post["author"] for s in e["sources"])}:
+                if len(norm_name(t)) >= 4:
+                    text = re.sub(r"(?<![「『《【“\"])" + r"\s*".join(map(re.escape, re.sub(r"\s", "", t))) + r"(?![」』》】”\"]|\s*\d)", lambda m: f"「{m[0]}」", text, flags=re.I)
+        return text
+
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""
         out = re.search(r"出演\W*取消|取消\W*(?:出演|参演|登场)|(?:无法|不能|不再)(?:参加|出演|参演|登场|出席|到场)|缺席|退出", post["text"])
@@ -2016,7 +2091,11 @@ class Engine:
         text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())}
         named = _lit([e for e in mine if _named(e, text)])
         hit = _lit([e for e in named or mine if days & {e["date"], hand.before(e, "date")}]) or named  # 更正.txt 里改了日期的，帖子里写的是原来那天
-        off = st == "cancelled" or bool(named) and show_status(post["text"]) == "postponed" and bool(re.search(r"延期|改期|推迟", post["text"])) and all(post["at"].isoformat() > (e.get("moved_at") or "") for e in named)  # 只说延期、还没有新日子的；定了新日子以后才读到的旧公告不算
+        off = st == "cancelled" or bool(named) and show_status(said := self._quoted(post)) == "postponed" and bool(re.search(r"延期|改期|推迟|延后|顺延|暂缓|暂停举|改[至到为]|(?:调整|变更)[至到为]", said)) and all(post["at"].isoformat() > (e.get("moved_at") or "") for e in named)  # 只说延期、还没有新日子的；定了新日子以后才读到的旧公告不算
+        if off and st == "postponed" and len(named) == 1 and not part and len(to := new_days(post["text"], post["at"].date())) == 1 and not named[0].get("plan") and (kind == "主催" or self._hers_to_call(named[0], post["author"])):  # 「某某派对因场地原因延期至1月24日」：新日子写明了，原来那天没写
+            if (day := min(to)) != named[0]["date"]:
+                self._move(named[0], day, post, src, silent)
+            return
         if off and len(hit) == 1 and not part and days <= {hit[0]["date"], hand.before(hit[0], "date"), post["at"].date().isoformat()}:
             if kind == "团体" and not self._hers_to_call(hit[0], post["author"]) and not any(s["author"] == post["author"] and s.get("host") == 2 for s in hit[0]["sources"]) and (me := self._me(post["author"], names := hit[0]["lineup"], strict=True)) and (len(names) > 1 or any(s["author"] != post["author"] and s["kind"] not in ("揭示板", "秀动", "获批") for s in hit[0]["sources"])):
                 return self._gone(hit[0], [me], post) if st == "cancelled" else None  # 来演的团说取消，只算她们不来

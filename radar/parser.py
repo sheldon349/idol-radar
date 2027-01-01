@@ -424,6 +424,15 @@ def moved_days(text: str, ref: dt.date) -> list[tuple[str, str]]:
     return out
 
 
+_NEW_DAY = re.compile(rf"(?P<x>[^\n。;!]{{0,60}}?)(?:延期|改期|推迟|顺延|延后|调整|变更|改)(?:举[办行]|演出)?(?:至|到|为|在)[^\n。;!\d]{{0,4}}{_DAY}")
+
+
+def new_days(text: str, ref: dt.date) -> set[str]:
+    """「某某派对因场地原因延期至1月24日」→ 新的那天；原来是哪天没写。说开票、特典改时间的不算。"""
+    return {d.isoformat() for m in _NEW_DAY.finditer(normalize(text)) if not re.search(r"开票|售票|发售|预售|贩售|预约|抽奖|特典|截止|出演|登场|票价|[电团]切|发货", m["x"])
+            and (d := _near(int(m[3]), int(m[4]), ref) if not m[2] else dt.date(int(m[2]) % 100 + 2000, int(m[3]), int(m[4])) if 1 <= int(m[3]) <= 12 and 1 <= int(m[4]) <= 28 else None)}
+
+
 _PERK_HEAD = re.compile(r"^\W*(?:特典会?|物[贩販]|[平终終前后後]特)(?:时间|期间|日期|安排)?\W*$")
 
 
@@ -1570,7 +1579,9 @@ def find_djs(text: str) -> list[str]:
     return out
 
 
-_PROSE = re.compile(r"无[料票]入[场場]|免费入场|无需(?:预约|购票|报名)|请(?:大家|各位|您|勿|合理|关注)|赠送|抽[奖取一]|不退不?|禁止|不可抗力|捐赠|欢迎大家|享受|奖池|(?:本|此)[场次](?:演出|活动|特调|入场)|敬请谅解|不见不散|(?:[现那]场|到时候?)见[!~。]")  # 名单下面接着写的说明
+_PROSE = re.compile(r"无[料票]入[场場]|免费入场|无需(?:预约|购票|报名)|请(?:大家|各位|您|勿|合理|关注)|赠送|抽[奖取一两二三四五六七八九十\d]|(?:购[买票]|取票)(?:方式|渠道|平台)|不退不?|禁止|不可抗力|捐赠|欢迎大家|享受|奖池|(?:本|此)[场次](?:演出|活动|特调|入场)|敬请谅解|不见不散|(?:[现那]场|到时候?)见[!~。]")  # 名单下面接着写的说明
+
+_CHATTER = re.compile(r"[,，。;；]|[\u4e00-\u9fff][!！~～…]+\W*$|[一-鿿]{9,}|红包|福利|放送|领取|一起|我们|你们|大家|快乐|感谢|期待|欢迎|注意|规则|须知|说明")  # 像在说话，不像团名
 
 
 _BANDS = re.compile(r"\W*乐队(?:阵容|名单|团体|嘉宾)")
@@ -1689,6 +1700,8 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
                 break
             if any(chunk) and "@" not in nxt and _PROSE.search(nxt):
                 break
+            if "@" not in nxt and len(c := [x for x in chunk if x]) >= 2 and all(re.match(r"\W*@", x) for x in c) and _CHATTER.search(nxt) and norm_name(clean_group(nxt)) not in _homes():
+                break  # 一行 @ 一个团，下面没空行就接着写「新年的红包,一人一份哦~」
             if any(chunk) and re.match(r"🎂|[^@]*生日|\W*祝\W*@[^\n]*快乐", nxt):  # 名单下面的「🎂小弥、四白生日」
                 bare = re.sub(r"\([^()]*(?:生日|生[诞誕])[^()]*\)|^[^\w(]+|[^\w)!]+$", "", re.sub(r"\([^()]*(?:生日|生[诞誕])[^()]*\)", "", nxt)).strip()
                 after = rest[j + 1].strip() if j + 1 < len(rest) else ""
@@ -2655,14 +2668,36 @@ _NOT_OFF = re.compile(
     r"|(?:抽奖|开奖|集章|打卡|满减|应援|返场|签[售绘名]|预约|报名|投票|互动|折扣|优惠|特典会?|赠送|彩排|见送)\W{0,2}(?:环节|活动)\W{0,4}(?:均|都|全部|也|已经?)?(?:因故)?(?:取消|中止)")  # 「本场取消限购」「本场取消见送」「抽奖活动取消」：演出照常
 
 
+_SIDELINE = (r"出演|参演|登场|出席|参加|特典|[平终前后]特|成员|队员|[电团]切|抽|行程(?!冲突|原因|安排)|返场|有权|合影|合作|签[售绘名]|摄影|拍摄|团体|组合|购票|早鸟|预[售约]|限购|直播|物[贩販]|周边|优惠|折扣|应援|见送|开票|售票|报名|入场|投票|发货|环节"
+          r"|如(?![期约下上])|若|倘|万一|一旦|没有|不会|不是|并未|照常|上[一]?次|往期|去年")
+_BY_NAME = re.compile(
+    r"(?:[「『《【〖“\"][^「」『』《》【】〖〗“”\"\n]{3,60}[」』》】〗”\"]|(?:原[定本](?=[^\n。!;]{0,12}(?:\d|举[办行]))|(?<!\d)\d{1,2}(?:月\d{1,2}日|[./]\d{1,2}(?![\d:])日?)[^\n。!;]{0,24}?(?:举[办行辦]|开催)的)[^\n。!;:]{2,70}?)"
+    r"(?P<x>(?:(?!%s)[^\n。!;:¥￥]){0,44}?)"
+    r"(?:(?P<off>(?:取消|中止)[了啦]?(?=$|[^\w\n]|\n|举[办行]|并|请|敬|给|非常|感谢|后续|[本此][次场]|演出|公演|活动)|停办|(?:将|决定)?不再(?:举[办行]|开催)|(?:无法|不能|未能|没能)(?:如期|按时|按原[定计][^\n,。]{0,4}|正常)?(?:举[办行]|开展|开催)|(?:无法|不能|未能|没能)(?:如期|按时)进行)"
+    r"|(?P<late>(?:延后|暂缓|暂停|推迟)(?:举[办行]|开催)|(?:推迟|顺延|延后|延|改|调整|变更)(?:至|到|为|在)[^\n\d:]{0,4}(?:20\d\d[年./])?\d{1,2}(?:月\d|[./]\d{1,2}(?![\d:]))))(?!的|时|则|,?[^\n。]{0,8}有权)" % _SIDELINE)
+
+
+def _as_a_show(m: re.Match, title: str = "") -> str:
+    """「原定于12月26日举办的「某某派对」因场地原因无法如期举行」：说的是这一场，写成「演出取消」「演出延期」。「「某某派对」成员小红的特典取消」不是。title：只问这一场，帖子里说取消的是别的场不算。"""
+    at, one = (m.start("off") if m["off"] else m.start("late")) - m.start(), norm_name(title)
+    who = norm_name(m[0][: m.start("x") - m.start() if m[0][0] in "[「『《【〖“\"" else at])
+    if one and who not in one and one not in who and not ("原" in m[0][:1] and not re.search("[「『《【]", m[0][:at])):
+        return m[0]
+    if re.search(r"特典|[平终前后]特|[电团]切|抽奖|签[售绘名]|直播|物[贩販]|投票|应援|集章|远征", m[0][:at]) or m["late"] and re.search(r"票|场[地馆次]|地[点址]|披露|新|时间表|TT|阵容|主题", re.sub(r"[因由受][^\n,。!;]{0,20}?(?:原因|因素|影响|问题|冲突|不可抗力)", "", m["x"]), re.I):
+        return m[0]
+    late = not m["off"] or re.match("[无不未没]", m["off"]) and not m["off"].startswith("不再") and re.search(r"延期|改期|推迟|顺延|变更通知|择[日期]|新的?(?:演出|举办)?(?:时间|日期)", m.string)  # 「将无法如期举行」后面说了改期的
+    return m[0][:at] + (" 演出延期 " if late else " 演出取消 ")
+
+
 @in_time(lambda: None)
-def find_status(text: str) -> str | None:
+def find_status(text: str, title: str = "") -> str | None:
     door = re.search(r"(?<!无)(?<!没有)(?<!不设)(?<!不售)(?:现场|当日|普通|其他)票(?![^\n,，。!]{0,8}(?:售罄|完售|SOLD))(?!\W*(?:待定|另行|视))", text, re.I)
     text = re.sub(r"(?m)^.*(?:VIP|早鸟|指名|前排|生日|摄影%s).*(?:售罄|SOLD\s*OUT|完售).*$" % ("|预售" if door else ""), "", text, flags=re.I)  # 只是其中一种票卖完了，现场还能买
     if len(re.findall(_FROM_TO, text)) >= 5:  # 排期表里单独一行「时间调整 18:30-18:40」是留出来的空档，不是演出改时间
         text = re.sub(rf"(?m)^[^\w\n]*(?:(?:换气|休息)?[^\w\n]*时间调整[^\w\n]*{_FROM_TO}|{_FROM_TO}[^\w\n]*时间调整)[^\w\n]*$", "", text)
     text = re.sub(r"\([^()\n]*(?:根据|视)[^()\n]*调整[^()\n]*\)", "", text)  # 「(根据现场演出时间调整)」是惯例的说明
-    text = re.sub(r"(?:演出)?(?:地[址点]|场[地馆])(?:[^\n,，。;；!]{0,4})(?:变更|调整)(?:通知|公告|至|为|到)?|由于[^\n,，。]{0,4}不可抗力[^\n]*(?:地[址点]|场[地馆])[^\n]{0,4}(?:变更|调整)(?:至|为|到)", " ", _NOT_OFF.sub(" ", text))  # 换了地方，照常演
+    text = re.sub(r"(?:演出)?(?:地[址点]|场[地馆])(?!方?的?(?:原因|问题|冲突))(?:[^\n,，。;；!]{0,4})(?:变更|调整)(?:通知|公告|至|为|到)?|由于[^\n,，。]{0,4}不可抗力[^\n]*(?:地[址点]|场[地馆])[^\n]{0,4}(?:变更|调整)(?:至|为|到)", " ", _NOT_OFF.sub(" ", text))  # 换了地方，照常演
+    text = _BY_NAME.sub(lambda m: _as_a_show(m, title), text)
     for name, pat in STATUS_WORDS:
         if any(not re.search(r"(?:如(?![期约下上此])|若|倘|万一|一旦)[^\n。!;；]{0,24}$|或\s*$|(?:除(?!夕)|非(?!常))[^\n,，。!;；]{0,20}$|(?:往期|上次|上一?场|去年)[^\n,，。!;；]{0,8}$", text[: m.start()]) and not re.match(r"为止|即止|后|则|或|外|除外", text[m.end():])
                and not (name == "cancelled" and re.match(r"[^\n。!]{0,12}(?:改期|延期|顺延|(?:改[为到至在]|延[至到])[^\n。!]{0,8}\d)", text[m.end():])) for m in pat.finditer(text)):
@@ -2672,6 +2707,7 @@ def find_status(text: str) -> str | None:
 
 _NOT_SHOW = re.compile(
     r"(?m)^[^\w\n]*(?:(?:(?:换气|休息)[^\w\n]*)?时间(?:变更|调整)[^\w\n]*\d{1,2}:\d{2}\s*[-~–—].*|\d{1,2}:\d{2}\s*[-~–—]\s*\d{1,2}:\d{2}[^\w\n]*时间(?:变更|调整)[^\w\n]*)$"
+    r"|(?:入场|进场|检票|开演|开场|开始|演出|公演|活动)时间[^\n,，。;；!\d]{0,6}(?:由\W*\d{1,2}:\d{2}\W*)?(?:变更|调整)[^\n,，。;；!\d]{0,6}\d{1,2}:\d{2}"  # 同一天改个钟点，照常演
     r"|(?:开票|售票|开售|发售|预售|特典会?|物[贩販]|抽奖|报名|预约|截止)(?:的?(?:时间|场地|地点))?(?:变更|调整)|根据[^\n,，。()]{0,12}(?:时间|场地)(?:变更|调整)"
     r"|(?:发货|周边|开票|开售|预售票?|截止|抽奖|报名|集章|打卡|积分|特典会?)(?:的?(?:时间|活动))?[^\n,，。!演场观]{0,4}(?:延期|改期)"
     r"|特典会?[作做的]?时间(?:变更|调整)[^\n]*(?:\n[^\n]*(?:后延|顺延|延后|推迟)[^\n]*)?"  # 「某某 Oneman 特典会作时间变更如下:」下一行「整体后延1小时」
@@ -2683,13 +2719,13 @@ PARTLY = re.compile(
     r"|(?:取消|中止)[^\n。!;；]{0,10}(?:其[余他它][^\n。!;；]{0,3}(?:团|组合|艺人|成员|偶像|阵容|参演|出演)|(?:%s)[^\n。!;；]{0,3}[站场])[^\n。!;；]{0,10}(?:照常|正常|如期|不变|不受影响)" % "|".join(CITIES))  # 「成员小红因病取消本次演出」「乙团演出取消,其余团体照常」：来不了的只是一位、一个团、一座城市
 
 
-def show_status(text: str) -> str | None:
+def show_status(text: str, title: str = "") -> str | None:
     """这场演出的状态：排期里夹着一行「时间调整 18:30-18:40」、开票和特典改时间、周边延期发货，都不是演出延期。"""
     rows = text.split("\n")
     gone = [i for i, l in enumerate(rows) if re.search(r"[【\[(]已?(?:售罄|完售)[】\])]", l) and re.search(r"入场|票", l)]
     if gone and any(re.search(r"票[^\n]{0,6}[¥￥]?[ \t]*\d{2}", l) and not re.search(r"售罄|完售", l) for l in rows[gone[0]:gone[-1] + 4]):
         text = "\n".join(re.sub(r"[【\[(]已?(?:售罄|完售)[】\])]", " ", l) if i in gone else l for i, l in enumerate(rows))  # 「穿着某某t恤入场无料(数量有限)【已完售】」下面「普通票 ¥100」还有
-    return find_status(PARTLY.sub(" ", _NOT_SHOW.sub(" ", text)))
+    return find_status(PARTLY.sub(" ", _NOT_SHOW.sub(" ", text)), title)
 
 
 _POINTS = re.compile(r"^\W*(?:持有?|满|有)?\s*(?P<low>不足|不满|未满|低于)?\s*(?P<n>\d{1,5})\s*积分(?:的?(?P<up>起|及?以上)|的)?\s*[,:，]?\s*(?:(?P<free>免费|无料)入场|(?:入场(?:费用?|券|票)?|票价|门票)\s*:?\s*[¥￥]?\s*(?P<p>\d{1,4})\s*(?:元|r(?![a-z]))?\s*(?:/\s*[人位])?\W*$)", re.I)
@@ -4554,7 +4590,7 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
     if not keep_schedule and len(distinct) == 1 and not _SHOW_WORD.search(title) and re.search(r"[A-Za-z]\s*桌\W*$", find_venue(text) or "") and not find_prices(text):
         return []  # 「地点:某某门口 E 桌」：告诉大家特典在哪张桌子
     common = dict(
-        title=title, sale_at=find_sale_time(text, posted_at), status=show_status(text),
+        title=title, sale_at=find_sale_time(text, posted_at), status=show_status(text, title or ""),
         ticket_url=next((u for u in links or [] if "showstart" in u), None) or next(filter(shop_url, sells := ticket_links(text, links)), (sells or [None])[0]),
         ticket_hint=ticket_hint(text), shop=find_shop(text),
         **({"part": t} if (two := _parts(text)) and all(find_times(two[0][2])) and all(t := find_times(two[1][2])) else {}),  # 下部几点入场、几点开演
@@ -4779,7 +4815,7 @@ def _parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None,
             both = [head, "\n".join(l for l in text.split("\n") if re.search(r"均|全部|所有|以上|[两各][天日场]", l)),
                     "\n".join(l for l in last.split("\n")[1:] if not re.search(r"本场|本日|当日|此场", l) and not find_prices(l))]
             both = ["\n".join(l for l in re.split(r"[\n,，。;；!]", x) if not city or city in l or not any(c in l for c in CITIES)) for x in both]  # 「上海站取消」不算到广州头上
-            e["status"] = show_status(block) or next(filter(None, map(show_status, both)), None)
+            e["status"] = show_status(block, e["title"] if norm_name(e["title"]) in norm_name(block) else "") or next(filter(None, (show_status(x, e["title"]) for x in both)), None)
         if e["status"] == "postponed" and re.search(r"(?:延期|改期|调整|变更|推迟|顺延)(?:至|到|为)\s*$|新(?:的)?(?:演出)?(?:时间|日期)\s*[:|]?\s*$", text[:max(0, text.find(block)) + next((p for p, d in find_event_dates(block, ref) if d == ds[0]), 0)]):
             e["status"] = None  # 「现延期至1月17日」：这是新的日子，照常演
         if len(blocks) > 1 and pages:  # 购票页写在哪一场下面就是哪一场的；只有一个、又写在开头或结尾的，是几天共用

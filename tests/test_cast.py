@@ -5199,3 +5199,54 @@ class NotesFromEarlierMonths(unittest.TestCase):
                      plain.replace("演出时间", "STAGE"), plain.replace("00-14", "00→14").replace("20-16", "20➡️16")):
             self.assertEqual(both(text), want, text)
         self.assertEqual(self.read("12月26日\nMEMBER:❤️💙\n演出时间:14:00-14:20")[0], {"莫莫", "琉璃"})
+
+    def test_a_small_animal_flies_in(self):
+        """「出席小动物:」里「可可🐱(飞行小动物)」：可可是飞行的，没有人叫「小动物」；「今天特典位置在某某四楼~甲团」：后面是落款，不是地方。"""
+        got, out = self.read("2026.12.26 in 某某动漫展\n\n🎵出席小动物:\n 莫莫🐰 琉璃🐹\n 云羽🦝\n Kanon🐱(飞行小动物)\n\n🎤表演时间:14:20-14:40")
+        self.assertEqual((got, out.get("g")), ({"莫莫", "琉璃", "云羽"}, ["Kanon"]))
+        self.assertEqual([x[3] for x in stands("今天特典位置在mao四楼~甲团Alpha", AT, ["甲团Alpha"])["2026-12-25"]], ["mao四楼"])
+
+    def test_until_half_past_eight(self):
+        """「特典在某某门口,到八点半结束~」「特典六点半开始,到八点半结束」「特典到八点半截止」；「推迟到8点」说的是改到几点开始，不是几点结束。"""
+        at = lambda t: [x[:2] for x in stands(t, AT.replace(hour=18), ["甲团Alpha"]).get("2026-12-25", [])]
+        for t in ("甲团元旦节特典在聚八场门口,到八点半结束~", "今日特典在场外B区,到8点半结束", "特典到八点半截止", "特典一直到晚上八点半结束"):
+            self.assertEqual(at(t), [[None, 1230]], t)
+        for t in ("今天特典六点半开始,到八点半结束", "今天特典18:30开始,20:30结束", "平特18:30开始,一直到20:30结束"):
+            self.assertEqual(at(t), [[1110, 1230]], t)
+        for t in ("特典时间推迟到8点", "平特改到八点开始", "特典推迟到20:00开始,地点场外B区", "特典提前到晚上8:00开始!"):
+            self.assertEqual(at(t), [[1200, None]], t)
+        for t in ("特典时间下午6:30-晚上8:30", "特典大概六点半左右开始,八点半左右结束", "特典开始时间:18:30\n特典结束时间:20:30", "今日特典时间改为18:30-20:30"):
+            self.assertEqual(at(t), [[1110, 1230]], t)
+        self.assertEqual(at("场内如图,特典结束时间20:30 ~"), [[None, 1230]])
+        self.assertEqual([x[3] for x in stands("终特18:30开始,场外B区见~", AT, ["甲团Alpha"])["2026-12-25"]], ["场外B区"])
+
+    def test_a_note_as_short_as_this(self):
+        """很短的特典通知，只写着一段时间：「平行特典在某某处⏎时间16:30-18:00」就是特典，不是上台；「特典会已开始⏎⏰20:00」是到几点。"""
+        at = AT.replace(hour=18)
+        one = lambda t: stands(t, at, ["甲团Alpha"]).get("2026-12-25", [[]])[0][:4]
+        for t, want in {"平行特典在场地通道连接处哦\n时间18:30-20:00\n本场不设置终特": [1110, 1200, "平", "场地通道连接处"],
+                        "📍唐人馆·5F (终特B)\n⏰20:30~22:00\n\n要兑换生写的观众21:00后可以兑换!": [1230, 1320, "终", "唐人馆·5F B区"],
+                        "甲团Alpha\n12.25甲团特典\n时间:18:25-19:55\n地点:某某小剧场内E桌": [1105, 1195, "", "某某小剧场内E桌"],
+                        "平特通知\n📍场外B区\n🕐18:30-20:30": [1110, 1230, "平", "场外B区"], "🕐18:30-20:30\n📍场外B区\n今日平特": [1110, 1230, "平", "场外B区"],
+                        "今日特典会已开始\n⏰20:00 甲团Alpha的微博视频": [None, 1200, "", ""], "特典改到场外B区": [None, None, "", "场外B区"],
+                        "今天特典移到里面小房间咯~": [None, None, "", "里面小房间"], "特典位置从A区换到场外B区": [None, None, "", "场外B区"]}.items():
+            self.assertEqual(one(t), want, t)
+        self.assertEqual(stands("‼️12.26 某某LIVE 1.0\n📍某某剧场\n🕐14:30-14:50\n💚🧡不参与特典。", at, ["甲团Alpha"]).get("2026-12-26", [[None]])[0][0], None)
+
+    def test_she_will_not_be_on_stage_today(self):
+        """「(💙因个人行程将不会出席此次活动)」：蓝的那位不来；「因为特殊情况今日不演出,特典待定」「今天休息一天」「取消今日出席」都是来不了。"""
+        got = lambda t: seats(t, AT.replace(day=26, hour=11), CREW, ["甲团Alpha"]).get("2026-12-26", {})
+        self.assertEqual(got("12.26某某拼盘\n出席成员:❤️💛💚(💙因个人行程将不会出席此次活动)").get("dots"), ["❤", "💛", "💚"])
+        for t in ("‼️莫莫因为特殊情况今日不演出,特典待定‼️", "很抱歉,莫莫因身体原因今天休息一天", "【通知】成员莫莫因突发高烧取消今日出席", "莫莫今日无法登台", "成员莫莫因个人原因今日行程取消"):
+            self.assertEqual(got(t).get("away"), ["1"], t)
+        for t in ("甲团今日不演出,大家好好休息", "莫莫因身体原因今天不上台,仅参加特典"):
+            self.assertEqual(got(t), {}, t)
+
+    def test_a_cross_behind_her_name(self):
+        """「今日出勤表」下面「云羽❌」：云羽不来；「今日出席成员变更为:」后面才是人名；「今日缺席:莫莫」。"""
+        got = lambda t: {k: sorted(v) for k, v in seats(t, AT.replace(day=26, hour=11), CREW, ["甲团Alpha"]).get("2026-12-26", {}).items() if k != "t"}
+        for t in ("今日出勤表\n莫莫✅\n琉璃✅\n云羽❌\n可可✅", "今日出勤\n✅莫莫\n✅琉璃\n✖️云羽\n✅可可"):
+            self.assertEqual(got(t), {"here": ["1", "2", "4"], "away": ["3"]}, t)
+        self.assertEqual(got("12.26 某某拼盘\n出席:❤️✅💙✅🩷❌💛✅"), {"dots": sorted(["❤", "💙", "💛"])})
+        self.assertEqual(got("今日出席成员变更为:琉璃、云羽、可可"), {"here": ["2", "3", "4"]})
+        self.assertEqual(got("今日缺席:莫莫"), {"away": ["1"]})

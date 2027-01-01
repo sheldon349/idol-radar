@@ -4402,10 +4402,31 @@ class OldNotices(unittest.TestCase):
         out = self.read("✨某某派对 vol.4✨\n\n【日期】2026.12.26\n【入场】12:00  【START】12:30\n【地点】上海·某某剧场\n【门票】预售￥58 现场￥68 三人￥168\n【参演团体】\n@甲甲团\n@乙乙团\n@丙丙团")
         self.assertEqual([(e["open"], e["start"], [(p["name"], p["price"]) for p in e["prices"]], len(e["lineup"])) for e in out], [("12:00", "12:30", [("预售票", 58), ("现场票", 68), ("三人票", 168)], 3)])
 
+    def test_talk_right_under_the_names(self):
+        """名单下面不空行就接着说话：「新年红包放送」「一人一份哦~」「购买方式:秀动」「抽两个50偶活基金」都不是团。"""
+        for tail in ("🧧新年红包放送🧧\n现场特别准备了新年红包,\n找工作人员即可领取,一人一份哦~", "一周年快乐!\n海风会继续吹,\n我们的故事未完待续~", "(排序不分先后)\n🔍购买方式:秀动", "抽两个50偶活基金"):
+            out = self.read("「某某派对 vol.4」\n【日期】2026.12.26\n【地点】上海·某某剧场\n【参演团体】\n@甲甲团\n@乙乙团\n@丙丙团\n" + tail)
+            self.assertEqual([e["lineup"] for e in out], [["甲甲团", "乙乙团", "丙丙团"]], tail)
+
     def test_the_pin_stands_before_the_name_of_the_show(self):
         """「【11月21日·周六】」下一行「📍武汉· 某某Live Vol.15」，隔几行才是「演出地点|某某路…」：图钉后面的是活动名，不是地方。"""
         out = self.read("甲团本周行程🌙\n\n【12月26日·周六】\n📍武汉· 某某Idol Live Vol.15 网页链接\n🔘参演成员|❤️💙🧡\n🔘演出时间|16:45-17:05\n🔘演出地点|武汉市某某区某某大道632号某某中心L6层\n\n【12月27日·周日】\n📍上海·YGG Fes网页链接\n🔘演出时间|17:15-17:30\n🔘演出地点|上海市某某路800号某某剧场")
         self.assertEqual([(e["date"], e["title"], e["city"]) for e in out], [("2026-12-26", "某某Idol Live Vol.15", "武汉"), ("2026-12-27", "YGG Fes", "上海")])
+
+    def test_the_show_named_in_the_notice_is_off(self):
+        """「原定…举行的「某某派对」不得已取消」「「某某派对」因场地原因无法如期举行」：没写「演出」「活动」两个字，说的也是整场。取消的是特典、限购、开票的不算。"""
+        for text, want in (("原定2027.1.1在某某小镇举行的「第四届 星光 LIVE」不得已取消", "cancelled"), ("「某某派对 vol.4」(1.10 上海)因主办方行程冲突,很遗憾无法如期举行", "cancelled"), ("【重要通知】\n1月10日「某某派对」将不再举办", "cancelled"),
+                           ("早些原定 1 月 23 日举办的最后一场活动,因成员行程安排存在冲突,经反复沟通后仍无法调整,遗憾只能取消。", "cancelled"), ("《某某派对》演出被取消", "cancelled"), ("「某某派对」因场地原因停办", "cancelled"),
+                           ("「某某派对」因场地原因推迟至1月24日举行", "postponed"), ("原定1月10日举办的「某某派对」暂缓举办", "postponed"), ("因不可抗力,原定1月10日举办的「某某派对」将无法如期举行\n新的时间将另行通知", "postponed"),
+                           ("若「某某派对」无法如期举行,将全额退款", None), ("「某某派对」因不可抗力无法如期举行的,主办方有权取消", None), ("「某某派对」成员莫莫的特典取消", None), ("原定今日的平特取消", None), ("「某某派对」取消入场抽签", None),
+                           ("「某某派对」票价改为1.5倍", None), ("「某某派对」场地改为1.9号馆", None), ("「某某派对」开票时间改至12月20日", None), ("「某某派对」推迟10分钟开场", None), ("原定9.25/9.26两日的某地远征,因成员行程无法出演,改为9.26某地", None)):
+            self.assertEqual(find_status(text), want, text)
+
+    def test_the_other_show_is_off(self):
+        """同一条里说「某某派对」取消了，下面是另一场的公告：取消的不是下面这场。"""
+        b = "【乙乙祭 vol.2】\n时间:2027年1月10日\n地点:上海新世界树剧场\n预售票:58元\nOPEN 12:30 START 13:00\n参演团体:\n甲星Alpha\n乙团Beta\n"
+        for text, want in (("「某某派对」不得已取消,改为以下活动:\n" + b, [None]), (b + "\n※上周的「某某派对」已取消,退票请私信", [None]), ("因场地原因,原定12月26日的「某某派对」取消,已购票全额退款。\n\n" + b, ["cancelled", None]), (b + "\n※「乙乙祭 vol.2」因场地原因停办", ["cancelled"])):
+            self.assertEqual([e["status"] for e in self.read(text, dt.datetime(2026, 12, 20, 12))], want, text)
 
 
 if __name__ == "__main__":

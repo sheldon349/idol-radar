@@ -4015,5 +4015,45 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(parser.in_time(list)(lambda text: [text])("甲"), ["甲"])
 
 
+    def test_two_days_by_four_digits(self):
+        out = self.read("【Spring Fes. 1128/1129】情报公开!\n\n🏠活动地点:广州·喜邻里\n\n♥️「1128·绽放·莫莫生日Special」\n🧊「1129·~夢色~·琉璃生日Special」\n\n✨嘉宾:\n甲团 / 乙团 / 丙团\n\n🎫TICKET\n预售票:¥58\n现场票:¥78")
+        self.assertEqual([(e["date"], e["title"], e["venue"], e["lineup"]) for e in out], [("2026-11-28", "Spring Fes. 绽放·莫莫生日Special", "广州·喜邻里", ["甲团", "乙团", "丙团"]), ("2026-11-29", "Spring Fes. ~夢色~·琉璃生日Special", "广州·喜邻里", ["甲团", "乙团", "丙团"])])
+
+    def test_days_as_a_span_behind_the_account(self):
+        out = self.read("【某某公演】\n12月2日-4日\nOPEN 14:00\n地点:成都市某某冰室\n出演团体:\n@甲团_official (12.2-3)\n@乙团\n@丙团_official (西安)(12.3-4)")
+        self.assertEqual([(e["date"][8:], e["lineup"]) for e in out], [("02", ["甲团", "乙团"]), ("03", ["甲团", "乙团", "丙团"]), ("04", ["乙团", "丙团"])])
+
+    def test_arrows_for_the_two_halves(self):
+        e, = self.read("【某某 IDOL Fes -11.28 专场-】\n日期:2026年11月28日\n⬆️上部入场时间:13:40\n⬆️上部开演时间:14:00\n⬇️下部入场时间:17:40\n⬇️下部开演时间:18:00\n📍地点:上海市某某剧场\n🎫票价\n⬆️上部 无料入场\n⬇️下部 普通票:58元+1d")
+        self.assertEqual((e["open"], e["start"], e["part"], [(p["name"], p["price"]) for p in e["prices"]]), ("13:40", "14:00", ("17:40", "18:00"), [("上部", 0), ("下部普通票", 58)]))
+
+    def test_one_ticket_with_a_money_bag(self):
+        e, = self.read("【某某FES vol.10】\n时间:2026年11月28号\nOPEN: 14:40|START: 15:00\n地点:成都市某某空间\n🎫:68💰\n转关评抽一位77💰偶活资金")
+        self.assertEqual([p["price"] for p in e["prices"]], [68])
+
+    def test_two_days_then_one_place(self):
+        out = self.read("【某某FES vol.7、8】\n时间:2026年11月28号\nOPEN: 13:10|START: 13:20\n时间:2026年11月29号\nOPEN: 14:50|START: 15:00\n地点:成都市某某空间\n————————————\n\n🎫:48💰\n🎁票种福利:入场送特典券*1\n链接在评论区\n\n▼ 扩散福利\n转关评抽一位77💰偶活资金")
+        self.assertEqual([(e["date"][8:], e["start"], e["venue"], [p["price"] for p in e["prices"]]) for e in out], [("28", "13:20", "成都市某某空间", [48]), ("29", "15:00", "成都市某某空间", [48])])
+
+    def test_this_show_is_also_in_the_season_list(self):
+        out = self.read("💞某某夜 2026 堂堂回归\n联合@某某空间 特别呈现——\n\n🌭某某夜IdolNight Vol.02~专场~✨\n📍北京·某某空间\n📆:2026年11月26日(四)\n⏰:18:50入场/19: 10开演/21:00特典\n💞本期特邀嘉宾团体:@甲团_Official 、@乙团_Official\n\n📆本季日程:\n11月26日(四)\n12月3日(四)\n12月10日(四)\n*有微调可能,以后续单场宣传为准")
+        self.assertEqual([e["date"] for e in out], ["2026-11-26", "2026-12-03", "2026-12-10"])
+        self.assertEqual((out[0]["title"], out[0]["open"], out[0]["start"], out[0]["lineup"]), ("某某夜IdolNight Vol.02~专场~", "18:50", "19:10", ["甲团", "乙团"]))
+        self.assertEqual([e["start"] for e in out[1:]], [None, None])
+
+    def test_the_hall_under_live(self):
+        e, = self.read("【某某NIGHT Vol.01】\n🦖DATE:2026年11月28日\n🦖LIVE:某某LIVEHOUSE科学城店\n🦖OPEN 18:30 START 19:00\n🦖参演阵容:\n@甲团_Official (限定)\n@乙团_official_ 【Mini BandSet】\n@丙团")
+        self.assertEqual((e["venue"], e["lineup"]), ("某某LIVEHOUSE科学城店", ["甲团", "乙团", "丙团"]))
+
+    def test_a_party_named_after_a_day(self):
+        e, = self.read("秋风渐起\n\n✨1128相约七夕🌙\n\n🕰️派对时间:18:30 入场 18:40开场\n📍派对地点:北京某某Space\n💃🏻派对嘉宾:@甲团_official @乙团_Official")
+        self.assertEqual((e["date"], e["title"], e["open"], e["start"]), ("2026-11-28", "相约七夕", "18:30", "18:40"))
+
+    def test_trimmings_around_a_name(self):
+        for raw, want in (("【某某Rock新情报公开!】", "某某Rock"), ("『 👑某某の革命 Vol.17~光の軌跡 ✨·̩͙ 』", "某某の革命 Vol.17~光の軌跡")):
+            e, = self.read(f"{raw}\n11/28(SAT)\nOPEN 13:45 / START 14:00\n会场:某某LIVEHOUSE\n参演团体\n甲团/乙团/丙团")
+            self.assertEqual(e["title"], want)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -114,6 +114,7 @@ const words=(e,...t)=>words1('tt',e,...t),words1=(v,e,...t)=>{const m=Object.fro
   const h=words({},play,[1060,1180,'','',900]);assert.match(h,/演出时间14:25–14:45甲团特典时间17:40–19:40乙团/);
   assert.doesNotMatch(words({},play).replace(/切换内容|终特/g,''),/特典/);
   assert.match(words({},no),/演出时间14:25甲团无特典/);
+  assert.match(words({start:'14:00'},[null,null,'','',865]),/演出时间14:25甲团/);assert.doesNotMatch(words({start:'14:25'},[null,null,'','',865]),/演出时间/);  // 几点上台就是几点开演的，不再写一遍
   const tt=[{pic:'x',rows:[{n:'甲团',a:865,b:885},{n:'乙团',a:885,b:905}]}];
   assert.doesNotMatch(words({tt},play),/特典|演出时间/);assert.match(words({tt},no),/甲团正在演出无特典/)}
 // 来演的团都写明没有特典：演完就结束，不列终特

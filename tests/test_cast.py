@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import unlisted, came_in, paired, _dress, _team_in, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
+from radar.cast import unlisted, came_in, paired, _dress, _team_in, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, _lone_starts, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -2400,6 +2400,49 @@ class Attendance(unittest.TestCase):
         with mock.patch("radar.cast._homes", lambda: {"某某团beta": "1"}):
             self.assertEqual({*who("12月26日\n出席成员:莫莫 琉璃\n飞行嘉宾:天天 某某团Beta-雨音")["2026-12-26"]["g"]}, {"天天", "雨音-某某团Beta"})
             self.assertEqual(who("12月26日\n出席成员:莫莫 琉璃\n飞行嘉宾:雨音-某某团Beta")["2026-12-26"]["g"], ["雨音-某某团Beta"])
+
+    def test_only_when_it_starts(self):
+        """「表演时间:15:00」没写几点下台，也记下几点上台；写着几点入场的是整场几点开演。"""
+        got = stands("本周演出情报\n12月27日\n参演人员:❤️💛\n表演时间:14:00\n特典时间:15:30\n服装:圣诞", AT, ["甲团Alpha"])
+        self.assertEqual(got, {"2026-12-27": [[930, None, "", "", 840]]})
+        got = stands("12月27日 某某Fes\n前特:16:00-17:30\n演出时间:18:00\n后特:20:30", AT, ["甲团Alpha"])["2026-12-27"]
+        self.assertEqual([x[4] for x in got], [1080, 1080])
+        self.assertEqual(_lone_starts("12月27日 某某Fes\n入场时间:18:30\n演出时间:19:00", AT), {})
+        self.assertEqual(_lone_starts("12.27 某某漫展\n舞台时间:15:00左右\n出席成员:❤️💛\n\n12.28 某某Fes\n演出时间:13:00\n门票:无料", AT), {"2026-12-27": 900})
+
+    def test_who_skips_the_meeting(self):
+        g = who("12月26日 某某Fes\n👤 @莫莫Momo_甲团Alpha 、@琉璃Ruri_甲团Alpha 、@云羽Kumoha_甲团Alpha\n※ 成员@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 因个人原因缺席特典环节,电切预约开放至12/26 16:00")["2026-12-26"]
+        self.assertEqual((g["h"], g["o"]), (["莫莫", "琉璃", "云羽"], {"1": "", "2": ""}))
+
+    def test_both_kinds_with_a_name_or_a_clock(self):
+        got = stands("时间:2026.12.26\n演出时间:16:50-17:10\n特典时间:平特(莫莫)+终特", AT, ["甲团Alpha"])["2026-12-26"]
+        self.assertEqual([x[2] for x in got], ["平", "终"])
+        got = stands("时间:2026.12.26\n演出时间:14:00-14:20\n物贩时间:演出后平特:15:00-终特", AT, ["甲团Alpha"])["2026-12-26"]
+        self.assertEqual([(x[0], x[2]) for x in got], [(900, "平"), (None, "终")])
+
+    def test_the_place_after_a_bar_or_in_brackets(self):
+        got = stands("12月26日 某某Fes\n🔘演出时间|18:55-19:15\n🔘特典时间|19:30-21:00|B3层", AT, ["甲团Alpha"])
+        self.assertEqual(got, {"2026-12-26": [[1170, 1260, "", "B3层", 1135]]})
+        got = stands("12月26日 某某Fes\n演出时间:13:45-14:05\n特典时间:14:15-16:15【本场仅平行特典/平特B区】", AT, ["甲团Alpha"])
+        self.assertEqual(got, {"2026-12-26": [[855, 975, "平", "B区", 825]]})
+
+    def test_hearts_after_the_meeting_time(self):
+        self.assertEqual(sorted(who("♰.甲团Alpha.♰\n特典会开始啦~\n特:17.40-19.10 ❥💙💛💗🐈⬛\n电:18:40-19:10")["2026-12-25"]["h"]), ["云羽", "可可", "琉璃", "莫莫"])
+
+    def test_what_she_wears_after_the_clock(self):
+        text = "12月26日 某某Fes\n演出时间18:40-19:00 cosplay\n特典时间1910-2040 cosplay 物贩a"
+        self.assertEqual(who(text)["2026-12-26"]["w"], "cosplay")
+        self.assertEqual(stands(text, AT, ["甲团Alpha"]), {"2026-12-26": [[1150, 1240, "", "A区", 1120]]})
+
+    def test_whose_tickets_are_sold(self):
+        self.assertEqual(who("🫧福利更新通知🫧\n活动开始时间为12月26日11点起,官方微店会新上架特典券:\n30张券 售价1425(95折)\n可购买成员为:\n莫莫、琉璃、云羽\n具体规则如下:"), {})
+
+    def test_who_is_left_on_which_day(self):
+        got = who("由于个人原因@云羽Kumoha_甲团Alpha 无法出演12.25/26/27三天的演出,25/27仅@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 出演,26@莫莫Momo_甲团Alpha @可可Koko_甲团Alpha @琉璃Ruri_甲团Alpha 出演")
+        self.assertEqual({d[5:]: sorted(g["h"]) for d, g in got.items()}, {"12-25": ["琉璃", "莫莫"], "12-26": ["可可", "琉璃", "莫莫"], "12-27": ["琉璃", "莫莫"]})
+
+    def test_a_date_is_no_outfit(self):
+        self.assertFalse(who("👔 12/26 特典会\n今日は制服コーデ。").get("2026-12-26", {}).get("w"))
 
     def test_very_long_gaps(self):
         with mock.patch("radar.parser.log.warning") as said:

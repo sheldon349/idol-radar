@@ -8,6 +8,16 @@ AT = dt.date(2026, 12, 20)
 
 class Said(unittest.TestCase):
     """官号自己说的初披露是哪天。"""
+    def test_said_in_plain_words(self):
+        """「我们的出道演出来啦」下一行才写日期；「初登场就在明天」。"""
+        soon = lambda n: str(AT + dt.timedelta(days=n))
+        d = AT + dt.timedelta(days=3)
+        for text, day in ((f"新的一年,是属于我们的开始。\n我们的出道演出来啦:\n💖{d.month}月{d.day}日|某某聚一场|17:20-17:40\n出征!", 3), (f"【出道演出情报】\n📅{d.month}月{d.day}日", 3), (f"我们将于{d.month}月{d.day}日在某某中心迎来出道首演!", 3),
+                          (f"首次演出将会在{d.month}月{d.day}日广州进行,请大家来看我们的首演", 3), (f"{d.month}月{d.day}日初披露演出电切已上架微店", 3), ("初登场就在明天,来提前认识成员吧🪭", 1), ("甲团初披露就在后天啦!", 2)):
+            self.assertEqual(str(said(text, AT, {"甲团"})), soon(day), text)
+        for text in ("新衣装初披露就在明天", "莫莫初披露就在明天", "乙团初披露就在明天,我们也会到场", f"我们的出道福利\n截止{d.month}月{d.day}日", f"我们出道啦!\n特典券优惠至{d.month}月{d.day}日", f"出道百天!{d.month}月{d.day}日我们在聚一场等你", f"我们的原创曲{d.month}月{d.day}日初披露"):
+            self.assertIsNone(said(text, AT, {"甲团"}), text)
+
     def test_the_day_is_written_beside_it(self):
         for text, day in (("12.27 北京(初披露)", "2026-12-27"), ("甲团 初披露公演\n日期:2027.01.09\n地点:某剧场", "2027-01-09"), ("初披露时间:1.14", "2027-01-14"), ("🎀未来演出日程🎀\n1.3 初披 深圳\n1.9 深圳", "2027-01-03"),
                           ("可公开行程:\n12.26 长春(初披露)\n12.31 长春", "2026-12-26"), ("【初披露】\n✨2026.12.26长春 某livehouse", "2026-12-26"),

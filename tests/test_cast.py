@@ -5274,3 +5274,32 @@ class NotesFromEarlierMonths(unittest.TestCase):
             self.assertEqual([stands(text, AT, ["甲团Alpha"]), seats(text, AT, CREW, ["甲团Alpha"])], [{}, {"2026-12-25": {"come": ["1"], "else": {"1": "~21:30"}}}], text)
         for text in ("因行程原因,今日特典会将在21:30结束", "因天气过冷,今日特典会将在21:30结束"):
             self.assertEqual([stands(text, AT, ["甲团Alpha"]), seats(text, AT, CREW, ["甲团Alpha"])], [{"2026-12-25": [[None, 1290, "", "", None]]}, {}], text)
+
+
+class NoMeeting(unittest.TestCase):
+    """这天没有特典、只有她一个人不参加特典的各种写法。"""
+    TOP, END = "【甲团】\n12.27 某某派对\n演出时间:16:20-16:40\n", "\n特典时间:17:15-18:45"
+
+    def test_nobody_meets(self):
+        for line in ("本场由于成员时间安排不开放特典仅参与演出环节", "本场不开设特典会", "今日不举办特典会", "我团本场不参与特典会", "【特典时间】无", "今日特典会因故取消", "特典会:取消"):
+            self.assertEqual(stands(self.TOP + line, AT, ["甲团Alpha"]), {"2026-12-27": [[None, None, "无", "", 980]]}, line)
+        self.assertEqual(stands("今日特典会因故取消", AT, ["甲团Alpha"]), {"2026-12-25": [[None, None, "无", "", None]]})
+        for line in ("本场不开放特典券购买", "特典时间:暂无", "莫莫本场不进行特典"):
+            self.assertNotIn("无", str(stands(self.TOP + line, AT, ["甲团Alpha"])), line)
+
+    def test_only_she_does_not_meet(self):
+        for line in ("本场无团切 琉璃不参与个人特典🩵", "琉璃今日不特典", "琉璃本场仅演出", "琉璃下台后先走,不参加特典"):
+            self.assertEqual(who(self.TOP + line + self.END)["2026-12-27"]["o"], {"2": ""}, line)
+            self.assertEqual(stands(self.TOP + line + self.END, AT, ["甲团Alpha"]), {"2026-12-27": [[1035, 1125, "", "", 980]]}, line)
+
+    def test_she_meets_until(self):
+        for line in ("琉璃特典到17:45", "琉璃和可可特典到17:45"):
+            text = _group_only(self.TOP + line + self.END, CREW)
+            self.assertEqual(stands(text, AT, ["甲团Alpha"]), {"2026-12-27": [[1035, 1125, "", "", 980]]}, line)
+
+    def test_day_place_and_time_in_one_row(self):
+        for line, want in (("💖12月27日|某某中心B1聚一场|17:20-17:40", {"2026-12-27": {"1040": 1060}}), ("12.27 某某中心 17:20-17:40", {"2026-12-27": {"1040": 1060}}),
+                           ("12.27 场外特典 17:20-17:40", {}), ("12.27 某某中心 17:20-19:40", {}), ("12.27 公开排练 17:20-17:50", {})):
+            ends: dict = {}
+            stands("出道演出来啦:\n" + line, AT, ["甲团Alpha"], ends)
+            self.assertEqual(ends, want, line)

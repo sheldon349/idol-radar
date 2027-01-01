@@ -3875,6 +3875,35 @@ class AutumnPosts(unittest.TestCase):
         got = self.read("【本周末演出情报】\n\n📅日程:2026年12月12日\n🎧活动:甲乙偶像日 Vol.2\n📍地点:某某8号馆 上海市黄浦区南京西路2号\n🎤演出时间:15:45-16:10\n🕰️特典时间:16:30-18:20\n💃参演成员:全员\n\n📅日程:2026年12月13日\n🎧活动:甲乙之夜~莫莫生日sp~\n📍地点:某某Livehouse 上海市黄浦区重庆南路3号\n🎤演出时间:14:15-15:15\n🕰️特典时间:16:00-17:30\n💃参演成员:全员")
         self.assertEqual([(e["date"], e["start"], e["end"]) for e in got], [("2026-12-12", None, None), ("2026-12-13", None, None)])
 
+    def test_own_words_of_the_twenty_sixth_round(self):
+        """第二十六轮盲测：主催的各种写法。"""
+        names = lambda e: [n for n in e["lineup"]]
+        e, = self.read("╭🦌2026.12.12(Sat)🦌╮\n 某某 Time Vol.16 in 上海\n\n 莫莫 雨季🚏站台\n\n❀Time | 2026.12.12(周六)\nOPEN 11:30 START 11:40\n\n❀Group (演出顺序)\n@甲团_Official\n@乙团\n@丙团\n\n❀ ADD | 上海新世界 某某树剧场\n❀ 预售🎫58")
+        self.assertEqual((e["venue"], e["start"]), ("上海新世界 某某树剧场", "11:40"))
+        e, = self.read("「某某一周年系列活动其壹」\n\n跨越一千四百公里的距离。来自上海的@甲团_offical 与@乙团_official 首次2man共演,就在2026年12月25日,北京市朝阳区某路35号某某广场一层 Mask stage。\n\n特邀演出嘉宾:@丙团\nOPEN:19:20\nSTART:19:30\n🎫:免费入场")
+        self.assertEqual((e["date"], e["city"], "Mask stage" in e["venue"], names(e)[:2], e["start"]), ("2026-12-25", "北京", True, ["甲团", "乙团"], "19:30"))
+        e, = self.read("❄️甲甲FES!Vol.79 ~某某庆典~❄️\n⏰2026年12月24日 OPEN 18:30 START 19:00\n📍北京 · 某某LIVE乐游园(朝阳区某路35号)\n\n❄️参演团体(按出场顺序):\n甲团Alpha 19:00\n乙团Beta 19:20\n丙团Gamma 19:40\n冬日特别共演 20:45\n\n🎫票务详情:\n✨VIP 60元\n(🔗在评论区↓ 12.11 12:00开 )")
+        self.assertEqual((names(e), e["sale_at"][:16]), (["甲团Alpha", "乙团Beta", "丙团Gamma"], "2026-12-11T12:00"))
+        e, = self.read("「某某夜影」定期公演VOL.5\n甲团Alpha X 乙团Beta\n\n情绪的碰撞。\n演出地点:北京市朝阳区某路35号 Mask Stage\n演出时间:2026.12.29\n入场时间:19:30\n开演时间:19:45\n\n无需预约,直接免票进场即可")
+        self.assertEqual((names(e), e["start"], "免费" in e["tags"]), (["甲团Alpha", "乙团Beta"], "19:45", True))
+        e, = self.read("某焰家族小偶像\n又是一年中秋\n🥮1225 某某之夜~莫莫生日sp🌕\n🕰️派对时间:17:50 入场 18:00开场\n📍派对地点:某某Space(朝阳门店)\n 💃🏻派对嘉宾:@甲团_Official @乙团 @丙团\n祝@莫莫-丙团 生日快乐\n此次特调除成员提成外全部捐赠@某某日")
+        self.assertEqual((e["date"], e["title"], names(e), e["tags"]), ("2026-12-25", "某某之夜~莫莫生日sp", ["甲团", "乙团", "丙团"], ["生诞"]))
+        e, = self.read("1225|🔧某某协定Vol.02🔧 成都站\n\n地点:某某冰室\n参演团体:@甲团 @乙团 @丙团")
+        self.assertEqual((e["date"], e["title"], e["city"]), ("2026-12-25", "某某协定Vol.02", "成都"))
+        e, = self.read("EyesOnly\n🍞莫莫 2026生诞祭·「某某」🍞\n&\n👁甲团主催·【某某Fes Vol6】\n📅2026.12.19\n📍昆明 某某LiveHouse\n参演团体:\n@甲团\n@乙团\n@丙团")
+        self.assertEqual(e["tags"], ["生诞"])
+        e, = self.read("上周没爽到的必须得在这周爽到,12.12某某城偶活来袭!!\n地点:杭州某某Space\nOPEN 13:00 START 13:30\n入场:1Drink(38r)\n参演团体:\n@甲团\n@乙团\n@丙团")
+        self.assertEqual((e["title"], [p["price"] for p in e["prices"]]), ("某某城偶活", [38]))
+        e, = self.read("12.12地下偶像演出(无料)\n地点:成都 某某广场一楼舞台\n时间:14:00-18:00\n参演团体:@甲团 @乙团 @丙团")
+        self.assertEqual((e["date"], e["title"], e["start"]), ("2026-12-12", "地下偶像演出", "14:00"))
+        e, = self.read("【某某Fes】\n2026.12.12\n地点:长沙 某某LiveHouse\n\n乐队场\n丁乐队\n戊乐队\n\n偶像场\n甲团\n乙团\n丙团\n\n乐队场 13:00-17:00\n偶像场 18:30-21:00\n\n特调价格:49.9元/杯\n预售票:68元")
+        self.assertEqual((names(e), e["start"], [p["price"] for p in e["prices"]]), (["甲团", "乙团", "丙团"], "18:30", [68]))
+        e, = self.read("【某某Fes】\n2026.12.12\n地点:杭州 某某Space\n\n参演团体:\nCutieA❤bc!!! @CutieAobc_official\nKs♡AB @kissab_official\n@丙团")
+        self.assertEqual([n for n in names(e) if "❤" in n], [])
+        self.assertTrue(any("Ks♡AB" in n for n in names(e)))
+        e, = self.read("【某某Live Vol.11】\n📅日期:2026.12.12(周六)\n⌛️开始时间14:00\n🎪地点:某某 live house(天津市河北区某街9-201)\n\n嘉宾名单(排名不分先后)\n4.甲团@甲团\n5.乙团@乙团\n6丙团@丙团_official\n7.丁团@丁团\n🎭演出为非盈利性质 观演Free🎭\n🍹场地入场低消🍸:58")
+        self.assertEqual((names(e), "免费" in e["tags"]), (["甲团", "乙团", "丙团", "丁团"], True))
+
 
 if __name__ == "__main__":
     unittest.main()

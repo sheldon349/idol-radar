@@ -1137,7 +1137,7 @@ class Pics:
             pics = sorted({t["pic"] for t in tt if t["pic"]})
             keep = had.get("from", pics) != pics  # 换回了原来那张，就不再写改过
             new = {"pics": pics, **({"said": 1} if said else {}), "rows": [[r["n"], r["a"], r["b"]] for t in tt for r in t["rows"] if not r.get("rest")], **{k: had[k] for k in ("at", "was", "from") if k in had and keep}}
-            if had and (had.get("said") or not said and {*pics} - {*had["pics"]}) and (diff := moves(had["rows"], new["rows"])):  # 从看图换成看正文，或者同一张图读得更准了，都不算主催改了时间
+            if had and (said and had.get("said") or (had.get("said") or not said) and {*pics} - {*had["pics"]}) and (diff := moves(had["rows"], new["rows"])):  # 从看图换成看正文，或者同一张图读得更准了，都不算主催改了时间
                 new.update(at=now().isoformat(), was={n: a for n, (a, _) in diff.items()}, **{"from": None if said else had["pics"]})
                 some = "、".join(f"{n} {_hm(a)} → {_hm(b)}" for n, (a, b) in sorted(diff.items(), key=lambda x: x[1][1])[:4])
                 url = next((s["url"] for s in e["sources"] if s["kind"] != "揭示板" and tt[0]["pic"] in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]), e["sources"][0]["url"])

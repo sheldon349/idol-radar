@@ -1120,6 +1120,11 @@ class Shelf(unittest.TestCase):
         src["rows"] = [[a + 20, b + 20, n] if i == 0 else [a, b, n] for i, (a, b, n) in enumerate(rows)]
         self.assertEqual(len(self.shelf.moved(self.events, [])), 1)  # 正文改了时间才算
         self.assertEqual(self.shelf.rough(), [])  # 有正文就不用再细读图
+        src["rows"] = []  # 手写的那份拿掉了，照着同一张图来：不是主催改了时间
+        self.assertEqual(pics.timetable(ev, self.store, self.events, [])[0].get("said"), None)
+        self.assertEqual(self.shelf.moved(self.events, []), [])
+        src["rows"] = rows
+        self.shelf.moved(self.events, [])
         src["pics"] = []
         self.assertIsNone(pics.timetable(ev, self.store, self.events, [])[0]["pic"])
 

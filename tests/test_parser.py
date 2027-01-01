@@ -4428,6 +4428,23 @@ class OldNotices(unittest.TestCase):
         for text, want in (("「某某派对」不得已取消,改为以下活动:\n" + b, [None]), (b + "\n※上周的「某某派对」已取消,退票请私信", [None]), ("因场地原因,原定12月26日的「某某派对」取消,已购票全额退款。\n\n" + b, ["cancelled", None]), (b + "\n※「乙乙祭 vol.2」因场地原因停办", ["cancelled"])):
             self.assertEqual([e["status"] for e in self.read(text, dt.datetime(2026, 12, 20, 12))], want, text)
 
+    def test_on_sale_beside_the_day_of_the_show(self):
+        """一行里既有演出的日子、又有开票的日子：挨着「开票」的才是；时间一行、「秀动开票」另一行，是开票时间，不是另一场演出。"""
+        at = dt.datetime(2026, 12, 20, 12); sale = lambda t: parser.find_sale_time(parser.normalize(t), at)
+        for text in ("1月10日「霜降之夜」将于12月23日晚8点开票", "1月10日「霜降之夜」开票时间:12月23日20:00", "「霜降之夜」12月23日20:00开票,1月10日见", "1月10日「霜降之夜」开票时间更改为12月23日20:00", "「霜降之夜」\n⏰12月23日 20:00\n🎫秀动开票",
+                     "「霜降之夜」⏰12.23 20:00\n正式开票", "「霜降之夜」\n定于12月23日20:00上架秀动", "1月10日「霜降之夜」12月23日 20:00开启售票"):
+            self.assertEqual(sale(text), "2026-12-23T20:00", text); self.assertEqual([x for x in parser.parse_post(text, at, keep_schedule=True, own=True) if x["start"]], [], text)
+
+    def test_a_short_name_with_the_full_account(self):
+        """「Alpha@Alpha-zzZ」：简称查不到是谁，账号查得到，就用账号里的全称；简称自己就有主页的照旧。"""
+        parser._twins()
+        with mock.patch.object(parser, "_homes", lambda: {"甲团alphazzz": "1", "乙团": "2", "乙团beta": "3"}):
+            self.assertEqual(parser.split_names("云灯|某某|甲团Alpha@甲团Alpha-zzZ |乙团@乙团Beta_official"), ["云灯", "某某", "甲团Alpha-zzZ", "乙团"])
+            self.assertEqual(parser.split_names("甲团Alpha @甲团Alpha-zzZ\n云灯 @云灯某某"), ["甲团Alpha-zzZ", "云灯"])
+        with mock.patch.object(parser, "_homes", lambda: {"kumokilig": "1", "乙团": "2"}):
+            self.assertEqual(parser.split_names("kumo @kumo_kilig\n乙团"), ["kumo", "乙团"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

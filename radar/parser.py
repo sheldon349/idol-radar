@@ -238,6 +238,9 @@ _BARE_SPAN = r"(?m)^([^\w\n]*[0-2]?\d:[0-5]\d)[ \t]+([0-2]?\d:[0-5]\d)[ \t]+(?=@
 _NUMBER_ROW = r"(?m)^([^\w\n]*)\d{1,2}[ \t]*\(([^()\n]{2,30})\)[ \t]*(?=\d{1,2}:\d{2}[ \t]*[-~–—]+[ \t]*\d{1,2}:\d{2}[ \t]*$)"
 
 
+_SALE_BELOW = re.compile(r"(?m)(?<![\d./])((?:20\d\d ?[./年] ?)?\d{1,2} ?[./月] ?\d{1,2}日?[ \t]*(?:\([^()\n]{1,4}\))?[ \t]*[0-2]?\d:[0-5]\d)[^\w\n]*\n[^\w\n]*((?:秀动|大麦|猫眼|预售票?|门票|正式|准时|统一|同步|线上)*(?:开票|开售|开抢|开启售票|开始售票))(?=[^\w\n]*$)")
+
+
 @functools.lru_cache(4096)  # 同一条帖子要给十几处看，每处都先整理一遍
 def normalize(s: str) -> str:
     s = short_day(close_up(tighten(_fields(s))))
@@ -328,6 +331,8 @@ def normalize(s: str) -> str:
     s = re.sub(r"(?m)^([^\w\n]*)(?:紧急|突发|临时)开催[ \t]*[‖|:!！]+[ \t]*(?=\S)", r"\1", s)  # 「紧急开催‖某某一周年特别Live」
     if len(re.findall(_BARE_SPAN, s)) > 2:  # 「13:10 13:30 甲团」：排期里两个钟点只隔着空格
         s = re.sub(_BARE_SPAN, r"\1-\2 ", s)
+    s = re.sub(r"(\d:[0-5]\d[ \t]*(?:正式|准时)?)(?:开启|开始|开放)(?:线上)?[售购抢]票", r"\1开票", s)  # 「20:00开启售票」不是 20:00 开演
+    s = _SALE_BELOW.sub(r"\1 \2", s)  # 「⏰1月3日 20:00」下一行「🎫秀动开票」
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
@@ -907,6 +912,14 @@ def _that_night(m: re.Match, ref: dt.datetime) -> str:
     return f"{ref.month}月{ref.day}日 " if (int(m[2]), int(m[3])) > (ref.hour, ref.minute) else ""
 
 
+def _sale_piece(line: str) -> str:
+    """「1月10日「某某派对」将于1月3日晚8点开票」：一行里写了几个日子，只看跟「开票」挨着的那一段。"""
+    at = [m.start() for m in _DATE.finditer(line)]
+    pieces = [(line[max(0, a - 14 if i else 0):a], line[a:b]) for i, (a, b) in enumerate(zip(at, [*at[1:], len(line)]))]
+    hit = [x for head, x in pieces if re.search(r"\d{1,2}(?:[ \t]*:[ \t]*\d\d|[ \t]*点)", x) and (re.search(_SALE_WORD, x) or re.search(_SALE_WORD + r"(?:时间)?[^\w\n]{0,4}(?:为|是|定于|更改为|变更为|改为|推迟至|提前至)?[^\w\n]{0,3}$", head))]
+    return hit[0] if len(at) > 1 and len(hit) == 1 else line
+
+
 def find_sale_time(text: str, ref: dt.datetime, bare: bool = False) -> str | None:
     """开票时间 → 「2026-12-25T20:00」。只认同时写了钟点的。bare：没写哪天的「晚上22:00开票」，还没到点的就是发的那天。"""
     if only_goods(text):
@@ -917,6 +930,7 @@ def find_sale_time(text: str, ref: dt.datetime, bare: bool = False) -> str | Non
     text = re.sub(r"(?mi)^([^\w\n]*(?:S*VIP|预售票?|早鸟票?)(?:[ \t]*[&/、和及+][ \t]*(?:S*VIP|预售票?|早鸟票?))*[ \t]*\d{1,2}[./月]\d{1,2}日?[ \t]*\d{1,2}:\d{2})[ \t]*开(?=\W|$)", r"\1开票", text)  # 「VIP&SVIP 10.28 12:00开」
     text = re.sub(r"(?m)^([^\w\n]*(?:秀动|大麦|猫眼|票务)[ \t:]*\d{1,2}[./月]\d{1,2}日?[ \t]*\d{1,2}:\d\d)[ \t]*(?:正式|准时)?(?:上架|上线|开放)", r"\1开票", text)  # 「🛒 秀动 3月23日 20:00 上架」「🎫票务3/12 20:00上架秀动」
     text = re.sub(r"(?m)^([^\w\n]*(?:秀动|大麦|猫眼)[^\n]*\n[^\w\n]*)上架时间(?=[ \t:]*\d)", r"\1开票时间", text)  # 「秀动 🔍 某某」下一行「上架时间 1月19日 18:00」
+    text = re.sub(r"(\d{1,2}[./月]\d{1,2}日?[ \t]*(?:\([^()\n]{1,4}\))?[ \t]*(?:[晚早]上?|下午|中午)?[ \t]*\d{1,2}(?::\d\d|点半?)[ \t]*(?:正式|准时)?)(?:上架|上线)(?=[ \t]*(?:秀动|大麦|猫眼))", r"\1开票", text)  # 「1月3日20:00上架秀动」
     lines, got = text.split("\n"), []
     lines = [re.sub(r"(\d:\d{2}).*", r"\1开售", l) if i and _ON_SALE.fullmatch(l) and _TICKET_ROW.search(lines[i - 1]) else l for i, l in enumerate(lines)]
     for i, line in enumerate(lines):
@@ -937,7 +951,7 @@ def find_sale_time(text: str, ref: dt.datetime, bare: bool = False) -> str | Non
             continue  # 生日权益包、摄影票、周边的开售时间，不是门票的
         if not re.search(r"\d", line):  # 「开票时间:」单独一行，时间写在下一行
             line += " " + next((x for x in lines[i + 1:] if x.strip()), "")
-        line = re.sub(r"(\d{1,2})\.\s+(\d{1,2})(?!\d)", r"\1.\2", line)
+        line = _sale_piece(re.sub(r"(\d{1,2})\.\s+(\d{1,2})(?!\d)", r"\1.\2", line))
         t, over = re.search(_TIME, line), 0
         hour = None if t else re.search(r"(?:(晚上?|下午|今晚|中午)\s*)?(\d{1,2})\s*点(半)?", line)
         if t:
@@ -1908,10 +1922,17 @@ def _her_two(s: str) -> str:
     return "\n".join(m[1] if (m := re.fullmatch(r"\W*([^\W\d_][^@\n:|/、]{0,20}?&[^@\n:|/、]{1,20}?)[ \t]*@\S+[ \t]+@\S+\s*", l)) else l for l in lines)
 
 
+def _full_name(m) -> str:
+    """「Alpha@Alpha-zzZ」：简称查不到是谁，后面 @ 的账号查得到，就用账号里的全称。「kumo@kumo_xx」下划线后面多半是别的说明，照旧。"""
+    short, full = norm_name(clean_group(m[2])), norm_name(name := clean_group(m[4]))
+    return f"{m[1]}{name}{m[3]}@{m[4]}" if len(short) > 1 and "_" not in name and short != full and full.startswith(short) and full in _homes() and short not in _homes() else m[0]
+
+
 def split_names(s: str) -> list[str]:
     s = _her_two(s)
     first = s
     s = re.sub(r"(?m)^\W*(?:live|偶像|地偶|演出|参演)*(?:guest|嘉宾)s?[ \t]*:[ \t]*(?=[^\n]*[/／|、])", "", s, flags=re.I)  # 「LIVE偶像GUEST:甲/乙」
+    s = re.sub(r"(?m)((?:^|[|/、，,:])[ \t]*)([^\s@|/、，,:()\[\]【】][^@|/、，,:\n]{1,24}?)([ \t]*)@([^\s@|/、，,()]{3,40})", _full_name, s)
     s = re.sub(r"(?<=[|:])([^|@\n]*[^\s|@][ \t]*)@[^|\n]*", r"\1", s) if re.search(r"(?m)^(?=[^\n@|]*\|)[^\n]*(?:\|[^\n]*){3}$", s) else s  # 「甲|乙|丙@莫莫_丙 @琉璃_丙|丁」：竖线隔开的一格是一家，后面 @ 的是她们的人
     s = re.sub(r"(?<!\w)([A-Za-z])://(?=[A-Za-z])", "\\1:\u2215\u2215", s)  # 「X://某某」是团名
     s = re.sub(r"[^()\n]*(?:事[务務]所|企划)[ \t]*\(([^()\n]*[、/,，][^()\n]*)\)", r"\1", s)  # 「@某某事务所 (甲团、乙团)」：来的是这几家
@@ -2094,9 +2115,12 @@ _OPENER = re.compile(r"^\W*为(?:了)?庆祝|^\W*[^\n]{0,14}(?:活动|演出|主
 _GUEST = re.compile(r"第\s*[一二三四五六七八九十\d]+\s*[弹彈](?![^\n]*(?:近日|即[将將]|敬[请請]))[^\n]*(?:演出|出演|参演|參演|嘉宾|嘉賓|阵容|陣容)[^\n]*\n\s*[^\w\n]*[◤【「『《]\s*([^◢】」』》\n]{2,40}?)\s*[◢】」』》]")
 
 
+_MORE_ACTS = re.compile(r"(?mi)(?:追加|新增|增加)[了的]?(?:[一两二三四五六\d]{1,2}[组支位])?(?:特别|神秘|惊喜|飞行|参演|出演|演出|登场|嘉宾|团体|团队|偶像|艺人|阵容|guest){1,4}(?:解禁|公开|公布|披露|决定|确定|情报|信息|名单){0,2}[^\w\n@]{0,8}(?:\n[^\w\n@]{0,8}){0,2}(?P<v>@?[^\s@][^\n]*(?:\n[^\w\n@]{0,8}@[^\n]+){0,12})")
+
+
 def find_guests(text: str) -> list[str]:
-    """大活动的阵容一弹一弹地公布：「接下来第二弹演出团体是…」下面一行写着是谁。"""
-    return [n for m in _GUEST.finditer(text) for n in split_names(m[1]) if not bad_title(n)]
+    """大活动的阵容一弹一弹地公布：「接下来第二弹演出团体是…」下面一行写着是谁；「追加参演团体:某某」只收认得的团。"""
+    return list(dict.fromkeys([*(n for m in _GUEST.finditer(text) for n in split_names(m[1]) if not bad_title(n)), *(n for m in _MORE_ACTS.finditer(text) for n in split_names(m["v"]) if norm_name(n) in _homes())]))
 
 
 def bad_title(t: str) -> bool:
@@ -4005,6 +4029,21 @@ def _framed(text: str) -> str:
     return "\n".join([_FRAME.sub(lambda m: f"{m[1]}【{m[3]}】{m[4]}" if name(m[3]) else m[0], l) for l in top[:8]] + top[8:])
 
 
+_HER_PART = re.compile(r"(?:演出|出演|舞台|表演|登台|公演)(?:部分|环节)?(?P<why>[^\n]{0,24}?)取消|取消了?(?:本次|本场|此次|原定|今[日天晚])?的?(?:演出|表演|舞台|公演|登台)")
+_HER_OWN = re.compile(r"(?:[_\-]*(?:official|官方|公式))?[\s」』】)]*(?:的|部分|方面|团体|今[日天晚]|明[日天晚]|当[日天晚]|本次|本场|此次|原定|将会?|会|已|也|都|均|全部|临时|突然|遗憾|不得不|只能|决定|[\s,，:])*", re.I)
+_HER_WHY = re.compile(r"(?:因|由于)[^,，]*?(?:原因|缘故|不可抗力|不适|受伤|生病|冲突|变动|调整|故)")
+
+
+def their_part(text: str, names: list[str], title: str = "") -> str:
+    """「乙团的演出取消」「乙团因故取消演出」：不来的是阵容里的那一家，不是整场取消，改成「乙团无法出演」。名字写进演出名的（她自己的专场）照旧。"""
+    for n in sorted({n for n in names if len(norm_name(n)) > 1 and norm_name(n) not in norm_name(title)}, key=len, reverse=True) if "取消" in text else ():
+        for m in reversed(list(re.finditer(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", text, re.I))):
+            seg = re.match(r"[^\n。!！;；]{0,48}", text[m.end():])[0]
+            if (q := _HER_PART.search(seg)) and all(_HER_OWN.fullmatch(_HER_WHY.sub("", x, count=1)) for x in (seg[:q.start()], q["why"] or "")):
+                text = text[: m.end()] + "无法出演" + text[m.end() + q.end():]
+    return text
+
+
 @in_time(list)
 def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, links: list[str] | None = None,
                keep_schedule: bool = False, own: bool = False) -> list[dict]:
@@ -4013,6 +4052,9 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     if own and len(found) > 1 and len(rows := re.findall(r"(?m)^[^\w\n]*(20\d\d)[./](\d{1,2})[./](\d{1,2})[ \t]+(\d{1,2}:\d\d)[ \t]*$", normalize(text))) > 1:  # 「2026.03.14 12:00」「2026.03.15 12:30」：一天一个开演时间
         starts = {f"{y}-{int(mo):02d}-{int(d):02d}": t.zfill(5) for y, mo, d, t in rows}
         found = [{**e, "start": starts[e["date"]]} if e["date"] in starts and not e["open"] else e for e in found]
+    for e in found:
+        if e["status"] == "cancelled" and len(e["lineup"]) > 1 and (hers := their_part(plain := normalize(text), e["lineup"], e["title"])) != plain and show_status(hers, e["title"]) != "cancelled":
+            e["status"] = None
     if found or not own or (framed := _framed(text := normalize(text))) == text:
         return found
     return _parse_post(framed, posted_at, city_hint, links, keep_schedule, own)

@@ -1528,9 +1528,9 @@ Gara@Garaaaa ，13:00-14:00&19:00-20:00，棋牌室1号桌
         self.assertIn("开演时间：16:00 → 16:30", e.sent[1][1])
 
     def test_a_dated_note_from_the_organizer(self):
-        """主催另发一条写着日子和名字的短帖：「本场取消见送」不能把整场标成取消；「演出已取消，请凭票退款」「演出推迟」要认得。"""
+        """主催另发一条写着日子和名字的短帖：「本场取消见送」不能把整场标成取消；「演出已取消，请凭票退款」「演出推迟」要认得。只有一家不来的，另记在她们头上（见 test_flow）。"""
         day, text = f"{DAY.month}月{DAY.day}日", f"【霜降之夜 Vol.3】\n日期:{DAY:%Y年%m月%d日}\n地点:广州MAO Livehouse\nSTART 13:30\n预售票:58元\n参演团体:\n甲星Alpha\n乙团Beta"
-        for words, want, rings in (("因场地原因，本场取消见送", None, 0), ("本场演出取消限购", None, 0), ("本场取消现场票，只有预售", None, 0), ("成员小红因身体原因取消本次演出", None, 1), ("乙团Beta因成员受伤，演出取消，其余团体照常演出", None, 1),
+        for words, want, rings in (("因场地原因，本场取消见送", None, 0), ("本场演出取消限购", None, 0), ("本场取消现场票，只有预售", None, 0), ("成员小红因身体原因取消本次演出", None, 1), ("乙团Beta因成员受伤，演出取消，其余团体照常演出", None, 0),
                                    ("演出取消，特典会也一并取消，请凭票联系退款", "cancelled", 1), ("演出已取消", "cancelled", 1), ("本场演出推迟，新的时间另行通知", "postponed", 1), ("演出推迟10分钟开始", None, 0)):
             e = engine(); e.ingest_post(post(text=text, author="主办甲", id="wb:1:0", url="https://weibo.com/1/A"), "主催", silent=True)
             for _ in range(2):

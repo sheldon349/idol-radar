@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 from pathlib import Path
 from unittest import mock
-from radar import cloud, engine, hand, sources, store
+from radar import cloud, engine, hand, parser, sources, store
 from radar.engine import now
 from radar.parser import moved_days, parse_post, same_event
 from radar.store import Store
@@ -2316,6 +2316,33 @@ class Flow(unittest.TestCase):
                            (f"原定于{d}举办的「{name}」场地变更至广州SD Livehouse", ("13:00", "SD")), (f"{name}将改在广州SD Livehouse举办", ("13:00", "SD")), (f"「{name}」\n场地变更通知\n原场地:广州MAO\n新场地:广州SD Livehouse", ("13:00", "SD")),
                            (f"{d}「{name}」甲星Alpha演出时间变更为14:30", ("13:00", "MAO")), (f"「{name}」特典场地变更至SD二楼", ("13:00", "MAO")), (f"「{name}」开票时间改为14:30", ("13:00", "MAO")), (f"「{name}」开演时间改为14:30左右,以现场为准", ("13:00", "MAO"))):
             out, (x,) = self._two(a, text + "。\n已购的票继续有效。", **b); self.assertEqual(((x["start"], hall(x)), x["status"]), (want, None), text); self.assertEqual(sum(n.startswith(("开演时间｜", "场地｜")) for n in out), want != ("13:00", "MAO"), (text, out))
+
+    def test_one_act_drops_out(self):
+        """「乙团的演出取消」「乙团因故取消演出」：不来的是那一家，整场照常；写在完整公告里的、另发一条的都一样。"""
+        a = show("霜降之夜 Vol.3", D(9), "参演团体:\n甲星Alpha\n乙团Beta\n丙语Gamma"); name = f"【重要通知】\n{D(9).month}月{D(9).day}日「霜降之夜 Vol.3」\n"
+        for words, hers in (("乙团Beta的演出取消", True), ("乙团Beta今日演出取消", True), ("乙团Beta因故取消演出", True), ("乙团Beta部分的演出将取消", True), ("乙团Beta因成员受伤,演出取消,其余团体照常演出", True), ("因行程原因,乙团Beta将不参与本次演出", True),
+                            ("乙团Beta辞演", True), ("因场地原因,演出取消", False), ("甲星Alpha、乙团Beta参演的本场演出因故取消", False)):
+            for text in (a + "\n\n⚠️" + words, name + words):
+                e = eng(); e.ingest_post(post(text=a, author=HOST, id="wb:1:0", url="https://weibo.com/9/A", at=now() - dt.timedelta(days=2)), "主催", silent=True)
+                p = post(text=text, author=HOST, id="wb:2:0", url="https://weibo.com/9/B", at=now() - dt.timedelta(hours=1)); e.ingest_post(p, "主催"); e.heed([{**p, "via": HOST}])
+                x, = e.store.events(); self.assertEqual((x["status"], list(x.get("out") or ())), (None, ["乙团Beta"]) if hers else ("cancelled", []), text)
+
+    def test_the_sale_told_in_another_post(self):
+        """公告早发过了，另发一条只说哪天几点开票、或者开票改了时间：记到那一场上。说的是拍立得、周边、摄影票的不算。"""
+        name, day, on, b = "霜降之夜 Vol.3", f"{D(9).month}月{D(9).day}日", f"{D(2).month}月{D(2).day}日", dict(id="wb:2:0", url="https://weibo.com/9/B")
+        for first in (show(name, D(9)), show(name, D(9)) + f"\n开票时间:{D(1).month}月{D(1).day}日12:00"):
+            for text, want in ((f"「{name}」\n开票时间:{on}20:00", True), (f"{day}「{name}」将于{on}晚8点开票", True), (f"「{name}」开票时间更改为{on}20:00", True), (f"【{name}】\n{day}\n⏰{on} 20:00\n🎫秀动开票", True), (f"{name}\n定于{on}20:00上架秀动", True),
+                               (f"「{name}」\n拍立得{on}20:00开售", False), (f"「{name}」\n摄影票开票时间:{on}20:00", False), (f"「{name}」\n周边{on}20:00开始售卖", False)):
+                out, (x,) = self._two(first, text, **b); self.assertEqual((x["sale_at"] == f"{D(2)}T20:00", x["start"], x["status"]), (want, "13:00", None), text); self.assertEqual(any(n.startswith("开票时间｜") for n in out), want, (text, out))
+
+    def test_acts_added_later(self):
+        """公告早发过了，另发一条「追加参演团体」：认得的团补进那一场。"""
+        name, b = "霜降之夜 Vol.3", dict(id="wb:2:0", url="https://weibo.com/9/B"); first = show(name, D(9), "参演团体:\n甲星Alpha\n乙团Beta")
+        parser._twins()  # 它记着第一次的结果，别让下面的假名单混进去
+        with mock.patch("radar.parser._homes", lambda: {"丙语gamma": "3", "丁香delta": "4"}):
+            for text, new in ((f"「{name}」追加参演团体:丙语Gamma", ["丙语Gamma"]), (f"「{name}」\n🎉追加嘉宾公开🎉\n\n@丙语Gamma_Official\n@丁香Delta", ["丙语Gamma", "丁香Delta"]), (f"{D(9).month}月{D(9).day}日「{name}」新增两组参演团体:丙语Gamma、丁香Delta", ["丙语Gamma", "丁香Delta"]),
+                              (f"「{name}」新增出演团体:\n丙语Gamma", ["丙语Gamma"]), (f"「{name}」追加嘉宾:神秘人物", []), (f"「{name}」新增现场票,感谢丙语Gamma", [])):
+                _, (x,) = self._two(first, text, **b); self.assertEqual(x["lineup"], ["甲星Alpha", "乙团Beta", *new], text)
 
     def test_what_was_changed(self):
         """改了几点、换到哪，从一句话里抽出来；很长、翻来覆去的字也读得完。"""

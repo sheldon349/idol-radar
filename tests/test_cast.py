@@ -2,6 +2,7 @@ import datetime as dt
 import json
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -5250,3 +5251,10 @@ class NotesFromEarlierMonths(unittest.TestCase):
         self.assertEqual(got("12.26 某某拼盘\n出席:❤️✅💙✅🩷❌💛✅"), {"dots": sorted(["❤", "💙", "💛"])})
         self.assertEqual(got("今日出席成员变更为:琉璃、云羽、可可"), {"here": ["2", "3", "4"]})
         self.assertEqual(got("今日缺席:莫莫"), {"away": ["1"]})
+
+    def test_a_long_row_of_mentions(self):
+        """一行连着 @ 十几个人、后面还有一句话：马上读得完（以前每多一个人就慢五倍）。"""
+        row = " ".join(f"@某某{i}号" for i in range(16)); start = time.time()
+        for text in (row + " 谢谢大家", "出席成员:\n" + row + " 谢谢大家", row + "\n出席成员:莫莫、琉璃"):
+            seats(f"12.26 某地\n{text}", AT, CREW, ["甲团Alpha"])
+        self.assertLess(time.time() - start, 3)

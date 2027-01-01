@@ -26,7 +26,7 @@ from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, find_venue, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, new_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, only_span, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
+from .parser import _FROM_TO, _RUNS, only_span, their_part, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
@@ -1369,7 +1369,7 @@ class Engine:
         for who, words in voices(p):
             if kind := tt_talk(words):
                 self._heed(who, words, kind, s, p)
-            if say := quitting(gathered(words)):
+            if say := quitting(gathered(their_part(words, self._invited(who)) if "取消" in words else words)):
                 self._quit(who, say, s, p)
             if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
                 self._lens(who, words, cam, s, p)
@@ -2000,17 +2000,18 @@ class Engine:
             self._discover(post, kind, trusted=bool(into) or self._is_board(post.get("via")), titles=[e["title"] for e in found])
         elif len(post.get("mentions", [])) >= 30:  # 「官博指路」这类名录，用来认团体名
             self.store.learn_groups([clean_group(n) for n in post["mentions"]])
-        elif kind in ("主催", "团体") and (st := find_status(post["text"]) or find_status(self._quoted(post))):
+        elif kind in ("主催", "团体") and (st := find_status(said := their_part(post["text"], self._invited(post["author"]))) or find_status(self._quoted({**post, "text": said}))):
             self._loose_status(post, src, kind, st, silent)
         elif kind in ("主催", "团体"):
             self._on_sale(post, src, silent)
         return out
 
     def _guests(self, post: dict, who: list[str]) -> None:
-        """后来一弹一弹公布的演出团体，补到这家自己办的、名字和日子都对得上的那几场里。"""
+        """后来一弹一弹公布的、追加的演出团体，补到这家自己办的、名字和日子都对得上的那几场里；没写日子的，名字只对得上一场才算。"""
         text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())}
-        for e in self.store.events():
-            if e["date"] in days and len(n := norm_name(e["title"])) >= 4 and n in text and any(s["author"] == post["author"] for s in e["sources"]):
+        mine = [e for e in self.store.events() if (not days or e["date"] in days) and len(n := norm_name(e["title"])) >= 4 and n in text and any(s["author"] == post["author"] for s in e["sources"])]
+        for e in mine if days or len(mine) == 1 else ():
+            if not hand.added(e):
                 if new := [x for x in who if norm_name(x) not in set(map(norm_name, e["lineup"])) and not is_other(x)]:
                     self.store.patch(e["id"], lineup=[*e["lineup"], *new], guests=[*(e.get("guests") or []), *new])
 
@@ -2055,15 +2056,19 @@ class Engine:
                 and (mine(x) if not e.get("venue") else same_spot({"venue": (at := x.get("venue") or x.get("lent") or pics.place(x, self.store))}, e) or at_hall(at, e["venue"]))]  # 场地只写在海报上的，也认得出；一家写「某馆(mini厅) - 某路8号」，一家写「某路8号某馆.Mini厅」
 
     def _revision(self, post: dict, kind: str, of: str = "") -> tuple[dict, dict] | None:
-        """主办另发的「开演时间改为…」「场地变更至…」说的是哪一场、改成了什么。名字、日子都对不上，或者对得上几场的，不猜。团体只算自己办的场。of：转发的是自己哪一条公告，说的就是那里面的场次。"""
-        if not re.search(rf"{_TO}|{_HALL_WORD}\W*(?:变更|更[改换]|调整)|(?:变更|更[改换]|调整)后", post["text"]) or len(post["text"]) > 900:
+        """主办另发的「开演时间改为…」「场地变更至…」「某日几点开票」说的是哪一场、改成了什么。名字、日子都对不上，或者对得上几场的，不猜。团体只算自己办的场。of：转发的是自己哪一条公告，说的就是那里面的场次。"""
+        if not re.search(rf"{_TO}|{_HALL_WORD}\W*(?:变更|更[改换]|调整)|(?:变更|更[改换]|调整)后|开票|开售|开抢|发售|售票|上票|上架(?:秀动|大麦|猫眼)", post["text"]) or len(post["text"]) > 900:
             return None
         text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())} - {post["at"].date().isoformat()}
         mine = [e for e in self.store.events() if e.get("status") != "cancelled" and not e.get("plan") and not hand.added(e) and any(s["author"] == post["author"] and s["url"] != post["url"] for s in e["sources"])
                 and (kind == "主催" or self._hers_to_call(e, post["author"])) and (not of or any(s["url"] == of for s in e["sources"]))]
         named = [e for e in mine if _named(e, text)]
         hit = [e for e in named or mine if e["date"] in days] if days else named or of and mine or [e for e in mine if e["date"] == post["at"].date().isoformat() and re.search("今[日天晚]|本场", post["text"])]
-        return (hit[0], new) if len(hit) == 1 and (new := {k: v for k, v in revised(post["text"], hit[0]["title"], hit[0]["lineup"]).items() if v != hit[0].get(k)}) else None
+        if len(hit) != 1:
+            return None
+        sale = find_sale_time(normalize(post["text"]), post["at"]) if hit[0] in named or of else None  # 「某某派对 1月3日20:00开票」
+        new = {**revised(post["text"], hit[0]["title"], hit[0]["lineup"]), **({"sale_at": sale} if sale and now().isoformat() < sale < hit[0]["date"] + "T24" else {})}
+        return (hit[0], new) if (new := {k: v for k, v in new.items() if v != hit[0].get(k)}) else None
 
     def _revise(self, e: dict, new: dict, src: dict, silent: bool) -> dict:
         blank = {k: ([] if isinstance(v, list) else None) for k, v in e.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
@@ -2080,6 +2085,10 @@ class Engine:
                 if len(norm_name(t)) >= 4:
                     text = re.sub(r"(?<![「『《【“\"])" + r"\s*".join(map(re.escape, re.sub(r"\s", "", t))) + r"(?![」』》】”\"]|\s*\d)", lambda m: f"「{m[0]}」", text, flags=re.I)
         return text
+
+    def _invited(self, author: str) -> list[str]:
+        """这个号发过的、还没演的场次里请了哪些团；写进演出名的、她自己不算。"""
+        return list(dict.fromkeys(n for e in self.store.events(now().date().isoformat()) if len(e["lineup"]) > 1 and any(s["author"] == author for s in e["sources"]) for n in e["lineup"] if norm_name(n) not in norm_name(e["title"]) and norm_name(n) != norm_name(clean_group(author))))
 
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""

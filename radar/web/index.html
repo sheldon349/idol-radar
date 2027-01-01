@@ -432,16 +432,17 @@ const keyOf=e=>`${e.id}|${e.first_seen}`;
 // 先把新的那份取到手，人没在点、也没开着哪一场，才换过去
 // 正看着哪一栏、开着哪一场都记下来：换页、手机把网页收走重开，还在原处。刚接着打开又被收走的（n），就不再自己打开
 let busy=0,touched=0,swap=0;const late={},stow=o=>{try{sessionStorage.setItem('back',JSON.stringify({view,stage,city,day,tab,room,y:scrollY,at:Date.now(),swap,...o}))}catch{}},drop=()=>{try{sessionStorage.removeItem('back')}catch{}};
-async function renew(v){const idle=()=>!deep&&$('tell').hidden&&Date.now()-touched>5e3,l=late[v]=late[v]||[0,0];let old=v;try{old=sessionStorage.getItem('ver')}catch{}
+const keep=t=>{try{t&&localStorage.setItem('last',t)}catch{}};  // 上回取到的场次：换了新网页，一打开就先画出来
+async function renew(v,data){const idle=()=>!deep&&$('tell').hidden&&Date.now()-touched>5e3,l=late[v]=late[v]||[0,0];let old=v;try{old=sessionStorage.getItem('ver')}catch{}
   if(!v||v===old||v===document.documentElement.dataset.ver||busy||Date.now()<l[1]||!idle())return;busy=1;
   const t=await fetch(location.pathname+'?v='+v,{cache:'reload',signal:AbortSignal.timeout?.(2e4)}).then(r=>r.ok?r.text():'').catch(()=>0);busy=0;if(!idle())return;
   // 还没发布好、没取到的，下一分钟再试；试了几次都不行，就半小时一次。断着网的不硬换，免得变成打不开；别的线路也许通的，才让后台脚本去换
   if(t?!t.includes(`data-ver="${v}"`):l[0]<3||!navigator.serviceWorker?.controller){if(++l[0]>2)l[1]=Date.now()+18e5;if(t||l[0]<3||!navigator.serviceWorker?.controller)return}
   try{sessionStorage.setItem('ver',v)}catch{return}swap=1;if(S)stow();setTimeout(()=>{swap=0;try{sessionStorage.removeItem('ver')}catch{}},2e4);  // 二十秒还在这一页，就是没换成
-  location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]+(navigator.standalone?'&n':''):wanted?'#e='+wanted+(hot[wanted]?'&t='+hot[wanted]:''):location.hash))}
+  keep(data);location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]+(navigator.standalone?'&n':''):wanted?'#e='+wanted+(hot[wanted]?'&t='+hot[wanted]:''):location.hash))}
 const mark=d=>{listed(d);const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||at(e)&&clock(e)<Math.max((e.last||(e.end?mins(e.end)+(mins(e.end)<mins(at(e))?1440:0):e.est||e.fin||mins(at(e))+120))+120,(e.aft||[])[1]||0));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
-  if(p==='/api/state'){const r=await fetch(OWN?'state.json':'state.json?t='+Date.now(),{cache:OWN?'no-cache':'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('暂无数据');const d=await r.json();if(S&&d.now<S.now)return S;renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
+  if(p==='/api/state'){const r=await fetch(OWN?'state.json':'state.json?t='+Date.now(),{cache:OWN?'no-cache':'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('暂无数据');const t=await r.text(),d=JSON.parse(t);if(S&&d.now<S.now)return S;renew(d.ver,t);if(d.ver===document.documentElement.dataset.ver)keep(t);return mark(d)}
   const e=S.events.find(x=>x.id==b.id),s=new Set(mem('star'));if(!e)return {};
   b.on?s.add(keyOf(e)):[keyOf(e),...(e.was||[])].forEach(k=>s.delete(k));mem('star',[...s].slice(-500));return {ok:true}}
 async function api(p,b){if(CLOUD)return cloud(p,b);const r=await fetch(p.slice(1),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});if(r.status===401)location.reload();const d=await r.json();if(!r.ok)throw Error(d.error||'操作失败，请重试');return d}
@@ -910,7 +911,7 @@ const enter=()=>{deep++;quiet(700);skip||backs?owe++:at2()<deep&&history.pushSta
 const leave=()=>{top1();if(deep){deep--;quiet(deep?600:300);if(owe)owe--;else{backs++;setTimeout(retreat)}}};
 // 点得急，连着点了两下：第二下会落在刚升上来的「收起」上，或者刚收起那层下面的东西上，不算；用键盘、读屏的照常
 addEventListener('click',ev=>{if(ev.detail&&Math.min(ev.timeStamp||1/0,performance.now())<calm2){ev.preventDefault();ev.stopImmediatePropagation()}},true);
-addEventListener('popstate',ev=>{if(skip){skip=0;retreat();if(!skip)for(;owe;owe--)history.pushState({deep:deep-owe+1},'');return trim()}
+addEventListener('popstate',ev=>{touched=Date.now();if(skip){skip=0;retreat();if(!skip)for(;owe;owe--)history.pushState({deep:deep-owe+1},'');return trim()}
   // iPhone 的返回手势自己带着动画，这时直接收起，免得动两遍。一次退了几步就收几层；往前划的退回来，不动开着的
   const now=ev.hasUAVisualTransition||phone&&!droid,to=ev.state?.deep||0;while(deep>to){deep--;top1(now)}trim()});
 // 拉到顶了还往下拉，就是要收起来

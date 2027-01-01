@@ -202,11 +202,11 @@ assert.match(say,/前往购票：\|微信小程序\|/);
   assert.deepEqual([...seen].sort(),[...F.all].sort());assert.equal(held.size,F.all.length)}
 // 点开一场记一步：返回手势收起的就是这一层；同一下里收起两层、收起后马上又点开，都不会错步。苹果的浏览器把连着的几次后退并成一次，这里照它的来
 {globalThis.getComputedStyle=()=>({transform:'none',opacity:1,getPropertyValue:()=>''});globalThis.DOMMatrix=class{m42=0};
-  const phone=(opt={})=>{const l=opt.l||[null];let i=opt.i||0,step=0,pop;const clock={t:5000},timers=[],box=opt.box||{},gone=[];const on={},history={get state(){return l[i]},get length(){return l.length},pushState(s){l.splice(++i);l[i]=s},replaceState(s){l[i]=s},go(n){step=n},back(){step=-1}};
-    const P=page(state(show({id:1}),show({id:2})),{m:{}},{now:'2027-01-22T15:00:00',hash:opt.hash,env:{history,setTimeout:f=>timers.push(f),addEventListener:(k,f)=>{on[k]=f;if(k==='popstate')pop=f},performance:{now:()=>clock.t},sessionStorage:{getItem:k=>box[k]??null,setItem:(k,v)=>box[k]=v,removeItem:k=>delete box[k]},fetch:opt.fetch||(async()=>({ok:true,text:async()=>''})),location:{hash:opt.hash||'',pathname:'/',search:'',replace:u=>gone.push(u)}}});
+  const phone=(opt={})=>{const l=opt.l||[null];let i=opt.i||0,step=0,pop;const clock={t:5000},timers=[],box=opt.box||{},disk={},gone=[];const on={},history={get state(){return l[i]},get length(){return l.length},pushState(s){l.splice(++i);l[i]=s},replaceState(s){l[i]=s},go(n){step=n},back(){step=-1}};
+    const P=page(state(show({id:1}),show({id:2})),{m:{}},{now:'2027-01-22T15:00:00',hash:opt.hash,env:{history,setTimeout:f=>timers.push(f),addEventListener:(k,f)=>{on[k]=f;if(k==='popstate')pop=f},performance:{now:()=>clock.t},sessionStorage:{getItem:k=>box[k]??null,setItem:(k,v)=>box[k]=v,removeItem:k=>delete box[k]},localStorage:{getItem:k=>disk[k]??null,setItem:(k,v)=>disk[k]=v},fetch:opt.fetch||(async()=>({ok:true,text:async()=>''})),location:{hash:opt.hash||'',pathname:'/',search:'',replace:u=>gone.push(u)}}});
     P.$('ticket').contains=()=>false;P.$('tell').hidden=true;
     const settle=()=>{for(let k=9;k--;){for(const f of timers.splice(0))f();if(step){i=Math.max(0,i+step);step=0;pop({state:l[i]})}}};
-    return {P,box,gone,l,on,clock,get i(){return i},settle,open:k=>{if(!P.pick)P.enter();P.pick=k},swipe:(n=1)=>{i-=n;pop({state:l[i]})}}};
+    return {P,box,disk,gone,l,on,clock,get i(){return i},settle,open:k=>{if(!P.pick)P.enter();P.pick=k},swipe:(n=1)=>{i-=n;pop({state:l[i]})}}};
   let q=phone();q.open(1);assert.equal(q.i,1);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);
   q=phone();q.open(1);q.P.leave();q.open(2);q.settle();assert.deepEqual([q.P.pick,q.i],[2,1]);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);  // 刚收起就点下一场
   q=phone();q.open(1);q.P.enter();assert.equal(q.i,2);q.P.leave();q.P.leave();q.settle();assert.equal(q.i,0);q.open(2);assert.equal(q.i,1);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);  // 连着收起两层以后再点开
@@ -230,5 +230,7 @@ assert.match(say,/前往购票：\|微信小程序\|/);
   assert.deepEqual(await swap(),['/?v=w']);assert.deepEqual(await swap(q=>q.open(1)),[]);assert.deepEqual(await swap(null,q=>q.open(1)),[]);assert.deepEqual(await swap(q=>q.P.touched=Date.parse('2027-01-22T14:59:58+08:00')),[]);
   q=phone({fetch:fresh('<html data-ver="v">')});await q.P.renew('w');assert.deepEqual(q.gone,[]);q=phone({fetch:async()=>{throw Error('断网')}});await q.P.renew('w');assert.deepEqual(q.gone,[]);  // 断着网不硬换，也不耽误下一次
   let bad=1;q=phone({fetch:async()=>({ok:true,text:async()=>{if(bad--)throw Error('断在半路');return '<html data-ver="w">'}})});await q.P.renew('w');assert.deepEqual(q.gone,[]);await q.P.renew('w');assert.deepEqual(q.gone,['/?v=w']);
+  assert.deepEqual(await swap(q=>{q.open(1);q.swipe()}),[]);  // 刚用手机的返回关掉一场，多半马上要点下一场
+  q=phone({fetch:fresh('<html data-ver="w">')});await q.P.renew('w','{"now":"2"}');assert.deepEqual([q.gone,q.disk.last],[['/?v=w'],'{"now":"2"}']);  // 换过去以前先把场次存好，新网页一打开就有列表
   for(const f of ['.hh','.tx p'])assert.match(fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),new RegExp(`[,}]${f.replace('.','\\.')}[^{}]*\\{pointer-events:none\\}`))}  // 整张卡片都点得开
 console.log('ok');

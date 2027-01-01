@@ -2797,6 +2797,26 @@ class SmallTown(unittest.TestCase):
             Store._merge(old, show(new, *teams, **kw), src("b", 5))
             self.assertEqual(old["title"], want, (was, new, kw))
 
+    def test_a_name_by_hand_gives_way_to_the_real_one(self):
+        """生日预告没写全，名字是更正表里照那条帖子手写的：主办后来正式公布了，用正式的名字，以后每次套更正表都不再盖回去。"""
+        from radar import store as S
+        d = D(20); real = "某某Fes Vol.9 ~莫莫生诞祭~"
+        src = lambda kind, who, k, h: {"kind": kind, "author": who, "url": f"https://weibo.com/7/{k}", "at": (now() - dt.timedelta(hours=h)).isoformat()}
+        show = lambda t, *who, **kw: {"title": t, "date": d.isoformat(), "day": None, "start": None, "open": None, "venue": None, "city": "广州", "lineup": list(who), "prices": [], "tags": [], **kw}
+        with mock.patch.dict(S.MEND, {"Hand1": {d.isoformat(): {"title": "SeaFoam 莫莫 生诞祭"}}}):
+            for kind, who in (("主催", "某某企划"), ("团体", "SeaFoam")):
+                st = eng().store
+                st.upsert(show("SeaFoam 莫莫生日SP定档", "SeaFoam"), src("团体", "SeaFoam", "Hand1", 90))
+                [x] = st.events(); self.assertEqual(x["title"], "SeaFoam 莫莫 生诞祭")
+                st.upsert(show(real, "SeaFoam", "Meltic", "午前4时", start="14:30", open="14:00", venue="某某Live"), src(kind, who, "Real1", 5), x["id"])
+                [x] = st.events(); self.assertEqual((x["title"], x["namer"]), (real, "Real1"), kind)
+                st.patch(x["id"], perk="20:00"); [x] = st.events(); self.assertEqual(x["title"], real)
+            st = eng().store  # 先分开存成两条、后来对上的
+            a = st.upsert(show(real, "SeaFoam", "Meltic", start="14:30", venue="某某Live"), src("主催", "某某企划", "Real1", 5))[2]
+            b = st.upsert(show("莫莫的生日", "SeaFoam", city="佛山"), src("团体", "SeaFoam", "Hand1", 90))[2]
+            self.assertNotEqual(a["id"], b["id"]); st.absorb(a, b)
+            [x] = st.events(); self.assertEqual((x["title"], len(x["sources"])), (real, 2))
+
 
 if __name__ == "__main__":
     unittest.main()

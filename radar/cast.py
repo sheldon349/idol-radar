@@ -3048,6 +3048,8 @@ def _seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
             there = {*x["here"], *(who[0] for h in x["dots"] if h in HEARTS and len(who := [m["u"] for m in crew if m["c"] == HEARTS[h]]) == 1)}
             if {*few} < there:
                 x["come"], x["else"] = [*x.get("come", ()), *(rest := [m["u"] for m in crew if m["u"] in there - {*few}])], {**dict.fromkeys(rest, ""), **x.get("else", {})}
+        if off := {*x.get("away", ())} & {*x.get("come", ())}:  # 「缺席成员:莫莫」下面「*莫莫仅参与「乙团」特典会」：那天来是来，去的是乙团，这边她缺席
+            x["come"], x["else"] = [u for u in x["come"] if u not in off], {u: k for u, k in (x.get("else") or {}).items() if u not in off}
         if (w := x.pop("later", "")) and not x.get("wear"):
             x["wear"] = w
         if flew := x.pop("flew", None):  # 飞行成员哪几天来：有名单的那天算进名单，没有名单的只多她一位

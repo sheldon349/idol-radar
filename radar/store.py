@@ -148,6 +148,16 @@ def whole(e: dict) -> dict:
     return e
 
 
+def _bid(url: str | None) -> str:
+    return (url or "").split("?")[0].rpartition("/")[2]
+
+
+def _titler(e: dict) -> str | None:
+    """这一场的名字是更正表里照哪条帖子写的。"""
+    bids = [_bid(s.get("url")) for s in reversed(e.get("sources") or ())]
+    return next((b for b in bids if any(when[:10] == e.get("date") and "title" in fix for when, fix in MEND.get(b, {}).items())), None)
+
+
 def mend(e: dict) -> dict:
     """核对过的值直接写上：cut 是这天不来的团，drop 是认错过的那个值（以后换了别的值照收），fill 只补空着的，rows 是这条帖子的时间表，spots 是各组特典在哪，ends 是各组终特在哪，cam 是这一天能不能拍（帖子和海报说的是另一场的，写 []；见 pics.film）。演出名里写着生日的标「生诞」。"""
     off: set[str] = set()
@@ -160,6 +170,8 @@ def mend(e: dict) -> dict:
             if day != e.get("date") or word not in e["title"]:
                 continue
             fix = {k: v for k, v in fix.items() if k != "title"} if e.get("act") == "拼" or e["title"].endswith("拼盘演出（名字待公布）") else fix  # 名字是写给这个团自己那条预告的
+            if e.get("namer") and e["namer"] != _bid(s.get("url")):  # 正式的名字是后来另一条帖子给的（见 _merge、absorb），手写的是预告那会儿的叫法
+                fix = {k: v for k, v in fix.items() if k != "title"}
             if "名字待公布" in fix.get("title", "") and "名字待公布" not in e["title"] and not e.get("plan"):  # 手写的是占位时的叫法，正式的名字已经有了
                 fix = {k: v for k, v in fix.items() if k != "title"}
             e.update({k: v for k, v in fix.items() if k not in ("cut", "drop", "fill", "rows", "spots", "ends", "uni", "cam", "tags", "add", "gone")}, **{k: v for k, v in fix.get("fill", {}).items() if not e.get(k)})
@@ -402,7 +414,7 @@ class Store:
     @staticmethod
     def _merge(old: dict, new: dict, src: dict, fixed: set[str] = frozenset()) -> list[str]:
         """fixed：更正.txt 里改过的几项。原帖怎么写照样记着，网页上不变，就不说变更。"""
-        changes = []
+        changes, had = [], old["title"]
         kinds = {s["kind"] for s in old["sources"]}
         guest = src["kind"] == "团体" and any(s["kind"] == "主催" and s["author"] != src["author"] for s in old["sources"])  # 来演的团：主催写的时间、场地、状态，她们再发几条也改不了；说售罄了的照记
         same_author = not guest and src["author"] in {s["author"] for s in old["sources"]}
@@ -426,6 +438,8 @@ class Store:
         elif src["kind"] == "主催" and not late and "title" not in fixed and "名字待公布" in old["title"] and "名字待公布" not in new["title"] and not new["title"].endswith("演出"):
             old["title"] = new["title"]  # 早先当成正式发布收下的，名字这会儿才公布
             changes.append("主催已官宣")
+        if old["title"] != had:
+            old["namer"] = _bid(src["url"])
         for k, label in WATCHED.items():
             a, b = old.get(k), new.get(k)
             if k == "venue" and a and re.search(r"^(?:演出|活动)?(?:地址|地点|场地)$|票务|购票|秀动", a):
@@ -557,6 +571,8 @@ class Store:
         for k in ("out", "old", "came"):
             if a.get(k) or b.get(k):
                 a[k] = {**(b.get(k) or {}), **(a.get(k) or {})}
+        if not a.get("namer") and _titler(b):  # 名字照 a 的，b 手写的叫法不带过来
+            a["namer"] = _titler(a) or _bid(a["sources"][0]["url"] if a["sources"] else "")
         have = {s["url"] for s in a["sources"]}
         a["sources"] = a["sources"] + [s for s in b["sources"] if s["url"] not in have]
         if b.get("redated") and not a.get("redated"):  # 总表写错过日期的，记住它，免得又冒出来

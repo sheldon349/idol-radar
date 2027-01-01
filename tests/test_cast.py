@@ -5368,3 +5368,13 @@ class ChangedLater(unittest.TestCase):
             self.assertEqual([x[:4] for x in stands(text, at, ["甲团Alpha"]).get("2026-12-25", [])], [want], text)
         for text in ("甲团 平特在这里哦", "平特在如图位置,马上开始", "明天平特在某某剧场门口哦"):
             self.assertEqual(stands(text, AT, ["甲团Alpha"]), {}, text)
+
+    def test_away_here_and_meeting_with_the_other_team(self):
+        """「*莫莫仅参与「乙团」特典会」上面后来添了一行「缺席成员:@莫莫」：这一天她不跟自己团上台；没添的那天照旧。"""
+        a, b = dt.date.fromisoformat(self.day), dt.date.fromisoformat(self.day) + dt.timedelta(days=1)
+        text = f"●{a.month}月{a.day}日 某某Land\n地点:广州·某某厅\n%s*莫莫仅参与「乙团」特典会\n\n●{b.month}月{b.day}日 某某Fes\n地点:广州·某某馆\n*莫莫仅参与「乙团」特典会"
+        for t, h in ((text % "", 30), (text % "缺席成员:@莫莫Momo_甲团Alpha\n", 2)):
+            self.cast.hear(self.post(t, at=now() - dt.timedelta(hours=h), url="https://weibo.com/7/Ta"))
+        got, crew = self.cast._load("seat:7"), self.cast.crew("7")
+        first, second = (finish(got[d.isoformat()], crew, set()) for d in (a, b))
+        self.assertEqual((first.get("x"), first.get("o")), (["1"], None)); self.assertEqual((second.get("x"), second.get("o")), (None, {"1": "乙团"}))

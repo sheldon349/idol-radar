@@ -1277,7 +1277,7 @@ def put_out(engine: CloudEngine, out: Path, *a) -> tuple[str, str]:
         store.aside = set()
 
 
-_INNER = {"met", "there", "block", "pv", "hosts", "detailed", "retried", "redated", "traced", "guests"}  # 自己记事用的，网页上不看，不公开
+_INNER = {"met", "there", "namer", "block", "pv", "hosts", "detailed", "retried", "redated", "traced", "guests"}  # 自己记事用的，网页上不看，不公开
 
 
 def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), shelf: Pics | None = None, fans: list[str] = ()) -> tuple[str, str]:

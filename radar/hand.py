@@ -470,7 +470,7 @@ def bare(e: dict) -> dict:
         left = lambda n: " & ".join(x for x in parts if ok(x)) if len(parts := re.split(r"\s*[&＆×+]\s*", n)) > 1 and not all(map(ok, parts)) else n if ok(n) and ok(n.split(":")[0]) else ""  # 合作舞台只拿掉它那一半
         e["tt"] = [{**t, "rows": [{**r, "n": n} for r in t["rows"] if (n := left(r["n"]))]} for t in e["tt"]]
     if e.get("sources"):
-        e["sources"] = [s for s in e["sources"] if not blocked(s["author"], s.get("url"))] or [{"kind": "手动", "author": "地偶雷达", "url": "", "at": e["sources"][0].get("at", ""), "delay": 0}]
+        e["sources"] = [{k: v for k, v in s.items() if k != "bill"} for s in e["sources"] if not blocked(s["author"], s.get("url"))] or [{"kind": "手动", "author": "地偶雷达", "url": "", "at": e["sources"][0].get("at", ""), "delay": 0}]
     return e
 
 

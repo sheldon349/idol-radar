@@ -1,3 +1,4 @@
+import datetime as dt
 import io
 import json
 import tempfile
@@ -1090,6 +1091,8 @@ class Shelf(unittest.TestCase):
         ev["sources"][0].update(pics=[self.b], pics_at="2026-12-25T09:30:00")
         self.assertEqual(self.shelf.moved(self.events, []), [])  # 换上的图还没读
         self.learn(self.b, self.later(4))
+        clock = mock.patch.object(pics, "now", return_value=dt.datetime(2026, 12, 25, 10, 0))
+        clock.start(); self.addCleanup(clock.stop)
         (e, what, url), = self.shelf.moved(self.events, [])
         self.assertEqual((what, url), (f"时间表已调整：{B} 17:20 → 17:24、{C} 17:40 → 17:44", "u1"))
         d = self.shelf.dress(ev, self.events, [])
@@ -1101,6 +1104,20 @@ class Shelf(unittest.TestCase):
         had = json.loads(self.store.meta(f"tt:{ev['id']}"))
         self.store.meta(f"tt:{ev['id']}", json.dumps({**had, "pics": [self.b] * 3, "from": [self.b]}))
         self.assertEqual(self.shelf.moved(self.events, []), [])
+        self.assertNotIn("tt_was", self.shelf.dress(ev, self.events, []))
+
+    def test_an_old_picture_is_no_fresh_change(self):
+        ev = self.events[0]
+        ev["sources"] = [{"kind": "主催", "author": "甲", "url": "u1", "at": "2026-12-15T10:00:00", "pics": [self.a]}]
+        self.learn(self.a, self.table())
+        self.shelf.moved(self.events, [])
+        ev["sources"].append({"kind": "团体", "author": "乙", "url": "u2", "at": "2026-12-20T10:00:00", "pics": [self.b]})
+        self.learn(self.b, self.later(4))
+        with mock.patch.object(pics, "now", return_value=dt.datetime(2026, 12, 24, 9, 0)):
+            self.assertEqual(self.shelf.moved(self.events, []), [])  # 四天前就贴着的图，今天才换它来看
+        had = {"pics": [self.b], "rows": json.loads(self.store.meta(f"tt:{ev['id']}"))["rows"], "at": "2026-12-24T09:00:00", "was": {B: 1040}, "from": [self.a]}
+        self.store.meta(f"tt:{ev['id']}", json.dumps(had))
+        self.shelf.moved(self.events, [])  # 先前记错的也收回来
         self.assertNotIn("tt_was", self.shelf.dress(ev, self.events, []))
 
     def test_lines_in_the_post_beat_the_picture(self):

@@ -291,7 +291,7 @@ def meets(e: dict, p: dict) -> bool:
     return meetup(e, p["text"], (p.get("made") or p["at"]).date()) and (norm_name(clean_group(p["author"])) in norm_name(e["title"]) or hosting(p) > 0)
 
 
-_OF_DAY = ("rows", "spots", "ends", "uni", "slot", "cam", "dj", "one", "new", "host")  # 来源上只说某一天的：同一条帖子里的另一天不能照搬
+_OF_DAY = ("rows", "spots", "ends", "uni", "slot", "cam", "dj", "one", "new", "host", "bill")  # 来源上只说某一天的：同一条帖子里的另一天不能照搬
 
 
 def voices(p: dict) -> list[tuple[str, str]]:
@@ -1239,7 +1239,7 @@ class Engine:
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])
         p, had = self._dated({**p, "url": src["url"]}), ev["sources"]
-        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot", "for", "uni")}, **redrawn(s, pics_of(p)), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
+        ev["sources"] = [{**{k: v for k, v in s.items() if k not in ("rows", "slot", "for", "uni", "bill")}, **redrawn(s, pics_of(p)), **cam_of(p, ev["date"], s["kind"])} if s["url"] == src["url"] else s for s in had]
         own = [s for s in ev["sources"] if s["kind"] != "揭示板"]
         board = len(own) < len(ev["sources"])  # 揭示板总表写过的，日期和演出名听总表的
         posts = [s for s in own if s["kind"] != "秀动"]

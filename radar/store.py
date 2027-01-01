@@ -104,9 +104,17 @@ def alone(events: list[dict]) -> set[int]:
 
 
 def own_words(e: dict, src: dict) -> dict:
-    """跟着原帖存的：正文里逐行写的时间表；团体写的自己几点到几点（一小时以上，是专场）。"""
+    """跟着原帖存的：正文里逐行写的时间表；主催这一条写的是哪些团；团体写的自己几点到几点（一小时以上，是专场）。"""
     long = src["kind"] == "团体" and e.get("start") and e.get("end") and _mins(e["end"]) - _mins(e["start"]) >= 60
-    return {**({"rows": e["table"]} if e.get("table") else {}), **({"uni": e["uni"]} if e.get("uni") and src["kind"] in ("主催", "场地") else {}), **({"slot": [e["start"], e["end"]]} if long else {}), **({"for": [e["sale_at"], e["sale_for"]]} if e.get("sale_for") and e.get("sale_at") else {})}
+    return {**({"rows": e["table"]} if e.get("table") else {}), **({"uni": e["uni"]} if e.get("uni") and src["kind"] in ("主催", "场地") else {}), **({"slot": [e["start"], e["end"]]} if long else {}), **({"for": [e["sale_at"], e["sale_for"]]} if e.get("sale_for") and e.get("sale_at") else {}), **({"bill": e["lineup"]} if src["kind"] == "主催" and len(e.get("lineup") or ()) > 2 else {})}
+
+
+def swapped(was: list[str], now_: list[str]) -> tuple[set[str], list[str]]:
+    """主催改了同一条帖子里的名单：(撤下的, 新添的)。只剩半截、少了一大半的，是没显示全，不算。"""
+    a, b = [norm_name(n) for n in was], [norm_name(n) for n in now_]
+    if not a or a[-1] not in b or len(b) < 0.6 * len(a):
+        return set(), []
+    return {*a} - {*b}, [n for n, k in zip(now_, b) if k not in a]
 
 
 def shown(title: str) -> str:
@@ -479,6 +487,9 @@ class Store:
             old["met"] = unsaid(old, new["lineup"])
         if len(new["lineup"]) > len(had) or sole and len(new["lineup"]) >= max(2, 0.6 * len(had)):
             old["lineup"] = new["lineup"]
+        elif not late and src.get("bill") and (was := next((s.get("bill") for s in old["sources"] if s["url"] == src["url"]), None)) and any(less := swapped(was, src["bill"])):  # 名单里换了人：撤下的去掉，新来的添上
+            old["lineup"] = [n for n in old["lineup"] if norm_name(n) not in less[0]]
+            old["lineup"] += [n for n in less[1] if norm_name(n) not in {norm_name(x) for x in old["lineup"]}]
         if len(new["prices"]) > len(old["prices"]) or sole and new["prices"] and len(new["prices"]) == len(old["prices"]) or [p["name"] for p in new["prices"]] == [p["name"] for p in old["prices"]] == ["起售价"]:
             old["prices"] = new["prices"]
         if "免费" in old["tags"] and "tags" not in fixed and charged(old["prices"]):  # 起先写着不收门票，后来改成卖票；或者那句「无料入场」说的是同一条帖子里的另一场
@@ -494,7 +505,7 @@ class Store:
                 s.pop("still", None)
                 s.update(redrawn(s, {k: src[k] for k in ("pics", "pics_at", "still") if k in src}))  # 后来补发了时间表
             if s["url"] == src["url"]:
-                s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new", "host") if k in src})
+                s.update({k: src[k] for k in ("rows", "slot", "for", "cam", "dj", "one", "new", "host", "bill") if k in src})
         return changes + ["状态：照常"] * (new.get("status") != "cancelled" and Store._rejoin(old))
 
     @staticmethod

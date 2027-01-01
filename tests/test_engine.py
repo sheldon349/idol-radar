@@ -447,6 +447,20 @@ class Pipeline(unittest.TestCase):
         self.assertEqual([c.args[0] for c in wb.search.call_args_list], ["某团mou 特典", "某团mou", "某团_Official", "某团 特典时间", "某团mou 特典", "某团_Official", "某团mou 12.31"])  # 每回再换一个说法
         self.assertEqual((wb.timeline.call_count, wb.profile.call_count, {c.args[0]["id"] for c in hear.call_args_list}), (1, 1, {"wb:5:0"}))
 
+    def test_the_host_swaps_a_group(self):
+        """主催改了自己那条的名单：撤下的团去掉，新添的补上；只显示了半截的不算。"""
+        s, src = Store(":memory:"), {"kind": "主催", "author": "某主办", "url": "https://weibo.com/1/A", "at": now().isoformat()}
+        show = lambda *names: {"title": "某某Fes Vol.13", "date": DAY.isoformat(), "city": "广州", "start": "17:00", "venue": "甲馆", "lineup": [*names], "prices": [], "tags": []}
+        s.upsert(show("甲团", "乙团", "丙团", "丁团"), src)
+        s.upsert(show("戊团"), {**src, "kind": "团体", "author": "戊团", "url": "https://weibo.com/5/E"})
+        line = lambda: s.events(hidden=True)[0]["lineup"]
+        s.upsert(show("甲团", "乙团"), src)
+        self.assertEqual(line()[:4], ["甲团", "乙团", "丙团", "丁团"])
+        s.upsert(show("甲团", "乙团", "丙团", "丁团"), src)
+        s.upsert(show("甲团", "己团", "丙团", "丁团"), src)
+        self.assertEqual([n for n in line() if n != "戊团"], ["甲团", "丙团", "丁团", "己团"])
+        self.assertEqual(len(s.events(hidden=True)), 1)
+
     def test_an_edited_post_behind_a_locked_page(self):
         """主页锁着的，搜到的一直是改之前的那一版：明天的行程写在哪条里，隔三小时打开原帖看一眼，帮手隔一小时。"""
         e, t = engine(), now()

@@ -1990,15 +1990,19 @@ class Engine:
         return hits[0]["id"] if len(hits) == 1 and not any(same_event(x, e) for x in day) else None
 
     def _hosts_of(self, e: dict, day: list[dict]) -> list[dict]:
-        """团在自己的行程里写「活动:跨年夜 地点:某某 演出时间:21:15-21:30」：那天在那里、名单里有她们的那一场。自己的专场、生诞，写了开演和票价的，不算。"""
+        """团在自己的行程里写「活动:跨年夜 地点:某某 演出时间:21:15-21:30」：那天在那里、名单里有她们的那一场。自己的专场、生诞，写了开演和票价的，不算。
+        新歌预告末尾带一句「2027.01.02|无锡」、没说在哪的：她们自己早就发过这天在那座城市的一场拼盘，说的就是那场。"""
         who = {s["author"] for s in e["sources"]}
-        if {s["kind"] for s in e["sources"]} != {"团体"} or len(who) > 1 or not e.get("venue") or e.get("plan") or any(e.get(k) for k in ("start", "open", "prices", "status")) or born(e["title"]) or _ALONE.search(e["title"]):
+        if {s["kind"] for s in e["sources"]} != {"团体"} or len(who) > 1 or e.get("plan") or any(e.get(k) for k in ("start", "open", "prices", "status")) or born(e["title"]) or _ALONE.search(e["title"]):
             return []
         me = norm_name(clean_group(who := who.pop()))
         if me in norm_name(e["title"]) or any(norm_name(n) != me for n in e["lineup"]):
             return []
+        if not e.get("venue") and (not e.get("city") or re.search(r"[昼夜晚早午][场部公]|第[二三]场", e["title"])):
+            return []
+        mine = lambda x: any(s["kind"] == "团体" and s["author"] == who for s in x["sources"])
         return [x for x in day if x.get("id") != e.get("id") and not x.get("plan") and x.get("status") != "cancelled" and x.get("city") == e["city"] and len(bill := [*x["lineup"], *self._drawn(x["id"])]) > 2 and self._me(who, bill, True)
-                and (same_spot({"venue": (at := x.get("venue") or x.get("lent") or pics.place(x, self.store))}, e) or at_hall(at, e["venue"]))]  # 场地只写在海报上的，也认得出；一家写「某馆(mini厅) - 某路8号」，一家写「某路8号某馆.Mini厅」
+                and (mine(x) if not e.get("venue") else same_spot({"venue": (at := x.get("venue") or x.get("lent") or pics.place(x, self.store))}, e) or at_hall(at, e["venue"]))]  # 场地只写在海报上的，也认得出；一家写「某馆(mini厅) - 某路8号」，一家写「某路8号某馆.Mini厅」
 
     def _loose_status(self, post: dict, src: dict, kind: str, st: str, silent: bool) -> None:
         """「某某公演因故取消」这类短帖：认得出是哪一场的，记到那一场上；认不出的，原话照推。团体只算自己办的场，自己不去了不算取消。"""
@@ -2119,11 +2123,17 @@ class Engine:
         return self._listen(wb, u, self._reopen(wb, u, posts))
 
     def _reopen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> list[dict]:
-        """主页锁着、只能搜到的：搜索里一直是改之前的那一版（「🏠地址:????」早就填上了）。这两天的行程写在哪条里，隔三小时（帮手隔一小时，今天就演的隔半小时）打开原帖看一眼。"""
-        t, days, seen = now(), json.loads(self.store.meta(f"trip:{u}") or "{}").get("days", {}), json.loads(self.store.meta(f"open:{u}") or "{}")
-        near = [(t.date() + dt.timedelta(days=i)).isoformat() for i in range(3)]
-        urls = self.tape.asked("original") if self.tape else [x for x in dict.fromkeys(days[d][2] for d in near if d in days) if x] if (self.store.meta(f"shut:{u}") or "") > t.isoformat() else []
-        rest = lambda x: dt.timedelta(minutes=180 if not self.helping else 30 if near[0] in days and days[near[0]][2] == x else 60)
+        """主页锁着、只能搜到的：搜索里一直是改之前的那一版（「🏠地址:????」早就填上了）；主页开着的，后来又发了十几条，写着行程的那条就不在第一页了，再改也看不见。
+        这两天的行程、特典、出席写在哪条里，隔三小时（帮手隔一小时，今天就演的隔半小时）打开原帖看一眼；往后两星期的，帮手隔六小时看一眼。"""
+        t, read = now(), lambda k: json.loads(self.store.meta(f"{k}:{u}") or "{}")
+        days, seen, said = read("trip").get("days", {}), read("open"), [read("stand"), read("seat")]
+        told = lambda d: [(v.get(d) or {}).get("k") or "" for v in said]  # 特典、出席是听哪条说的；别人帖子里说的不算
+        which = lambda d: [x for x in ((days.get(d) or ["", None, ""])[2], *told(d)) if x and (x not in told(d) or f"weibo.com/{u}/" in x)]
+        near = [(t.date() + dt.timedelta(days=i)).isoformat() for i in range(15 if self.helping else 3)]
+        soon = {x for d in near[:3] for x in which(d)}
+        locked, here = (self.store.meta(f"shut:{u}") or "") > t.isoformat(), {p["url"] for p in posts}
+        urls = self.tape.asked("original") if self.tape else [x for x in dict.fromkeys(x for d in near for x in which(d)) if locked or x not in here]
+        rest = lambda x: dt.timedelta(minutes=180 if not self.helping else 30 if x in which(near[0]) else 60 if x in soon else 360)
         for url in [x for x in urls if self.tape or seen.get(x, "") < (t - rest(x)).isoformat()][:2]:
             self.store.meta(f"open:{u}", json.dumps(seen := {**{k: v for k, v in seen.items() if k in urls}, url: t.isoformat()}))
             self._rest(0.4, 1)

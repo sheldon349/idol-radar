@@ -504,6 +504,23 @@ class Pipeline(unittest.TestCase):
                     got.append(wb.original.call_count)
             self.assertEqual(got, want)
 
+    def test_a_plan_pushed_off_the_first_page(self):
+        """行程写在一条里，后来又发了十几条，那条不在主页第一页了：她们再改，也要打开原帖看得到；还在第一页的不用另外打开。"""
+        e, t = engine(), now().replace(hour=12)
+        e.helping = lambda x: True
+        link = lambda n: f"https://weibo.com/72/{n}"
+        on = lambda n: (t.date() + dt.timedelta(days=n)).isoformat()
+        e.store.meta("trip:72", json.dumps({"name": "某团_Official", "days": {on(1): ["广州", None, link("PLAN"), t.isoformat()], on(6): ["广州", None, link("LATER"), t.isoformat()]}}))
+        e.store.meta("stand:72", json.dumps({on(1): {"at": t.isoformat(), "v": [[1110, 1230, "", "", 1040]], "k": link("PLAN")}, on(2): {"at": t.isoformat(), "v": [], "k": "https://weibo.com/99/OTHER"}}))
+        new = post(text="某团行程", author="某团_Official", uid="72", id="wb:7:9")
+        wb, got = mock.Mock(original=mock.Mock(side_effect=lambda url: {**new, "url": url})), []
+        for m, page in ((0, ["PLAN", "LATER"]), (5, ["A", "B"]), (35, ["A", "B"]), (70, ["A", "B"]), (400, ["A", "B"])):
+            with mock.patch("radar.engine.time.sleep"), mock.patch("radar.engine.now", return_value=t + dt.timedelta(minutes=m)):
+                back = e._reopen(wb, "72", [{**new, "url": link(x)} for x in page])
+            got.append(([c.args[0][-5:].strip("/") for c in wb.original.call_args_list], len(back)))
+            wb.original.reset_mock()
+        self.assertEqual(got, [([], 2), (["PLAN", "LATER"], 4), ([], 2), (["PLAN"], 3), (["PLAN", "LATER"], 4)])
+
     def test_a_locked_page_under_another_spelling(self):
         """阵容上写「甲团100%」，账号叫「甲团百分百」：照账号的写法把几个说法也搜一遍，搜到的行程照听，记住管用的那个。"""
         e, say = engine(), post(text="甲团百分百 行程", author="甲团百分百-Official", uid="72", id="wb:5:0", secs=9 * 86400)

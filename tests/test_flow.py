@@ -818,6 +818,16 @@ class Flow(unittest.TestCase):
                 self.assertEqual(sorted(x["title"] for x in e.store.events() if x["date"] == a.isoformat()), sorted(want), (venue, names, late))
                 self.assertEqual({x["city"] for x in e.store.events() if x["date"] == a.isoformat()}, {"重庆"})
 
+    def test_a_song_teaser_is_about_the_show_she_told(self):
+        """「♪《某某天国》8人 ver.」末尾一句「2027.01.02|无锡」：她们自己早就发过那天在无锡的一场拼盘，说的就是那场；那场是别人发的、或者说的是自己的生诞祭，另算。"""
+        day = D(3)
+        for who, title, want in (("甲团Alpha", "某某天国", ["迎新公演"]), ("别的团", "某某天国", ["某某天国", "迎新公演"]), ("甲团Alpha", "莫莫生诞祭", ["莫莫生诞祭", "迎新公演"])):
+            e = eng(); e.homes.known["甲团alpha"] = "8"
+            e.store.upsert({**BLANK, "date": day.isoformat(), "city": "无锡", "title": "迎新公演", "start": "13:00", "venue": "某某MONO 负一楼舞台", "lineup": ["乙团", "丙团", "甲团Alpha"]}, src("团体", 5, author=who))
+            e.store.upsert({**BLANK, "date": day.isoformat(), "city": "无锡", "title": title, "lineup": ["甲团Alpha"]}, src("团体", 6, author="甲团Alpha"))
+            e.dedupe()
+            self.assertEqual(sorted(x["title"] for x in e.store.events()), sorted(want), (who, title))
+
     def test_the_hall_and_the_address_the_other_way_round(self):
         """主催写「某馆(mini厅) - 某路8号」，团体的行程写「某路8号某馆.Mini厅」：同一处，名单里又有她们，不另立一张。"""
         a, b, hall = D(3), D(4), "成都市武侯区高升桥东路8-16号A座3层不歪艺术空间.Mini厅"

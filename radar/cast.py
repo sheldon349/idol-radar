@@ -1663,6 +1663,8 @@ _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法
     (r"(?m)^[^\w\n]*(?:特别|本日|当日|今日)(?:衣装|服装)[^\w\n:]*\n[^\w\n]*([^\W\d][^\n:@]{1,18})$", r"演出服装:\1"),  # 「♪💙特别衣装💕♪」下一行「某某·爱神」
     (rf"(?s)\A.*?(?:本周|这周)[^\n@]{{0,4}}有[两二2三3][个位]?((?:[ \t]*@[\w·\-]+){{2,3}})[ \t]*飞行[^\w\s]*(?:嘉宾|成员)[^\n]*\n?[^\w\n]*欢迎((?:{_ICON})(?:[ \t]*[和与、&]?[ \t]*{_ICON}){{1,2}})[^\w\n]*.*\Z", lambda m: _welcome_all(m)),
     (r"(?m)^[^\w\n]*[─━—\-–= \t]{2,}[^\w\n]*(?i:guests?|飞行嘉宾|特邀嘉宾)[^\w\n]*[─━—\-–= \t]{2,}[^\w\n]*\n((?:[^\w\n]*@[\w·\-]+[^\w\n]*(?:\n|$)){1,8})", lambda m: "".join(f"飞行嘉宾:{'、'.join(who)}\n" for who in [re.findall(r"@[\w·]+[_\-][\w·\-]*\w", m[1])] if who)),  # 「──── Guest ────」下面一行一个 @：带着团名后缀的是人
+    (r"(?<=[!！~,，。;；])[ \t]*(?=[终終]特(?:典会?)?将?[在于][^\s\d])", "\n"),  # 「…平特!开始时间4:00~终特在某某层」：后半句另起一行
+    (r"(?m)^([^\n]*?)在([^\s,，!！。:\d][^\n,，!！。:]{1,14}?)(?:进行|开始|开启)([平终終前])特(?:典会?)?[!！。,，~ \t]*(?:开始)?时间[ \t为是:]*(\d{1,2}:\d\d)[ \t]*[-~–—]*[^\w\n]*$", r"\1\n\3特位置:\2\n\3特时间:\4-"),  # 「1.1在某某入口外进行平特!开始时间4:00~」
     (r"(?s)\A.*\Z", lambda m: _by_field(m[0])),
 )]
 
@@ -2510,8 +2512,11 @@ def _both_days(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -
     return (text[:m.start()], got) if len(got) == len(days) else (text, {})
 
 
+_NOT_YET = re.compile(r"(?im)^\W*(?:演出|上台|登台|出演|活动|探索|live)?时间\s*[:|]\s*(?:\?{2,}|待定|待公布|待解禁|未定|未公布|tb[ad]\b)")
+
+
 def _twice(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dict[str, list]:
-    """同一天赶两场，各写了几点上台、谁来、穿什么：分开记 → {哪天: [[几点上台, 那一场的名单], …]}。"""
+    """同一天赶两场，各写了几点上台、谁来、穿什么：分开记 → {哪天: [[几点上台, 那一场的名单], …]}。有一场写着「时间:???」的，几点上台记 -1。"""
     lines, heads = text.split("\n"), []
     for i, l in enumerate(lines):
         if len(days := {x.isoformat() for m in _DAY.finditer(l) if (x := _date(m, at)) and x >= at.date()}) == 1:
@@ -2537,7 +2542,7 @@ def _twice(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
         part = part if _DAY.search(lines[i]) else f"{int(d[5:7])}.{int(d[8:])}\n{part}"
         stands(part, at, names, ends)
         g = _seats(part, at, crew, names).get(d) or {}
-        out.setdefault(d, []).append([int(next(iter(ends[d]))) if len(ends.get(d, ())) == 1 else None, {k: x for k, x in g.items() if k != "fete"}])
+        out.setdefault(d, []).append([int(next(iter(ends[d]))) if len(ends.get(d, ())) == 1 else -1 if d not in ends and _NOT_YET.search(part) and re.search(r"(?m)^\W*\w{0,4}(?:地[点址]|场地)\W", part) else None, {k: x for k, x in g.items() if k != "fete"}])
     same, listed = lambda g: json.dumps(g, sort_keys=True, ensure_ascii=False), lambda g: bool(g.keys() & {"here", "plus", "dots", "all"})
     return {d: l for d, l in out.items() if len(l) > 1 and all(a is not None and g for a, g in l) and len({listed(g) for _, g in l}) == 1 and len({a for a, _ in l}) == len(l) and len({same(g) for _, g in l}) > 1}
 
@@ -3213,8 +3218,8 @@ _WHEN = re.compile(rf"{_AT}(?:\s*(?:[-~–—]+|[至到])\s*{_AT})?|(?<!\d)(?<!\
 _MEET = re.compile(r"祷告|平行(?=\s*:)|(?<!电切)(?<!线上)(?:平行特典?|[平终終前后後]特(?:典会?)?|(?:终演后)?特典会?)|(?<!周边)(?<!周边前)物[贩販]|见面会(?!日期|地点|服装)|📸|📷|(?<![\w])特(?=\s*:)|(?:FAN\s*MEETING|MEET\s*TIME)(?=\s*:)|(?:(?<![\u4e00-\u9fff])|(?<=成员))签售会?(?=\s*:)")  # 漫展上「签售:14:30~17:00📍二楼」就是她们的特典；「画师签售」「嘉宾签售」不是
 _SHOW = re.compile(r"出演|本番|汇报(?=时间)|(?:演出|表演)(?!(?:结束)?之?后)|开演|闪耀|上台|登场|登台|舞台|STAGE\s*TIME(?=\s*:)|见面(?!会|时间)|音乐分享(?=时间)|庆典(?=时间)|日期|💃|LIVE(?=\W*(?:时间|time)?\W*$)|⏰|🕐|🕰|🪩|🎶|🎤|🎵|(?<![\u4e00-\u9fff])时间(?=\W*$)", re.I)
 _ONTO = re.compile(r"(?:活动|排练|部活|观测|行动)(?:时间|时段)|[A-Z]{4,} ?TIME(?=\s*:)")  # 各团自己的叫法，一小时以内的才是上台；「活动时间:12:00-19:00」是整场
-_TRADE = re.compile(r"券|元|¥|预约|预定|截止|排队|切|抽|价|贩售|[发开]售|领取|[上下]架")
-_SPOT = re.compile(r"(?:[Mm]eet[ \t]*)?[里外]?[A-Za-z]\d{0,2}(?:-[A-Za-z]\d{0,2})?(?:区|桌|台|摊位?)?|[\u4e00-\u9fff]{2,10}\d{1,2}[Ff]|谷多星\S{0,8}|(?:[\u4e00-\u9fff]{2,6}[ \t]+)?[\u4e00-\u9fff]{2,5}[A-Z]\d{0,2}|\d{1,2}[Ff]|.*(?:走廊|门廊|舞房|场[内外]|[内外][场部]|馆|楼|层|厅|中庭|室|店|区|桌|附近|隔壁|门口|广场|舞台|对面|检票[处口]|过道|包[间厢]|卡座|俱乐部|\d房间?|[\u4e00-\u9fff]房间|(?:电梯|楼梯|入|出)口).*|[\w ]{2,16}(?:[Bb]ar|BAR|[Cc]afe|CAFE|酒吧|咖啡)|新歌\d{1,2}[Ff](?:[ ]?[A-Z]\d{0,2})?|.*[\w)](?:处|里面|旁边?|[内外左右]侧|外|[左右]手边)|后台.*")
+_TRADE = re.compile(r"券|(?<!次)元(?!旦)|¥|预约|预定|截止|排队|切|抽|价|贩售|[发开]售|领取|[上下]架")
+_SPOT = re.compile(r"(?:[Mm]eet[ \t]*)?[里外]?[A-Za-z]\d{0,2}(?:-[A-Za-z]\d{0,2})?(?:区|桌|台|摊位?)?|[\u4e00-\u9fff]{2,10}\d{1,2}[Ff]|谷多星\S{0,8}|(?:[\u4e00-\u9fff]{2,6}[ \t]+)?[\u4e00-\u9fff]{2,5}[A-Z]\d{0,2}|\d{1,2}[Ff]|.*(?:走廊|门廊|舞房|场[内外]|[内外][场部]|馆|楼|层|厅|中庭|室|店|区|桌|附近|隔壁|门口|广场|舞台|对面|检票[处口]|过道|包[间厢]|卡座|俱乐部|\d房间?|[\u4e00-\u9fff]房间|(?:电梯|楼梯|入|出)口).*|[\w ]{2,16}(?:[Bb]ar|BAR|[Cc]afe|CAFE|酒吧|咖啡)|新歌\d{1,2}[Ff](?:[ ]?[A-Z]\d{0,2})?|.*[\w)](?:处|里面|旁边?|[内外左右]侧|外|[左右]手?边)|后台.*")
 _WHERE = re.compile(r"^(?:\W*|\W*\S{0,12}?(?:今[日天晚]|本[日场次])\S{0,8}?)(?:特典会?|物[贩販]|[平终前后]特)\s*(?:地[点址]|位置|区域|场地|场所|摊位|展位)(?:\s*(?:在|是|为|位于)|\W+|(?=[\u4e00-\u9fffA-Z\d]{2}|[A-Z]\W*$))\s*(.+)$")
 _THERE = re.compile(r"(?:平行特典会?|特典会?|物贩|[平终前]特|见面(?=(?:区域|地点|位置)[^,，。\n特]{3,14}(?:[,，。!！~]|$)))(?:场地|地点|位置|区域)?(?:(?:正式|现在|已经?)*(?:开始|开启)[了啦咯]?)?[^\w,，。(]{0,4}\(?(?:位置|地点)?(?:已经?|还是|就|都)*(?:在|位于|设在|于(?!\s*\d{1,2}[:点时.]))\s*([^,，。!！;；~()\[\n]{1,24})")  # 当天的一句话：「特典会开始了💧在场外B区」「终特在场内喔」
 _OPEN = re.compile(r"(?:特典会?|物贩|[平终前]特)[^\w,，。]{0,2}(?:正式|现在)?(?:开始|开启)[了啦咯]")
@@ -3627,6 +3632,9 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
                     v[3] = v[3] or each.get(v[2], "")
                 continue
             spot, kind = _spot_of(m[1]), _sorts(m[1]) or _sorts(line[:m.start(1)])
+            if kind == "终" and spot and not ahead and mine and all(v[2] in ("平", "前") and (v[0] is not None or v[3]) for v in mine) and not _WHEN.search(line):  # 平特写完了，只说终特在另一处
+                put(None, None, kind, spot)
+                continue
             if (v := _which(mine, kind)) and not v[3] and not ahead and not place and spot:  # 写在时间后面的
                 v[3], v[2] = spot, v[2] or kind
             elif v and not ahead and not place and re.fullmatch(r"[A-Z]\d?[桌区]?", v[3]) and re.search(r"(?:[楼层Ff厅馆宫店]|大厦)$", spot):  # 「特典时间:19:55-21:25(D桌)」下面「特典地点:某某路1250号某某宫5楼」
@@ -3639,6 +3647,9 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
                 continue
         elif today and (m := _THERE.search(line) or opened and re.search(r"^\W*(?:我们)?在\s*([^,，。!！;；~()\[\n]{2,20}?)\s*(?:等|恭候)(?:着|待)?(?:大家|你)", line)) and (spot := _spot_of(re.split(r"已|开始|正在|进行|举行|[喔哦啦哟呀~]", m[1])[0])):
             there = f"{_sorts(m[0])}特{spot}" if _sorts(m[0]) else spot
+            if _sorts(m[0]) == "终" and mine and all(v[2] in ("平", "前") and (v[0] is not None or v[3]) for v in mine) and not _WHEN.search(line):
+                put(None, None, "终", spot)
+                continue
             if (v := _which(mine, _sorts(m[0]))) and not v[3]:
                 v[3], v[2] = spot, v[2] or _sorts(m[0])
             else:
@@ -3788,7 +3799,7 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
             got += [] if got else [[None, None, sort or _sorts(text), "", on]]
             for v in got:
                 v[3] = spot
-    if (x := re.search(r"两[天日场](?:的)?特典[^\n]*?特典会?场?地[点址]?(?:在|为|位于|:)\s*([^,，。;；\n]+)", text)) and (spot := _spot_of(x[1])):  # 「本次两天特典会都不进行终特,…特典会场地在某某馆1楼」：每一天都是
+    if (x := re.search(r"两[天日场](?:的)?(?:特典[^\n]*?)?特典会?场?地[点址]?(?:在|为|位于|:)\s*([^,，。;；\n]+)", text)) and (spot := _spot_of(x[1])):  # 「本次两天特典会都不进行终特,…特典会场地在某某馆1楼」：每一天都是
         for v in (v for x in out.values() for v in x):
             v[3] = v[3] or spot
     halls = {_key(m[1]): clock(m[2], m[3]) for m in re.finditer(rf"(?<![\w:])([A-Za-z\u4e00-\u9fff][\w]{{1,11}})\s*:\s*{_AT}\s*[-~–—]", text) if not re.search(r"特|演出|时间|出演|物贩|SP", m[1], re.I)}

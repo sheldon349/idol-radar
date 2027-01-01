@@ -5017,3 +5017,25 @@ class NotesFromEarlierMonths(unittest.TestCase):
         crew = [{**m, "c": "水"} if m["c"] == "蓝" else m for m in CREW]
         text = "行程公告:\n2026.12.26 杭州❤️💙💗💛\n2027.01.12 温州❤️💙💗\n"
         self.assertEqual((self.read(text, crew=crew)[0], self.read(text, "2027-01-12", crew=crew)[0]), ({"莫莫", "琉璃", "云羽", "可可"}, {"莫莫", "琉璃", "云羽"}))
+
+    def test_two_corners_in_one_breath(self):
+        """「…在某某入口外进行平特!开始时间4:00~终特在某某层」：平特、终特各在一处；「特典在某某进门左边哦」也是地方。"""
+        at = AT.replace(day=26, hour=14)
+        for text in ("甲团12.26在某某演出入口外进行平特!开始时间4:00~终特在某某城-1层宅舞空间,9:00截队列哦!", "12.26\n平特位置:某某演出入口外\n平特时间:4:00-\n终特位置:某某城-1层宅舞空间"):
+            self.assertEqual([[*x[:4]] for x in stands(text, at, ["甲团Alpha"])["2026-12-26"]], [[960, None, "平", "某某演出入口外"], [None, None, "终", "某某城-1层宅舞空间"]], text)
+        self.assertEqual([[*x[:4]] for x in stands("今天特典在不歪进门左边哦\n今日仅平特:14:30-18:00", at, ["甲团Alpha"])["2026-12-26"]], [[870, 1080, "平", "不歪进门左边"]])
+
+    def test_two_shows_one_without_a_time(self):
+        """同一天赶两场，第二场写着「时间:???」：衣装、名单也各记各的，几点上台记 -1。没有另写一处地方的不拆。"""
+        day = "❖任务日期:2026年12月26日\n❖任务地点:{}\n❖探索时间:{}\n❖任务装备:{}\n❖出动角色:❤️💙{}\n\n"
+        two = lambda t: [(a, g.get("wear"), len(g.get("dots", ()))) for a, g in seats(t, AT, CREW, ["甲团Alpha"])["2026-12-26"].get("two", ())]
+        text = day.format("某某馆", "12:20-12:40", "魔法少女", "") + day.format("某某Live", "???", "JK", "💛")
+        self.assertEqual(two(text), [(740, "魔法少女", 2), (-1, "JK", 3)])
+        self.assertEqual(two(text.replace("???", "")), [])
+        self.assertEqual(two(text.replace("❖任务地点:某某Live\n", "")), [])
+
+    def test_one_corner_for_both_days(self):
+        """「本次两天特典会都不进行终特,…特典会场地在某某馆-1楼次元街区共享空间」：「次元」不是价钱；「两天特典会场地在…」也是两天都在那里。"""
+        days = "日期:2026年12月26日\n演出时间:12:00-12:25\n平特时间:13:00-20:00\n\n日期:2026年12月27日\n演出时间:12:25-12:50\n平特时间:13:30-20:00\n\n"
+        for tail in ("⚠️本次两天特典会都不进行终特,会与演出同时进行平特,特典会场地在某某馆-1楼次元街区共享空间,具体位置如p6。", "⚠️两天特典会场地在某某馆-1楼次元街区共享空间"):
+            self.assertEqual([v[0][3] for _, v in sorted(stands(days + tail, AT, ["甲团Alpha"]).items())], ["某某馆-1楼次元街区共享空间"] * 2, tail)

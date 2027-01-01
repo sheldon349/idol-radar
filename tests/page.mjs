@@ -123,7 +123,9 @@ const words=(e,...t)=>words1('tt',e,...t),words1=(v,e,...t)=>{const m=Object.fro
 // 同一天赶两场、来的人不一样：看哪一场，列的就是那一场的人和衣装
 {const m={7:{m:[['1','甲一','','红',''],['2','甲二','','蓝',''],['3','甲三','','黄','']],s:{'2027-01-23':{h:[0,1,2],m:[[860,{h:[0,1],w:'打歌服'}],[1290,{h:[0,1,2],w:'中华风'}]]}}}},who={甲团:'7'};
   const f=o=>{const P=page(state(show({who,lineup:['甲团'],...o})),m,{now:'2027-01-23T12:00:00'}),c=P.castOf(P.S.events[0],'甲团');return c.list.map(x=>x.n).join('')+(c.wear||'')};
-  assert.deepEqual([f({tt:null,start:'14:00',end:'17:00'}),f({tt:null,start:'21:00',end:'23:30'}),f({tt:[{pic:'x',rows:[{n:'甲团',a:1295,b:1310}]}],start:'14:00'}),f({tt:null,start:'14:00',end:'23:30'})],['甲一甲二打歌服','甲一甲二甲三中华风','甲一甲二甲三中华风','甲一甲二甲三'])}
+  assert.deepEqual([f({tt:null,start:'14:00',end:'17:00'}),f({tt:null,start:'21:00',end:'23:30'}),f({tt:[{pic:'x',rows:[{n:'甲团',a:1295,b:1310}]}],start:'14:00'}),f({tt:null,start:'14:00',end:'23:30'})],['甲一甲二打歌服','甲一甲二甲三中华风','甲一甲二甲三中华风','甲一甲二甲三']);
+  m[7].s['2027-01-23'].m[1][0]=-1;  // 第二场还没说几点：跟第一场对不上的就是它
+  assert.deepEqual([f({tt:null,start:'14:00',end:'17:00'}),f({tt:null,start:'18:00',end:'20:00'}),f({tt:null,start:null,open:null,end:null})],['甲一甲二打歌服','甲一甲二甲三中华风','甲一甲二甲三'])}
 // 请来的嘉宾只上台、不参加特典：在嘉宾里照样有她，下面写明
 {const m={7:{m:[['1','甲一','','红',''],['2','甲二','','蓝','']],s:{'2027-01-23':{h:[0,1],g:[['9','小治','','','',''],['8','小雨','','','','']],u:[0,5]}}}},P=page(state(show({who:{甲团:'7'},lineup:['甲团']})),m,{now:'2027-01-23T12:00:00'}),c=P.castOf(P.S.events[0],'甲团');
   assert.deepEqual([c.list.map(x=>x.n),c.skip.map(x=>[x.n,x.at,x.fly])],[['甲一','甲二','小治','小雨'],[['小治','',1]]])}

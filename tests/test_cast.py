@@ -4885,3 +4885,53 @@ class Keeping(unittest.TestCase):
         self.assertEqual(hues()[0], "77")
         self.store.meta("hue-try:77", f"{now().isoformat()}#{HUE}")
         self.assertNotIn("77", hues())
+
+
+class NewYearPosts(unittest.TestCase):
+    """第三十轮盲考里读错过的团体帖。"""
+
+    def here(self, text, day):
+        got = finish(dict(seats(text, AT, CREW, ["甲团Alpha"]).get(day) or {}), CREW, set(), set())
+        return {n["n"] for n in CREW if n["u"] in got.get("h", ())}
+
+    def test_one_list_for_all_the_days(self):
+        """「安排」下面先列一份「出席成员:」，再一天一段：几天都是她们；写着谁缺席的不这样算。"""
+        list_ = "💒 出席成员:\n❤️ @莫莫Momo_甲团Alpha\n💙 @琉璃Ruri_甲团Alpha\n💗@云羽Kumoha_甲团Alpha\n━━━━━━\n"
+        days = "【Day1 · 12.26】\n🕒 19:10–19:30\n👗 汉服\n⏰ 特典:19:30–22:00\n\n【Day2 · 12.27】\n🕒 16:50–17:10\n👗 王道系\n⏰ 特典:17:30–22:00\n"
+        for d in ("2026-12-26", "2026-12-27"):
+            self.assertEqual(self.here("年末LIVE安排\n" + list_ + days, d), {"莫莫", "琉璃", "云羽"}, d)
+        text = "🔗本周行程表\n✨12月26日 &12月27日✨\n⚡️演出成员: 莫莫、琉璃、可可\n📍演出地址:某某剧场\nDAY1\n演出时间:17:25-17:45\n物贩时间:18:40-20:10\nDAY2\n演出时间:17:40-18:00\n物贩时间:19:00-20:30"
+        for d in ("2026-12-26", "2026-12-27"):
+            self.assertEqual(self.here(text, d), {"莫莫", "琉璃", "可可"}, d)
+
+    def test_a_list_for_that_day_only(self):
+        """「2026.12.26」下面的名单只是 26 日的；后面「12.27电切售卖时间」「12.27:网页链接」不是演出那天。"""
+        text = "甲团12月26日演出情报\n\n2026.12.26\n地址:某某剧场\n登台时间: 16:40-17:00\n\n出席成员:@莫莫Momo_甲团Alpha \n @琉璃Ruri_甲团Alpha \n @云羽Kumoha_甲团Alpha \n\n电切相关\n12.26电切售卖时间:\n12.27 20:00 开售\n12.28 20:00 截止"
+        self.assertEqual((self.here(text, "2026-12-26"), self.here(text, "2026-12-27"), self.here(text, "2026-12-28")), ({"莫莫", "琉璃", "云羽"}, set(), set()))
+        self.assertEqual(self.here("【甲团12.26/27电切已上架】\n参与成员:❤️💙💗\n购买链接:\n12.26:网页链接\n12.27:网页链接", "2026-12-27"), set())
+
+    def test_one_letter_for_each_account(self):
+        """「参与成员:甲乙丙@…@…@…」一字一位，照顺序对上；隔天只写「参与成员:莫钟云」也认得。账号名里临时加的「_0808生诞版」不算。"""
+        text = "日期:2026.12.26\n参与成员:莫钟云可@莫莫Momo_甲团Alpha_0808生诞版 @琉璃Ruri_甲团Alpha @云羽Kumoha_甲团Alpha @可可Koko_甲团Alpha \n演出时间:15:40-16:00\n\n日期:2026.12.27\n参与成员:莫钟云\n演出时间:15:20-15:40"
+        got = seats(text, AT, CREW, ["甲团Alpha"])
+        self.assertEqual((self.here(text, "2026-12-26"), self.here(text, "2026-12-27")), ({"莫莫", "琉璃", "云羽", "可可"}, {"莫莫", "琉璃", "云羽"}))
+        self.assertFalse(got["2026-12-26"].get("else") or got["2026-12-26"].get("guest"))
+
+    def test_the_heart_after_her_name(self):
+        """「出席成员:@莫莫 💙@某某 💛(飞行成员)」：心跟在名字后面，不是琉璃、可可也来。"""
+        self.assertEqual(self.here("12月26日\n出席成员:@莫莫Momo_甲团Alpha 💙@小治_乙团 💛(飞行成员)\n演出时间:15:50-16:10", "2026-12-26"), {"莫莫"})
+
+    def test_when_they_meet_written_otherwise(self):
+        """特典的时间、地点、哪一种，换了几种写法。"""
+        day = "12月26日\n出席成员:全员\n"
+        for text, want in (("时间: 19: 10🎤/21:00📸", [(1260, None, "")]), ("演出时间|17:20-17:40\n特典时间|18:00-19:00|平特C区", [(1080, 1140, "平")]), ("演出时间:14:00-14:15\n⏰活动时间: 16:40-18:40", [(1000, 1120, "")]),
+                           ("上场时间: 15:10-15:30\n📸特典时间: 17:30-19:10\n📍特典位置:终演后特典", [(1050, 1150, "终")]), ("演出时间:20:15-20:30\n平特时间:21:00-22:20\n平特位置:三楼\n本场仅平特。", [(1260, 1340, "平")])):
+            got = stands(day + text, AT, ["甲团Alpha"])["2026-12-26"]
+            self.assertEqual([(x[0], x[1], x[2] or "") for x in got if x[0] is not None or x[2]], want, text)
+
+    def test_what_they_wear_and_where(self):
+        """「当日服装:演出服装- 打歌服 特典服装-私服」取台上穿的；「运动服(同乙团)」不带括号里的；「周六12.26某地出席成员:」是 26 日。"""
+        for line, want in (("👗当日服装:演出服装- 黑色打歌服 特典服装-私服", "黑色打歌服"), ("出席衣装:运动服👕(同乙团Beta)", "运动服")):
+            self.assertEqual(seats("12月26日\n出席成员:全员\n" + line, AT, CREW, ["甲团Alpha"])["2026-12-26"]["wear"], want, line)
+        text = "本周甲团行程!!!\n周六12.26杭州出席成员:❤️💙\n演出特典服装:打歌服3.0\n\n周日12.27上海出席成员:💗💛\n演出服装:打歌服2.0"
+        self.assertEqual((self.here(text, "2026-12-26"), self.here(text, "2026-12-27")), ({"莫莫", "琉璃"}, {"云羽", "可可"}))

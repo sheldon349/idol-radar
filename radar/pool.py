@@ -147,6 +147,7 @@ class Pool(list):
                 near = [t for t in self.at if t != k and self.n[t] >= 3 * self.n[k] and abs(len(t) - len(k)) <= 1 and gap(k, t) <= 0.13]
                 if len(near) == 1:
                     self.same[k] = near[0]
+        self.blur = {k.replace("rn", "m"): k for k in self.uid if "m" in k or "rn" in k}  # 票面上「Stern」抄成了「Stem」
         super().__init__(sorted(self.at.values()))
         self._seen: dict[tuple, str | None] = {}
         self._uid_of = uid_of
@@ -159,6 +160,8 @@ class Pool(list):
             return real
         if k in self.same:
             return self.at[self.same[k]]
+        if k not in self.at and len(k) > 5 and (t := self.blur.get(k.replace("rn", "m"))) and not self._uid_of(name):
+            return self.at[self.same.get(t, t)]
         name = tidy(name) if name.endswith("公式") else name
         return self.full.get(k) or (got if name.islower() and (got := self.at.get(k, "")).lower() == name else name)
 

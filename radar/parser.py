@@ -2901,7 +2901,7 @@ def to_come(text: str) -> str:
     return text[:m.start()] + (text[more.start():] if more else "")
 
 
-_BYGONE = re.compile(r"(?:已(?:经|参[与加演]|结束|完成|举办|演出|演完|落幕|收官)|演完|演出足迹|(?<![^\W_])(?:完结|end)(?![^\W_])|往期|过[往去]|以往|历史|回顾|past|finished|去年)", re.I)  # 「---END---」下面是演过的
+_BYGONE = re.compile(r"(?:已(?:经|参[与加演]|结束|完成|举办|演出|演完|落幕|收官)|演完|演出足迹|(?<![^\W_])(?:完结|end)(?![^\W_])|往期|过[往去]|以往|历史|回[顾放]|盘点|past|finished|去年)", re.I)  # 「---END---」下面是演过的
 _DONE = re.compile(r"已经?(?:结束|完成|举办|演|落幕|收官)|完结|圆满(?:结束|落幕|收官)")  # 这一行自己写着演过了
 _AHEAD = re.compile(r"未来|接下来|后续|近期|即将|今后|预告|待定|upcoming|next|schedule|行程一览|(?:行程|日程|课程|活动)安排", re.I)
 _FEAST = re.compile(r"生日\s*(?:特别)?\s*(?:sp(?![a-z])|公演|live(?![a-z])|会(?!员))|生[诞誕]|[最终終]{2}(?:场|場|公演)(?!地|馆|次)|(?:om|one\s*man(?:\s*live)?)\W?[最终終]{2}次|(?:毕业|畢業|卒[业業])\s*(?:公演|sp(?![a-z])|场(?!次)|式|live|(?:限定)?\s*off\s*会)|(?:出道|周年)[^\s\w]?(?:纪念)?\s*sp(?![a-z])", re.I)
@@ -3328,6 +3328,9 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
         return []
     gone, rows, part, last, lines, ticks, blank, fore, year = False, [], 0, 0, _by_the_day(_rows(right_years(text, ref))), 0, [], set(), None
     for i, line in enumerate(lines):
+        if (x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?(?!度?\D{0,6}(?:月|春|夏|秋|冬))(?=\D*(?:足迹|记录|纪录|总结|合集|结算|全年|全部|走过|去过|谢谢|感谢|再见|完结|报告|年报|年度))[^\d\n]{2,16}", line)) and int(x[1]) == ref.year - (ref.month < 4) and ref.month in (12, 1, 2, 3) and not _AHEAD.search(line) and (y := next((y for l in lines[i + 1:i + 6] if (y := _TRIP.match(l))), None)) and not y["y"] and not y["y2"] and int(y["m"] or y["m2"]) < 10:
+            year = x[1]  # 一月一号发的「2026某某足迹」，下面从 1.1 列起：是过去那一年的
+            continue
         if x := re.fullmatch(r"\W*(20[2-9]\d)\s*年?\W*", line):  # 「2027:」单独一行，下面几行都是那一年的
             if rows and year is None and all(not r[0] and 9 <= r[1] for r in rows) and int(x[1]) > ref.year:
                 rows = [(str(int(x[1]) - 1), *r[1:]) for r in rows]
@@ -5281,6 +5284,8 @@ def same_event(a: dict, b: dict) -> bool:
         return True
     if here and va == vb and a.get("end") and a["end"] == b.get("end") and {*map(norm_name, a["lineup"])} & {*map(norm_name, b["lineup"])}:
         return True  # 同一处、同一分钟开演、同一分钟结束，又有同一个团：主催的节目单和团体自己起的名字不一样
+    if all(x.get("start") and x.get("end") and is_fair(x["title"]) for x in (a, b)) and a["start"] < b["end"] and b["start"] < a["end"] and a.get("city") and a["city"] == b.get("city") and len(x := fair_name(a)) >= 2 and x == fair_name(b):
+        return True  # 漫展的舞台 13:00-17:00，团体写自己在展区 09:00-17:00：同一个漫展
     if a.get("start") and b.get("start"):
         ha, hb = (int(x["start"][:2]) * 60 + int(x["start"][3:]) for x in (a, b))
         if abs(ha - hb) >= 120:  # 昼夜两场

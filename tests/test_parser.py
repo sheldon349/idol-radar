@@ -4357,6 +4357,24 @@ class OldNotices(unittest.TestCase):
         text = "🐭11/28活动情报🐭\n \n🐭活动日期:2026年11月28日\n🐭活动地点:昆明108智库空间E栋某某酒吧\n🐭演出时间:17:30-18:00\n🐭出席成员:莫莫&神秘支援成员❓❓\n🐭出席衣装:私服\n"
         self.assertNotIn("莫莫", self.read(text)[0]["title"])
 
+    def test_a_team_at_the_fair_all_day(self):
+        """漫展舞台 13:00–17:00，团体说自己一整天都在展区：同一个漫展；另一座城市的、晚上另开的一场还是两场。"""
+        a = {"title": "飞鸟动漫游戏嘉年华·广州站 地下偶像", "date": "2026-12-26", "city": "广州", "venue": "某某博览馆 4号馆活动舞台", "start": "13:00", "end": "17:00", "open": None, "lineup": ["甲团", "乙团"], "sources": []}
+        b = {**a, "title": "飞鸟漫展", "venue": "某某博览馆 1-6号馆", "start": "09:00", "lineup": ["甲团"]}
+        self.assertTrue(same_event(a, b) and same_event(b, a))
+        self.assertFalse(same_event(a, {**b, "start": "18:30", "end": "21:00"}))
+        self.assertFalse(same_event(a, {**b, "title": "白鹭漫展"}))
+
+    def test_a_look_back_at_the_whole_year(self):
+        """一月一号发的「🎥2026观影回放」「2026年度足迹」，下面从 1.1 列起，长帖只显示前半截：是去年演过的；行程表照旧。"""
+        days = "1.1 某某Live in 北京\n1.2 北京 某某Vol.41\n1.9 上海\n"
+        read = lambda head, ref: [x[0] for x in trips(head + days + "...全文", ref, ref)]
+        new, old = dt.date(2027, 1, 1), dt.date(2026, 12, 30)
+        for head in ("🎥2026观影回放\n", "2026足迹\n", "2026年度总结🎉\n"):
+            self.assertEqual(read(head, new), [], head)
+        for head, ref in (("2027行程\n", new), ("【2026新体制】\n", old), ("2026-2027冬季行程\n", new)):
+            self.assertEqual(read(head, ref), ["2027-01-01", "2027-01-02", "2027-01-09"], head)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -142,6 +142,8 @@ class Posters(unittest.TestCase):
         """「StarFiary」@ 到了一个陌生账号，也还是 StarFairy；常见程度差不多的两个团不混在一起。"""
         uid = {"StarFairy": "1", "StarFiary": "2"}.get
         self.assertEqual(Pool({"StarFairy": 39, "StarFiary": 2}, uid).right("StarFiary"), "StarFairy")
+        pool = Pool({"黑夜星Stern": 6, "Komet": 5}, {"黑夜星Stern": "7", "Komet": "8"}.get)  # 票面上「rn」抄成了「m」
+        self.assertEqual([pool.right(n) for n in ("黑夜星Stem", "黑夜星Stern", "Komet", "Kom")], ["黑夜星Stern", "黑夜星Stern", "Komet", "Kom"])
         self.assertEqual([Pool({}).right(n) for n in ("RightNow_idol", "StarX", "And", "Arena组合", "Andy")], ["RightNow!!", "StarXross", "And&", "Arena", "Andy"])
         self.assertEqual(Pool({"StarFairy": 10, "StarFiary": 8}, uid).right("StarFiary"), "StarFiary")
 

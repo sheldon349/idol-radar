@@ -5136,3 +5136,45 @@ class NotesFromEarlierMonths(unittest.TestCase):
         self.assertEqual(len(self.read(line)[0]), 4)
         names, got = self.read("12.26 某某 Live\n出席成员:@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 等3人\n")
         self.assertEqual((names, len(got["q"]), got["n"]), ({"莫莫", "琉璃"}, 2, 3))
+
+    def test_two_days_in_one_outfit(self):
+        for text in ("日期:12.26/27\n服装:夏日水手服\n多个活动,购买电切请备注日期\n", "💌12月26-27日(六、日)💌\n「银河某某Mini」\n出席成员:莫莫、琉璃\n演出服装:夏日水手服\n特典服装:私服\n\n【26日】\n演出:13:40 ~ 14:00\n\n【27日】\n演出:13:20 ~ 13:40\n"):
+            for day in ("2026-12-26", "2026-12-27"):
+                self.assertEqual(self.read(text, day)[1]["w"], "夏日水手服")
+
+    def test_who_comes_stands_above_the_date(self):
+        text = "12.27 🆕 新服装\n\n🎀参与成员:❤️💙\n🕰️ 时间:12月26日(六)\n 开演时间: 17:30-18:00\n📸 特典时间: 终特到 06:30 结束\n\n🎀参与成员:❤️💙💛\n🕰️ 时间:12月27日(日)\n 开演时间: 13:00-13:20\n"
+        self.assertEqual(self.read(text)[0], {"莫莫", "琉璃"})
+        self.assertEqual(self.read(text, "2026-12-27")[0], {"莫莫", "琉璃", "可可"})
+        self.assertEqual(self.times(text)[0][1], 1110)
+
+    def test_the_meeting_lasts_until(self):
+        self.assertEqual(self.times("12.26\n演出时间:21:00-21:20\n特典时间:演出结束-23:00(场内终特)\n")[0][:4], [None, 1380, "终", "场内"])
+        self.assertEqual(self.times("12.26\n演出时间:20:10-20:30\n特典时间:22:00开始 新歌5楼A\n")[0][:4], [1320, None, "", "新歌5楼A"])
+
+    def test_on_stage_and_afterwards(self):
+        self.assertEqual(self.read("12.26\n演出时间:12:00-12:30\n舞台:打歌服&T恤\n特典:T恤\n")[1]["w"], "打歌服&T恤")
+        names, got = self.read("12.26 某某FES\n演出➕特典:中华风\n出席成员:莫莫 琉璃 云羽 可可\n因可可还在处罚期,不参与此次活动特典及电切\n")
+        self.assertEqual((len(names), got["w"], [*got["o"].values()]), (4, "中华风", [""]))
+
+    def test_one_sign_of_a_member_who_left(self):
+        crew = [*CREW, her("5", "bubu", "", "绿", "bubu_甲团Alpha")]
+        self.assertEqual(len(self.read("12.26\n演出时间:12:00-12:30\n出席成员:莫琉云可bu听\n", crew=crew)[0]), 5)
+
+    def test_accounts_renamed_for_the_anniversary(self):
+        text = "12.26\n演出时间:12:00-12:30\n出席成员:\n🧲@莫莫Momo_530周年1stAnniversary \n🫧@琉璃Ruri_530周年1stAnniversary \n\n“甲团1st Anniversary 無限”\n\n㊗️乙乙,丙丙生日快乐~\n"
+        names, got = self.read(text)
+        self.assertEqual((names, got.get("g"), got.get("p")), ({"莫莫", "琉璃"}, None, None))
+
+    def test_guests_on_all_the_days(self):
+        text = "演出成员: 莫莫、琉璃\n😋飞行成员:佳佳Naki、小兔Usa\n\n【187】12.26\n甲团演出时间:2310-2330\n\n【188】12.27\n甲团演出时间:1615-1635\n"
+        for day in ("2026-12-26", "2026-12-27"):
+            names, got = self.read(text, day)
+            self.assertEqual((names, got["g"]), ({"莫莫", "琉璃"}, ["佳佳Naki", "小兔Usa"]))
+
+    def test_another_word_for_who_comes(self):
+        self.assertEqual(self.read("12.26\n共鸣者:Momo,Ruri,Hare\n演出时间:16:40-17:00\n")[0], {"莫莫", "琉璃"})
+
+    def test_the_hours_of_the_whole_show(self):
+        text = "【某某Candy Vol.08】\n\n日期 2026年12月26日\n地点 某某俱乐部\n时间 14:00入场 14:05开演\n\n<平行特典会>\n@乙团_official \n@甲团Alpha (开放电切&留切)\n"
+        self.assertEqual([x[4] for x in stands(text, AT, ["甲团Alpha"])["2026-12-26"]], [None])

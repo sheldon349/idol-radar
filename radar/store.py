@@ -409,10 +409,13 @@ class Store:
         late = any(s["author"] == src["author"] and s["url"] != src["url"] and (s.get("at") or "") > (src.get("at") or "") for s in old["sources"])  # 同一个人更早的帖子，反而后看到
         listed = showstart_id(old)
         bare = bool(kinds & {"主催", "团体"}) and not late and not old.get("plan") and not any(old.get(k) for k in ("start", "open", "venue"))
+        rest = lambda t: re.sub(rf"(?i)^\W*{re.escape(clean_group(src['author']))}\W*", "", t).strip()
+        plain = lambda t: bool(_ONLY_SP.fullmatch(rest(t))) and not re.search(r"\w{2}[ \t]+\w{2}", rest(t))  # 「甲团 莫莫生日SP」：只是先说一声，还不是这场叫什么
+        named = same_author and plain(old["title"]) and not plain(new["title"]) and bool(new.get("start") or new.get("open")) and bool(new.get("venue"))
         if old.get("plan") and not new.get("plan"):  # 日程里先占位的，现在有名字了
             old.update(title=new["title"], venue=new.get("venue") or old.get("venue"), plan=None, **({"city": new.get("city"), "base": None} if old.get("base") else {}))  # 城市原来是照主催常驻的算的：听公告的
             changes.append("主催已官宣")
-        elif not late and not listed and "title" not in fixed and kinds == {"团体"} and (src["kind"] == "主催" or same_author and bare and len(new.get("lineup") or ()) >= 3 and feted(old["title"], new["title"]) and not new.get("plan") and norm_name(new["title"]) != norm_name(old["title"])) and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
+        elif not late and not listed and "title" not in fixed and kinds == {"团体"} and (src["kind"] == "主催" or same_author and (bare or named) and len(new.get("lineup") or ()) >= 3 and feted(old["title"], new["title"]) and not new.get("plan") and norm_name(new["title"]) != norm_name(old["title"])) and born(old["title"]) and any(new.get(k) for k in ("start", "open", "venue")):
             old["title"] = new["title"] + ("・毕业" if old["title"].endswith("・毕业") and "毕业" not in new["title"] else "")  # 团先发的生日预告，现在正式的公布了（自己办的，还是她们自己发）
             if not bare:  # 场地早就写了的，下面不会另说「地点已公布」
                 changes.append("主催已官宣")

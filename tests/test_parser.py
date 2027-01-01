@@ -4458,6 +4458,20 @@ class SameTown(unittest.TestCase):
         """「📍入侵地点:…」「👗服装:公式服2.0」：是哪一栏，不是演出名。"""
         self.assertEqual(parser.find_title("🛸-演出行程通知-❗\n\n📍入侵地点:某某广场2号门内舞台\n👗服装:公式服2.0\n🫂特典会:终演后特"), "未命名场次")
 
+    def test_the_name_of_the_place_is_on_the_next_line(self):
+        """「📍场地名称:」下一行才是地址；正文最后一行的地址后面粘着微博定位，只留前面的。"""
+        v = lambda t: parser.find_venue(parser.normalize(t))
+        self.assertEqual(v("【夏日来信】\n🗓6月27日 12:10 入场 12:30开演\n📍场地名称:\n某某路134号欢肆街区负一楼某某沙滩"), "某某路134号欢肆街区负一楼某某沙滩")
+        self.assertEqual(v("【夏日来信】\n📍地点:某某路134号某某沙滩 杭州·某某宠物小镇"), "某某路134号某某沙滩")
+        self.assertEqual(v("【秋日来信】\n📍11.14 广州·MAO某某坊"), "广州·MAO某某坊")
+
+    def test_one_team_for_another_that_cannot_come(self):
+        """「因乙团成员个人行程安排原因无法出席本次活动,出演团体更换为丙团」「原定乙团演出由丙团替代出演」：只有一对，「出演团体」不是团名。"""
+        with mock.patch.object(parser, "_homes", lambda: {"丙团": "1", "乙团": "2"}):
+            for t in ("抱歉通知大家,因乙团成员个人行程安排原因无法出席本次活动,出演团体更换为@丙团 ,本场tt已更新", "因团队自行内部调整,原定乙团演出由丙团替代出演。"):
+                self.assertEqual(parser.swaps(t), [("乙团", "丙团")], t)
+
+
 
 if __name__ == "__main__":
     unittest.main()

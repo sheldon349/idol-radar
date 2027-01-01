@@ -2721,7 +2721,7 @@ class Notices(unittest.TestCase):
                      f"{B}因成员身体原因无法出演\n新增参演团体:{C}", f"{B}更换为{C}", f"由{C}代替{B}出演", f"出演团体变更:{B}改为{C}", f"{B}因故缺席,特邀{C}救场", f"因团队内部调整,原定{B}演出由{C}替代出演"):
             for h in self.heads:
                 [e] = self.after(h + line); self.assertEqual((self.who(e), e["status"]), ({A, C}, None), h + line)
-        [e] = self.after(f"因{B}成员个人行程安排原因无法出席本次活动,出演团体更换为@{C}_official ,本场tt已更新"); self.assertIn(C, self.who(e))
+        [e] = self.after(f"因{B}成员个人行程安排原因无法出席本次活动,出演团体更换为@{C}_official ,本场tt已更新"); self.assertEqual(self.who(e), {A, C})
 
     def test_one_more_team(self):
         for line in (f"追加参演团体:{self.C}", f"阵容追加!{self.C}确定加入", f"欢迎新朋友{self.C}加入本次演出", f"惊喜嘉宾解禁:{self.C}", f"神秘嘉宾揭晓:{self.C}", f"本场新增{self.C}参演", f"{self.C}参战决定!", f"追加嘉宾{self.C}!敬请期待"):
@@ -2784,6 +2784,18 @@ class SmallTown(unittest.TestCase):
             [x] = e.store.events(hidden=True)
             self.assertEqual((x["title"], x["date"], x["start"], len(x["sources"])), ("某某物语", d.isoformat(), "13:00", 2))
             self.assertIn("万达广场", x["venue"]); self.assertNotIn("物语", x["venue"])
+
+    def test_the_birthday_night_gets_its_own_name(self):
+        """团先说一声「莫莫生日SP定档几号」，场地、时间也在周行程里写了；过几天自己发了正式公布，写了整场叫什么：用正式的名字。反过来，正式的名字有了以后再提一句生日SP，不换回去。"""
+        from radar.store import Store
+        src = lambda k, h: {"kind": "团体", "author": "甲团Alpha", "url": f"https://weibo.com/7/{k}", "at": (now() - dt.timedelta(hours=h)).isoformat()}
+        show = lambda t, *who, **kw: {"title": t, "date": D(20).isoformat(), "start": "14:40", "open": None, "venue": "某某市某某天地7F冰室", "city": "成都", "lineup": list(who), "prices": [], "tags": ["生诞"], **kw}
+        full, teams = "初见课堂 vol.01 莫莫生日SP", ("SeaFoam", "Meltic", "午前4时", "甲团Alpha")
+        for was, new, kw, want in (("甲团Alpha 莫莫momo生日SP", full, {}, full), (full, "甲团Alpha 莫莫生日SP", {}, full), ("甲团Alpha 莫莫momo生日SP", "甲团Alpha 莫莫生日SP", {}, "甲团Alpha 莫莫momo生日SP"),
+                                   ("甲团Alpha 莫莫momo生日SP", full, {"start": None, "venue": None}, "甲团Alpha 莫莫momo生日SP"), ("甲团Alpha 莫莫momo生日SP", "初见课堂 vol.01 琉璃生日SP", {}, "甲团Alpha 莫莫momo生日SP")):
+            old = {**show(was, *teams), "sources": [src("a", 90)]}
+            Store._merge(old, show(new, *teams, **kw), src("b", 5))
+            self.assertEqual(old["title"], want, (was, new, kw))
 
 
 if __name__ == "__main__":

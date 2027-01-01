@@ -1276,8 +1276,15 @@ _PIPED = re.compile(r"(?m)^([^\w\n]*(?:(?:演出|活动)?(?:地点|地址|场地
 _DAY_SPOT = re.compile(r"(?m)^[^\w\n]*(?:20\d\d[./年])?\d{1,2}[./月]\d{1,2}日?[ \t]*(?:\([^)\n]{1,8}\))?[ \t]*(?:\|[ \t]*([^\W\d][^\n:,，。!?@#|]{2,34}?)|\n[^\w\n]*([^\W\d][^\n:,，。!?@#|]{2,24}?))[ \t]*$")  # 「7.18|某某 VENUE 某某现场」；「08/24(月)」下面一行「🩵 某某 VENUE」
 
 
+def _tagless(v: str) -> str:
+    """「某某沙滩 杭州·某某小镇」：地点写在正文最后一行，后面粘着微博的定位，只留前面的。"""
+    m = re.search(r"(?<=[^\s:|·•-])[ \t]+(?:%s)[·•][^\s:|]{2,30}(?: ?\([^()\n]{2,20}\))?[ \t]*$" % "|".join(CITIES), v)
+    return v[:m.start()] if m and re.search(r"[^\W\d]{3}", v[:m.start()]) else v
+
+
 def find_venue(text: str) -> str | None:
     text = re.sub(r"(?m)^([^\w\n]*(?:演出|活动)?)(?:地[ \t]*[点址]|场地|会场)[ \t]*:[ \t]*#([^#\n]{2,30})#[ \t]*$", r"\1地点:\2", text)  # 「地点:#theboo#」
+    text = re.sub(r"(?m)^([^\w\n]*(?:演出|活动)?)(?:场[地馆]|地点|会场)(?:名称?|全称)[ \t]*:", r"\1地点:", text)  # 「场地名称:」下一行才是地址
     text = re.sub(r"(?m)^([^\w\n]*)(?:演出|活动)?位置[ \t]*:[ \t]*(?=[^\n]*(?:[市区县]|路|live|剧[场院]|空间|中心))", r"\1地点:", text, flags=re.I)  # 「位置:某某live某市某区…」
     text = _PIPED.sub(r"\1 ", text)  # 「THE BOX 朝外|年轻力中心 A馆 L2层」：一条竖线前后是同一处
     if (two := re.search(r"(?m)^[^\w\n]*(?:演出|活动)?(?:地点|地址|场地)[ \t]*:?[ \t]*\n([^\n():]{2,20})\([^()\n]{6,60}\)[ \t]*\n([^\n():]{2,20})\([^()\n]{6,60}\)[ \t]*$", text)) and _hall(two[1]) and _hall(two[2]):
@@ -1316,7 +1323,7 @@ def find_venue(text: str) -> str | None:
             m = None
         m = m or re.search(r"(?m)^[^\n]*\d:\d{2}[^\w\n]*\n[^\w\n]*((?:%s)市[\u4e00-\u9fff]{1,4}[区县][^\n:,，。@]{2,40}?)[ \t]*$" % "|".join(CITIES), text)  # 日期时间下面一行就是地址
         return clean_venue(re.sub(r"^in\s+", "", re.sub(r"\s*[\[\]]\s*", " ", m[1])).strip()) if m else None
-    v, after = clean_venue(_spot_said(m)), text[m.end():].lstrip(" ").split("\n")[1:2]
+    v, after = clean_venue(_tagless(_spot_said(m))), text[m.end():].lstrip(" ").split("\n")[1:2]
     if v and after and "(" not in v and re.search(r"\d+[号號]$|(?:大堂|大厦|商场|广场|酒店|饭店)[ \t]*(?:[BF]?\d+[楼层F]?)?$", v) and re.fullmatch(r"[^\w\n]*\w[^\n:@,，。!?]{0,24}(?:live[ \t]*house|livehouse|剧场|live)(?:[ \t]*\([^()\n]{2,8}\))?\W*", after[0], re.I) and not _NAMED.search(after[0]) and _hall(hall := clean_venue(after[0]) or ""):
         return f"{hall}({v})" if "(" not in hall else f"{re.sub(r'[ ]+[(]', '(', hall)} {v}"  # 「某某路265号」下一行「某某 Livehouse (某某店)」
     if v and "(" not in v and (pier := re.search(r"(?m)^[^\w\n]*(?:登船|上船|乘船)(?:地[点址]|码头|位置)[ \t]*:[ \t]*([^\n:,，。!?@#]{3,24}?)[^\w)\n]*$", text)) and pier[1] not in v:
@@ -2133,6 +2140,7 @@ _ONE_TEAM = r"@?(?P<%s>[^\s@,:;!?()【】「」『』|/→➜➡。、][^\n@,:;!
 _TEAM_X, _TEAM_Y, _SHOWS_UP = _ONE_TEAM % "x", _ONE_TEAM % "y", r"(?:出演|参演|參演|登场|参加|出席|演出)"
 _STAND_IN = r"(?:紧急|临时)?(?:代替|替代|顶替|接替|替补|替换|补位|救场)"
 _SWAPS = [re.compile(p, re.I) for p in (  # x 下去，y 上来
+    rf"(?:因|由于)\s*{_TEAM_X}\s*(?:全体|部分|的|成员|团体|个人|行程|突发|身体|临时)[^\n,;。!]{{0,30}}?(?:无法|不能|缺席|不参)[^\n,;。!]{{0,14}},\s*(?:{_SHOWS_UP}|参战)?(?:团体|团队|嘉宾|阵容)?(?:将|现)?(?:更?换|替换|变更|改)(?:为|成)\s*{_TEAM_Y}(?=\s*(?:$|[,;。!()]))",  # 「因乙团成员行程原因无法出席,出演团体更换为丙团」
     rf"(?:原定|原本|本来)(?:由|的)?(?:{_SHOWS_UP}的?)?(?:团体)?\s*{_TEAM_X}\s*(?:因|由于|的|演出|出演|临时|,)[^\n;。!]{{0,40}}?(?:改|换|更换|变更|现|将)?(?:为|由|成)\s*{_TEAM_Y}\s*(?:{_STAND_IN}|{_SHOWS_UP})",
     rf"由\s*{_TEAM_Y}\s*{_STAND_IN}\s*(?:原定的?)?{_TEAM_X}(?:的)?(?=\s*(?:$|[,;。!]|{_SHOWS_UP}))",
     rf"(?:^|(?<=[\s,:」』】)]))(?:将|由)?{_TEAM_X}\s*(?:的)?{_SHOWS_UP}?\s*(?:因故|临时|将|现)?\s*(?:更?换|替换|变更|改)(?:为|成|由)\s*{_TEAM_Y}(?=\s*(?:$|[,;。!()]|{_STAND_IN}|{_SHOWS_UP}))",
@@ -2158,7 +2166,7 @@ def swaps(text: str) -> list[tuple[str | None, str]]:
         return []
     for line in re.split(r"[\n。;]", text):
         pats = [*_SWAPS, *([_ARROWED] if re.search(r"变[更动化]|调整|更换|替换|换团", above + line) and len(re.findall(r"[→➜➡]|->|=>", line)) == 1 else [])]
-        hits = [(name(m["x"]), name(m["y"])) for p in pats for m in p.finditer(line) if known(m["y"]) and norm_name(m["x"]) != norm_name(m["y"])]
+        hits = [(name(m["x"]), name(m["y"])) for p in pats for m in p.finditer(line) if known(m["y"]) and norm_name(m["x"]) != norm_name(m["y"]) and not re.fullmatch(rf"(?:{_SHOWS_UP}|参战)?(?:的?(?:团体|团队|嘉宾|阵容))?", m["x"])]
         out += hits or [(None, name(m["y"])) for p in _JOINS for m in p.finditer(line) if known(m["y"])]
         above = line if line.strip() else above
     return list(dict.fromkeys(out))
@@ -5415,7 +5423,7 @@ def fairs(text: str, ref: dt.date) -> list[tuple[str, str]]:
     return [x for x in out if _FAIR_TITLE.search(x[1])]
 
 
-_ONLY_SP = re.compile(r"[^|]{1,14}(?:生日|生[诞誕]|毕业)\s*sp", re.I)  # 「莫莫生日sp」：只是整场里她们那一段
+_ONLY_SP = re.compile(r"(?![^\n]*(?:vol|[「『《]))[^|]{1,14}(?:生日|生[诞誕]|毕业)\s*sp", re.I)  # 「莫莫生日sp」：只是整场里她们那一段
 _BIG_CITIES = ("上海", "北京", "广州", "深圳", "成都", "重庆", "杭州", "武汉", "南京")  # 一家商场里几个厅同时开演也常有
 
 

@@ -115,6 +115,9 @@ const words=(e,...t)=>words1('tt',e,...t),words1=(v,e,...t)=>{const m=Object.fro
   assert.doesNotMatch(words({},play).replace(/切换内容|终特/g,''),/特典/);
   assert.match(words({},no),/演出时间14:25甲团无特典/);
   assert.match(words({start:'14:00'},[null,null,'','',865]),/演出时间14:25甲团/);assert.doesNotMatch(words({start:'14:25'},[null,null,'','',865]),/演出时间/);  // 几点上台就是几点开演的，不再写一遍
+  const later={start:'15:00',old:{start:'14:30'},end:null},early=[1050,null,'','',870];  // 主办后来把开演推迟了，团早先写的「14:30 上台、17:30 特典」：上台时间作废，特典照列
+  assert.match(words(later,early),/特典时间17:30甲团/);assert.doesNotMatch(words(later,early),/演出 ?14:30|演出时间/);
+  assert.doesNotMatch(words({...later,old:null},early),/17:30甲团/);
   const tt=[{pic:'x',rows:[{n:'甲团',a:865,b:885},{n:'乙团',a:885,b:905}]}];
   assert.doesNotMatch(words({tt},play),/特典|演出时间/);assert.match(words({tt},no),/甲团正在演出无特典/)}
 // 来演的团都写明没有特典：演完就结束，不列终特

@@ -179,7 +179,7 @@ class Pool(list):
             rest -= {*more}
         top = max(kin, key=lambda t: (self.n[t], len(t)))
         forms = {s: key(tidy(s)) for s in shown if not re.search(r"生日|生诞|毕业|sp\b|[(（]", s, re.I)}
-        fancy = [s for s, t in forms.items() if t in kin and (t == top or self.n[t] * 4 >= self.n[top]) and (re.search(r"[!?&♡♥☆★:'*%∞₀-₉]", s) or any("\u0300" <= c <= "\u036f" for c in unicodedata.normalize("NFD", s) if not _wide(s[0])))]
+        fancy = [s for s, t in forms.items() if t in kin and (t == top or self.n[t] * 4 >= self.n[top]) and (re.search(r"[!?&♡♥☆★:'*%∞₀-₉±]", s) or any("\u0300" <= c <= "\u036f" for c in unicodedata.normalize("NFD", s) if not _wide(s[0])))]
         name = max(fancy, key=lambda s: (shown[s], s)) if fancy else self.at.get(top, name)
         if not fancy and ("_" in name or name == name.lower()):  # 「Last_Calling」是账号名，海报上写「LastCalling」；「澪澪mio」写「澪澪MIO」
             name = max((s for s, t in forms.items() if t == top and "_" not in s and s != s.lower() and shown[s] * 2 >= shown[name]), key=lambda s: (shown[s], s), default=name)

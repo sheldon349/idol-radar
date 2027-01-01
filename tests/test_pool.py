@@ -164,6 +164,12 @@ class Posters(unittest.TestCase):
         spell([e], Pool(n, lambda x: homes.get(norm_name(x))), past)
         self.assertEqual(e["lineup"], ["甲团Alpha!", "乙团Beta", "丙团gamma", "丁团Delta"])
 
+    def test_a_sign_before_the_name(self):
+        """账号名「某某正负零」，海报上写「±某某」：正负号也是名字里的。"""
+        homes = {"zoo": "1", "zoo正负零": "1", "正负零zoo": "1"}
+        pool, shown = Pool({"Zoo": 30, "Zoo正负零": 12, "±Zoo": 9}, lambda x: homes.get(norm_name(x))), Counter(["Zoo正负零", "±Zoo", "Zoo"])
+        self.assertEqual({pool.usual(x, shown) for x in shown}, {"±Zoo"})
+
     def test_only_the_marks_differ(self):
         """港澳台的名字不经过团名池，只差符号、假名大小的也统一；太短的、字不同的不动。"""
         from radar.cloud import spell

@@ -740,6 +740,15 @@ class Flow(unittest.TestCase):
         e.store.meta(f"bill:{new['id']}", '["乙团", "甲团", "丙团"]')
         e.settle_plans(); self.assertEqual([x["title"] for x in e.store.events()], ["心跳闪耀vol.4"])
 
+    def test_a_name_mistyped_on_the_ticket_page(self):
+        """秀动上把「甲甲星SKStern」打成了「甲甲星SKStem」：存的时候就改对，她们先占位的生日 SP 才并得进去；谁也不像的新团照原样。"""
+        e, day = eng(), D(9).isoformat(); e.homes.known["甲甲星skstern"] = "900000001"; e.store.learn_groups(["甲甲星SKStern"] * 3)
+        e.store.upsert({**BLANK, "title": "甲甲星 莫莫生日SP", "date": day, "city": "武汉", "lineup": ["甲甲星SKStern"]}, src("团体"))
+        e.store.patch(e.store.events()[0]["id"], act="900000001", plan=["甲甲星SKStern"])
+        e.store.upsert({**BLANK, "title": "某某 Live Vol.1", "date": day, "start": "13:00", "city": "武汉", "venue": "武汉 VOX LIVEHOUSE", "lineup": ["SeaFoam", "甲甲星SKStem", "新来的团"]}, {**src("秀动", 2), "author": "秀动"})
+        e.prune()
+        self.assertEqual([(x["title"], x["lineup"]) for x in e.store.events()], [("某某 Live Vol.1", ["SeaFoam", "甲甲星SKStern", "新来的团"])])
+
     def test_five_groups_in_town_beside_one_groups_own_day(self):
         """广州那天有一场某团自己的生诞祭（没写在哪）：五个团都写着「广州 ???」，是另一场拼盘；只有三个的，说不准。"""
         for who, n in (("甲乙丙丁戊", 1), ("甲乙丙", 0)):

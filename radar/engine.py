@@ -429,13 +429,15 @@ class Engine:
             self.store.meta("rules_at", now().isoformat())  # 这之前看过却没认出演出的帖子，再看一遍
         self.store.forget_groups(his_names())
         groups, orgs, n, off = self.store.groups(), {a["name"] for a in self._on_list() if a["role"] == "主催"}, 0, []
+        pool, known = self.pool(), self.homes.of
+        right = lambda m: x if not known(m) and known(x := pool.right(m)) else m  # 秀动上「SKStern」打成了「SKStem」：改对了，才知道是哪一家
         for e in (all_ := self.store.events()):
             kinds = {s["kind"] for s in e["sources"]}
             if lent := {s["url"] for s in e["sources"] if s.get("fresh")} & {s["url"] for x in all_ if x is not e and x["date"] == e["date"] for s in x["sources"] if not s.get("fresh")}:
                 e["sources"] = [s for s in e["sources"] if s["url"] not in lent]  # 同一天另一场的时间表，早先贴错了地方
                 self.store.patch(e["id"], sources=e["sources"], tt_note=None)
                 self.store.drop_meta([f"tt:{e['id']}"])
-            tidy = {k: v for k, v in (("title", clean_title(e["title"])), ("venue", clean_venue(e.get("venue"))), ("lineup", split_names("\n".join(e["lineup"])))) if k not in hand.fixed(e)}
+            tidy = {k: v for k, v in (("title", clean_title(e["title"])), ("venue", clean_venue(e.get("venue"))), ("lineup", list(dict.fromkeys(map(right, split_names("\n".join(e["lineup"]))))))) if k not in hand.fixed(e)}
             if any(e.get(k) != v for k, v in tidy.items()):
                 e.update(tidy)
                 self.store.patch(e["id"], **tidy)

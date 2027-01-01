@@ -4296,6 +4296,51 @@ class OldNotices(unittest.TestCase):
         e, = self.read("🔥「甲团 2nd Anniversary Live」情报公开🔥\n\n🗓活动日程:11月28日(SAT.)\n🏠活动地点:某某剧场\n\n🎫TICKET\n「VIP」128元\n1、优先入场\n\n🛒GOODS\n「2周年主题T恤」98元\n(其他周边敬请期待)\n\n⏰开售时间\n11月21日15:00-11月23日14:00\n\n🔗购买方式:某某小程序")
         self.assertEqual(e["sale_at"], "2026-11-21T15:00")
 
+    def test_two_accounts_behind_one_name(self):
+        text = "2026.12.5\n某某 Live Vol.16\n入场时间 13:20\n地点:北京某某剧场\n嘉宾名单(排名不分先后)\n1. 甲甲心动@莫子yuzu_\n2. 葵@葵_Alphalin\n3. 乙乙No1se@乙乙No1se_official\n4. Zzzteam*zzz@小糯nomi_zzz @饺饺-zzz\n5. 丙丙天使@丙丙天使Angel\n"
+        with mock.patch.object(parser, "_homes", lambda: {"zzzteamzzz": "1", "丙丙天使": "2"}):
+            got = self.read(text)[0]["lineup"]
+        self.assertEqual(got, ["甲甲心动", "葵_Alphalin", "乙乙No1se", "Zzzteam*zzz", "丙丙天使"])
+
+    def test_two_floors_with_their_own_hours_and_prices(self):
+        text = "🎸ALPHAROCK 2ND ANNIVERSARY\n📅 2026年12月6日 星期日\n\n🚏某某 LiveHouse 广州中大店1号馆\n⏰ OPEN 11:40 START 12:00\n\n🚏某某 LiveHouse 广州中大店2号馆\n⏰ OPEN 10:40 START 11:00\n\n🎫门票:\n1&2号馆通票:198元\n1号馆普通票:138元\n1号馆VIP票:298元(优先入场)\n2号馆普通票:108元\n2号馆 VIP票:268元(优先入场)\n"
+        got = self.read(text)[0]
+        self.assertEqual((got["open"], got["start"], got["venue"]), ("10:40", "11:00", "某某 LiveHouse 广州中大店"))
+        self.assertEqual({p["name"]: p["price"] for p in got["prices"]}, {"通票": 198, "1号馆普通票": 138, "1号馆VIP票": 298, "2号馆普通票": 108, "2号馆VIP票": 268})
+
+    def test_guests_of_each_day_between_slashes(self):
+        text = "『ALPHA WEEKEND』先行解禁!\n📅DATE:2026年12月05日~12月06日\n🎫TICKET\n12.05 :网页链接\n预售票 ¥58\n12.06 :网页链接\n预售票 ¥98\n\n🎵GUEST\n🍺 1205 - HYPER -\n甲甲 // 乙乙Misa // 丙丙(SH) //\n丁丁(SH)\n\n🦊 12.06 「 ALPHA~Day2 」\nRe:Alpha! // 甲甲 // 戊戊Beta //\n己己 // 丁丁(SH) //\n\n【关+转】本微博,抽2人\n"
+        got = {e["date"][-2:]: e["lineup"] for e in self.read(text)}
+        self.assertEqual(got, {"05": ["甲甲", "乙乙Misa", "丙丙", "丁丁"], "06": ["Re:Alpha!", "甲甲", "戊戊Beta", "己己", "丁丁"]})
+
+    def test_the_doors_of_each_day_in_one_block(self):
+        text = "【12.5&12.6】\n❤️暂休!顶点再见!!❤️\n⏰️入场时间⏰️\n12月5日13:30\n12月6日13:45\n🎫门票信息🎫\n预售88现场98\n🌏演出地点🌏\n某某现场\n沈阳市沈河区中街4层\n参演团体\n@甲甲Alpha\n@乙乙Beta\n@丙丙Gamma\n"
+        self.assertEqual([(e["date"][-2:], e["open"], e["start"]) for e in self.read(text)], [("05", "13:30", None), ("06", "13:45", None)])
+
+    def test_the_hour_on_the_first_line_is_the_start(self):
+        text = "12月5日 12:35,杭州某某LIVE\n转发抽奖当日门票两位\n某某联合生日SP 正式拉开帷幕!\n📍 活动信息\n· 时间:2026年12月5日(周六)12:15 入场\n· 地点:杭州市拱墅区某某LIVE\n· 现场票:108元\n"
+        got = self.read(text)[0]
+        self.assertEqual((got["title"], got["open"], got["start"]), ("某某联合生日SP", "12:15", "12:35"))
+
+    def test_prices_after_a_slash_and_sold_directly(self):
+        head = "某某 GAME SPECIAL 2026\n活动时间:2026.12.25(五)\n活动地址:上海某某剧场\n"
+        names = lambda t: {p["name"]: p["price"] for p in self.read(head + t)[0]["prices"]}
+        self.assertEqual(names("☃️指名VIP票/300元(优先入场+合影)\n☃️普通票/58元(普通入场)\n☃️当日票/68元(普通入场)\n"), {"指名VIP票": 300, "普通票": 58, "当日票": 68})
+        self.assertEqual(names("🎫TICKET\n直售38(赠酒水券*1)\n"), {"普通票": 38})
+
+    def test_a_corner_of_the_show_is_no_group(self):
+        text = "某某 RALLY Vol.18 正式官宣\n时间:2026.12.6(周日)12:00开演\n地点:天津某某Space\n参演阵容\n甲甲 @甲甲_Official\n乙乙Beta @乙乙Beta\n丙丙 @丙丙_Official\n▫️ 特别企划:48G SP 专属环节\n🎫 票务信息\n▪️ 预售票:68R\n"
+        self.assertEqual(self.read(text)[0]["lineup"], ["甲甲", "乙乙Beta", "丙丙"])
+
+    def test_titles_between_ornaments_and_dashes(self):
+        self.assertEqual(parser.clean_title("✟⫘⫘ 金|冕•莫莫生誕祭⫘⫘✟"), "金|冕•莫莫生誕祭")
+        text = "【AlphaToki in Xiamen-冬空焰火-】\n👉双日无料入场👈\n📅 日期: 2026.12.5(周六)\n📍 地点: 厦门市思明区某某中心 一楼中庭广场\n⏰ Start:15:00\n📅 日期: 2026.12.6(周日)\n📍 地点: 厦门市思明区某某广场2楼\n⏰ Start:14:00\n🔥 伙伴:\n@甲甲Alpha\n@乙乙Beta\n"
+        self.assertEqual([e["title"] for e in self.read(text)], ["AlphaToki in Xiamen-冬空焰火-"] * 2)
+
+    def test_this_weeks_shows_is_no_title(self):
+        text = "▪️甲团EYE本周演出信息 ▪️\n·12.5 上海 某某8号馆网页链接\n 演出时间:13:40-14:00\n·12.6 南京 某某LiveHouse网页链接\n 演出时间:14:35-14:55\n"
+        self.assertNotIn("甲团EYE本周演出信息", [e["title"] for e in self.read(text)])
+
 
 if __name__ == "__main__":
     unittest.main()

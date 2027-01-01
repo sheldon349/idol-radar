@@ -943,6 +943,13 @@ class Flow(unittest.TestCase):
                 e.store.meta(f"trip:{u}", json.dumps({"name": n, "days": {d: ["沈阳", None, at, now().isoformat()]}}))
             e.converge()
             self.assertEqual([sorted(x["lineup"]) for x in e.store.events() if x.get("plan")], [["乙团Beta", "甲团Alpha"]] * more)
+        e, d = eng(), D(9).isoformat(); e.homes.known |= {"甲团alpha": "900000001"}  # 她自己的周表提到别家主催办的、还没公布阵容的那一场：照样算她要去
+        e.cfg["weibo"]["accounts"].append({"name": "甲团Alpha_Official", "uid": "900000001", "role": "主催"})
+        x = {**BLANK, "date": d, "city": "沈阳", "title": "某某祭", "start": None, "venue": "聚一场8号馆", "lineup": []}
+        e.store.upsert(x, src("主催", n=5)); e.store.upsert(x, {**src("主催", author="甲团Alpha_Official"), "url": "https://weibo.com/900000001/P1"})
+        e.store.meta("trip:900000001", json.dumps({"name": "甲团Alpha", "days": {d: ["沈阳", "聚一场8号馆", "https://weibo.com/900000001/P1", now().isoformat()]}}))
+        e.converge()
+        self.assertEqual([x["lineup"] for x in e.store.events()], [["甲团Alpha"]])
 
     def test_only_half_of_the_post_is_shown(self):
         """一天赶两处，列表里那条帖子只显示到第一场：全文里读到的第二个场地留着。全文改成只去一处的，听新的。"""

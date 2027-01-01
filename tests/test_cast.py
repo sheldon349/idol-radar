@@ -5098,3 +5098,34 @@ class NotesFromEarlierMonths(unittest.TestCase):
         """「【预约截止时间】 12.28 18:00」：生日主题切预约到哪天，不是哪天演出。"""
         text = "甲团!!! 莫莫2026生日主题🍰\n「✨主题切&宿题切&生写」预售开启!\n🗓️【预约截止时间】 12.28 18:00\n🗓️购买方式:V店\n🧁参与成员:\n【❤️莫莫】@莫莫Momo_甲团Alpha \n\n‼️商品性质特殊,款式随机,售出不退不换,请检查好收货地址再付款喔✨"
         self.assertEqual((seats(text, AT, CREW, ["甲团Alpha"]), stands(text, AT, ["甲团Alpha"])), ({}, {}))
+
+    def test_everyone_is_no_outfit(self):
+        """「出席成员:❤️💙(全员)」说的不是衣服；「图2莫莫、图3琉璃」说的是看哪张图；两个人穿的一样只写一遍。"""
+        names, got = self.read("12.26 活动情报\n出席成员:❤️💙(全员)\n演出时间:15:00-15:20\n舞台&特典服装:莫莫的衣橱")
+        self.assertEqual((names, got["w"]), ({"莫莫", "琉璃"}, "莫莫的衣橱"))
+        self.assertEqual([_dress(x) for x in ("图2莫莫、图3琉璃、图4云羽", "中华🀄️麻将", "❤️水手服 💙水手服 🩷国中服 💛国中服")], ["", "中华麻将", "水手服/国中服"])
+
+    def test_a_late_flight_and_no_meeting(self):
+        """「*琉璃因航班时间冲突,将不参与现场特典」。"""
+        names, got = self.read("12.26 活动预告\n出席成员:全员\n演出时间:14:55-15:15\n特典时间:平特\n*琉璃因航班时间冲突,将不参与现场特典")
+        self.assertEqual((len(names), [*got["o"]]), (4, [next(n["u"] for n in CREW if n["n"] == "琉璃")]))
+
+    def test_only_her_own_early_meeting(self):
+        """「【特典时间】莫莫前特17:40—19:40」下一行「全员后特20:20—22:00」：前特是她一个人的。"""
+        text = "🌟12.26 全员 某某 Fes.01\n【地点】上海· 某某场\n【上台】19:55—20:10\n【特典时间】莫莫前特17:40—19:40 F区\n 全员后特20:20—22:00 F区"
+        self.assertEqual([[*x[:4]] for x in stands(_group_only(text, CREW), AT, ["甲团Alpha"])["2026-12-26"]], [[1220, 1320, "终", "F区"]])
+
+    def test_guests_still_to_come(self):
+        """「嘉宾解禁中」还没有人；「上架时间12月26日 20:00」是卖东西的时间。"""
+        got = seats("🎵某某 Midweek\n第三场|12月26日(周六)\n嘉宾解禁中\nOPEN:19:15 / START:19:30", AT, CREW, ["甲团Alpha"])
+        self.assertFalse(any(g.get("guest") for g in got.values()))
+        self.assertEqual(seats("『圣诞宿题』\n上架时间12月26日 20:00\n成员:\n莫莫×5(宿题)\n琉璃×3(宿题)\n云羽×10(主题)\n", AT, CREW, ["甲团Alpha"]), {})
+
+    def test_the_remaining_shows_and_who_comes(self):
+        """「12.26(僅 Ruri 出演)」「12.27(全體出演)」。"""
+        text = "【剩餘場次】\n12.26(僅 Ruri 出演)\n12.27(全體出演)\n1.3(全體出演,本體制最終場)"
+        self.assertEqual([len(self.read(text, d)[0]) for d in ("2026-12-26", "2026-12-27", "2027-01-03")], [1, 4, 4])
+
+    def test_a_meeting_on_the_stage(self):
+        """「特典时间:21:00~22:30(2号馆舞台)」：特典在舞台上办。"""
+        self.assertEqual(self.times("12.26\n演出地点:某某剧场\n演出时间:20:30~20:45\n特典时间:21:00~22:30(2号馆舞台)"), [[1260, 1350, "", "2号馆舞台"]])

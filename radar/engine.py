@@ -531,7 +531,7 @@ class Engine:
         teams = {*self.homes.known.values()}
         host = {a["uid"]: norm_name(clean_group(a["name"])) for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid") and a["uid"] not in teams and not self.cast.crew(a["uid"])}  # 只办演出、自己不上台的主催，行程里写的是它办的场，不是去演
         runs = {a["uid"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid")}
-        held = {(x["date"], s["url"]) for x in self.store.events(hidden=True) if not x.get("plan") for s in x["sources"] if s["kind"] == "主催"} if runs & teams else set()  # 旗下的团没有自己的主页、用的是主催的账号：那条帖子办的是别人的拼盘，已经收成一场了，不是她们的行程
+        held = {(x["date"], s["url"]) for x in self.store.events(hidden=True) if not x.get("plan") and x["lineup"] and len({s["author"] for s in x["sources"] if s["kind"] == "主催"}) == 1 for s in x["sources"] if s["kind"] == "主催"} if runs & teams else set()  # 旗下的团没有自己的主页、用的是主催的账号：那条帖子办的是别人的拼盘，已经收成一场了，不是她们的行程
         for k in self.store.meta_keys("trip:"):
             if k[5:] in host or k[5:] in _SINGERS or self.cast.one_of(k[5:]):  # 成员自己的主页，她的团自己会写
                 continue

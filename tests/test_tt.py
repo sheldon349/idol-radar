@@ -763,6 +763,17 @@ class Shelf(unittest.TestCase):
         for stage, kw in (({D: (True, [(1050, 1070)])}, {}), ({D: (False, [(1060, 1075)])}, {}), ({D: (True, [(1060, None)])}, {}), ({D: (True, [(1300, 1320)])}, {}), ({A: (True, [(1060, 1075)])}, {}), ({D: (True, [(1060, 1075)])}, {"out": {D: "u"}})):
             self.assertEqual(rows(stage, **kw), plain, stage)
 
+    def test_one_wide_slot_for_several_teams(self):
+        """漫展正文只写「12:45-13:45 甲团、乙团」：自己写了「13:05-13:25」的听自己的；一团一段、各排各的表照旧。"""
+        def rows(table, stage):
+            ev = {**self.events[0], "title": "某某动漫展", "start": "12:45", "open": None, "lineup": [A, B, C], "sources": [{"kind": "主催", "url": "u1", "pics": [], "rows": table}]}
+            return [(r["n"], r["a"], r["b"]) for r in self.shelf.dress(ev, [ev], [A, B, C, D], (), stage)["tt"][0]["rows"]]
+        wide = [[765, 825, A], [765, 825, B], [765, 780, C]]
+        self.assertEqual(sorted(rows(wide, {A: (False, [(785, 805), (1035, 1050)])})), sorted([(A, 785, 805), (B, 765, 825), (C, 765, 780)]))
+        self.assertEqual(sorted(rows(wide, {A: (False, [(1035, 1050)]), B: (True, [(780, None)]), C: (True, [(770, 775)])})), sorted([(A, 765, 825), (B, 765, 825), (C, 765, 780)]))
+        alone = [[765, 825, A], [830, 845, B], [850, 865, C]]
+        self.assertEqual(rows(alone, {A: (True, [(770, 790)])}), [(A, 765, 825), (B, 830, 845), (C, 850, 865)])
+
     def test_her_own_show_starts_when_she_does(self):
         """「甲团 One Man Live 某某站」主帖没写几点，她后来写了「演出时间:18:00」：就是开演。别人的活动、写了开演的、占位的、两个时间的照旧。"""
         ev = {**self.events[0], "title": "甲团 One Man Live 某某站", "lineup": [A], "start": None, "open": None}

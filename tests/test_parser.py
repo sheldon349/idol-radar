@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import re
 import unittest
 from unittest import mock
 
@@ -4374,6 +4375,37 @@ class OldNotices(unittest.TestCase):
             self.assertEqual(read(head, new), [], head)
         for head, ref in (("2027行程\n", new), ("【2026新体制】\n", old), ("2026-2027冬季行程\n", new)):
             self.assertEqual(read(head, ref), ["2027-01-01", "2027-01-02", "2027-01-09"], head)
+
+    def test_labels_in_any_dress(self):
+        """「时间▶」「地点——」「【票价】」「日期｜」「演出地点 某某」「演 出 时 间:」「20270102」：标签后面跟什么都当冒号；只有英文栏目名的不算地方。"""
+        plain = "「某某Fes Vol.3」\n演出日期:2026年12月26日\n演出地点:上海·某某剧场\nOPEN:13:30\nSTART:14:00\n阵容:甲甲团、乙乙团、丙丙团\n预售票:88元\n现场票:108元"
+        row = lambda t: [(e["title"], e["date"], e["city"], e["venue"], e["open"], e["start"], sorted(e["lineup"]), [(p["name"], p["price"]) for p in e["prices"]]) for e in self.read(t)]
+        want = row(plain)
+        self.assertEqual([x[:2] + x[3:6] for x in want], [("某某Fes Vol.3", "2026-12-26", "上海·某某剧场", "13:30", "14:00")])
+        label = r"(?m)^(演出日期|演出地点|阵容):"
+        for sign in "▶", "➡️", "——", "-", "丨", "｜", "|", " ":
+            self.assertEqual(row(re.sub(label, lambda m: m[1] + sign, plain)), want, sign)
+        for t in (re.sub(label, r"【\1】", plain), re.sub(label, lambda m: " ".join(m[1]) + "：", plain), plain.replace("演出日期:2026年12月26日", "演出日期:20261226"), re.sub(r"(?m)^(OPEN|START|预售票|现场票):", r"\1➡️", plain)):
+            self.assertEqual(row(t), want, t)
+
+    def test_a_word_for_the_day_is_no_title(self):
+        """「【1月1日·周五】【镜之日】」：自家给这一天起的叫法，不是活动名；「演出地址 I」换行、「OPEN 丨 8月3日」里的竖线不动。"""
+        out = self.read("甲团本周行程\n\n【12月26日·周六】【镜之日】\n📍杭州某某银泰城1F中庭\n\n参演成员|🤍💜💙\n演出时间|15:00-15:20")
+        self.assertNotIn("镜之日", str([e["title"] for e in out]))
+        out = self.read("【活动情报】\n2026年12月26日 某某KINGDOM\n\n📍演出地址 I \n上海·某某STAGE(某某百货店 12F)\n\n🎤阵容:甲甲团、乙乙团、丙丙团")
+        self.assertEqual([e["venue"] for e in out], ["上海·某某STAGE(某某百货店 12F)"])
+        out = self.read("【活动情报】\n2026年12月26-27日 双日拼盘情报公开\n⭐️某某Party Vol.18 \n⭐️某某Party Vol.19\n\n📍地点:上海市某某区某某剧院\n🕐时间:12月26日 18:05 OPEN  丨  12月27日 12:55 OPEN\n🌟嘉宾(首字母顺):@甲甲团、@乙乙团、@丙丙团")
+        self.assertEqual([(e["date"], len(e["lineup"])) for e in out], [("2026-12-26", 3), ("2026-12-27", 3)])
+
+    def test_doors_and_tiers_in_boxes(self):
+        """「【入场】12:00  【START】12:30」；「预售￥58 现场￥68 三人￥168」：三人也是一种票。"""
+        out = self.read("✨某某派对 vol.4✨\n\n【日期】2026.12.26\n【入场】12:00  【START】12:30\n【地点】上海·某某剧场\n【门票】预售￥58 现场￥68 三人￥168\n【参演团体】\n@甲甲团\n@乙乙团\n@丙丙团")
+        self.assertEqual([(e["open"], e["start"], [(p["name"], p["price"]) for p in e["prices"]], len(e["lineup"])) for e in out], [("12:00", "12:30", [("预售票", 58), ("现场票", 68), ("三人票", 168)], 3)])
+
+    def test_the_pin_stands_before_the_name_of_the_show(self):
+        """「【11月21日·周六】」下一行「📍武汉· 某某Live Vol.15」，隔几行才是「演出地点|某某路…」：图钉后面的是活动名，不是地方。"""
+        out = self.read("甲团本周行程🌙\n\n【12月26日·周六】\n📍武汉· 某某Idol Live Vol.15 网页链接\n🔘参演成员|❤️💙🧡\n🔘演出时间|16:45-17:05\n🔘演出地点|武汉市某某区某某大道632号某某中心L6层\n\n【12月27日·周日】\n📍上海·YGG Fes网页链接\n🔘演出时间|17:15-17:30\n🔘演出地点|上海市某某路800号某某剧场")
+        self.assertEqual([(e["date"], e["title"], e["city"]) for e in out], [("2026-12-26", "某某Idol Live Vol.15", "武汉"), ("2026-12-27", "YGG Fes", "上海")])
 
 
 if __name__ == "__main__":

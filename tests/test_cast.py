@@ -5178,3 +5178,24 @@ class NotesFromEarlierMonths(unittest.TestCase):
     def test_the_hours_of_the_whole_show(self):
         text = "【某某Candy Vol.08】\n\n日期 2026年12月26日\n地点 某某俱乐部\n时间 14:00入场 14:05开演\n\n<平行特典会>\n@乙团_official \n@甲团Alpha (开放电切&留切)\n"
         self.assertEqual([x[4] for x in stands(text, AT, ["甲团Alpha"])["2026-12-26"]], [None])
+
+    def test_only_her_meeting_is_late(self):
+        """当天发的「成员莫莫因突发过敏,其特典时间将在18:20开始」：说的是她一个人；说的是全团的照旧。"""
+        at = AT.replace(day=26, hour=17, minute=45)
+        for text in ("成员莫莫因突发冷空气过敏,其特典时间将在18:20开始", "莫莫Momo由于赶车,她的特典时间改为18:20-19:00"):
+            self.assertEqual(stands(_group_only(text, CREW), at, ["甲团Alpha"]), {}, text)
+        self.assertEqual([x[0] for x in stands(_group_only("因前面的演出延后,特典时间将在18:20开始", CREW), at, ["甲团Alpha"])["2026-12-26"]], [1100])
+
+    def test_labels_in_any_dress(self):
+        """「出席成员▶」「演出时间——」「【特典时间】」「出 席 成 员:」「特典時間｜」：标签后面跟什么都当冒号；「14:00→14:20」是从几点到几点，「由14:00→14:30」说的是改了。"""
+        want = ({"莫莫", "琉璃"}, [[920, 1000, "", ""]])
+        def both(text):
+            return self.read(text)[0], [x[:4] for x in stands(text, AT, ["甲团Alpha"]).get("2026-12-26", [])]
+        plain = "12月26日\n出席成员:莫莫、琉璃\n演出时间:14:00-14:20\n特典时间:15:20-16:40"
+        self.assertEqual(both(plain), want)
+        for sign in "▶", "➡️", "——", "-", "丨", "｜", "|", "»", " ":
+            self.assertEqual(both(re.sub(r"(?m)(?<=成员|时间):", sign, plain)), want, sign)
+        for text in (re.sub(r"(?m)^(..(?:成员|时间)):", r"【\1】", plain), re.sub(r"(?m)^(..(?:成员|时间)):", lambda m: " ".join(m[1]) + "：", plain), plain.replace("时间", "時間").replace("成员", "成員"), plain.replace("出席", "到场").replace("演出时间", "出番"),
+                     plain.replace("演出时间", "STAGE"), plain.replace("00-14", "00→14").replace("20-16", "20➡️16")):
+            self.assertEqual(both(text), want, text)
+        self.assertEqual(self.read("12月26日\nMEMBER:❤️💙\n演出时间:14:00-14:20")[0], {"莫莫", "琉璃"})

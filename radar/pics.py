@@ -935,6 +935,14 @@ _NOT_BONUS = re.compile(r"[平前]特|平行|券|须知|优先|免单|入场|区
 def fill_in(ev: dict, tt: list[dict], stage: dict, groups: list[str]) -> None:
     """时间表上没有、自己写了几点上台的团：表上同一时刻是个没见过的名字，就是她们（图上的「ЯИX」读成了「XNR」）；那段时间表上正好空着的，补一行。"""
     acts = [r for t in tt for r in t["rows"] if not r.get("rest")]
+    for t in tt:  # 漫展只写「12:45-13:45 甲团、乙团」：几个团共一大段，自己写了「13:05-13:25」的听自己的
+        wide = [r for r in t["rows"] if not r.get("rest") and r.get("b") and r["b"] - r["a"] >= 45 and any(o is not r and not o.get("rest") and o.get("b") and o["a"] < r["b"] and r["a"] < o["b"] for o in t["rows"])]
+        for r in wide:
+            own = [(a, b) for n, (_, on) in stage.items() if match(n, [whose(r["n"])]) for a, b in on if b and r["a"] <= a and b <= r["b"] and b - a <= 30]
+            if len(own) == 1:
+                r["a"], r["b"] = own[0]
+        if wide:
+            t["rows"].sort(key=lambda r: r["a"])
     for n, (sole, on) in stage.items():
         if match(n, [whose(r["n"]) for r in acts]):
             continue

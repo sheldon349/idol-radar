@@ -482,8 +482,12 @@ class Mate(unittest.TestCase):
             e.store.meta(f"peek:{u}", ago(1))
         e.store.meta(f"peek:{a}", ago(10)), e.store.meta(f"peek:{b}", ago(30)), e.store.meta(f"peek:{c}", ago(40)), e.store.meta(f"peek:{d}", ago(50))
         e.fed[c] = time.time()  # 关注流里有
+        e.health["微博关注流"] = {"ok": True}
         e.locked[d] = time.time()
         self.assertEqual(e.hosts_due(), [b, a])
+        e.health["微博关注流"] = {"ok": False}  # 小号掉了登录，关注流读不到：都靠看主页
+        self.assertEqual(e.hosts_due(), [c, b, a])
+        e.health["微博关注流"] = {"ok": True}
         e.store.meta(f"peek:{c}", ago(70))
         self.assertEqual(e.hosts_due(), [c, b, a])
 

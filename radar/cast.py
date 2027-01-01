@@ -1191,6 +1191,47 @@ def _welcome(m: re.Match) -> str:
     return text if not any(has) or all(has) and len(has) > 1 else re.sub(rows, lambda x: f"{x[0].replace(m[3], '', 1)}\n飞行嘉宾:@{m[2]}" if m[3] in x[0] else x[0], text)
 
 
+def _sold_for(m: re.Match) -> str:
+    """一栏写着从哪天卖到哪天：整行去掉。「物贩时间:12.31 22:00-1.1 02:00」只差一天的，是跨夜的特典。"""
+    a, b = (dt.date(2000, *map(int, re.findall(r"\d+", x)[-2:])) if re.findall(r"\d+", x)[-2:] != ["2", "30"] else None for x in (m[2], m[4]))
+    if m[1][0] == "物" and (not a or not b or (b - a).days % 366 < 2 or re.search(r"\d:\d\d[ \t]*$", m[3]) and not re.search(r"20\d\d|月", m[4])):
+        return m[0]
+    return ""
+
+
+def _welcome_all(m: re.Match) -> str:
+    """「本周有两个@甲-乙团 @乙-乙团 飞行嘉宾哦~」「欢迎🧡和✨~」，下面哪天的「参与成员:」里有那两个记号，哪天就有她们。"""
+    who, marks = re.findall(r"@[\w·\-]+", m[1]), [x.replace("\ufe0f", "") for x in re.findall(_ICON, m[2])]
+    if len(who) != len({*marks}):
+        return m[0]
+
+    def row(x: re.Match) -> str:
+        came = [(a, h) for a, h in zip(who, marks) if h in x[0]]
+        s = x[0]
+        for _, h in came:
+            s = re.sub(rf"{h}\ufe0f?", "", s, count=1)
+        return f"{s}\n飞行嘉宾:{'、'.join(a for a, _ in came)}" if came else s
+    return re.sub(r"(?m)^[^\w\n]*(?:参与|出席|参演)成员[ \t]*:[^\w\n@]*$", row, m[0][:m.start(1)] + m[0][m.end(1):])
+
+
+_BY_DAY = rf"[^\w\n]*(?:{_MD})日?[ \t]*[^\s:][^\n]*"
+_FIELD = re.compile(rf"(?m)^[^\w\n]*([^\W\d_]{{2,6}})[ \t]*:[ \t]*({_BY_DAY}(?:\n{_BY_DAY})+)$")
+_SAME_FIELD = re.compile(r"(?m)^[^\w\n]*((?:(?:演出|特典|当日|活动)?(?:服装|衣装)|(?:出席|参演|出演|参与)成员)[ \t]*:[ \t]*[^\s:][^\n]*)$")
+
+
+def _by_field(text: str) -> str:
+    """「登台时间:6月13日 12:10-12:30⏎6月14日 15:20-15:40」「特典时间:6月13日平行特典⏎6月14日终演后特」：一栏里面一天一行。换成一天一段；没写日子的「演出服装:」两天都是。"""
+    got = [(m, [(x[1], x[2].strip()) for l in m[2].split("\n") if (x := re.match(rf"[^\w\n]*({_MD})日?[ \t]*(.*)$", l))]) for m in _FIELD.finditer(text)]
+    days = [d for d, _ in got[0][1]] if got else []
+    if len(got) < 2 or not any("时间" in m[1] for m, _ in got) or len({*days}) != len(days) or any([d for d, _ in r] != days for _, r in got):
+        return text
+    a, b = got[0][0].start(), got[-1][0].end()
+    rest = _SAME_FIELD.findall(_FIELD.sub("", text[a:b]))
+    if re.search(r"\S", _SAME_FIELD.sub("", _FIELD.sub("", text[a:b]))):
+        return text
+    return text[:a] + "\n\n".join("\n".join([d, *(f"{m[1]}:{dict(r)[d]}" for m, r in got), *rest]) for d in days) + text[b:]
+
+
 def _two_wears(m: re.Match) -> str:
     """「活动时间:10.18/10.24」「特典衣装:18号蓝色系/24号王道女仆」：两天各穿什么。"""
     days = {str(int(re.split(r"\D+", d.strip("日"))[1])): d for d in (m[2], m[3])}
@@ -1608,6 +1649,21 @@ _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法
     (r"(?m)^([^\w\n]*)(?:当日|当天|本场|本日)?(?:服装|衣装)[ \t]*:[ \t]*演出(?:服装|衣装)[ \t]*[-–—:][ \t]*([^\n:]{2,24}?)[ \t/,，;；]+特典(?:服装|衣装)[ \t]*[-–—:][ \t]*([^\n:]{2,24}?)[ \t]*$", r"\1演出服装:\2\n特典服装:\3"),  # 「当日服装:演出服装- 打歌服 特典服装-私服」
     (r"(?m)^([^\w\n]*演出时间[ \t]*:[ \t]*\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*(\d{1,2}:\d\d)[^\w\n]*\n[^\w\n]*)活动时间([ \t]*:[ \t]*(\d{1,2}:\d\d)[ \t]*[-~–—]+[ \t]*(\d{1,2}:\d\d)[^\w\n]*)(?=\n|\Z)(?!(?:\n[^\n]*\S[^\n]*){1,3}特典)", lambda m: m[0] if _mins(m[4]) < _mins(m[2]) or _mins(m[5]) - _mins(m[4]) < 60 else f"{m[1]}特典时间{m[3]}"),  # 「演出时间:14:00-14:15」下一行「活动时间:16:40-18:40」：下了台的那两小时
     (r"(?m)^[^\w\n]*(?:(?:周|星期)[一二三四五六日天][ \t]*)?(\d{1,2}[./]\d{1,2})[ \t]*([^\s\d:()]{2,10}?)[ \t]*(?=(?:出席|参与|参演|出演)成员[ \t]*:)", r"\1 \2\n"),  # 「周六6.27某地出席成员:🩷💜🧡」
+    (rf"(?m)^[^\w\n]*(物[贩販]|贩售|开?售卖?|预约|下单|购买)(?:时间|日期)[ \t]*:[ \t]*\n?[^\w\n]*((?:20\d\d[./年])?{_MD})([^\n]*?)\n?[ \t]*[-~–—至到]+[ \t]*((?:20\d\d[./年])?{_MD})[^\n]*$", lambda m: _sold_for(m)),  # 「物贩时间:2027.01.01 18:00~2027.01.31」「开售时间:⏎11月18日晚上24:00⏎~11月21日中午12:00」：卖到哪天，不是哪天演出
+    (r"[ \t]*\([^()\n]{0,8}(?:鸣谢|致谢|感谢)[^()\n]*\)", ""),  # 「演出服装:机能作战服(服装特别鸣谢某某工作舱)」
+    (r"(?m)^([^\w\n]*[平前后後终終]特[】\])]?[ \t:]*\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*(?:\d{1,2}:\d\d|待定)[ \t]*[A-Z]\d?区?)[ \t]*:[^\n:]*$", r"\1"),  # 「【前特】16:30-17:30 D区:机能作战服」：冒号后面是穿什么
+    (r"(?m)^([^\w\n]*(?:演出|上台|登台|出演)时间[ \t]*:)[^\w\n]*((?:\n[^\w\n]*\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d[^\w\n]*(?=\n|$)){2,})", lambda m: "\n".join(f"{m[1]}{t}" for t in re.findall(r"\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d", m[2]))),  # 「演出时间:」下面一行一段「18:00-18:05」「18:25-18:45」
+    (r"[ \t]*\([^()\n\d]*提前(?:截止|结束)[^()\n\d]*\)", ""),  # 「终特21:20 (队列结束时可能提前截止特典,敬请留意)」
+    (r"(?m)^([^\w\n]*)演出[、,/&和+ ]*特典[、,/&和及与+ ]*(?:宿题|电切|留切)(?:服装|衣装)(?=[ \t]*:)", r"\1演出服装"),  # 「演出、特典及电切服装:格纹猫咪」
+    (r"(?m)^([^\w\n]*终演[后後](?:物[贩販]|特典)(?:会)?)[ \t]*[,，;；][^\n\d:]*$", r"\1"),  # 「终演后物贩,位置更新」
+    (r"(?mi)^([^\w\n]*)特典[ \t]*(?:start|开始)(?:时间)?[ \t]*:[^\n\d:]*?([终終]特)[^\n\d:]*$", r"\1特典时间:终特"),  # 「特典start:全场活动结束后开始终特」
+    (r"(?m)^[^\w\n]*本周[^\w\n@]*(?:支援|飞行|兼任)?(?:成员)?[^\w\n@]*@([\w·\-]+)[ \t]*(?:休息?|请假)[^\w\n]*$", r"@\1 缺席本周演出"),  # 「🦭本周支援成员@某某 休!」
+    (r"\([ \t]*(?:成员)?[ \t]*([\u4e00-\u9fff]{1,6})[A-Za-z]{0,16}[ \t]*[平终終]特(?:典会?)?(?:将?[于在到至])?[ \t]*(\d{1,2}:\d\d)[ \t]*(?:提前)?(?:截止|结束)[ \t]*\)", r"(\1仅特典至\2)"),  # 「平行特典时间:13:25-15:25(成员莫莫Alpha平特于14:25截止)」
+    (r"(?m)^([^\w\n]*打歌服)[ \t]*[·・][ \t]*(?=[^\W\d][^\n:·]{0,15}$)", r"\1:"),  # 「💖打歌服·人鱼公主」
+    (r"(?m)^[^\w\n]*(?:特别|本日|当日|今日)(?:衣装|服装)[^\w\n:]*\n[^\w\n]*([^\W\d][^\n:@]{1,18})$", r"演出服装:\1"),  # 「♪💙特别衣装💕♪」下一行「某某·爱神」
+    (rf"(?s)\A.*?(?:本周|这周)[^\n@]{{0,4}}有[两二2三3][个位]?((?:[ \t]*@[\w·\-]+){{2,3}})[ \t]*飞行[^\w\s]*(?:嘉宾|成员)[^\n]*\n?[^\w\n]*欢迎((?:{_ICON})(?:[ \t]*[和与、&]?[ \t]*{_ICON}){{1,2}})[^\w\n]*.*\Z", lambda m: _welcome_all(m)),
+    (r"(?m)^[^\w\n]*[─━—\-–= \t]{2,}[^\w\n]*(?i:guests?|飞行嘉宾|特邀嘉宾)[^\w\n]*[─━—\-–= \t]{2,}[^\w\n]*\n((?:[^\w\n]*@[\w·\-]+[^\w\n]*(?:\n|$)){1,8})", lambda m: "".join(f"飞行嘉宾:{'、'.join(who)}\n" for who in [re.findall(r"@[\w·]+[_\-][\w·\-]*\w", m[1])] if who)),  # 「──── Guest ────」下面一行一个 @：带着团名后缀的是人
+    (r"(?s)\A.*\Z", lambda m: _by_field(m[0])),
 )]
 
 
@@ -1943,6 +1999,8 @@ _ROW_MARKS = re.compile(rf"^\W*(?:20\d\d\s*[年./-]\s*)?(?:1[0-2]|0?[1-9])\s*[�
 
 def _ours(hues: set[str], tint: set[str]) -> bool:
     """这几颗心是不是这个团的：都对得上；或者认识的几位都在、只多出一种颜色，那是还没找到账号的一位。"""
+    twin = {"蓝": "水", "水": "蓝"}  # 水色那位写成 💙，蓝色那位写成 🩵
+    hues = {twin[h] if h in twin and h not in tint and twin[h] in tint - hues else h for h in hues}
     return hues <= tint or 1 < len(tint) == len(hues) - 1 and tint < hues
 
 
@@ -2123,7 +2181,7 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     text = _bare_list(_no_bill(_our_hearts(text, mine), crew, mine), crew)
     text = re.sub(r"(?m)^[^\w\n]*(\S[^\n()]*?)[ \t]*\((?:演出)?(?:衣装|服装)[ \t]*:[ \t]*([^()\n]{2,16})\)[^\w\n]*$", lambda m: f"演出服装:{m[2]}" if _key(m[1]) in mine else m[0], text)  # 「演出团体:」下面「甲团Alpha(衣装:绿色系)」
     text = re.sub(r"[ \t]*[仅只](?:参[与加]|出席)前[ \t]*(\d|半)[ \t]*个?(?:h|H|小时)的?特典会?", _first_hour, text)
-    text, only = _only_on(_initials(_all_above(_by_number(_shared(_beside(_for_every_day(text, at)), at), at), at), crew), at, crew)
+    text, only = _only_on(_initials(_all_above(_by_number(_shared(_beside(_for_every_day(_week_guests(text, at), at)), at), at), at), crew), at, crew)
     text = re.sub(r"(?m)^\W*【\s*((?:1[0-2]|0?[1-9])[./月](?:3[01]|[12]\d|0?[1-9]))日?\s*([^\W\d][^】\n\d,，:]{0,8}主题)\s*】\W*$", r"\1\n衣装:\2", text)  # 「【1.3日洋装主题】」
     text = re.sub(r"(?m)^([^\n]*特[^\n]*)\((?P<n>[^\W\d_][\w·]{0,11}?)的?特典(?:会|时间)*\W{0,2}[为是]?[^()\n]*[-~–—][ \t]*(\d{1,2}:\d\d)\)", lambda m: f"{m[1]}\n*{m[2]}特典于{m[3]}结束" if _find(m[2], crew) else m[0], text)  # 「(莫莫特典时间为前特16:30-17:30+平特18:40-19:30)」
     text = re.sub(rf"({_HEART})\s*\(\s*(?:✈|🛩|🛫)\ufe0f?\s*\)", lambda m: m[1] if _by_heart(m[1], crew) else "", text)  # 「🩵💙💚🩷💛(✈️)」：最后一位是来飞行的，自家没有这个颜色
@@ -2219,14 +2277,34 @@ _LISTED = re.compile(r"(?:出席|出勤|出演|参演|登场|参加|参与)(?:�
 _ROSTER = re.compile(r"(?m)^[^\w\n]*(?:出席|出勤|参演|出演|演出|参与|参加)(?:成员|人员|名单)[ \t]*[:|][ \t]*(?:([^\s:][^\n:]*(?:\n[^\w\n]*@[\w·\-]+[^\w\n]*(?=\n|$))*)(?=\n|$)|\n((?:[^\w\n]*@[\w·\-]+[^\w\n]*(?:\n|$)){2,}))")
 
 
+def _day_heads(text: str, at: dt.datetime, start: int = 0) -> dict[dt.date, int]:
+    """一天一段的那几行开头：哪天 → 那一行写到哪。「-011📢- 2026.05.23」前面的编号不碍事；「10.5 电切下架」「10.5:某某」说的是别的。"""
+    days: dict[dt.date, int] = {}
+    for line in re.finditer(r"(?m)^[^\n]*$", text[start:]):
+        if (d := _DAY.search(line[0])) and not re.search(r"\w", re.sub(r"(?i)day[ \t]*\d|^\W*\d{1,3}\W{1,6}$", "", line[0][:d.start()])) and not re.search(r"[电電]切|售|[上下]架|截止|网页链接", line[0]) and not re.match(r"日?[ \t]*:[ \t]*\S", line[0][d.end():]) and (x := _date(d, at)):
+            days.setdefault(x, start + line.end())
+    return days
+
+
+def _week_guests(text: str, at: dt.datetime) -> str:
+    """「本周…」「限定飞行成员@莫莫_乙团」写在最上面，下面一天一段、没再提她：这几天她都来。"""
+    days = _day_heads(text, at)
+    if len(days) < 2 or "本周" not in (head := text[:text.rfind("\n", 0, min(days.values())) + 1]):
+        return text
+    m = re.search(r"(?m)^[^\w\n@]*(?:本周)?[^\w\n@]*(?:限定|特邀)?飞行(?:成员|嘉宾)[ \t]*:?[ \t]*((?:@[\w·\-]+[ \t、,，&和]*){1,3})[^\w\n]*$", head)
+    if not m or re.search(r"飞行|✈|🛩|🛫", text[len(head):]):
+        return text
+    for i in sorted(days.values(), reverse=True):
+        text = f"{text[:i]}\n飞行嘉宾:{'、'.join(re.findall(r'@[^@ 、,，&和]+', m[1]))}{text[i:]}"
+    return text[:m.start()] + text[m.end():]
+
+
 def _for_every_day(text: str, at: dt.datetime) -> str:
     """「国庆LIVE安排」下面先列一份「出席成员:」，再一天一段；「8月8日 &8月9日」下面「演出成员:…」，再一天一段：这份名单几天都算。"""
     if len(got := [*_ROSTER.finditer(text)]) != 1 or len(re.findall(r"(?:出席|出勤|参演|出演|演出|参与|参加|飞行|支援|缺席)(?:成员|人员|名单)", text)) != 1 or re.search("缺席|请假|不出席|无法|暂休", text):
         return text
-    m, days = got[0], {}
-    for line in re.finditer(r"(?m)^[^\n]*$", text[m.end():]):
-        if (d := _DAY.search(line[0])) and not re.search(r"\w", re.sub(r"(?i)day[ \t]*\d", "", line[0][:d.start()])) and not re.search(r"[电電]切|售|[上下]架|截止|网页链接", line[0]) and not re.match(r"日?[ \t]*:[ \t]*\S", line[0][d.end():]) and (x := _date(d, at)):
-            days.setdefault(x, m.end() + line.end())
+    m = got[0]
+    days = _day_heads(text, at, m.end())
     early = {x for d in _DAY.finditer(text[:m.start()]) if (x := _date(d, at))}
     if len(days) < 2 or len(early) == 1 or not early <= {*days}:  # 名单上面已经写着是哪一天的，就只是那一天的
         return text
@@ -2448,7 +2526,7 @@ def _twice(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> di
     for (i, d), end in zip(whole, [*(i for i, _ in whole[1:]), len(lines)]):  # 「🎀甲团 演出时间 服装 出席成员」空一行「🎸甲团小分队 演出时间 服装 出席成员」：同一天两段
         heads.append((i, d))
         at_, put, on = ([k for k in range(i, end) if re.match(p, lines[k])] for p in (r"\W*(?:演出|上台)时间\W{0,3}\d{1,2}:\d\d", rf"\W*{_DRESS}\s*:", r"\W*(?:出席|出演|参演)(?:成员|人员)?\s*:"))
-        if len(at_) == len(put) == len(on) == 2 and (cut := max((k for k in range(at_[0], at_[1]) if not lines[k].strip()), default=0)) and max(put[0], on[0]) < cut < min(put[1], on[1]):
+        if len(at_) == len(put) == 2 and len(on) in (0, 2) and (cut := max((k for k in range(at_[0], at_[1]) if not lines[k].strip()), default=0)) and max([put[0], *on[:1]]) < cut < min([put[1], *on[1:]]):
             heads.append((cut + 1, d))
     out: dict[str, list] = {}
     if len(heads) == len({d for _, d in heads}):
@@ -3138,7 +3216,7 @@ _ONTO = re.compile(r"(?:活动|排练|部活|观测|行动)(?:时间|时段)|[A-
 _TRADE = re.compile(r"券|元|¥|预约|预定|截止|排队|切|抽|价|贩售|[发开]售|领取|[上下]架")
 _SPOT = re.compile(r"(?:[Mm]eet[ \t]*)?[里外]?[A-Za-z]\d{0,2}(?:-[A-Za-z]\d{0,2})?(?:区|桌|台|摊位?)?|[\u4e00-\u9fff]{2,10}\d{1,2}[Ff]|谷多星\S{0,8}|(?:[\u4e00-\u9fff]{2,6}[ \t]+)?[\u4e00-\u9fff]{2,5}[A-Z]\d{0,2}|\d{1,2}[Ff]|.*(?:走廊|门廊|舞房|场[内外]|[内外][场部]|馆|楼|层|厅|中庭|室|店|区|桌|附近|隔壁|门口|广场|舞台|对面|检票[处口]|过道|包[间厢]|卡座|俱乐部|\d房间?|[\u4e00-\u9fff]房间|(?:电梯|楼梯|入|出)口).*|[\w ]{2,16}(?:[Bb]ar|BAR|[Cc]afe|CAFE|酒吧|咖啡)|新歌\d{1,2}[Ff](?:[ ]?[A-Z]\d{0,2})?|.*[\w)](?:处|里面|旁边?|[内外左右]侧|外|[左右]手边)|后台.*")
 _WHERE = re.compile(r"^(?:\W*|\W*\S{0,12}?(?:今[日天晚]|本[日场次])\S{0,8}?)(?:特典会?|物[贩販]|[平终前后]特)\s*(?:地[点址]|位置|区域|场地|场所|摊位|展位)(?:\s*(?:在|是|为|位于)|\W+|(?=[\u4e00-\u9fffA-Z\d]{2}|[A-Z]\W*$))\s*(.+)$")
-_THERE = re.compile(r"(?:平行特典会?|特典会?|物贩|[平终前]特|见面(?=(?:区域|地点|位置)[^,，。\n特]{3,14}(?:[,，。!！~]|$)))(?:场地|地点|位置|区域)?(?:(?:正式|现在|已经?)*(?:开始|开启)[了啦咯]?)?[^\w,，。(]{0,4}\(?(?:位置|地点)?(?:已经?|还是|就|都)*(?:在|位于|设在)\s*([^,，。!！;；~()\[\n]{1,24})")  # 当天的一句话：「特典会开始了💧在场外B区」「终特在场内喔」
+_THERE = re.compile(r"(?:平行特典会?|特典会?|物贩|[平终前]特|见面(?=(?:区域|地点|位置)[^,，。\n特]{3,14}(?:[,，。!！~]|$)))(?:场地|地点|位置|区域)?(?:(?:正式|现在|已经?)*(?:开始|开启)[了啦咯]?)?[^\w,，。(]{0,4}\(?(?:位置|地点)?(?:已经?|还是|就|都)*(?:在|位于|设在|于(?!\s*\d{1,2}[:点时.]))\s*([^,，。!！;；~()\[\n]{1,24})")  # 当天的一句话：「特典会开始了💧在场外B区」「终特在场内喔」
 _OPEN = re.compile(r"(?:特典会?|物贩|[平终前]特)[^\w,，。]{0,2}(?:正式|现在)?(?:开始|开启)[了啦咯]")
 _KIND = re.compile(r"(?:^\W*|[/|]\s*)(?:📷|📸|特典会?|物[贩販])(?:时间|安排|信息|情报|类型|形式)?\W*[:|]\W*(?:仅|全员|自由)?((?:[平终終前后後](?:演后)?(?:特[典会]*)?\W*)+)(?:(?<=\()(?![^()\n]*(?:取消|暂停|没有))[^()\n\d]{1,16}\)\W*)?$")  # 「特典时间:平➕终(有需求DM官号)」
 _SORTED = r"(?:[平终前后]特(?:典会?)?|平行(?:特(?:典会?)?|物贩)|终演后(?:特(?:典会?)?|物贩)?|前物贩)(?!券|切)"
@@ -3198,6 +3276,7 @@ def _spot_of(s: str) -> str:
     s = re.sub(r"^图[中里示]的?[ \t]*(?=[A-Za-z]\d{0,2}(?:区|桌|台)?(?:\W|$))", "", s)  # 「位置为图中的H」
     s = re.sub(r"^(?:位置|地点)[ \t]*(?=场[内外]|[A-Z]\d{0,2}(?:区|桌|台|$))", "", s)  # 「终特时间23:30-01:00 位置场外C」
     s = re.sub(r"特典区域?\s*(?=[A-Za-z]\d{0,2}$)", "", s)  # 「特典区J」
+    s = re.sub(r"^(?:区域?)?(?:今[日天晚]|本[日场])?(?:就?在|位于|设在|于)[ \t]*(?=\S)", "", s)  # 「特典区在某某B区」「特典地点:今日于D桌」
     s = re.sub(r"平行特典?|[平终終前后後]特(?:典会?)?|终演后|特典会?(?!区)", "", s)
     s = re.sub(r"区域[ \t]*([A-Za-z]\d{0,2})$", r"\1区", s)  # 「平特区域B」
     s = re.sub(r"区域?(\d)(?!\d|[楼层F区桌])", r"\1区", re.sub(r"区域(?=在|是|为|位于)", "", s)).replace("走廊区域", "走廊").replace("区域", "区").strip(" /+-:~–—")

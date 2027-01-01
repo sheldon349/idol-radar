@@ -2928,8 +2928,8 @@ class Engine:
         yield from (job for row in itertools.zip_longest(*turns) for job in row if job)
 
     def hosts_due(self) -> list[str]:
-        """帮手要去看的主催主页：越久没看的越先。小号关注流里有的，隔一个小时补看一次就好；锁着的归扫描自己看。"""
-        t, fed = now(), {u for u, x in self.fed.items() if time.time() - x < 7 * 86400}
+        """帮手要去看的主催主页：越久没看的越先。小号关注流里有的，隔一个小时补看一次就好（关注流读不到的时候，照常四分钟一次）；锁着的归扫描自己看。"""
+        t, fed = now(), {u for u, x in self.fed.items() if time.time() - x < 7 * 86400} if self.health.get("微博关注流", {}).get("ok") else set()
         at = lambda u: self.store.meta(f"peek:{u}") or ""
         rows = [a["uid"] for a in self.cfg["weibo"]["accounts"] if a.get("uid") and a["role"] != "揭示板" and time.time() - self.locked.get(a["uid"], 0) > 86400 and not hand.blocked(a["name"], f"https://weibo.com/{a['uid']}/")]
         return sorted((u for u in rows if at(u) < (t - dt.timedelta(minutes=60 if u in fed else 4)).isoformat()), key=at)

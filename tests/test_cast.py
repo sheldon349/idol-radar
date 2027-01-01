@@ -4929,9 +4929,91 @@ class NewYearPosts(unittest.TestCase):
             got = stands(day + text, AT, ["甲团Alpha"])["2026-12-26"]
             self.assertEqual([(x[0], x[1], x[2] or "") for x in got if x[0] is not None or x[2]], want, text)
 
+    def test_the_corner_is_named_after_the_word(self):
+        """「特典区在某某B区,时间 2.10-4.10」「特典地点:今日于D桌」「今日特典于场外B」：地点只留那个地方。"""
+        for text, want in (("特典区在谷多星B区,时间 2.10-4.10~", (850, 970, "谷多星B区")), ("特典时间:14:00-15:00\n特典地点:今日于D桌", (840, 900, "D桌")), ("今日特典于场外B", (None, None, "场外B"))):
+            got = stands("12月26日\n" + text, AT.replace(day=26, hour=14), ["甲团Alpha"])["2026-12-26"][0]
+            self.assertEqual((got[0], got[1], got[3]), want, text)
+        self.assertEqual(stands("12月26日\n特典会于19:00开始", AT, ["甲团Alpha"]).get("2026-12-26", [[0, 0, "", ""]])[0][3], "")
+
     def test_what_they_wear_and_where(self):
         """「当日服装:演出服装- 打歌服 特典服装-私服」取台上穿的；「运动服(同乙团)」不带括号里的；「周六12.26某地出席成员:」是 26 日。"""
         for line, want in (("👗当日服装:演出服装- 黑色打歌服 特典服装-私服", "黑色打歌服"), ("出席衣装:运动服👕(同乙团Beta)", "运动服")):
             self.assertEqual(seats("12月26日\n出席成员:全员\n" + line, AT, CREW, ["甲团Alpha"])["2026-12-26"]["wear"], want, line)
         text = "本周甲团行程!!!\n周六12.26杭州出席成员:❤️💙\n演出特典服装:打歌服3.0\n\n周日12.27上海出席成员:💗💛\n演出服装:打歌服2.0"
         self.assertEqual((self.here(text, "2026-12-26"), self.here(text, "2026-12-27")), ({"莫莫", "琉璃"}, {"云羽", "可可"}))
+
+
+class NotesFromEarlierMonths(unittest.TestCase):
+    """第三十一轮盲考里读错过的团体帖。"""
+
+    def read(self, text, day="2026-12-26", at=AT, crew=CREW):
+        got = finish(dict(seats(text, at, crew, ["甲团Alpha"]).get(day) or {}), crew, set(), set())
+        return {n["n"] for n in crew if n["u"] in got.get("h", ())}, got
+
+    def times(self, text, day="2026-12-26"):
+        return [[*x[:4]] for x in stands(text, AT, ["甲团Alpha"]).get(day, ())]
+
+    def test_sold_from_one_day_to_another(self):
+        """「物贩时间:1.1 18:00~1.31」「开售时间:…~11月21日」：卖到哪天，不是哪天演出；跨夜的物贩照旧。"""
+        who = "参与成员:@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha @云羽Kumoha_甲团Alpha\n"
+        for line in ("🕐物贩时间:2026.12.26 18:00~2027.01.25\n", "⏰ 开售时间:\n12月24日晚上24:00\n~12月26日中午12:00\n"):
+            text = "👑甲团|全员掉落切开售预告👑\n🎫物贩价格:40元~50元/张\n" + line + "📦领取方式:手渡/邮寄\n" + who
+            self.assertEqual((seats(text, AT, CREW, ["甲团Alpha"]), stands(text, AT, ["甲团Alpha"])), ({}, {}), line)
+        self.assertEqual(self.times("12月26日\n演出时间:21:00-21:20\n物贩时间:12.26 22:00-12.27 01:00"), self.times("12月26日\n演出时间:21:00-21:20\n物贩时间:22:00-01:00"))
+
+    def test_thanks_are_not_clothes(self):
+        """「机能作战服(服装特别鸣谢某某工作舱)」只留衣服；「【前特】16:30-17:30 D区:机能作战服」只留「D区」；「打歌服·人鱼公主」「特别衣装」下一行。"""
+        text = "12月26日\n出席成员:全员\n演出服装:机能作战服(服装特别鸣谢🫶某某未来工作舱)\n演出时间:17:45-18:00\n特典时间:\n【前特】16:30-17:30 D区:机能作战服🤍\n【平特】18:10-待定:黄色系💛"
+        self.assertEqual(self.read(text)[1]["w"], "机能作战服")
+        self.assertEqual(self.times(text), [[990, 1050, "前", "D区"], [1090, None, "平", ""]])
+        for line, want in (("💖打歌服·人鱼公主", "人鱼公主"), ("♪💙特别衣装💕♪\n某某未·爱神", "某某未·爱神"), ("演出、特典及电切服装:格纹猫咪🐱", "格纹猫咪")):
+            self.assertEqual(self.read("🕐2026.12.26 16:10~16:30\n🎡某地·某某广场\n\n" + line)[1].get("w"), want, line)
+
+    def test_on_stage_three_times(self):
+        """「演出时间:」下面一行一段：三段都算；「平特… 终特21:20 (…可能提前截止特典)」两样都有；「特典start:…终特」「终演后物贩,位置更新」。"""
+        ends = {}
+        stands("12.26(六):\n演出时间:\n18:00-18:05\n18:25-18:45\n19:35-20:00\n特典时间: 终演后特典", AT, ["甲团Alpha"], ends)
+        self.assertEqual({int(a): b for a, b in ends["2026-12-26"].items()}, {1080: 1085, 1105: 1125, 1175: 1200})
+        self.assertEqual(self.times("12月26日\n🎤演出时间:16:25\n📷特典安排:平特17:20~18:50 终特21:20 (队列结束时可能提前截止特典,敬请留意)"), [[1040, 1130, "平", ""], [1280, None, "终", ""]])
+        for line in ("特典start:全场活动结束后开始终特", "📢终演后物贩,位置更新"):
+            self.assertEqual([x[2] for x in self.times("12月26日\n演出时间:20:00-21:30\n" + line)], ["终"], line)
+
+    def test_only_she_stops_early(self):
+        """「平行特典时间:13:25-15:25(成员莫莫Alpha平特于14:25截止)」：别人照样到 15:25。"""
+        text = "12月26日\n出席成员:❤️💙💗\n演出时间:12:50-13:10\n平行特典时间:13:25-15:25(成员莫莫Alpha平特于14:25截止)"
+        who, got = self.read(text)
+        self.assertEqual((who, got["o"], self.times(text)), ({"莫莫", "琉璃", "云羽"}, {"1": "~14:25"}, [[805, 925, "平", ""]]))
+
+    def test_this_week_for_every_day(self):
+        """最上面写「本周支援成员@可可 休!」「限定飞行成员@小野」，下面一天一段：几天都没有可可、都有小野。"""
+        text = "📢甲团演出情报📢\n\n🦭本周支援成员@可可Koko_甲团Alpha 休!\n☁️限定飞行成员@乙团-小野 \n\n-011📢- 2026.12.26\n某某 Vol.15\n📢演出时间18:30-18:50\n\n-012📢- 2026.12.27\n某某 Vol.17\n📢演出时间15:00-15:20\n"
+        for d in ("2026-12-26", "2026-12-27"):
+            got = seats(text, AT, CREW, ["甲团Alpha"])[d]
+            self.assertEqual((got["away"], got["guest"]), (["4"], ["乙团-小野"]), d)
+        text = "【本周情报】\n本周有两个@莲-乙团 @光-乙团 飞行✈️嘉宾哦~\n欢迎🧡和✨~\n时间:2026.12.26\n演出时间:15:00—15:15\n参与成员:❤️💙💗🧡✨\n\n时间:2026.12.27\n演出时间:16:15—16:30\n参与成员:❤️💙🧡✨\n"
+        for d, want in (("2026-12-26", {"莫莫", "琉璃", "云羽"}), ("2026-12-27", {"莫莫", "琉璃"})):
+            who, got = self.read(text, d)
+            self.assertEqual((who, sorted(got["g"])), (want, ["光-乙团", "莲-乙团"]), d)
+
+    def test_days_inside_each_field(self):
+        """「登台时间:6月13日 …⏎6月14日 …」「特典时间:6月13日平行特典⏎6月14日终演后特」，衣装只写一次：两天都是那一身。"""
+        text = "【某某Live Vol.23&某某Live Vol.24】\n\n🎵登台时间:12月26日 12:10-12:30\n 12月27日 15:20-15:40\n\n🗺️演出地点:12月26日 某某俱乐部\n 12月27日 某某展演中心\n\n👗演出服装:打歌服\n👘特典服装:打歌服\n📷特典时间:12月26日平行特典\n 12月27日终演后特\n\n☎️电切链接:网页链接"
+        for d, kind, on in (("2026-12-26", "平", 730), ("2026-12-27", "终", 920)):
+            self.assertEqual((self.read(text, d)[1].get("w"), [(x[2], x[4]) for x in stands(text, AT, ["甲团Alpha"])[d]]), ("打歌服", [(kind, on)]), d)
+
+    def test_two_shows_and_no_list(self):
+        """同一天赶两场，都没写谁来，只写了各穿什么：分开记。"""
+        text = "12.26活动预告\n『某某专场 & 某某0571』\n————\n1️⃣ 『某某专场』\n地点:某某中心\n演出服装:黑银\n演出时间:14:00-14:20\n特典时间:前特12:30-13:30\n\n————\n2️⃣ 『某某0571』\n地点:某某LIVE\n演出、特典及电切服装:格纹猫咪\n演出时间:17:25-17:40\n特典时间:下场后特典17:45-待定"
+        self.assertEqual([(a, g["wear"]) for a, g in seats(text, AT, CREW, ["甲团Alpha"])["2026-12-26"]["two"]], [(840, "黑银"), (1045, "格纹猫咪")])
+
+    def test_guests_under_a_line(self):
+        """「──── Guest ────」下面一行一个 @：带着团名的是来飞行的人，单写团名的是团。"""
+        text = "甲团 一周年 One Man Live\n演出日期:2026年12月26日(周六)\n演出时间:19:30\n\n⋆✰• ───── Guest ───── • ✰⋆\n@-乙团- \n@莲Ren_丙团 \n@光Hikari_丁团 \n\n⋆✰• ───── ✾ ───── • ✰⋆\n票种\nNormal:免费入场"
+        self.assertEqual(seats(text, AT, CREW, ["甲团Alpha"])["2026-12-26"]["guest"], ["莲Ren_丙团", "光Hikari_丁团"])
+
+    def test_the_other_blue(self):
+        """团里只有水色、没有蓝色，行程表上写的是 💙：就是水色那位。"""
+        crew = [{**m, "c": "水"} if m["c"] == "蓝" else m for m in CREW]
+        text = "行程公告:\n2026.12.26 杭州❤️💙💗💛\n2027.01.12 温州❤️💙💗\n"
+        self.assertEqual((self.read(text, crew=crew)[0], self.read(text, "2027-01-12", crew=crew)[0]), ({"莫莫", "琉璃", "云羽", "可可"}, {"莫莫", "琉璃", "云羽"}))

@@ -4144,5 +4144,97 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(self.read(text)[0]["sale_at"], "2026-11-20T22:30")
 
 
+class OldNotices(unittest.TestCase):
+    """第三十一轮盲考里读错过的主催帖。"""
+
+    def read(self, text, at=dt.datetime(2026, 11, 20, 12)):
+        return parser.parse_post(text, at, None, (), True, True)
+
+    HEAD = "【某某 LIVE Vol.2】\n2026年11月28日(周六)\nOPEN 13:20 START 13:40\n地点:某某剧场\n"
+
+    def test_a_team_with_a_shout_in_its_name(self):
+        """「甲团/Re:乙团!/丙团」：团名最后的感叹号不挡着整行名单；「/甲团广州)/」漏了左括号。"""
+        self.assertEqual(self.read(self.HEAD + "甲团Alpha / 乙团 / 丙团 / Re:Beta! / 丁团 / 戊团")[0]["lineup"], ["甲团Alpha", "乙团", "丙团", "Re:Beta!", "丁团", "戊团"])
+        self.assertEqual(self.read(self.HEAD + "参演团体:\n甲团/乙团广州)/丙团/丁团")[0]["lineup"], ["甲团", "乙团", "丙团", "丁团"])
+
+    def test_notes_behind_the_team(self):
+        """「甲团(仅15:00-16:00平特)」「【平特】」「(小分队)」「甲团毕业SP」「@Alpha-莫莫 生日sp」都不是另外一家。"""
+        for rows, want in (("甲团(仅15:00-16:00平特)\n乙团 (平特 1300-1430)\n丙团\n丁团", ["甲团", "乙团", "丙团", "丁团"]),
+                           ("@甲团_Official (小分队)\n@乙团_Official\n@丙团_Official", ["甲团", "乙团", "丙团"]),
+                           ("甲团/乙团/丙团/丁团/甲团毕业SP/丁团 SP", ["甲团", "乙团", "丙团", "丁团"])):
+            self.assertEqual(self.read(self.HEAD + "参演团体:\n" + rows)[0]["lineup"], want, rows)
+        self.assertEqual(self.read("【某某 LIVE Vol.2】\n2026年11月28日(周六)\nOPEN 13:20 START 13:40\n地点:某某剧场\n@甲团_Official \n@乙团_Official \nGUEST.@丙团_Official @丁团_Official")[0]["lineup"], ["甲团", "乙团", "丙团", "丁团"])
+
+    def test_what_the_ticket_costs(self):
+        """「V I P🎫:💰198」「VIP💰188:含…」「女性/学生/新规:¥25」「🎫无料+赠送1D」「门票:现场售票58元」。"""
+        for rows, want in (("V I P🎫:💰198\n普通票:💰68", [198, 68]), ("VIP💰188:含优先入场、拍立得*1\n普通💰58:普通入场", [188, 58]), ("普通票:¥50\n女性/学生/新规:¥25", [50, 25]), ("🎫无料+赠送1D\n🎫VIP 198", [0, 198]), ("门票:现场售票58元", [58])):
+            self.assertEqual([p["price"] for p in self.read(self.HEAD + rows)[0]["prices"]], want, rows)
+        e = self.read(self.HEAD + "🎫票价:\n穿着某某t恤入场无料(数量有限)【已完售】\n普通票 ¥100\nVIP票 ¥198")[0]
+        self.assertNotEqual(e["status"], "soldout")
+        self.assertIn("免费", self.read(self.HEAD + "无料演出,免费入场\n见面会入场,现场58R")[0]["tags"])
+
+    def test_when_the_tickets_go_up(self):
+        """「🛒 秀动 11月23日 20:00 上架」「🎫票务11/22 20:00上架秀动」「秀动 🔍 某某」下一行「上架时间 11月24日 18:00」；「预售时间」跨到第二行。"""
+        for rows, want in (("🛒 秀动 11月23日 20:00 上架", "2026-11-23T20:00"), ("🎫票务11/22 20:00上架秀动", "2026-11-22T20:00"), ("秀动 🔍 某某 LIVE\n上架时间 11月24日 18:00", "2026-11-24T18:00")):
+            self.assertEqual(self.read(self.HEAD + rows)[0]["sale_at"], want, rows)
+        self.assertEqual([e["date"] for e in self.read(self.HEAD + "⏰预售时间:11月21日-21:00-\n~11月25日-12:00-")], ["2026-11-28"])
+
+    def test_other_days_in_the_notice(self):
+        """「转发评论抽12.14某某拼门票两张」「女性购票政策也从11.8开启」「十一月八日开票」：说的都不是哪天演出；「政策细则:」下面几行不是演出名。"""
+        text = "【十一月二十日开票】\n 转发评论抽12.14某某拼门票两张\n女性购票政策也从11.21开启\n政策细则:\n女性购正价票可额外带另一名女性入场\n1️⃣要求同时入场,一同检票带手环。\n\n演出阵容:\n@甲团Alpha \n@乙团Beta \n@丙团Gamma \n\n演出时间:11月28日下午一点半\n\n地址:某某大家庭4楼"
+        e, = self.read(text)
+        self.assertEqual((e["date"], e["start"], e["lineup"]), ("2026-11-28", "13:30", ["甲团Alpha", "乙团Beta", "丙团Gamma"]))
+        self.assertNotIn("女性", e["title"]); self.assertNotIn("政策", e["title"])
+
+    def test_the_day_is_only_in_the_name(self):
+        """「【某某 Fes. 1128】情报公开!」日子只写在名字里；「11月28日⏎▪️Day1 某某 Livehouse」「2026.11.28(六) 某某Livehouse」写的是场地。"""
+        e, = self.read("【某某 Fes. 1128】情报公开!\nOPEN 13:20 START 13:40\n地点:某某剧场\n参演团体:\n甲团/乙团/丙团")
+        self.assertEqual((e["date"], e["venue"]), ("2026-11-28", "某某剧场"))
+        for rows in ("11月28日\n▪️Day1 某某 Livehouse", "2026.11.28(六) 某某 Livehouse"):
+            self.assertEqual([(e["date"], e["venue"]) for e in self.read("【某某 LIVE Vol.2】\n" + rows + "\n参演团体:\n甲团/乙团/丙团")], [("2026-11-28", "某某 Livehouse")], rows)
+
+    def test_each_day_has_its_own(self):
+        """「2026.11.28 12:00⏎2026.11.29 12:30」一天一个开演；「「甲 x 乙 Live」&「某某 Vol.14」」DAY1、DAY2 各有各的名字；别的日子的生日不算这天的。"""
+        got = self.read("【某某 LIVE Vol.2】\n演出时间:\n2026.11.28 12:00\n2026.11.29 12:30\n地点:某某剧场\n参演团体:\n甲团/乙团/丙团")
+        self.assertEqual([(e["date"], e["start"]) for e in got], [("2026-11-28", "12:00"), ("2026-11-29", "12:30")])
+        got = self.read("🎀「甲团 x 乙团 2man LIVE」&「某某检查点 Vol.14」情报公开!\n\nDAY1\n时间:2026年11月28日\nOPEN 13:00 START 13:30\n地点:某某剧场\n\nDAY2\n时间:2026年11月29日\nOPEN 14:00 START 14:30\n地点:某某俱乐部\n")
+        self.assertEqual([(e["date"], e["title"]) for e in got], [("2026-11-28", "甲团 x 乙团 2man LIVE"), ("2026-11-29", "某某检查点 Vol.14")])
+
+    def test_upper_and_lower_half(self):
+        """「上部:「某某」莫莫生日SP」「下部:「某某」琉璃生日SP」各有名单、时间、票价，「上下部通票」两边都有；「11.28 上午场:「…」」「下午场」也是。"""
+        text = "【双部连续开催】\n2026年11月28日\n地点:某某剧场\n\n❄️上部:「雪之章」莫莫生日SP\n入场12:00 开演12:30\n参演团体:甲团/乙团/丙团\n\n🐱下部:「猫之章」琉璃生日SP\n入场17:00 开演17:30\n参演团体:丁团/戊团/己团\n\n🎫票价\n【上部】\n预售票:68元\n\n【下部】\n预售票:88元\n\n上下部通票:128元"
+        got = self.read(text)
+        self.assertEqual([(e["day"], e["start"], e["lineup"], [p["price"] for p in e["prices"]]) for e in got], [("第一部", "12:30", ["甲团", "乙团", "丙团"], [68, 128]), ("第二部", "17:30", ["丁团", "戊团", "己团"], [88, 128])])
+        got = self.read("【某某 LIVE Vol.2】\n2026年11月28日\n地点:某某剧场\n时间:OP 12:00 ST 12:30 (昼)\n时间:OP 17:30 ST 18:00 (夜)\n参演团体:\n甲团/乙团/丙团")
+        self.assertEqual([(e["open"], e["start"]) for e in got], [("12:00", "12:30"), ("17:30", "18:00")])
+
+    def test_only_a_bus_or_a_tour(self):
+        """「某某交通指南正式发布」卖车票；「韩国远征行程汇总」是几个团各去哪：都不是一场演出。"""
+        for head in ("【某某嘉年华交通指南正式发布】", "11.28~11.30韩国远征行程汇总"):
+            self.assertEqual(self.read(head + "\n2026年11月28日\nOPEN 13:20 START 13:40\n地点:某某剧场\n参演团体:\n甲团/乙团/丙团"), [], head)
+
+    def test_the_slogan_is_not_the_name(self):
+        """「【两日演出时间表今日发布】」…「@ 某某 2026嘉年华(某地站)」：演出名在正文里；「某某演出11.28来啦」「本周某某无料地偶活动出炉」。"""
+        rest = "\n2026年11月28日\nOPEN 13:20 START 13:40\n地点:某某剧场\n参演团体:\n甲团/乙团/丙团"
+        for head, want in (("【两日演出时间表今日发布】\n距离 @ 某某 2026夏日嘉年华(某地站) 还有三天", "某某 2026夏日嘉年华(某地站)"), ("⭐11月28日 某某检查点SP4.0⭐\n莫莫&琉璃特别篇", "某某检查点SP4.0"), ("名称 : 〈某某花火之夜〉", "某某花火之夜")):
+            self.assertEqual(self.read(head + rest)[0]["title"], want, head)
+
+    def test_star_is_not_start(self):
+        """「Chosen-Star」下一行「14:30-14:50 乙团」：不是 START 14:30；「13:15@某某酱 解散sp」还是那一家。"""
+        e, = self.read("2026年11月28日 免费观演\n地点:某某剧场\n\n演出阵容:\n13:30-13:50 甲团\n14:10-14:30 Chosen-Star\n14:30-14:50 乙团\n14:50-15:10 丙团")
+        self.assertEqual((e["start"] in (None, "13:30"), e["lineup"]), (True, ["甲团", "Chosen-Star", "乙团", "丙团"]))
+        e, = self.read("【某某 LIVE Vol.2】\n2026年11月28日12:30开场\n地点:某某剧场\n 参演团队 \n12:45@甲团Alpha \n13:00@乙团_Beta \n13:15@某某甜辣酱 解散sp\n13:40@丙团_offical ")
+        self.assertIn("某某甜辣酱", e["lineup"]); self.assertEqual(len(e["lineup"]), 4)
+
+    def test_her_birthday_round(self):
+        """「某某检查点vol.10⏎莫莫&琉璃生日回」：名单里「@莫莫1128生日sp加载中」「@琉璃Ruri_甲团」是这两位；「特别感谢」下面的不是参演；「生日LIVE & 周边情报」不是演出名。"""
+        text = "11月28日 某某检查点vol.10\n莫莫&琉璃生日回\n[活动时间]\n2026年11月28日 OPEN 12:40 START 13:00\n[活动地点]\n某某剧场\n[参演团体]\n@甲团_Official @乙团_Official @莫莫1128生日sp加载中 @琉璃Ruri_甲团 @丙团_Official"
+        self.assertEqual(self.read(text)[0]["lineup"], ["甲团", "乙团", "丙团"])
+        text = self.HEAD + "参演团体:\n甲团/乙团/丙团\n————\n🙏 特别感谢\n✨ 事务所:@某某社 \n参演艺人:@莫莫-某某社- 、@琉璃-某某社 \n"
+        self.assertEqual(self.read(text)[0]["lineup"], ["甲团", "乙团", "丙团"])
+        for head, want in (("*☆.。|生日LIVE & 周边情报| ‧₊⁺\n 🪽莫莫Momo·2026生誕祭🪽", "莫莫Momo·2026生誕祭"), ("❦ \u08e8 Aesthetic Doll \u08e8 ❦莫莫2026生诞祭", "Aesthetic Doll 莫莫2026生诞祭"), ("某某偶像日K.F.C 【 Guangzhou Vol.17 中秋主题 】", "某某偶像日K.F.C Guangzhou Vol.17 中秋主题")):
+            self.assertEqual(" ".join(self.read(head + "\n2026年11月28日\nOPEN 13:20 START 13:40\n地点:某某剧场")[0]["title"].replace("【", " ").replace("】", " ").split()), want, head)
+
+
 if __name__ == "__main__":
     unittest.main()

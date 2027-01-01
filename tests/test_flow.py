@@ -933,6 +933,17 @@ class Flow(unittest.TestCase):
         self.assertEqual({x["venue"]: sorted(x["lineup"]) for x in e.store.events()}, {"聚一场8号馆": ["丁团", "甲团Alpha"], "新世界树剧场": ["乙团Beta", "甲团Alpha"]})
         self.assertEqual(e.converge(), 0)
 
+    def test_a_group_living_on_the_hosts_page(self):
+        """旗下的团没有自己的主页、用主催的账号：那条帖子办的是别人的拼盘，已经收成一场了，就不再拿旗下的团去占一个位；她自己写的行程照旧算。"""
+        for url, more in (("https://weibo.com/900000001/P1", 0), ("https://weibo.com/900000001/P3", 1)):
+            e, d = eng(), D(9).isoformat(); e.homes.known |= {"甲团alpha": "900000001", "乙团beta": "900000002"}
+            e.cfg["weibo"]["accounts"].append({"name": "某某偶像事务所", "uid": "900000001", "role": "主催"})
+            e.store.upsert({**BLANK, "date": d, "city": "沈阳", "title": "突如其来的偶像Live", "start": "15:00", "venue": "某某广场中庭舞台", "lineup": ["丙团", "丁团"]}, {**src("主催", author="某某偶像事务所"), "url": "https://weibo.com/900000001/P1"})
+            for u, n, at in (("900000001", "甲团Alpha", url), ("900000002", "乙团Beta", "https://weibo.com/900000002/P2")):
+                e.store.meta(f"trip:{u}", json.dumps({"name": n, "days": {d: ["沈阳", None, at, now().isoformat()]}}))
+            e.converge()
+            self.assertEqual([sorted(x["lineup"]) for x in e.store.events() if x.get("plan")], [["乙团Beta", "甲团Alpha"]] * more)
+
     def test_only_half_of_the_post_is_shown(self):
         """一天赶两处，列表里那条帖子只显示到第一场：全文里读到的第二个场地留着。全文改成只去一处的，听新的。"""
         e, day = eng(), D(9); d = day.isoformat(); e.homes.known["甲团alpha"] = "900000001"

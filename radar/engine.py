@@ -530,6 +530,8 @@ class Engine:
                 known.setdefault(u, x)
         teams = {*self.homes.known.values()}
         host = {a["uid"]: norm_name(clean_group(a["name"])) for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid") and a["uid"] not in teams and not self.cast.crew(a["uid"])}  # 只办演出、自己不上台的主催，行程里写的是它办的场，不是去演
+        runs = {a["uid"] for a in self.cfg["weibo"]["accounts"] if a["role"] == "主催" and a.get("uid")}
+        held = {(x["date"], s["url"]) for x in self.store.events(hidden=True) if not x.get("plan") for s in x["sources"] if s["kind"] == "主催"} if runs & teams else set()  # 旗下的团没有自己的主页、用的是主催的账号：那条帖子办的是别人的拼盘，已经收成一场了，不是她们的行程
         for k in self.store.meta_keys("trip:"):
             if k[5:] in host or k[5:] in _SINGERS or self.cast.one_of(k[5:]):  # 成员自己的主页，她的团自己会写
                 continue
@@ -539,7 +541,7 @@ class Engine:
             if book.get("name") and split_names(clean_group(book["name"])) and not is_other(book["name"]) and not self._band(book["name"]):  # 「某某偶像事务所」不是上台的团
                 guess |= {(day, k[5:]) for day in book.get("bare", ())}
                 for day, (city, spot, url, at, *more) in book["days"].items():
-                    if day >= today:
+                    if day >= today and not (k[5:] in runs and (day, url) in held):
                         said.setdefault((day, city), {})[k[5:]] = (book["name"], spot, url, at, *more)  # more：一天跑两处的，另一个场地
                         wings |= {(day, k[5:], h): f"{h} {w}" for h, w in book.get("wing", {}).get(day, {}).items()}  # 写明了是哪个馆：「MAO Livehouse 中大二号馆」
                         named[day, k[5:]], _, _ = (what := book.get("what", {}).get(day, "")).partition("\t")

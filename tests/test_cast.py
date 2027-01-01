@@ -5345,3 +5345,12 @@ class ChangedLater(unittest.TestCase):
             self.assertEqual(stands(line, AT, ["甲团Alpha"]), {"2026-12-25": [want]}, line)
         for line in ("今天在这里演出!20:00-20:20", "今天在某某现场 18:00-20:00", "我们在三楼排练 18:00-20:00"):
             self.assertEqual(stands(line, AT, ["甲团Alpha"]), {}, line)
+
+    def test_small_slips_of_the_pen(self):
+        """「16:40:20:40」横线打成了冒号；「地点🎈某某2楼」用图案当冒号；「成员@莫莫 今天只特一小时哦」。"""
+        got = stands("【1.3】某某FES\n活动时间:2027年1月3日\n演出时间:16:00-16:20\n特典时间:16:40:20:40\n特典地点:场外J", AT, ["甲团Alpha"])
+        self.assertEqual([x[:4] for x in got["2027-01-03"]], [[1000, 1240, "", "场外J"]])
+        got = stands("甲团特典会 07:35 开始~\n地点🎈某某星球2楼 陆星", AT, ["甲团Alpha"])
+        self.assertEqual([x[:4] for x in got["2026-12-25"]], [[1175, None, "", "某某星球2楼 陆星"]])
+        got = seats("见面区域在某某特典区域A即进门后最里面\n成员@莫莫Momo_甲团Alpha 今天只特一小时哦\n\n见面时间:16:05-18:00", AT.replace(hour=15), CREW, ["甲团Alpha"])
+        self.assertEqual(got["2026-12-25"]["else"], {"1": "~特典60分钟"})

@@ -2723,6 +2723,12 @@ class Camera(unittest.TestCase):
         e = parser.parse_post("某某跨年偶像拼盘\n⏰时间:2027.1.1 2:00-5:00\n📍地点:上海某某剧场\n🎫预售票68", at)[0]
         self.assertEqual(e["start"], "02:00")
 
+    def test_a_schedule_that_begins_next_month(self):
+        """十二月发的简介里「SCHEDULE」下面「01.10 南京」「03.06 上海」「03.27 上海」：这个月没有、隔了一个月又有，整条一天比一天晚，说的是往后；一直列到夏天的是过去那一年的。"""
+        text, ref = "〔 SCHEDULE 〕\n01.10 南京\n03.06 上海\n03.07 南京\n03.27 上海\n〔 INFORMATION 〕\n特典细则见评论", dt.date(2026, 12, 28)
+        self.assertEqual([r[:2] for r in parser.trip_rows(text, ref, dt.date(2027, 1, 8))], [("2027-01-10", "南京"), ("2027-03-06", "上海"), ("2027-03-07", "南京")])
+        self.assertEqual(parser.trip_rows(text.replace("03.27", "07.25"), ref, ref), [])
+
     def test_a_diary_under_the_coming_trips(self):
         """上面「活动预告」只有一行，下面「某某观测日记」列着去年从头到尾的每一场：上面那一行照读，日记里的不算接下来的；一开头就叫「行程记录」的照旧。"""
         from radar.parser import trip_rows

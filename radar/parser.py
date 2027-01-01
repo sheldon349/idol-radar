@@ -3537,6 +3537,8 @@ def trip_rows(text: str, ref: dt.date, today: dt.date | None = None, stale: bool
     if slip and (new := [(str(int(r[0]) + 1), *r[1:]) if i in slip else r for i, r in enumerate(rows)]) and (when := [(int(r[0]) % 100, r[1], r[2]) for r in new if r[0]]) == sorted(when):
         rows = new
     near = {n for n in range(part + 1) if len(ms := {(mo - ref.month) % 12 for y, mo, _, _, k in rows if k == n and not y}) and 0 in ms and max(ms - {11}) <= 4}  # 「12.31 … 2.27、3.6、3.7」：从这个月（上个月）排到明年春天的，是往后的行程
+    if len(rows) > 2 and len({r[4] for r in rows}) == 1 and not any(r[0] for r in rows) and (ahead := [((r[1] - ref.month) % 12, r[2]) for r in rows]) == sorted({*ahead}) and ahead[0][0] < 2 and ahead[-1][0] < 5:
+        near.add(rows[0][4])  # 十二月发的「01.10 甲市」「03.06 乙市」「03.27 乙市」：整条只有往后这几个月的，一天比一天晚
     for i in fore & {*range(len(rows))}:  # 「未来可公开行程:」下面从下个月起、一天比一天晚的几行，隔着三四个月也是接下来的
         run = [r for r in rows if r[4] == rows[i][4]]
         if run[0] is rows[i] and len(run) > 1 and all(0 < (r[1] - ref.month) % 12 <= 4 for r in run):

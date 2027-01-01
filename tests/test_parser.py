@@ -3981,5 +3981,39 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(self.read("🦋 MOMO 🦋\n「 破 茧 」\n2026.12.09 WED\n🧱+👍抽生日主题切1张\n最先看见的,是你。"), [])
 
 
+    def test_two_accounts_in_a_row(self):
+        """「@甲甲团_Official@乙乙团」：两个账号连着写，是两个团；「某地云朵LIVE@云朵现场(某区某路6号)」后面是它自己的账号。"""
+        got = self.read("【某某Fes vol.3】\n日期:2026年12月26日\n时间:OPEN 13:00 START 13:30\n地点:大连云朵MOSH@云朵Live \n(某某区某某路6号一楼)\n参演阵容:\n@甲甲团_Official@乙乙团 @丙丙团_Official")[0]
+        self.assertEqual(got["lineup"], ["甲甲团", "乙乙团", "丙丙团"])
+        self.assertEqual(got["venue"], "大连云朵MOSH(某某区某某路6号一楼)")
+
+    def test_rows_of_names_with_slashes(self):
+        """一行六个团、斜杠两边都空着、正文里没写「阵容」：几毫秒就要读完（曾经一直试下去，扫描停在这条上）。"""
+        t = "【某某Fes. 1226】情报公开!\n\n🏠活动地点:广州·某某里\n\n✨嘉宾:\n" + " / ".join(f"Alpha{c}eta" for c in "BCDFGHJKLMNPQRSTVWXZ") + " \n\n🎫TICKET\n早鸟票:¥18(需在11:00前兑票入场)\n预售票:¥58\n"
+        slow = mock.patch.object(parser.log, "warning")
+        with slow as said:
+            self.read(t)
+            self.read("💥" + "@甲团" * 60 + "\n12月26日 某某Fes")
+            self.read("12月26日 某某Fes" + " " * 3000 + "\n" * 3000 + "广州")
+        said.assert_not_called()
+
+    def test_one_post_cannot_hold_up_the_rest(self):
+        """一条帖子读太久就先跳过，后面的照常读；读完把闹钟还回去。"""
+        import signal
+        import time
+
+        @parser.in_time(list, .05)
+        def slow(text):
+            time.sleep(2)
+            return [text]
+
+        was = signal.getsignal(signal.SIGALRM)
+        with mock.patch.object(parser.log, "warning") as said:
+            self.assertEqual(slow("12月26日 某某Fes"), [])
+        said.assert_called_once()
+        self.assertEqual((signal.getsignal(signal.SIGALRM), signal.getitimer(signal.ITIMER_REAL)[0]), (was, 0))
+        self.assertEqual(parser.in_time(list)(lambda text: [text])("甲"), ["甲"])
+
+
 if __name__ == "__main__":
     unittest.main()

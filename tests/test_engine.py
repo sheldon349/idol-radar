@@ -252,6 +252,15 @@ class Pipeline(unittest.TestCase):
         e.heed([{**old, "said": {"author": f"{who}_Official", "at": now(), "text": f"{who}因故无法出席本场活动", "url": "https://weibo.com/9/T"}}])
         self.assertEqual((e.sent, e.store.events()[0].get("tt_note"), e.store.events()[0].get("out")), ([], None, None))
 
+    def test_the_lead_of_her_own_show(self):
+        """自己的场，「GUEST:」后面只列了客人：主角补在最前面；写「演出团体」的是全部名单。"""
+        e = engine(); e.homes.known["甲团某某alpha"] = "71"; e.cast.crew = lambda h: [{"n": "莫莫", "r": "Momo"}] if h == "71" else []
+        for title, label, want in (("莫莫生日前夜祭", "💃GUEST:@乙团Beta", True), ("甲团某某二周年ONEMAN&首次主催拼盘", "嘉宾团体:\n@乙团Beta", True), ("莫莫生日前夜祭", "演出团体:\n@乙团Beta", False),
+                                   ("琉璃生日前夜祭", "嘉宾团体:\n@乙团Beta", False), ("甲团某某主催 秋日拼盘", "嘉宾团体:\n@乙团Beta", False)):
+            found = [{"date": "2099-01-01", "title": title, "lineup": ["乙团Beta", "丙团"], "city": "上海", "venue": "", "start": "", "end": "", "tags": []}]
+            e._own_bill(found, {"uid": "71", "author": "甲团某某Alpha", "text": f"{title}\n{label}\n@丙团", "at": dt.datetime(2098, 12, 25, 12), "mentions": []})
+            self.assertEqual(found[0]["lineup"], ["甲团某某Alpha"] * want + ["乙团Beta", "丙团"], title + label)
+
     def test_a_group_outside_the_list_tells_of_her_own_big_show(self):
         """名单以外的团，读成员资料时看到她们自己说的周年专场，直接收；行程、别家的场不另算。"""
         e, wb = engine(), mock.Mock(full_text=lambda p: p)

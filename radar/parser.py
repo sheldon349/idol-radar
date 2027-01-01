@@ -1012,11 +1012,27 @@ _ZONE_FEE = re.compile(r"(?m)^[^\w\n]*([前后中内外][方场侧]?区域?)((?:
 _HALF_FEE = re.compile(r"(?m)^[^\w\n]*([上下](?:半[部场]|部))[ \t]*((?:VIP|SVIP|早鸟|预售|现场|当日|全价|普通)票?)[ \t]*[:|]?[ \t]*[¥￥]?[ \t]*(\d{1,4}(?:\.\d{1,2})?)(?![\d:.])[^\n]*$", re.I)
 
 
+_HALL_KIND = r"(预售|早鸟|当日|现场|普通|VIP)票?"
+
+
+def _by_hall(text: str) -> list[dict]:
+    """「甲空间 预售 68¥ | 现场 ¥88」「乙馆 预售 58¥ | 现场 ¥78」「双会场 均 98¥」：两个会场各卖各的，票名带上是哪边的。会场名地址里也写着才算。"""
+    plain, lines, out, halls = lambda x: re.sub(r"[\W_]", "", x).lower(), text.split("\n"), [], set()
+    for i, line in enumerate(lines):
+        if not (m := re.match(rf"[^\w\n]*([^\W\d][\w.]{{1,9}}?)[ \t]*(?={_HALL_KIND}[^\w\n]*\d{{2,3}}(?!\d))", line, re.I)) or not any(plain(m[1]) in plain(l) and re.search("[市区路号楼层]", l) for k, l in enumerate(lines) if k != i):
+            continue
+        halls.add(plain(m[1]))
+        out += [{"name": f"{m[1]}{x[1].upper()}票", "price": int(x[2])} for x in re.finditer(rf"{_HALL_KIND}[^\w\n]*(\d{{2,3}})(?!\d)", line[m.end():], re.I)]
+    if len(halls) < 2:
+        return []
+    return out + [{"name": "双会场通票", "price": int(m[1])} for m in [re.search(r"(?:双|两个?)会场(?:通票|套票|联票|均)?[^\w\n]*(?:均[^\w\n]*)?(\d{2,3})(?!\d)", text)] if m]
+
+
 def find_prices(text: str) -> list[dict]:
     text = re.sub(r"((?:预售|早鸟|现场|当日|普通|通)票)仅[ \t]*(?=[¥￥]?\d{2,4}[ \t]*元)", r"\1 ", text)  # 「预售票仅78元,现场票98元」
     text = re.sub(r"(?m)^([^\w\n]*)(普通|一般|基础)(?:票务|入场票?|票)[】\]]?[ \t]*:?[ \t]*(?:[无無]料|免费)[^\w\n]*$", r"\1\2票:0元", text)  # 「【普通票务】无料」「【SVIP】349元」
     text = re.sub(r"(预售|早鸟)票?[ \t]*[&/+、和][ \t]*(现场|当日)票?[ \t]*:?[ \t]*([¥￥][ \t]*\d{2,3})(?!\d)(?:/1D\b)?", r"\1票\3 \2票\3", text)  # 「🎫:预售&现场￥39/1D」
-    if parts := _by_part(text):
+    if parts := _by_part(text) or _by_hall(text):
         return parts
     if re.search(r"(?m)^[^\w\n]*(?:料金|票价|票务)[ \t]*:", text):  # 「料金:」一段，「专场料金:」又一段：后一段是晚上那场自己的
         text = re.sub(r"(?m)^[^\w\n]*专场(?:料金|票价|票务)[ \t]*:[^\n]*(?:\n[^\n]*\S[^\n]*)*", "", text)
@@ -1719,7 +1735,19 @@ def find_lineup(text: str, loose: bool = False) -> list[str]:
         return split_names(m[5])
     if loose and not names and not one and (row := next((c for l in lines if len(c := [clean_group(x) for x in l.split("、")]) >= 5 and sum(norm_name(x) in _homes() for x in c) >= max(3, len(c) // 3)), None)):
         return split_names("、".join(row))  # 日期下面一行「甲、乙、丙、丁、戊」，有几家是认得的团
-    return names or one
+    return names or one or (_two_men(text) if loose else [])
+
+
+_TWO_MEN = re.compile(r"(?mi)^(?:[^\n]*[|「『【~《])?[^\w\n]*(?:\d{1,2}月\d{1,2}日[ \t]*)?([^\W\d][^\n|「『【~《》】』」:,，。@]{1,24}?)(?:[ \t]*[×✕&][ \t]*|[ \t]+x[ \t]+|(?<=[\u4e00-\u9fff])x(?=[\u4e00-\u9fff]))([^\W_][^\n|「『【~《》】』」:,，。@]{1,24}?)[^\w\n]{0,4}(?:(?:winter|summer|spring|autumn|first|1st)[ \t]+)?(?:双团|2[ \t-]?man|two[ \t-]?man)")
+
+
+def _two_men(text: str) -> list[str]:
+    """「甲团 × 乙团 Two Man Live」「甲团×乙团 双团演出」：没有另写名单，就是这两家；至少有一家是认得的团。"""
+    for m in _TWO_MEN.finditer(text):
+        two = [clean_group(x.strip()) for x in m.groups()]
+        if any(norm_name(x) in _homes() for x in two) and all(len(x) > 1 and not bad_title(x) for x in two):
+            return split_names("\n".join(two))
+    return []
 
 
 _PLACE = "|".join([*CITIES, *TOWNS])
@@ -1784,7 +1812,7 @@ def _twins() -> set[str]:
     return {k for k, uid in book.items() if (short := norm_name(_SUFFIX.sub("", k))) != k and book.get(short, uid) != uid}
 
 
-_NOT_NAME = re.compile(rf"^(?:平行|[平終终前后後])特(?:典会?)?$|邀请(?:每一位|各位|大家)|(?:衣装|服装)\s*:|积分(?:卡|\s*[\d兑])|括号内|^知名[唱舞]见|^还有(?:许多|很多|更多)|^观演(?i:free|免费|无料)|特别共演$|^第.{{1,2}}[弹彈]|[\u4e00-\u9fff]{{6,}}。$|作为(?:概念|主题)|招募中|^不论|欢迎各|(?:近期|稍后|后续)(?:更新|公布|公开)\W*$|嘉宾们$|多多(?:支持|关照|关注)|(?i:\b(?:birthday|bday)\b\W*(?:special|sp|live|event))|^(?:{'|'.join(CITIES)})$|" + r"网页链接|微博视频|指路\W*(?::|$)|希望大家|请(?:稍[等后候]|等待|期待)|🧱|抽\W*[🎫🎟]|(?i:stage\s?time)|[电留团]切|评论区|##|(?i:^(?:special|guest)s?$)|^(?:交通|步行|地址|时间|本场|一起)|(?i:^(?:ticket|venue|price|time)$)|首字母|排名(?:不分|顺序)|^注\s*:|以上(?:排序|顺序|排名)|^(?:秀动|票务)\W*[🔍:]|官宣|阵容公布|敬请期待|^[待未](?:解锁|解禁|公布|公开|官宣|定$)|^新增\W*$|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板|偶像事务所)$|随舞|随机舞|宅舞|环节|^新团(?:初?披露|登场)$|(?:热情|魅力|活力)$|(?:情报|详情|信息)?[^\s]{0,2}(?:下周|近日|稍后|后续|之后|明天|明日)[^\s]{0,2}(?:公[开布]|相见|见(?![A-Za-z]))|^期待(?:与|和)|^and\s*more|(?:笑容|道路?|故事|相遇)[。!]?$|线下见面|(?i:^(?:本番|sp|全员|待定)$)|(?i:^let.?s\b)|^(?:生日|新年|节日|圣诞)快乐|请查收|签售|^(?:换气|休息)(?:\W|$)")
+_NOT_NAME = re.compile(rf"^(?:平行|[平終终前后後])特(?:典会?)?$|(?:检录|海选|(?:晋级|[半总]?决|复|初)赛|裁判|颁奖|签到|彩排)(?:入场|赛|环节|仪式|表演|开始|至决赛)*$|邀请(?:每一位|各位|大家)|(?:衣装|服装)\s*:|积分(?:卡|\s*[\d兑])|括号内|^知名[唱舞]见|^还有(?:许多|很多|更多)|^观演(?i:free|免费|无料)|特别共演$|^第.{{1,2}}[弹彈]|[\u4e00-\u9fff]{{6,}}。$|作为(?:概念|主题)|招募中|^不论|欢迎各|(?:近期|稍后|后续)(?:更新|公布|公开)\W*$|嘉宾们$|多多(?:支持|关照|关注)|(?i:\b(?:birthday|bday)\b\W*(?:special|sp|live|event))|^(?:{'|'.join(CITIES)})$|" + r"网页链接|微博视频|指路\W*(?::|$)|希望大家|请(?:稍[等后候]|等待|期待)|🧱|抽\W*[🎫🎟]|(?i:stage\s?time)|[电留团]切|评论区|##|(?i:^(?:special|guest)s?$)|^(?:交通|步行|地址|时间|本场|一起)|(?i:^(?:ticket|venue|price|time)$)|首字母|排名(?:不分|顺序)|^注\s*:|以上(?:排序|顺序|排名)|^(?:秀动|票务)\W*[🔍:]|官宣|阵容公布|敬请期待|^[待未](?:解锁|解禁|公布|公开|官宣|定$)|^新增\W*$|[组位](?:地偶|地下偶像|偶像)|(?:嘉宾|揭示板|偶像事务所)$|随舞|随机舞|宅舞|环节|^新团(?:初?披露|登场)$|(?:热情|魅力|活力)$|(?:情报|详情|信息)?[^\s]{0,2}(?:下周|近日|稍后|后续|之后|明天|明日)[^\s]{0,2}(?:公[开布]|相见|见(?![A-Za-z]))|^期待(?:与|和)|^and\s*more|(?:笑容|道路?|故事|相遇)[。!]?$|线下见面|(?i:^(?:本番|sp|全员|待定)$)|(?i:^let.?s\b)|^(?:生日|新年|节日|圣诞)快乐|请查收|签售|^(?:换气|休息)(?:\W|$)")
 
 
 _ONE_CHAR = {"華"}  # 团名就一个字的

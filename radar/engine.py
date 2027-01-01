@@ -318,6 +318,17 @@ def by_hand(url: str | None) -> set[str]:
 LEADS = json.loads((Path(__file__).parent / "leads.json").read_text("utf-8"))  # 别处找到、还没轮到看的原帖：[网址, 身份]。读法改好了要再看一遍的，添上或者换掉第三格的记号；记号是「重读」开头的，场次也当新帖再读一遍；「拆开」开头的，是以前并错了场，先从那一场里拿出来再读
 
 
+def own_guests(post: dict, e: dict, homes, crew: list[dict]) -> bool:
+    """自己的场，「嘉宾:」下面只列了客人：「莫莫2025生诞祭」莫莫是自家的，或者「甲团某某二周年ONEMAN」写着自己。写「演出团体」的是全部名单，不补。"""
+    me, title = clean_group(post["author"]), norm_name(e["title"])
+    if any(norm_name(n) == norm_name(me) or homes.of(n) == post.get("uid") for n in e["lineup"]) \
+            or not re.search(r"(?mi)^[^\w\n]*(?:特邀|参演|助演)?(?:嘉宾|guests?)(?:团[队体])?[ \t]*(?::?[^\w\n]*$|:?[ \t]*@)", normalize(post["text"])):
+        return False
+    hers = [x for m in crew for x in (norm_name(m["n"]), norm_name(m["r"])) if len(x) > 1] if born(e["title"]) else []
+    short = norm_name("".join(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", me)))  # 「甲团某某INFINITE」场名里只写前半截
+    return any(x in title for x in hers) or len(short) > 2 and short in title and bool(re.search(r"周年|anniversary|毕业|(?:one|1)\s*-?\s*man", e["title"], re.I))
+
+
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
 
@@ -1232,9 +1243,8 @@ class Engine:
             elif team and e["lineup"] and re.search(r"(?m)^[^\w\n]*(?:特邀|助演)?嘉宾(?:团[队体])?[ \t]*:[ \t]*[^\W\d]", normalize(post["text"])) and all(norm_name(n) != norm_name(clean_group(post["author"])) for n in e["lineup"]) \
                     and (say := re.search(r"(?m)^[^\w\n]*本场[ \t]*[|:]([^\n]+)", normalize(post["text"]))) and norm_name(clean_group(post["author"])) in norm_name(say[1]):
                 e["lineup"] = [clean_group(post["author"]), *e["lineup"]]  # 「本场|某某系列 & 甲团的期末考」「嘉宾: 乙团|丙团」：主角是自己
-            elif team and born(e["title"]) and e["lineup"] and all(norm_name(n) != norm_name(clean_group(post["author"])) and self.homes.of(n) != post.get("uid") for n in e["lineup"]) and re.search(r"(?mi)^[^\w\n]*(?:特邀|参演|助演)?(?:嘉宾|guests?)(?:团[队体])?[ \t]*:?[^\w\n]*$", normalize(post["text"])) \
-                    and any(len(k := norm_name(m.get(x) or "")) > 1 and k in norm_name(e["title"]) for m in self.cast.crew(post.get("uid") or "") for x in "nr"):
-                e["lineup"] = [clean_group(post["author"]), *e["lineup"]]  # 「莫莫2025生诞祭」「🎤 嘉宾:」下面 @ 的都是客人：莫莫是自己团的
+            elif team and e["lineup"] and own_guests(post, e, self.homes, self.cast.crew(post.get("uid") or "")):
+                e["lineup"] = [clean_group(post["author"]), *e["lineup"]]
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:
         self.keep_pics([{**p, "url": src["url"]}])

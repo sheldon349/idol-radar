@@ -2441,6 +2441,18 @@ class Attendance(unittest.TestCase):
         got = who("由于个人原因@云羽Kumoha_甲团Alpha 无法出演12.25/26/27三天的演出,25/27仅@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 出演,26@莫莫Momo_甲团Alpha @可可Koko_甲团Alpha @琉璃Ruri_甲团Alpha 出演")
         self.assertEqual({d[5:]: sorted(g["h"]) for d, g in got.items()}, {"12-25": ["琉璃", "莫莫"], "12-26": ["可可", "琉璃", "莫莫"], "12-27": ["琉璃", "莫莫"]})
 
+    def test_the_team_is_not_one_of_them(self):
+        """只有一位的名字全是字母：团名写在大家的账号里，别当成她。"""
+        crew = [{**m, **({"n": "Ruri", "r": ""} if m["u"] == "2" else {})} for m in CREW]
+        for text, name in (("12.26✨ 甲团新体制请多多指教\n▫️10 分钟结束,切换单人队列特典;\n 可至摊位兑换单人手机合影一张。\n甲团Alpha_#甲团alpha#", "甲团Alpha_"),
+                           ("活动时间|12.26日当天见面期间\n#甲团Alpha#甲团Alpha", "甲团Alpha_Official")):
+            self.assertEqual(seats(text, AT, crew, [name]), {}, name)
+
+    def test_another_teams_stage_clothes(self):
+        self.assertEqual(_dress("@乙团_Official 打歌服"), "乙团 打歌服")
+        out = seats("12月26日\n出席成员:莫莫、琉璃\n演出时间:18:00-18:20\n特典时间:18:40-20:10(平特)\n(莫莫本场不随甲团Alpha特典)", AT, CREW, ["甲团Alpha"])
+        self.assertEqual(who("12月26日\n出席成员:莫莫、琉璃\n演出时间:18:00-18:20\n特典时间:18:40-20:10(平特)\n(莫莫本场不随甲团Alpha特典)")["2026-12-26"]["o"], {"1": ""}, out)
+
     def test_a_date_is_no_outfit(self):
         self.assertFalse(who("👔 12/26 特典会\n今日は制服コーデ。").get("2026-12-26", {}).get("w"))
 
@@ -4513,6 +4525,12 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.napping("7", "2")[:2], ["2027-02-01", "2027-03-31"])
         self.cast.nap({"uid": "7", "text": "成员琉璃将于3月1日正式回归", "at": dt.datetime(2027, 2, 20, 9)})
         self.assertEqual(self.cast.napping("7", "2")[:2], ["2027-02-01", "2027-02-28"])
+        self.cast.rest["7|3"] = ["2026-10-26", "", []]  # 核对时还不知道歇到哪天
+        self.cast._save("naps", {**self.cast._load("naps"), "7|3": ["2026-10-26", "2026-12-31", [], "2026-09-07T19:30:00"]})
+        self.assertEqual(self.cast.napping("7", "3")[:2], ["2026-10-26", ""])  # 歇之前的旧说法不算
+        name = next(m["n"] for m in self.cast.crew("7") if m["u"] == "3")
+        self.cast.nap({"uid": "7", "text": f"【关于成员{name}恢复活动的通知】\n新年第一天,成员{name}将于2027年1月10日起正式恢复活动。", "at": dt.datetime(2027, 1, 1, 12)})
+        self.assertEqual(self.cast.napping("7", "3")[:2], ["2026-10-26", "2027-01-09"])
 
     def test_a_cast_line_with_the_names_cut_to_one_letter(self):
         """「Date/时间:26-12-26」「Cast:莫琉云可+支援@某某 +✈️@某某」；「*支援成员莫莫仅参与甲团演出环节」是上台不参加特典。"""

@@ -537,7 +537,7 @@ def _find(word: str, crew: list[dict]) -> dict | None:
         near = [m for m in crew if _key(m["n"]).startswith(k)]
     if not near and len(k) > 1 and not k.isascii():  # 「霜霜」是「黒川霜霜」；「雕雕」是也叫「白雕雕」的 Baidiaodiao
         near = [m for m in crew if any(_key(x).endswith(k) for x in (m["n"], *(m.get("k") or "").split("|")))] \
-            or [m for m in crew if m["n"].isascii() and any(k in _key(x) for x in re.split(r"[_\-·]", m.get("a") or "")[1:])]  # 「咔嚓」是账号写作「kazami_一口咔嚓酱」的 kazami
+            or [m for m in crew if m["n"].isascii() and any(k in _key(x) for x in re.split(r"[_\-·]", m.get("a") or "")[1:]) and sum(k in _key(x.get("a") or "") for x in crew) == 1]  # 「咔嚓」是账号写作「kazami_一口咔嚓酱」的 kazami；几个人的账号里都有的是团名
     if not near and len(k) > 4 and k.isascii():  # 「kaguya」是账号写作「KKaguya」的那位
         near = [m for m in crew if k[0] + k in (_key(m["n"]), _key(m["r"]))]
     if not near and len(k) > 5 and not k.isascii():  # 「甲团CQ_Sweety莫小莫」：团名、罗马字都写在前面
@@ -874,6 +874,7 @@ def _dress(raw: str) -> str:
     raw = re.sub(r"(?<=\S)\s*[,，、;；]\s*[^,，、;；\s]{0,6}?sp环节.*$", "", raw, flags=re.I)  # 「公式服,莫莫sp环节为私服」
     raw = re.sub(r"\s*\([^()]*(?:详情|详见|[请具]体?见)[^()]*\)", "", raw)  # 「cosplay(详情见成员个人微博)」
     raw = re.sub(r"(?<=\S)[ \t]*\([ \t]*(?:特典会?|[平終终前后]特|物贩)[ \t]*(?:时)?[:为穿]?[ \t]*[^()\n]{0,8}[服装裙衫衣][ \t]*\)[ \t]*$", "", raw)  # 「某某黑外套 (特典私服)」
+    raw = re.sub(r"@([\w·\-]+?)[_\-]?(?:official|公式)(?![a-z])", r"\1", raw, flags=re.I)  # 「@甲团_Official 打歌服」
     raw = re.sub(r"(?<=\w)[\[【「『](?=\w)", " ", raw)  # 「一木胡桃[杏花疏影]」：牌子和款式分开
     raw = re.sub(r"(?<=\w)\s*[✖✕]\ufe0f?\s*(?=\w)", "×", raw)  # 两家的联名
     raw = re.sub(rf"\s*\(\s*{_MD}[日号號]?\s*\)", "", raw)  # 「职业主题(12.19号)」：说的是哪天穿
@@ -1507,6 +1508,7 @@ _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法
     (r"(?m)^[^\w\n]*全场(?:演出)?结束后[ \t]*[终終]特[^\w\n]*$", "终特:全场演出结束后"),
     (r"(\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d)(\(\d{1,2}:\d\d截[^()\n]*\))[ \t]*([平终終]特)[ \t]*([A-Z]\d?)?(?=[ \t]*$|[ \t]*\n)", lambda m: f"{m[3]}{m[1]}{m[2]}" + (f"\n特典地点:{m[4]}" if m[4] else "")),  # 「特典时间:15:00-17:00(16:30截队列)平特E」
     (r"(?m)^([^\w\n]*出席成员[ \t]*:[^\n()]*)\(([^()\n]{1,8}?因[^()\n]{0,6}(?:缺席|请假))[^()\n]*$", r"\1(\2)"),  # 括号只有半边：「(💚因受伤缺席首演」
+    (r"(?m)^[^\w\n]*([^\W\d_]{1,8}?)本?[场次日][ \t]*不随[^\s,，。()]{1,16}?特典(?:会)?[^\w\n]*$", r"\1不参加特典"),  # 「(莫莫本场不随甲团特典)」
     (rf"(?m)^[^\w\n]*({_HEART}\ufe0f?)[ \t]*(?:不开特|不特典)[^\n]*$", r"\1不参加特典"),  # 「🤍不开特也不留下合影」
     (rf"(?m)^([^\w\n]*(?:出席|出演|参演)(?:成员|人员)?[ \t]*:[ \t]*(?:{_ICON}[ \t]*)+)\([^()\n@]{{0,3}}飞行(?:嘉宾|成员)[^\w\n@]*(@[\w·\-]+)[ \t]*\)", r"\1\n飞行嘉宾:\2"),  # 「出席成员:🖤🍓🥒(SP飞行嘉宾👿@某某_乙团 )」
     (r"(?mi)^[^\w\n]*(?:guest|(?:特邀|飞行)?嘉宾|参演(?:团体|阵容)?|阵容)[ \t]*(?:\([^()\n]*\))?[ \t]*:[^\w\n]*\n((?:[^\w\n]*@[^\n]+\n?){3,})", lambda m: "" if len(re.findall(r"(?i)[_\-\w]official\b", m[1])) > 1 else m[0]),  # 自家主催的「Guest:」下面一串官号：来同台的团
@@ -2821,7 +2823,7 @@ def _crewed(lines: list[str], days: list, crew: list[dict], mine: set[str], at: 
             now_["ok"] &= len(known) > 1 or bool(now_["label"])
         elif len(set(hearts)) == len(hearts) and (all(tint[c] >= n for c, n in Counter(HEARTS[h] for h in hearts).items()) or _ours({HEARTS[h] for h in hearts}, {*tint})) and (now_["label"] or len(hearts) * 2 >= len(crew) and len(hearts) > 1):
             now_["dots"] += [h for h in hearts if h not in now_["dots"]]
-    out, many = {}, lambda x: x["day"] and x["ok"] and (len(x["here"]) > 1 or len(x["dots"]) > 1) and not (x["rows"] > 2 and not re.search(r"成员|编队|人员|线", x["label"]))  # 一行一位、没有标签的，是成员表
+    out, many = {}, lambda x: x["day"] and x["ok"] and (len({*x["here"]}) > 1 or len(x["dots"]) > 1) and not (x["rows"] > 2 and not re.search(r"成员|编队|人员|线", x["label"]))  # 一行一位、没有标签的，是成员表
     sure = {x["day"] for x in blocks if many(x)}
     for x in blocks:
         if many(x) or x["day"] in sure and x["ok"] and x["label"] and x["here"]:  # 「主线:」四位、「隐藏路线:」一位
@@ -4626,8 +4628,8 @@ class Cast:
                 continue
             if a:
                 new[f"{home}|{u}"] = [a, b, still, at]
-            elif old and (not old[1] or b < old[1]):  # 比说好的早回来
-                new[f"{home}|{u}"] = [old[0], b, [], at]
+            elif (off := self.napping(home, u) or old) and (not off[1] or b < off[1]) and off[0] <= b:  # 正歇着：说好了哪天回来，或者比说好的早
+                new[f"{home}|{u}"] = [off[0], b, [], at]
         if new != had:
             self._save("naps", new)
 
@@ -4636,7 +4638,8 @@ class Cast:
         k, x = f"{home}|{uid}", self.part(home).get(uid, [""])
         if k in self.rest or (z := self._load("naps").get(k)) and not (z[1] and x[0] == "暂休" and x[2] > z[1]):  # 通知里说的日子过了，后来改的成员表上还标着暂休：没回来
             mine, heard = self.rest.get(k), self._load("naps").get(k)
-            return heard[:3] if not mine or mine[3:] and heard and heard[3] > mine[3] else mine  # 核对过以后官号又发了通知的，照后来的
+            later = mine and heard and (mine[3:] and heard[3] > mine[3] or not mine[1] and heard[0] == mine[0] < min(heard[1], heard[3]))
+            return heard[:3] if not mine or later else mine  # 核对过以后官号又发了通知的，照后来的；核对时没说歇到哪天、歇着的时候说了哪天回来的，也是
         return [x[2], "", []] if x[0] == "暂休" else None
 
     def keep(self, home: str, crew: list[dict]) -> None:

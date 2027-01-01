@@ -4054,6 +4054,27 @@ class AutumnPosts(unittest.TestCase):
             e, = self.read(f"{raw}\n11/28(SAT)\nOPEN 13:45 / START 14:00\n会场:某某LIVEHOUSE\n参演团体\n甲团/乙团/丙团")
             self.assertEqual(e["title"], want)
 
+    def test_two_teams_in_the_name_only(self):
+        """没有另写名单的「甲 × 乙 Two Man」：就是这两家，至少一家是认得的。"""
+        with mock.patch.object(parser, "_homes", lambda: {"甲团": "1"}):
+            for raw, want in (("甲团 × 乙乙 2Man Live", ["甲团", "乙乙"]), ("丙丙x甲团 双团演出", ["丙丙", "甲团"]), ("《秋游》~甲团 X 乙乙 First 2man", ["甲团", "乙乙"]), ("丙丙 × 丁丁 Two Man Live", []), ("甲团 × 某某商场 新年演出", [])):
+                out = self.read(f"【活动情报解禁】\n{raw}\n\n11 / 28\n⏰OP 18:30 / ST 19:00\n📍某某剧场\n\n⚠️本番环节禁止摄影录像录音")
+                self.assertEqual([e["lineup"] for e in out], [want], raw)
+
+    def test_two_halls_sell_their_own_tickets(self):
+        """两个会场各卖各的票：票名带上是哪边的；两边通用的另算一种。"""
+        head = "【某某Fes 9.0 双会场】\n时间:2026.11.28\n地址:\n上海市长宁区某某宫三楼 甲空间\n上海市长宁区某某路1号 乙馆\n🎫票务信息:\n"
+        for raw in ("甲空间 预售 68¥ | 现场 ¥88\n乙馆 预售 58¥ | 现场 ¥78\n双会场 均 98¥", "甲空间预售🎫:💰68\n甲空间现场🎫:💰88\n乙馆预售🎫:💰58\n乙馆现场🎫:💰78\n双会场通票🎫:💰98"):
+            e, = self.read(head + raw)
+            self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("甲空间预售票", 68), ("甲空间现场票", 88), ("乙馆预售票", 58), ("乙馆现场票", 78), ("双会场通票", 98)])
+        e, = self.read(head + "单人 预售 68¥ | 现场 ¥88\n双人 预售 128¥ | 现场 ¥168")
+        self.assertEqual(len([p for p in e["prices"] if "空间" in p["name"]]), 0)
+
+    def test_rounds_of_a_contest(self):
+        """街舞赛的「检录」「海选」「晋级赛」是赛程，不是一个个团。"""
+        rows = "📅时间:12.06\n13:00-14:30 HIPHOP少儿海选\n13:30-14:30 POPPING检录入场\n15:00-16:30 POPPING少儿海选\n16:30-20:00 晋级赛至决赛"
+        self.assertEqual([e["lineup"] for e in parser.parse_post(rows, dt.datetime(2026, 12, 1, 12), None, (), True, False) if e["lineup"]], [])
+
 
 if __name__ == "__main__":
     unittest.main()

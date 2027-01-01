@@ -1606,10 +1606,36 @@ def _by_the_clock(text: str, at: dt.datetime) -> str:
     return text
 
 
+_PAIR = re.compile(r"([^\W\d_][^@\n:|、,，/()]{0,18}?)[ \t]*[(\[【]?[ \t]*@([\w·\-]{3,30})")
+
+
+def paired(posts: list[dict], k: str, home: str) -> list[str]:
+    """名单上写「莫莫」，账号却叫「某某某Momo-甲团」：官号写过「🤍莫莫もも@某某某Momo-甲团」，或者两个以上的人都这么写，就是她。返回 [账号, 名字, 罗马字]。"""
+    by: dict[str, set[str]] = {}
+    said: dict[str, list[str]] = {}
+    for p in posts if len(k) > 1 and not k.isascii() else ():
+        for m in _PAIR.finditer(unicodedata.normalize("NFKC", p["text"])):
+            n = re.match(r"[^\u3040-\u30ffA-Za-z \t]+|[\u3040-\u30ff]+", m[1])
+            if n and _key(n[0]) == k and re.fullmatch(r"[\u3040-\u30ffA-Za-z \t]*", tail := m[1][n.end():]) and not _OFFICIAL.search(m[2]) and not _FAN.search(m[2]):
+                by.setdefault(m[2], set()).add(home if str(p["uid"]) == home else str(p["uid"]))
+                said.setdefault(m[2], [n[0], tail.strip() if tail.isascii() else ""])
+    sure = [a for a, who in by.items() if home in who] or [a for a, who in by.items() if len(who) > 1]
+    return [sure[0], *said[sure[0]]] if len(sure) == 1 else []
+
+
+_BAR = re.compile(r"[ \t]*\|(?=[^\w\n|]*(?:(?:出席|参演|出演|演出|特典|[平终終前]特|电切|飞行|派对|地点|场地)[^|:\n]{0,8}|衣装|服装|时间|日期):)")
+
+
+def _bars(m) -> str:
+    """「出席成员:甲乙+飞行|演出衣装&特典衣装:JK制服|演出时间:18:20-18:40」：转发里把几栏写成一行，一栏一行分开。"""
+    return _BAR.sub("\n", m[0]) if len(_BAR.findall(m[0])) > 1 else m[0]
+
+
 def _even(text: str, at: dt.datetime) -> str:
     """两种读法先做的整理：全角换半角，「〜」当「~」；「12.25-27」下面只写几号的「25❤️💛」「28出席:❤️」，补上月份。"""
     text = unicodedata.normalize("NFKC", _same_hours(unicodedata.normalize("NFKC", tighten(text)))).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
     text = re.sub(r"❥[\ufe0e\ufe0f]?", " ", text)  # 花样，不是谁的颜色
+    text = re.sub(r"(?m)^[^\n|]*\|[^\n]*$", _bars, text)
     text = _by_the_clock(_day_one_two(_day_marks(text), at), at)
     text = re.sub(r"(?m)^([^\w\n]*)[(\[【][1-4][)\]】][ \t]*(?=\d{1,2}:\d\d|本番|SP\b|[^\W\d][^\n:]{0,12}:)", r"\1", text)  # 「特典时间:」下面「(1)12:30-14:00」「(2)16:00-17:30」：只是编号
     text = re.sub(r"[ \t]*「(?:演出)?(?:服装|衣装)[ \t]*:?[ \t]*([^」\n]{1,16})」", r"\n衣装:\1\n", text)  # 「(演出 18:45-19:00)「服装银」(平特19:20-20:50)」
@@ -4057,7 +4083,7 @@ def settle(votes: list[tuple[str, str, int]]) -> dict[str, str]:
 _VIDEO = re.compile(r"([^\s@#]{2,24})的微博视频")
 EAR = 20  # 名单的读法改进了就加一，读过的行程重新读一遍
 EAR_AT = "2026-12-31T11:26"  # 这一版是什么时候上线的：那以前看过的线索帖、听过的长帖，快要演的再来一遍
-FACE_AT = "2026-12-31T22:12"  # 找人的办法什么时候改进的：那以前没找着的，这几天就要来的再找一次
+FACE_AT = "2027-01-01T08:33"  # 找人的办法什么时候改进的：那以前没找着的，这几天就要来的再找一次
 _PLAN = re.compile(r"出席|缺席|出勤|飞行|请假|休演|成员\s*[:：﹕]|👩|全员|(?:本周|近期|今日|活动|演出)(?:行程|情报|信息|预告|安排)|schedule", re.I)
 
 
@@ -5882,6 +5908,7 @@ class Cast:
         u = {**users[0], **(dict(zip("nr", full)) if told else {})} if users else None
         if told and not u:
             return 0
+        pair: list[str] = []
         near = [] if u or len(_key(name)) < 3 or "|" in key else [m for h in self.soon for m in self.crew(h) if _key(name) in (_key(m["n"] + m["r"]), _key(m["r"] + m["n"]), _key(m["a"]))]
         if len({m["u"] for m in near}) == 1:
             u = {"uid": near[0]["u"], "name": near[0]["a"], "face": near[0]["p"], "why": "", "bio": "", "n": near[0]["n"], "r": near[0]["r"]}
@@ -5896,17 +5923,24 @@ class Cast:
                 with_us = lambda p: len(p.get("mentions") or ()) < 9 and sum(norm_name(a) in ours or self.homes.of(a) == home for a in p["mentions"]) > 1
                 by = [(a, home if with_us(p) else str(p["uid"])) for p in posts for a in p.get("mentions") or () if hit(a) and a != p["author"]]
                 return {a for a, u in by if u in near or len({v for b, v in by if b == a}) > 1}
-            said = tagged(self.read.get(home, ())) | set(filter(hit, self.met.get(home, ())))
+            said, more = tagged(self.read.get(home, ())) | set(filter(hit, self.met.get(home, ()))), []
             if not said and len(k) > 1:
                 rest()
-                said = tagged(wb.search(f"{names[0]} {name}"))
+                said = tagged(more := wb.search(f"{names[0]} {name}"))
+            pair = paired([*self.read.get(home, ()), *more], k, home) if own and not said else []
+            if pair and (m := next((m for m in self.crew(home) if norm_name(m["a"]) == norm_name(pair[0])), None)):  # 早就收进来了，只是账号上写的是另一个名字
+                self.keep(home, [{**x, "n": pair[1], "k": "|".join(dict.fromkeys(filter(None, [*(x.get("k") or "").split("|"), x["n"]])))} if x["u"] == m["u"] else x for x in self.crew(home)])
+                return 1
+            said = said or {*pair[:1]}
             u = next(iter(self._look(wb, said.pop(), rest)), None) if len(said) == 1 else None
+            if u and pair:
+                u = {**u, "n": pair[1], "r": pair[2] or called(re.split(r"[_\-]", split(unicodedata.normalize("NFKC", u["name"]), mine)[0].strip("_- "))[0])[1]}
             for x in [x.partition("|")[2] for x in self.bye if x.startswith(f"{home}|")][:5] if own and not u and len(k) > 1 else ():  # 从这个团毕业了的人又回来帮忙：账号还是那个，名字多半改过
                 rest()
                 if (v := wb.profile(x)) and v.get("uid") and _key(v["name"]).startswith(k):
                     u = v
                     break
-            if u and not split(unicodedata.normalize("NFKC", u["name"]), mine)[1]:  # 账号叫「某某某某世界Koe」，名单里写的是 koe
+            if u and not pair and not split(unicodedata.normalize("NFKC", u["name"]), mine)[1]:  # 账号叫「某某某某世界Koe」，名单里写的是 koe
                 her = called(re.split(r"[_\-]", u["name"].strip("_-"))[0])
                 u = {**u, **dict(zip("nr", her if k in map(_key, her) and len(her[0]) < 6 else plain(name)))}
         if not u:
@@ -5933,8 +5967,10 @@ class Cast:
         had = self._load(f"her:{key}")
         self._save(f"her:{key}", {"s": 2, "u": u["uid"], "a": u["name"], "n": n, "r": r, "c": colour(f"{u['bio']} {u['why']}") or (had.get("c") or "" if had.get("u") == u["uid"] else ""), "p": u.get("face") or "", "t": team_of(u["why"])})
         crew = self.crew(home)
-        if own and u["uid"] not in {m["u"] for m in crew} and team:  # 名单里有她，账号也写着这个团：补进成员
+        if own and u["uid"] not in {m["u"] for m in crew} and (team or pair):  # 名单里有她，账号也写着这个团，或者官号介绍过这是她：补进成员
             self.keep(home, [*crew, {"u": u["uid"], "a": u["name"], "n": n, "r": r, "c": colour(f"{u['bio']} {u['why']}"), "p": u.get("face") or ""}])
+            if pair:
+                self._vote(home, self.crew(home), [v for p in [*self.read.get(home, ()), *more] for v in shades(p, self.crew(home), home)])  # 介绍她的那一行写着她的颜色
         return 1
 
     def _by_tag(self, wb, name: str, rest) -> dict | None:

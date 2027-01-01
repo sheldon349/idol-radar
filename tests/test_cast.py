@@ -8,7 +8,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import came_in, _dress, _team_in, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
+from radar.cast import came_in, paired, _dress, _team_in, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -2108,6 +2108,8 @@ class Attendance(unittest.TestCase):
         self.assertEqual((sorted(got["h"]), got["x"], got["o"]), (["2", "3", "4"], ["1"], {"2": ""}))
         got = one("【某某 Air live】\n\n演出名单:❤️莫莫、💙琉璃\n飞行嘉宾:妮妮 @乙团_妮妮\n\n📅时间:2026.12.26\n❣️演出时间:13:45-14:00")  # 日期写在名单下面
         self.assertEqual((sorted(got["h"]), got["g"]), (["1", "2"], ["乙团_妮妮"]))
+        got = one("2026.12.26\n出席成员:莫莫、琉璃+飞行|演出衣装&特典衣装:JK制服|演出时间:18:20-18:40")  # 几栏写成一行
+        self.assertEqual((sorted(got["h"]), got.get("g"), got["w"]), (["1", "2"], None, "JK制服"))
         self.assertEqual(seat("♧出道月期间:2026.12.31~2027.01.31♣︎\n*因成员@莫莫Momo_甲团Alpha 个人行程安排,无法参加团队一月活动"), {})
 
     def test_clothes_of_the_twenty_fifth_round(self):
@@ -3047,6 +3049,23 @@ class Keeping(unittest.TestCase):
         self.assertEqual(self.cast.do(wb, "face", "7|+小霖"), 0)
         wb.search.side_effect = lambda q: [self.post("❤️💙 飞行嘉宾", uid="900", mentions=["莫莫Momo_甲团Alpha", "琉璃Ruri_甲团Alpha", "小霖_Ame"])]
         self.assertEqual((self.cast.do(wb, "face", "7|+小霖"), self.cast.face("小霖")["u"]), (1, "41"))
+
+    def test_her_stage_name_is_not_in_the_account(self):
+        """名单写「丁香」，账号叫「某某某世界Lila-甲团」：官号写过「💜丁香らいら@某某某世界Lila-甲团」，就是她。"""
+        wb = mock.Mock(**{"resolve.return_value": None, "timeline.return_value": []})
+        wb.users.side_effect = lambda q: [user(41, "某某某世界Lila-甲团Alpha")] if q == "某某某世界Lila-甲团Alpha" else []
+        row = "💜丁香らいら@某某某世界Lila-甲团Alpha\n💙琉璃るり@琉璃Ruri_甲团Alpha"
+        wb.search.side_effect = lambda q: [self.post(row, uid="7", mentions=["某某某世界Lila-甲团Alpha", "琉璃Ruri_甲团Alpha"])]
+        self.assertEqual(self.cast.do(wb, "face", "7|+丁香"), 1)
+        self.assertEqual([(m["n"], m["r"]) for m in self.cast.crew("7") if m["u"] == "41"], [("丁香", "Lila")])
+        row = "💙星夜せいや@琉璃Ruri_甲团Alpha"  # 早就收进来了，只是账号上写的是另一个名字
+        self.setUp()
+        self.assertEqual(self.cast.do(wb, "face", "7|+星夜"), 1)
+        self.assertEqual([(m["n"], m["k"]) for m in self.cast.crew("7") if m["a"] == "琉璃Ruri_甲团Alpha"], [("星夜", "琉璃")])
+        fan = lambda uid, t: {"uid": uid, "text": t}
+        for posts, want in (([fan("900", "🤍莫莫@某某某-甲团")], []), ([fan("900", "🤍莫莫@某某某-甲团"), fan("901", "莫莫もも @某某某-甲团")], ["某某某-甲团", "莫莫", ""]),
+                            ([fan("7", "莫莫生日快乐@某某某-甲团")], []), ([fan("7", "莫莫Momo(@某某某-甲团)")], ["某某某-甲团", "莫莫", "Momo"]), ([fan("7", "莫莫@某某某-甲团\n莫莫@别的号-甲团")], [])):
+            self.assertEqual(paired(posts, "莫莫", "7"), want)
 
     def test_a_graduate_back_as_a_guest(self):
         wb = mock.Mock(**{"resolve.return_value": None, "timeline.return_value": [], "search.return_value": [], "users.return_value": []})

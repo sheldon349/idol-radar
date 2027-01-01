@@ -3949,6 +3949,37 @@ class AutumnPosts(unittest.TestCase):
         self.assertEqual(clean_group("@·甲甲ALPHA·"), "甲甲ALPHA")
         out = self.read("#甲团# 「甲团动物园重要活动日」\n\n💕2026.12.06 in 长沙某某LIVEHOUSE\n‼️无料入场‼️\n\n📍地点 某某LIVEHOUSE(湖南省长沙市岳麓区某某汇5F)\n🎵演出时间:15:00-15:30\n📷特典时间:16:00-18:00")
         self.assertEqual([e["venue"] for e in out], ["某某LIVEHOUSE(湖南省长沙市岳麓区某某汇5F)"])
+    def test_a_pin_inside_the_name(self):
+        """「单曲Momo2026生誕祭🗺️某某終電」下面才是「📍某某剧场」；「🚏场贩位置:」说的是卖东西的地方；「▽上海某某▽」「📍In 某某空间」去掉两头。"""
+        self.assertEqual(find_venue("🎂2026.12.27 单曲Momo2026生誕祭🗺️某某終電\n📍广州音乐某某馆\n⏰11:40/12:00"), "广州音乐某某馆")
+        self.assertIsNone(find_venue("🎶某某 2ND ANNIVERSARY\n🛒场贩信息\n📅 2026年12月6日 星期日\n🚏场贩位置:中大1号馆与2号馆检票入场处"))
+        self.assertEqual(find_venue("📍In 某某空间TheSpace"), "某某空间TheSpace")
+        self.assertEqual(find_venue("地点:▽上海某某 Livehouse▽"), "上海某某 Livehouse")
+
+    def test_plain_ticket_free_and_vip_paid(self):
+        names = lambda x: [(p["name"], p["price"]) for p in find_prices(x)]
+        self.assertEqual(names("🎫票务信息\n【普通票务】无料\n【SVIP】349元"), [("普通票", 0), ("SVIP票", 349)])
+        self.assertEqual(names("🎫:预售&现场￥39/1D".replace("￥", "¥")), [("预售票", 39), ("现场票", 39)])
+        self.assertTrue(is_free("🎫票务信息\n无料\n📍某某中心"))
+        out = self.read("💥 甲团三周年ONE MAN LIVE 💥\n\n ❤️‍🔥 BURNING CHAPTERS ❤️‍🔥\n \n ✨ 2026.11.26 ✨\n\n『 一瞬、全ての序章』\n\n🕖OPEN:19:15 / START:19:30\n\n📍In 某某空间TheSpace\n (北京市西城区某某胡同2号院1号楼2层01号)\n\n无料入场🆓")
+        self.assertEqual([(e["title"], e["start"], e["tags"]) for e in out], [("甲团三周年ONE MAN LIVE「BURNING CHAPTERS」", "19:30", ["免费"])])
+
+    def test_names_with_dates_and_two_lines(self):
+        self.assertEqual(clean_title("某某場 2026.07.11~07.12"), "某某場")
+        self.assertEqual(clean_group("乐队 Kill9"), "Kill9")
+        out = self.read("#某某livehouse演出预告# \n1224|~約束のバブル~ Alpha x BetaBubble 双团演出 \n✨长沙双团Live|Alpha × BetaBubble Two Man Live\n\n🎫票务\n▫️VIP票 268r\n优先入场+双人拍立得合影\n▫️普通票 28r 仅入场\n\n#长沙livehouse# 长沙·某某livehouse")
+        self.assertEqual([(e["date"], e["title"]) for e in out], [("2026-12-24", "~約束のバブル~ Alpha x BetaBubble")])
+        name = "甲团 2nd Anniversary Oneman Live ~STILL WE RISE~ with BAND SET PART"
+        self.assertEqual(find_title(f"2026/10/06\n\n{name}\n\n倒计时3天!"), name)
+        out = self.read("「某某会番外篇其一 Anisong\n莫莫生誕祭 - Momo Birthday Special -」\n\n日期:2026.12.07\n地点:天津市南开区某某道46号 某某声空间\n时间:12:20入场 12:30开演\n\n阵容:\n@甲甲团 @乙乙团 @丙丙团")
+        self.assertEqual([(e["title"], e["tags"]) for e in out], [("某某会番外篇其一 Anisong 莫莫生誕祭 - Momo Birthday Special -", ["生诞"])])
+
+    def test_a_birthday_preview_with_a_theme(self):
+        """「🦋 莫莫 🦋⏎「破 茧」⏎2026.12.09 SAT … 生日主题 … 更多演出情报,敬请期待」：生诞祭的头一张预告。"""
+        rows = self.read("🦋 ┈┈┈ MOMO ┈┈┈ 🦋\n 「 破 茧 」\n 2026.12.09 WED\n「要怎样,才能唤醒一只蝴蝶呢?」\n🧱+👍抽生日主题切1张\n最先看见的,是你。\n🦋 @MOMO_甲团\n📅 2026年12月9日(水)\n✧ 更多演出情报,敬请期待。\n#甲团##starlink偶像计划#")
+        self.assertEqual([(str(e["date"]), e["title"], e["tags"]) for e in rows], [("2026-12-09", "MOMO生诞祭「破茧」", ["生诞"])])
+        self.assertEqual(self.read("🦋 MOMO 🦋\n「 破 茧 」\n2026.12.09 WED\n🧱+👍抽生日主题切1张\n最先看见的,是你。"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

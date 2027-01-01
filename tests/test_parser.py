@@ -3853,6 +3853,28 @@ class AutumnPosts(unittest.TestCase):
         es = self.read("【某某拼盘】\n活动时间:\n11月28日 13:30-20:00\n11月29日 13:30-20:00\n活动地点:天津某某Space\n参演团体:\n@甲团\n@乙团\n@丙团")
         self.assertEqual([(e["date"], "某某Space" in (e["venue"] or "")) for e in es], [("2026-11-28", True), ("2026-11-29", True)])
 
+    def test_own_words_of_the_twenty_fifth_round(self):
+        """第二十五轮盲测：场地一行没有「地点:」、楼上楼下两种票、嘉宾两个字贴着名字。"""
+        e, = self.read("▪️2026.12.12甲乙MOTO vol.7▪️\n 🩻莫莫 生日SP拼盘🩻\n🪬无锡市梁溪区 某某MONO 负一楼舞台\n开演时间:13:30 特典时间:以各团时间表为准\n🆓无料\n参演阵容\n@甲团Alpha\n@乙团Beta")
+        self.assertEqual((e["title"], e["city"], e["venue"], e["start"], sorted(e["tags"])), ("甲乙MOTO vol.7", "无锡", "无锡市梁溪区 某某MONO 负一楼舞台", "13:30", ["免费", "生诞"]))
+        e, = self.read("▪️2026.12.12月甲乙·爬行天地间▪️\n ☠️莫莫生日SP拼盘☠️\n🪭上海市某某 洞穴秘社\n开演时间:16:45\n🎫门票:预售-68r 现场-78r")
+        self.assertEqual((e["title"], e["tags"]), ("月甲乙·爬行天地间", ["生诞"]))
+        e, = self.read("<Live Info>\n\n本周邀请了飞行成员( ´ ▽ ` )ﾉ\n❤️@莫莫_乙团 🐹\n\n11.28(Sat.)\n甲乙 Dream vol.02\n网页链接\n@ 四川省成都市锦江区东御街18号 某某冰室\nLIVE |18:00~18:15")
+        self.assertEqual((e["title"], e["city"]), ("甲乙 Dream vol.02", "成都"))
+        e, = self.read("12.12演出公告\n\n∅2026.12.12(周六)\n【甲乙in FUZHOU Vol.73】\n\n✟某某气流\n福建省福州市闽侯县上街镇某某中心2号楼二楼live厅 网页链接\n♾演出时间:16:50 - 17:15\n♾特典时间:18:50 - 21:00")
+        self.assertEqual((e["city"], e["venue"]), ("福州", "某某气流(福建省福州市闽侯县上街镇某某中心2号楼二楼live厅)"))
+        e, = self.read("甲乙 Festival Vol 01上海\n\n▸ 时间|2026.12.13 周日\n▸ 进场 16:30 开场 17:00\n▸ 场地|上海 MAO Livehouse\n▸ 票务|预售 ¥99(一楼站区)\n 二楼观演位 ¥129(含座位)\n\n参演嘉宾\n甲团\n乙团\n丙团")
+        self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("预售票", 99), ("二楼观演位票", 129)])
+        e, = self.read("无料入场❗\n【突如其来的 甲乙 偶像Live】\n⏰演出时间:\n2026.12.12(六)| START 19:00\n参演团体:甲团Alpha /嘉宾莫莫-乙团\n活动地址:福州宝龙广场2层某某舞台")
+        self.assertEqual(e["lineup"], ["甲团Alpha", "莫莫-乙团"])
+        e, = self.read("【甲乙Fes 03】\n2026.12.12\n地点:MAO Livehouse广州(MAOLivehouse太古仓店)\n开演:19:00")
+        self.assertEqual(e["venue"], "MAO Livehouse广州(MAOLivehouse太古仓店)")
+
+    def test_an_hour_of_her_own(self):
+        """一周两场排在一起，每场都写自己的演出、特典、成员：其中一场长到一小时，也不是整场的起止。"""
+        got = self.read("【本周末演出情报】\n\n📅日程:2026年12月12日\n🎧活动:甲乙偶像日 Vol.2\n📍地点:某某8号馆 上海市黄浦区南京西路2号\n🎤演出时间:15:45-16:10\n🕰️特典时间:16:30-18:20\n💃参演成员:全员\n\n📅日程:2026年12月13日\n🎧活动:甲乙之夜~莫莫生日sp~\n📍地点:某某Livehouse 上海市黄浦区重庆南路3号\n🎤演出时间:14:15-15:15\n🕰️特典时间:16:00-17:30\n💃参演成员:全员")
+        self.assertEqual([(e["date"], e["start"], e["end"]) for e in got], [("2026-12-12", None, None), ("2026-12-13", None, None)])
+
 
 if __name__ == "__main__":
     unittest.main()

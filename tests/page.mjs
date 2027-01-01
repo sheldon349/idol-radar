@@ -2,16 +2,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-function page(state,cast,{now,hash='',ls={}}={}){
+function page(state,cast,{now,hash='',ls={},env={}}={}){
   let src=fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].trim();
   src=src.slice(1,-1).replace(/^go\(view\);[\s\S]*$/m,'');
-  const chain=()=>{const f=function(){return p};const p=new Proxy(f,{get:(t,k)=>k===Symbol.toPrimitive?()=>'':k===Symbol.iterator?function*(){}:k==='hidden'?false:k==='length'?0:k==='then'?undefined:k in store?store[k]:p,set:(t,k,v)=>{store[k]=v;return true},apply:()=>p,construct:()=>p});const store={};return p};
+  const chain=()=>{const f=function(){return p};const p=new Proxy(f,{get:(t,k)=>k===Symbol.toPrimitive?()=>'':k===Symbol.iterator?function*(){}:k==='hidden'?store.hidden??false:k==='length'?0:k==='then'?undefined:k in store?store[k]:p,set:(t,k,v)=>{store[k]=v;return true},apply:()=>p,construct:()=>p});const store={};return p};
   const els={};
   const document={documentElement:Object.assign(Object.create(null),{dataset:{cloud:'https://github.com/x/y',ver:'v'},classList:{contains:()=>false,toggle(){},add(){},remove(){}},style:{setProperty(){}}}),hidden:false,getElementById:id=>els[id]??=chain(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>chain(),fonts:{}};
   const localStorage={getItem:k=>ls[k]??null,setItem:(k,v)=>ls[k]=v},sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
   const RealDate=Date;class D extends RealDate{constructor(...a){a.length?super(...a):super(D.t)}static now(){return D.t}}D.t=now?RealDate.parse(now+'+08:00'):RealDate.now();
-  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {turn(v){tab=v},perksOf,get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,tower,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way}`);
-  return G(state,cast,{document,location:{hash,hostname:'x',protocol:'https:',href:'https://x/',pathname:'/',search:''},localStorage,sessionStorage,navigator:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari',maxTouchPoints:5},matchMedia:()=>({matches:false}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},IntersectionObserver:class{observe(){}disconnect(){}},Date:D,performance:{now:()=>5000},history:{pushState(){},replaceState(){}},CSS:{escape:x=>x},fetch:async()=>({}),scrollTo(){},scrollY:0,innerHeight:800,innerWidth:400});
+  const G=new Function('__state','__cast','env',`const {document,location,localStorage,sessionStorage,navigator,matchMedia,addEventListener,setInterval,setTimeout,clearTimeout,IntersectionObserver,Date,performance,history,CSS,fetch,scrollTo,scrollY,innerHeight,innerWidth}=env;`+src+`;S=mark(__state);W={v:S.cast,m:__cast};return {turn(v){tab=v},perksOf,get S(){return S},set S(x){S=x},set city(x){city=x},set stage(x){stage=x},set view(x){view=x},set day(x){day=x},$,castOf,facesOf,card,tower,detail,span,tail,over,ebb,clock,onNow,next1,due,mark,inStage,inCity,fresh1,onSale,tba,vague,weeks,program,hm,hall,goal,soon,ticket,drawNext,troupe,seenAt,dueDay,dueIn,byId,told,isFree,buyOf,postOf,utc,today,at,perkOf,phase,town,asked,drawEvents,lined,way,enter,leave,seek,renew,get again(){return again},get pick(){return pick},set pick(x){pick=x},set touched(x){touched=x}}`);
+  return G(state,cast,{document,location:{hash,hostname:'x',protocol:'https:',href:'https://x/',pathname:'/',search:''},localStorage,sessionStorage,navigator:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari',maxTouchPoints:5},matchMedia:()=>({matches:false}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},IntersectionObserver:class{observe(){}disconnect(){}},Date:D,performance:{now:()=>5000},history:{pushState(){},replaceState(){}},CSS:{escape:x=>x},fetch:async()=>({}),scrollTo(){},scrollY:0,innerHeight:800,innerWidth:400,...env});
 }
 
 const show=(o)=>({id:1,title:'某某公演',date:'2027-01-23',city:'上海',venue:'某某剧场',open:'13:30',start:'14:00',end:'18:00',lineup:['甲团','乙团'],prices:[],tags:[],sources:[{kind:'主催',author:'某主催',url:'https://weibo.com/1/A',at:'2027-01-01T00:00:00'}],who:{},...o});
@@ -200,4 +200,35 @@ assert.match(say,/前往购票：\|微信小程序\|/);
   // 每个节日都有一句祝福、一套装扮、一个头顶图案、一样手里举着的和完整的配色
   const seen=new Set(),held=new Set();for(let t=at('2027-01-01');t<at('2028-01-01');t+=864e5){const k=F.key(t);if(!k||seen.has(k))continue;seen.add(k);assert.match(F(t),/喵！.+～$/,k);for(const x of [els.wear.innerHTML,els.tip.innerHTML,els.lit.innerHTML,els.feteCss.textContent])assert.ok(x&&!/undefined|NaN/.test(x),k);held.add(els.lit.innerHTML)}
   assert.deepEqual([...seen].sort(),[...F.all].sort());assert.equal(held.size,F.all.length)}
+// 点开一场记一步：返回手势收起的就是这一层；同一下里收起两层、收起后马上又点开，都不会错步。苹果的浏览器把连着的几次后退并成一次，这里照它的来
+{globalThis.getComputedStyle=()=>({transform:'none',opacity:1,getPropertyValue:()=>''});globalThis.DOMMatrix=class{m42=0};
+  const phone=(opt={})=>{const l=opt.l||[null];let i=opt.i||0,step=0,pop;const clock={t:5000},timers=[],box=opt.box||{},gone=[];const on={},history={get state(){return l[i]},get length(){return l.length},pushState(s){l.splice(++i);l[i]=s},replaceState(s){l[i]=s},go(n){step=n},back(){step=-1}};
+    const P=page(state(show({id:1}),show({id:2})),{m:{}},{now:'2027-01-22T15:00:00',hash:opt.hash,env:{history,setTimeout:f=>timers.push(f),addEventListener:(k,f)=>{on[k]=f;if(k==='popstate')pop=f},performance:{now:()=>clock.t},sessionStorage:{getItem:k=>box[k]??null,setItem:(k,v)=>box[k]=v,removeItem:k=>delete box[k]},fetch:opt.fetch||(async()=>({ok:true,text:async()=>''})),location:{hash:opt.hash||'',pathname:'/',search:'',replace:u=>gone.push(u)}}});
+    P.$('ticket').contains=()=>false;P.$('tell').hidden=true;
+    const settle=()=>{for(let k=9;k--;){for(const f of timers.splice(0))f();if(step){i=Math.max(0,i+step);step=0;pop({state:l[i]})}}};
+    return {P,box,gone,l,on,clock,get i(){return i},settle,open:k=>{if(!P.pick)P.enter();P.pick=k},swipe:(n=1)=>{i-=n;pop({state:l[i]})}}};
+  let q=phone();q.open(1);assert.equal(q.i,1);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);
+  q=phone();q.open(1);q.P.leave();q.open(2);q.settle();assert.deepEqual([q.P.pick,q.i],[2,1]);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);  // 刚收起就点下一场
+  q=phone();q.open(1);q.P.enter();assert.equal(q.i,2);q.P.leave();q.P.leave();q.settle();assert.equal(q.i,0);q.open(2);assert.equal(q.i,1);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);  // 连着收起两层以后再点开
+  q=phone();q.open(1);q.P.enter();q.P.leave();q.P.leave();q.open(2);q.settle();assert.deepEqual([q.P.pick,q.i,q.l.at(-1)],[2,1,{deep:1}]);
+  // 网页换了新版、被手机收走重开：还停在那一场，返回一次就回到列表；刚接着打开又被收走的，不再自己打开
+  const again1={l:[null,{deep:1}],i:1},kept=n=>({back:JSON.stringify({view:'events',stage:'all',city:'',day:'',tab:'tt',room:'',y:0,at:Date.parse('2027-01-22T14:59:00+08:00'),pick:2,n})});
+  q=phone({box:kept(0),l:[null,{deep:1}],i:1});q.P.seek();assert.deepEqual([q.P.pick,q.i],[2,1]);assert.equal(JSON.parse(q.box.back).n,1);q.swipe();assert.deepEqual([q.P.pick,q.i,q.box.back],[0,0,undefined]);
+  // 连着点了两下：第二下落在刚升上来的「收起」上，不算；过一会儿再点才收，键盘按的照常
+  const press=(q,after,detail=1)=>{let no=0;q.clock.t+=after;q.on.click({detail,timeStamp:q.clock.t,preventDefault(){no=1},stopImmediatePropagation(){}});return no};
+  q=phone();assert.equal(press(q,0),0);q.open(1);assert.equal(press(q,300),1);assert.equal(press(q,0,0),0);assert.equal(press(q,500),0);q.P.enter();q.clock.t+=900;q.P.leave();assert.equal(press(q,200),1);assert.equal(press(q,400),0);
+  // 点推送进来看新增的，不把上次开着的那场盖在上面；自己换新版带过来的照常接着开
+  assert.equal(phone({box:{back:JSON.stringify({...JSON.parse(kept(0).back),swap:0})},hash:'#new=1',...again1}).P.again,0);assert.equal(phone({box:{back:JSON.stringify({...JSON.parse(kept(0).back),swap:1})},hash:'#new=1'}).P.again,2);
+  q=phone({box:kept(1),...again1});q.P.seek();assert.equal(q.P.pick,0);
+  q=phone({box:kept(0)});q.P.seek();assert.equal(q.P.pick,0);  // 从书签重新打开网址的，从列表开始
+  q=phone({box:kept(0),l:[null,{deep:1},{deep:2},{deep:3}],i:3});q.P.seek();q.settle();assert.deepEqual([q.P.pick,q.i],[2,1]);q.swipe();assert.deepEqual([q.P.pick,q.i],[0,0]);  // 开着大图时重开的，多出来的步数退掉
+  // 往前划不动开着的；一次退两步就收两层
+  q=phone();q.open(1);q.P.enter();q.P.leave();q.P.pick=1;q.settle();q.swipe(-1);q.settle();assert.deepEqual([q.P.pick,q.i],[1,1]);q.P.pick=1;q.P.enter();q.swipe(2);assert.deepEqual([q.P.pick,q.i],[0,0]);
+  q=phone({box:kept(0),hash:'#e=1'});q.P.seek();assert.equal(q.P.pick,1);  // 从推送点进来的，看推送的那场
+  // 有新版：先取到手再换；正开着、刚点过、新的还没发布好，都先不换
+  const fresh=(text,act=()=>{})=>async()=>{act();return {ok:true,text:async()=>text}},swap=async(f,act)=>{const q=phone({fetch:fresh('<html data-ver="w">',()=>act?.(q))});f?.(q);await q.P.renew('w');return q.gone};
+  assert.deepEqual(await swap(),['/?v=w']);assert.deepEqual(await swap(q=>q.open(1)),[]);assert.deepEqual(await swap(null,q=>q.open(1)),[]);assert.deepEqual(await swap(q=>q.P.touched=Date.parse('2027-01-22T14:59:58+08:00')),[]);
+  q=phone({fetch:fresh('<html data-ver="v">')});await q.P.renew('w');assert.deepEqual(q.gone,[]);q=phone({fetch:async()=>{throw Error('断网')}});await q.P.renew('w');assert.deepEqual(q.gone,[]);  // 断着网不硬换，也不耽误下一次
+  let bad=1;q=phone({fetch:async()=>({ok:true,text:async()=>{if(bad--)throw Error('断在半路');return '<html data-ver="w">'}})});await q.P.renew('w');assert.deepEqual(q.gone,[]);await q.P.renew('w');assert.deepEqual(q.gone,['/?v=w']);
+  for(const f of ['.hh','.tx p'])assert.match(fs.readFileSync(new URL('../radar/web/index.html',import.meta.url),'utf8'),new RegExp(`[,}]${f.replace('.','\\.')}[^{}]*\\{pointer-events:none\\}`))}  // 整张卡片都点得开
 console.log('ok');

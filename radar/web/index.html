@@ -37,7 +37,7 @@ html{--ring:transparent}.tab,input,textarea,select{--ring:var(--pinkt)}
 .date{font:400 25px/1.2 var(--cute);margin:14px calc(-1*max(16px,env(safe-area-inset-left))) 2px;padding:10px max(16px,env(safe-area-inset-left)) 8px;display:flex;gap:8px;align-items:baseline;position:sticky;top:env(safe-area-inset-top);z-index:3}.up{--y:env(safe-area-inset-top)}.date small{font-size:17px;color:var(--soft)}
 .day{margin-bottom:18px}.day .date{font-size:27px;gap:9px;margin-top:6px}.day .date small{font:600 14px/1 ui-rounded,"PingFang SC","Noto Sans SC",sans-serif}
 .rod{--ink:#54284c;--on:#fff;display:flex;align-items:center;gap:12px;position:relative;min-height:99px;margin-bottom:14px;padding-right:4px;border-radius:49px;background:var(--t);color:var(--ink);box-shadow:0 6px 16px -6px rgb(var(--s)/var(--sa,.55))}
-.rod .ph{flex:none;align-self:stretch;width:76px;aspect-ratio:auto;border-radius:41px 14px 14px 41px;background:none}.rod .ph svg{fill:var(--pink);opacity:.5}.rod .ph img{object-position:50% 0}
+.rod .ph,.hh,.tx p{pointer-events:none}.rod .ph{flex:none;align-self:stretch;width:76px;aspect-ratio:auto;border-radius:41px 14px 14px 41px;background:none}.rod .ph svg{fill:var(--pink);opacity:.5}.rod .ph img{object-position:50% 0}
 .tx{flex:1;padding:5px 0}.hh{display:flex;gap:8px;align-items:center;margin:0 -38px 2px 0}.rod time{flex:none;font:400 25px/1 var(--cute)}.rod .q{font:600 13px/22px ui-rounded,"PingFang SC","Noto Sans SC",sans-serif;opacity:.75}
 .rod:has(.on,.aft) .star{margin-top:12px}.aft,.now>i{display:inline-flex;align-items:center;padding:0 10px;border-radius:11px;background:var(--calm);color:var(--ink);font:600 13px/22px ui-rounded,"PingFang SC","Noto Sans SC",sans-serif;white-space:nowrap}.aft::before,.now>i::before{content:"";flex:none;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--calmt)}.now>i::after{content:"中"}.now>i:empty::after{content:"终特中"}.pk i{font-style:normal}.pk.un:not(.now){display:none}.tb .rest .pk{display:inline;margin-left:8px}.hh .on{font-size:13px;font-weight:700;line-height:22px;background:var(--on);border-radius:11px;padding:0 10px}.tx p{display:flex;gap:8px;margin:0;font-size:13px;line-height:1.5}.tx p span{opacity:.86}.tx p i{flex:none;font-style:normal}
 .fin{display:flex;gap:10px;align-items:baseline;width:100%;min-height:40px;padding:4px 16px 8px;background:none;font-size:14px;text-align:left;color:var(--soft)}.fin time{flex:none;min-width:46px;font:400 17px/1 var(--cute)}.fin small{flex:none;margin-left:auto;font-size:12px}
@@ -400,7 +400,7 @@ const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/g
 const CLOUD=document.documentElement.dataset.cloud||'',OWN='own' in document.documentElement.dataset,SAY='say' in document.documentElement.dataset;
 if(OWN&&location.protocol==='http:'&&!/^(localhost|127\.)/.test(location.hostname))location.replace('https'+location.href.slice(4));  // 推送和添加到主屏幕都要安全连接
 let S=null,view='events',stage='all',city='',skew=0;
-let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back')}catch{}
+let back={};try{back=JSON.parse(sessionStorage.getItem('back'))||{};sessionStorage.removeItem('back');if(back.at&&(Date.now()-back.at>72e5||!back.swap&&(/^#new/.test(location.hash)||!history.state?.deep&&!/reload|back/.test(performance.getEntriesByType?.('navigation')[0]?.type))))back={}}catch{}
 const STAGES=[['all','全部'],['fresh','新增'],['early','批文公示'],['sale','待开票'],['tba','待公布'],['star','收藏']].filter(([k])=>!CLOUD||k!=='early');
 const T=s=>new Date(s+'+08:00').getTime(), nowMs=()=>Date.now()+skew;
 const ago=ms=>{const s=Math.max(0,ms/1000);return s<90?`${Math.round(s)} 秒`:s<5400?`${Math.round(s/60)} 分钟`:s<129600?`${Math.round(s/3600)} 小时`:`${Math.round(s/86400)} 天`};
@@ -417,10 +417,10 @@ const fresh1=e=>nowMs()-T(e.first_seen)<864e5&&T(e.first_seen)-S.born>36e5;
 const vague=e=>!at(e)&&e.status!=='cancelled',tba=e=>vague(e)&&!e.pic&&!e.own&&!e.ticket_url;
 const inStage=(e,k)=>k==='tba'?tba(e):k==='star'?e.starred:!(tuck&&tba(e)&&!told(e))&&(k==='all'||(k==='fresh'&&(told(e)||fresh1(e)))||(k==='early'&&only(e))||(k==='sale'&&unsold(e)));
 // 编号比网页里最大的还大，才是还没发布的；小的是演完或撤掉了
-let wanted=+(/^#e=(\d+)/.exec(location.hash)||[])[1]||0;const hot={},heat=h=>{const m=/^#?e=(\d+)&t=(\d+)$/.exec(h);if(m)hot[m[1]]=m[2]};heat(location.hash);  // 推送说上架了、网页数据还没更新到的，先把购票页带上
+let wanted=+(/^#e=(\d+)/.exec(location.hash)||[])[1]||0,again=wanted||back.n?0:wanted=back.pick||0;const hot={},heat=h=>{const m=/^#?e=(\d+)&t=(\d+)$/.exec(h);if(m)hot[m[1]]=m[2]};heat(location.hash);  // 推送说上架了、网页数据还没更新到的，先把购票页带上
 const listed=d=>{for(const e of d?.events||[])if(hot[e.id]&&!buyOf(e).sid){e.ticket_url='https://www.showstart.com/event/'+hot[e.id];e.on_sale=true}return d};
 const byId=i=>S.events.find(e=>e.id===i)||S.events.find(e=>(e.was||[]).some(k=>parseInt(k)===i));  // 先认现在的编号，再认并进来的那几条原来的
-const seek=()=>{const e=wanted&&byId(wanted);if(!e)return;wanted=0;if(aiming())leave();if(zooming())leave();if(casting())leave();if(!pick)enter();ask='';pick=e.id;drawSheet();shade(true);$('ticket').scrollTop=0};
+const seek=()=>{const e=wanted&&byId(wanted);if(!e)return;wanted=0;if(aiming())leave();if(zooming())leave();if(casting())leave();if(!pick)enter();ask='';pick=e.id;drawSheet();shade(true,again);again=0;$('ticket').scrollTop=0;trim()};
 const kin=i=>i<8e5?0:i/5e4|0,ahead=i=>i>Math.max(0,...S.events.map(e=>e.id).filter(x=>kin(x)===kin(i)))&&!S.events.some(e=>(e.was||[]).some(k=>parseInt(k)===i)),due=()=>performance.now()<6e5&&[...asked,...wanted?[wanted]:[]].some(ahead);
 const goTo=h=>{const m=/^#?e=(\d+)/.exec(h);if(!m)return;wanted=+m[1];heat(h);if(S){listed(S);seek()}load()};
 // GitHub 版没有后台：场次从 state.json 读，收藏只记在这台手机上
@@ -428,9 +428,17 @@ const mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)
 let tuck=mem('tuck')!==0;  // 「待公布」的只收在自己的分类里，关掉开关才和别的排在一起；推送点进来的那几场照常显示
 const inCity=(e,k)=>!city||(e.city||e.home)===city||k==='fresh'&&(!(e.city||e.home)||told(e));  // 刚发现、还不知道城市的，选了城市也看得到
 const keyOf=e=>`${e.id}|${e.first_seen}`;
-// 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只试一次
-function renew(v){if(!v||deep||!$('tell').hidden||v===document.documentElement.dataset.ver)return;let old=v;try{old=sessionStorage.getItem('ver');sessionStorage.setItem('ver',v)}catch{}
-  if(old!==v){try{sessionStorage.setItem('back',JSON.stringify(S?{view,stage,city,day,tab,room,y:scrollY}:{}))}catch{}location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]+(navigator.standalone?'&n':''):wanted?'#e='+wanted+(hot[wanted]?'&t='+hot[wanted]:''):location.hash))}}
+// 桌面图标会一直留着旧网页。发现有新版就自己换上，每个版本只换一次
+// 先把新的那份取到手，人没在点、也没开着哪一场，才换过去
+// 正看着哪一栏、开着哪一场都记下来：换页、手机把网页收走重开，还在原处。刚接着打开又被收走的（n），就不再自己打开
+let busy=0,touched=0,swap=0;const late={},stow=o=>{try{sessionStorage.setItem('back',JSON.stringify({view,stage,city,day,tab,room,y:scrollY,at:Date.now(),swap,...o}))}catch{}},drop=()=>{try{sessionStorage.removeItem('back')}catch{}};
+async function renew(v){const idle=()=>!deep&&$('tell').hidden&&Date.now()-touched>5e3,l=late[v]=late[v]||[0,0];let old=v;try{old=sessionStorage.getItem('ver')}catch{}
+  if(!v||v===old||v===document.documentElement.dataset.ver||busy||Date.now()<l[1]||!idle())return;busy=1;
+  const t=await fetch(location.pathname+'?v='+v,{cache:'reload',signal:AbortSignal.timeout?.(2e4)}).then(r=>r.ok?r.text():'').catch(()=>0);busy=0;if(!idle())return;
+  // 还没发布好、没取到的，下一分钟再试；试了几次都不行，就半小时一次。断着网的不硬换，免得变成打不开；别的线路也许通的，才让后台脚本去换
+  if(t?!t.includes(`data-ver="${v}"`):l[0]<3||!navigator.serviceWorker?.controller){if(++l[0]>2)l[1]=Date.now()+18e5;if(t||l[0]<3||!navigator.serviceWorker?.controller)return}
+  try{sessionStorage.setItem('ver',v)}catch{return}swap=1;if(S)stow();setTimeout(()=>{swap=0;try{sessionStorage.removeItem('ver')}catch{}},2e4);  // 二十秒还在这一页，就是没换成
+  location.replace(location.pathname+'?v='+v+(asked.size?'#new='+[...asked]+(navigator.standalone?'&n':''):wanted?'#e='+wanted+(hot[wanted]?'&t='+hot[wanted]:''):location.hash))}
 const mark=d=>{listed(d);const star=new Set(mem('star'));d.born=Math.min(...d.events.map(e=>T(e.first_seen)));d.events=d.events.filter(e=>utc(e.date)>=today()||at(e)&&clock(e)<Math.max((e.last||(e.end?mins(e.end)+(mins(e.end)<mins(at(e))?1440:0):e.est||e.fin||mins(at(e))+120))+120,(e.aft||[])[1]||0));d.events.forEach(e=>e.starred=[keyOf(e),...(e.was||[])].some(k=>star.has(k)));return d};
 async function cloud(p,b){
   if(p==='/api/state'){const r=await fetch(OWN?'state.json':'state.json?t='+Date.now(),{cache:OWN?'no-cache':'no-store',signal:AbortSignal.timeout?.(15000)});if(!r.ok)throw Error('暂无数据');const d=await r.json();if(S&&d.now<S.now)return S;renew(d.ver);if(d.ver===document.documentElement.dataset.ver)mem('last',d);return mark(d)}
@@ -834,9 +842,9 @@ async function meet(){if(!CLOUD||!S.cast||W.v===S.cast)return;const v=S.cast;try
 function shade(on,now){const s=$('sheet'),k=$('ticket'),q=$('peek'),d=s.firstChild,was=!s.hidden,y=was?new DOMMatrix(getComputedStyle(k).transform).m42:0,o=was?+getComputedStyle(d).opacity:0;
   for(const x of [k,q,d]){for(const a of x.getAnimations?.()||[])a.cancel();x.style.transform=x.style.opacity=''}if(on)k.style.minHeight='';
   for(const x of document.querySelectorAll('header,main,nav'))x.inert=on;document.documentElement.style.overflow=on?'hidden':'';s.hidden=false;s.classList.toggle('bye',!on);
-  const H=innerHeight-box(k).top,at=y=>({transform:`translateY(${y}px)`});if(on){if(!was)since=performance.now();for(const x of [k,q])play(x,[at(was?y:H),at(0)],480);play(d,[{opacity:o},{opacity:1}],320,{easing:'ease-out'});return}
-  const ms=fling?Math.max(150,Math.min(320,(H-y)/fling)):320;fling=0;play(d,[{opacity:o},{opacity:0}],ms,{easing:'ease-out',fill:'forwards'});if(!now)play(q,[at(y),at(H)],ms,{fill:'forwards'});then(now?null:play(k,[at(y),at(H)],ms,{fill:'forwards'}),()=>{s.hidden=true;s.classList.remove('bye')})}
-let fling=0,since=0;
+  const H=innerHeight-box(k).top,at=y=>({transform:`translateY(${y}px)`});if(on){stow({pick,n:now?1:0});if(now)return setTimeout(()=>pick&&stow({pick}),5e3);for(const x of [k,q])play(x,[at(was?y:H),at(0)],480);play(d,[{opacity:o},{opacity:1}],320,{easing:'ease-out'});return}
+  const ms=fling?Math.max(150,Math.min(320,(H-y)/fling)):320;fling=0;play(d,[{opacity:o},{opacity:0}],ms,{easing:'ease-out',fill:'forwards'});if(!now)play(q,[at(y),at(H)],ms,{fill:'forwards'});then(now?null:play(k,[at(y),at(H)],ms,{fill:'forwards'}),()=>{if(!pick){s.hidden=true;s.classList.remove('bye')}})}
+let fling=0;
 // 放大看图：再点一下放得更大，点哪看哪
 let zoomed;const zooming=()=>!$('zoom').hidden&&!$('zoom').classList.contains('bye'),thumb=()=>{const i=zoomed?.isConnected&&zoomed.querySelector('img'),r=i&&box(i);return r&&r.width&&r.bottom>0&&r.top<innerHeight?[i,r]:[]};
 function zoom(src,now,out=''){const z=$('zoom');
@@ -893,20 +901,24 @@ async function paint(e){
       if(f){const u=xn+wide(nm)+12;g.fillStyle='#ffe27a';shape(u,yb-26,88,32,16);g.fill();font(22,600);text('初披露',u+44,yb-2,INK,'center')}
       const l=more(r),z=l[1]?24:26;l.forEach(([a,b,k,t,w],i)=>{const v=yb-1+34*(i-(l.length-1)/2);font(z-2,600);text(k,xp,v,INK);if(t>1){font(z);text('至 '+hm(b),xp+60,v,SOFT2)}else if(t){font(z);clockAt(a,b,xp+60,v,SOFT2);if(!b)text('起',xp+60+wide('00:00')+16,v,SOFT2)}if(w)text(fit(w,t?196:376,z-1),xp+(t?244:60),v,SOFT2)});y+=rowH}});
   font(30,400,1);text('地偶雷达',pad+8,H-32);const me=pad+24+wide('地偶雷达');font(25,600);text('www.diouleida.com',me,H-33,'#bd1d5c');font(24);text('最新安排以各团公布为准',W-pad-8,H-33,SOFT2,'right');return c}
-function shut(now){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;shade(false,now);b?.focus({preventScroll:true})}
+function shut(now){const b=document.querySelector(`#list [data-pick="${pick}"]`);pick=0;drop();shade(false,now);b?.focus({preventScroll:true})}
 // 点开一层就在历史里记一步，手机的返回手势收起的就是这一层，人还在网页里
-let deep=0,skip=0,owe=0;
-const enter=()=>{deep++;skip?owe++:history.pushState({deep},'')};
-const leave=()=>{aiming()?aimAt():zooming()?zoom():casting()?showCast(false):pick&&shut();if(deep){deep--;if(owe)owe--;else{skip++;history.back()}}};
-addEventListener('popstate',ev=>{if(skip){if(!--skip)for(;owe;owe--)history.pushState({deep},'');return}
-  // iPhone 的返回手势自己带着动画，这时直接收起，免得动两遍
-  if(!deep)return;deep--;const now=ev.hasUAVisualTransition||phone&&!droid;aiming()?aimAt(null,now):zooming()?zoom('',now):casting()?showCast(false,now):pick&&shut(now)});
+// 同一下里收起几层的，合起来退一次；还没退到位又点开的先欠着，到位了再补记。网页重开时停在哪一步，就从哪一步接着，多出来的退掉
+let deep=0,skip=0,owe=0,backs=0,calm2=0;const at2=()=>history.state?.deep||0,quiet=ms=>calm2=performance.now()+ms,top1=now=>aiming()?aimAt(null,now):zooming()?zoom('',now):casting()?showCast(false,now):pick&&shut(now);
+const enter=()=>{deep++;quiet(700);skip||backs?owe++:at2()<deep&&history.pushState({deep},'')},retreat=()=>{if(backs&&!skip){skip=1;history.go(-backs);backs=0}},
+  trim=()=>{const n=at2()-deep;if(n>0&&!skip&&!backs){skip=1;history.go(-n)}};
+const leave=()=>{top1();if(deep){deep--;quiet(deep?450:300);if(owe)owe--;else{backs++;setTimeout(retreat)}}};
+// 点得急，连着点了两下：第二下会落在刚升上来的「收起」上，或者刚收起那层下面的东西上，不算；用键盘、读屏的照常
+addEventListener('click',ev=>{if(ev.detail&&Math.min(ev.timeStamp||1/0,performance.now())<calm2){ev.preventDefault();ev.stopImmediatePropagation()}},true);
+addEventListener('popstate',ev=>{if(skip){skip=0;retreat();if(!skip)for(;owe;owe--)history.pushState({deep:deep-owe+1},'');return trim()}
+  // iPhone 的返回手势自己带着动画，这时直接收起，免得动两遍。一次退了几步就收几层；往前划的退回来，不动开着的
+  const now=ev.hasUAVisualTransition||phone&&!droid,to=ev.state?.deep||0;while(deep>to){deep--;top1(now)}trim()});
 // 拉到顶了还往下拉，就是要收起来
 {const s=$('sheet'),t=$('ticket'),q=$('peek'),d=s.firstChild;let x,y,at,on=0,y0=0,v=0,py;
 s.addEventListener('touchstart',ev=>{on=ev.touches[1]||t.scrollTop>0||!pick?-1:0;x=ev.touches[0].clientX;y=py=ev.touches[0].clientY;at=ev.timeStamp;v=0},{passive:true});
-s.addEventListener('touchmove',ev=>{if(on<0)return;const now=ev.touches[0].clientY,dy=now-y,dx=Math.abs(ev.touches[0].clientX-x);if(!on&&(dy>4||dy<-4||dx>4)){on=dy>dx?1:-1;if(on>0){y0=new DOMMatrix(getComputedStyle(t).transform).m42;for(const e of [t,q,d])for(const a of e.getAnimations?.()||[])a.cancel()}}
+s.addEventListener('touchmove',ev=>{if(on<0||!pick)return;const now=ev.touches[0].clientY,dy=now-y,dx=Math.abs(ev.touches[0].clientX-x);if(!on&&(dy>4||dy<-4||dx>4)){on=dy>dx?1:-1;if(on>0){y0=new DOMMatrix(getComputedStyle(t).transform).m42;for(const e of [t,q,d])for(const a of e.getAnimations?.()||[])a.cancel()}}
   if(on>0){ev.preventDefault();const m=Math.max(0,y0+dy);v=v*.4+.6*(now-py)/Math.max(1,ev.timeStamp-at);py=now;at=ev.timeStamp;t.style.transform=q.style.transform=`translateY(${m}px)`;d.style.opacity=Math.max(0,1-m/t.offsetHeight)}},{passive:false});
-const end=ev=>{if(on<1)return;on=0;const m=Math.max(0,y0+ev.changedTouches[0].clientY-y);if(ev.timeStamp-at>90)v=0;if(ev.type==='touchend'&&(m>110&&v>-.2||m>30&&v>.5)){fling=Math.max(1.4,v);return leave()}
+const end=ev=>{if(on<1||!pick){on=0;return}on=0;const dy=ev.changedTouches[0].clientY-y,m=Math.max(0,y0+dy);if(ev.timeStamp-at>90)v=0;if(ev.type==='touchend'&&dy>30&&(m>110&&v>-.2||m>30&&v>.5)){fling=Math.max(1.4,v);return leave()}
   const o=+d.style.opacity||0;t.style.transform=q.style.transform=d.style.opacity='';for(const e of [t,q])play(e,[{transform:`translateY(${m}px)`},{transform:'none'}],420);play(d,[{opacity:o},{opacity:1}],300)};
 s.addEventListener('touchend',end);s.addEventListener('touchcancel',end)}
 
@@ -1045,7 +1057,7 @@ function hold(f){if($('list').getBoundingClientRect().top<0)settle();const c=[..
 function draw(){drawHead();drawBell();if(view==='events'||view==='week')drawEvents();if(view==='orgs')drawOrgs();if(view==='set')drawSet()}
 const pos={},TABS=['events','week','orgs','paste','set'];function go(v){const same=v===view;glide(()=>{pos[view]=scrollY;view=v;document.documentElement.classList.toggle('small',v==='events'||v==='week');if(pick)leave();for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='v-'+(v==='week'?'events':v);for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');paw();if(S)draw();scrollTo(0,same?0:pos[v]||0)},Math.sign(TABS.indexOf(v)-TABS.indexOf(view)))}
 let later,asking;
-async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();{const c=S.push?.cities||[];if(pushed&&c[0])city=c[1]?'':c[0]}if(/^#(new|e=)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}first&&!back.view?glide(()=>hold(draw)):hold(draw);seek();meet();if(!old&&!asking)asking=setTimeout(checkRing,900);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('新场次将在几分钟内显示');clearTimeout(later);later=setTimeout(load,2e4)}else if(!old&&wanted){wanted=0;toast('这场演出已结束或已撤下')}return true}catch(e){if(S)hold(draw);if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
+async function load(old){try{const first=!S;S=old||await api('/api/state');skew=CLOUD?0:T(S.now)-Date.now();if(!old)got=nowMs();if(first){fillForms();{const c=S.push?.cities||[];if(pushed&&c[0])city=c[1]?'':c[0]}if(/^#(new|e=)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}first&&!back.view?glide(()=>hold(draw)):hold(draw);seek();meet();if(!old&&!asking)asking=setTimeout(checkRing,900);if(first&&back.y)scrollTo(0,back.y);if(!old&&due()){if(!later)toast('新场次将在几分钟内显示');clearTimeout(later);later=setTimeout(load,2e4)}else if(!old&&wanted){wanted=0;if(!again)toast('这场演出已结束或已撤下')}if(first&&!pick)trim();return true}catch(e){if(S)hold(draw);else if(CLOUD&&!old){const d=mem('last');if(d.events)await load(mark(d))}if(!mad)$('status').textContent='信号飘走了，本喵正在追回来…'}}
 // 摸头：马上取最新的场次，结果直接在气泡里说
 // 一下接一下地拍：第 12 下起闭着嘴不高兴，第 20 下哈气，只有这时张嘴露牙；都只换表情，字不动。停一下就重新数
 let petting=0,mad=0,taps=0,tapAt=0,calm;const face=(k,say)=>{const c=$('pet').classList;c.remove('happy','grr','haa');if(k)c.add(k);$('again').textContent=say||'摸摸头刷新'};
@@ -1069,7 +1081,7 @@ const words=s=>s.split(/[\s,，、]+/).filter(Boolean), names=s=>s.split(/[,，�
 
 document.addEventListener('click',run(async ev=>{const g=ev.target.closest('[data-keep]');if(g){mem(g.dataset.as,g.dataset.keep);ask='';drawSheet();drawMap();document.querySelector('.maps a,.maps select')?.focus({preventScroll:true});return}
   const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.v){go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
+  if(d.v){if(again)wanted=again=0;go(d.v);if(d.v==='events'||d.v==='week')mem('view',d.v)}
   if(d.pick){if(!pick)enter();ask='';pick=+d.pick;drawSheet();shade(true);$('ticket').scrollTop=0;document.querySelector('[data-shut]').focus({preventScroll:true})}
   if('shut' in d||'unzoom' in d||'uncast' in d||'ungo' in d)leave();
   if(d.cast){cast={id:+d.cast,n:d.n};enter();showCast(true)}
@@ -1110,15 +1122,15 @@ if(mem('view')==='week')view='week';
 const pushed=/^#new/.test(location.hash)&&!back.view&&(!navigator.standalone||/&n$/.test(location.hash));if(pushed){stage='fresh';view='events'}
 if(CLOUD&&back.view==='orgs')back={...back,view:'events',y:0};  // 「主催」一栏暂时收起，正停在那里的人回到场次
 if(back.view){({view,stage,city,day='',tab='tt',room=''}=back)}
-$('sheet').onclick=ev=>{if(ev.target===$('sheet')&&performance.now()-since>450)leave()};
-addEventListener('pointerdown',()=>document.documentElement.classList.remove('tab'),true);  // 选中框只给用键盘切换的人看
+$('sheet').onclick=ev=>{if(ev.target===$('sheet'))leave()};
+addEventListener('pointerdown',()=>{touched=Date.now();document.documentElement.classList.remove('tab')},true);  // 选中框只给用键盘切换的人看
 addEventListener('keydown',ev=>{if(ev.key==='Tab')document.documentElement.classList.add('tab');if(ev.key==='Escape'&&(pick||zooming()||casting()||aiming()))leave()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(bell().want)checkRing();if(S&&!petting)hold(draw);load()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(pick)stow({pick});return}if(bell().want)checkRing();if(S&&!petting)hold(draw);load()});
 addEventListener('online',()=>load());
-addEventListener('hashchange',()=>{const h=location.hash;if(/^#new/.test(h))location.reload();else if(/^#e=/.test(h)){history.replaceState(null,'',location.pathname+location.search);goTo(h)}});navigator.serviceWorker?.addEventListener('message',ev=>{const h=String(ev.data?.go||'');if(/^e=\d/.test(h))goTo(h);else if(/^new=/.test(h))location.hash=h});  // 网页开着时又点了一条推送
+addEventListener('hashchange',()=>{const h=location.hash;if(/^#new/.test(h)){pick=0;drop();location.reload()}else if(/^#e=/.test(h)){history.replaceState(null,'',location.pathname+location.search);goTo(h)}});navigator.serviceWorker?.addEventListener('message',ev=>{const h=String(ev.data?.go||'');if(/^e=\d/.test(h))goTo(h);else if(/^new=/.test(h))location.hash=h});  // 网页开着时又点了一条推送
 $('again').onclick=$('pet').onclick=pet;
 document.addEventListener('touchstart',()=>{},{passive:true});  // iPhone 上有了这句，按下去才会变淡
-go(view);if(CLOUD&&!back.view){const n=2+base().length+mine().length;$('cityChips').classList.toggle('few',!mine().length);  // 先摆占位
+go(view);if(CLOUD){const n=2+base().length+mine().length;$('cityChips').classList.toggle('few',!mine().length);  // 先摆占位
   put('cityChips',[...Array(n)].map((_,i)=>`<u class="kc" data-k="${i}"></u>`).join(''));put('stageChips','<u class="ks" data-k></u>');put('list',`<div class="sk" aria-hidden="true"><i class="kd"></i>${view==='week'?'<div class="kr wk"></div>':`<div class="g">${'<div class="kr"><b></b><b></b><i></i><b></b></div>'.repeat(6)}</div>`}</div>`)}
 if(CLOUD){drawMap();drawHome();drawReport()}
 if(CLOUD&&SAY&&/^#say/.test(location.hash)){go('set');setTimeout(()=>{history.replaceState(null,'',location.pathname+location.search);openTell(true)},900)}

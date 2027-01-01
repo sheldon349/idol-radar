@@ -5046,7 +5046,7 @@ class NotesFromEarlierMonths(unittest.TestCase):
         at = AT.replace(day=26, hour=15, minute=13)
         one = lambda t: [tuple(v[:4]) for x in stands(t, at, ["甲团Alpha"]).values() for v in x]
         for t, want in (("今天四点开始平特欧, 就在空格现场门口~", (960, None, "平", "空格现场门口")), ("今天16:00开始平特", (960, None, "平", "")), ("今日16:00开始特典会,在二楼走廊", (960, None, "", "二楼走廊")),
-                        ("平特开始啦🍎 至八点半🥺", (None, 1230, "平", "")), ("特典会在门口这里~平特三点结束噢!", (None, 900, "平", "门口这里")), ("今日特典六点钟截止", (None, 1080, "", ""))):
+                        ("平特开始啦🍎 至八点半🥺", (None, 1230, "平", "")), ("特典会在门口这里~平特三点结束噢!", (None, 900, "平", "门口")), ("今日特典六点钟截止", (None, 1080, "", ""))):
             self.assertEqual(one(t), [want], t)
         self.assertEqual(one("已经开始特典啦。早间某某参加生日已经转场,稍晚一点在某某空间和大家见面。"), [])
         self.assertEqual(one("平特场地,在某某House的后方,九点健身俱乐部的背后。")[0][:2], (None, None))
@@ -5258,3 +5258,19 @@ class NotesFromEarlierMonths(unittest.TestCase):
         for text in (row + " 谢谢大家", "出席成员:\n" + row + " 谢谢大家", row + "\n出席成员:莫莫、琉璃"):
             seats(f"12.26 某地\n{text}", AT, CREW, ["甲团Alpha"])
         self.assertLess(time.time() - start, 3)
+
+    def test_where_the_meeting_is_today(self):
+        """当天一句话说特典在哪：「在某某星球的捌星这里哦」「在商场三楼如图所示区域」「in麻將桌」「在控台前」。"""
+        place = lambda t: [x[3] for v in stands(t, AT, ["甲团Alpha"]).values() for x in v]
+        for text, want in (("今日特典位置在麻雀某某的捌星这里哦", "麻雀某某的捌星"), ("今日特典在麻雀某某贰星!某某的森林冒险", "麻雀某某贰星"), ("今日特典在A区这边~", "A区"), ("特典在门口右手边这里!", "门口右手边"), ("特典会开始啦!\n在某某控台前!", "某某控台前"),
+                           ("甲团特典会的位置在某某LIVE靠里面的位置 现在已经开始特典", "某某LIVE靠里面"), ("今日漫展特典位置在b馆如图所示区域~", "B馆"), ("今日特典位置在商场三楼如图所示区域~", "商场三楼"), ("今日终特位置在沙滩后场🏖️", "沙滩后场"), ("今日特典in麻將桌", "麻將桌")):
+            self.assertEqual(place(text), [want], text)
+        for text in ("特典在这里哦", "今日特典在甲团这边", "今日特典位置如图所示", "特典位置在如图所示区域"):
+            self.assertEqual(place(text), [], text)
+
+    def test_she_has_to_leave_earlier(self):
+        """「成员莫莫因体调不良,今日特典会将在21:30结束」说的是她；没写是谁的才是整个团。"""
+        for text in ("【通知】\n成员莫莫因体调不良,今日特典会将在21:30结束,请各位注意时间安排", "莫莫因身体不适,今日特典21:30截止", "成员莫莫因行程原因,今日特典会将于21:30结束"):
+            self.assertEqual([stands(text, AT, ["甲团Alpha"]), seats(text, AT, CREW, ["甲团Alpha"])], [{}, {"2026-12-25": {"come": ["1"], "else": {"1": "~21:30"}}}], text)
+        for text in ("因行程原因,今日特典会将在21:30结束", "因天气过冷,今日特典会将在21:30结束"):
+            self.assertEqual([stands(text, AT, ["甲团Alpha"]), seats(text, AT, CREW, ["甲团Alpha"])], [{"2026-12-25": [[None, 1290, "", "", None]]}, {}], text)

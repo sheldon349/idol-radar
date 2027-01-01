@@ -26,7 +26,7 @@ from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
 from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, find_venue, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, new_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
-from .parser import _FROM_TO, _RUNS, only_span, their_part, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
+from .parser import _FROM_TO, _RUNS, only_span, swaps, their_part, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
 from .pool import Pool, people_in
@@ -101,9 +101,10 @@ def _says(end: str, more: str = "") -> re.Pattern:
 _OFF = _says(r"(?:取消|中止)[了啦]?(?:举[办行]|进行|[本此该这][场次場]|\d+[./月]\d+日?|原定|的|演出|公演|活动|活動|场次|专场|公告|通知|のお知らせ)*(?<!的)(?=$|\W|并|请|敬|给|非常|感谢|后续)(?!\s*:)")
 _PUT_OFF = _says(r"(?:延期|改期|推迟)(?!\W{0,3}[至到]?\s*(?:今[晚天日]|晚上|[上下]午)?\s*\d{1,2}\s*(?::\d\d|点))(?![^\n]{0,6}(?:分钟|小时|\d分))(?=$|\W|[至到]|举[办行]|[了啦]|进行|公告|通知|另行|\d+[./月]\d)")
 _SOLD = _says(r"(?:售罄|完售|SOLD\s*OUT)", "|门票|票[务種种档]?|预售|所有|线上")
-_TO = r"(?:(?:变更|调整|更改|更换|修改|推迟|延后|延迟|顺延|提前|迁移|转移|[改换挪移])(?:至|到|为|成|在|师)|[→➡]\ufe0f?|->)"  # 「变更为」「改到」「→」
+_TO = r"(?:(?:变更|调整|更改|更换|修改|推迟|延后|延迟|顺延|提前|迁移|转移|[改换挪移])(?:至|到|为|成|在|师)|[→➡➜]\ufe0f?|->)"  # 「变更为」「改到」「→」
 _KIND = "|变更|更改|调整|更换|时间|日期|场馆|地点|地址|温馨|提示|更正|说明"  # 跟 _says 里已有的词不能重，重了会越试越慢
 _NEW_TIME = _says(rf"(?P<k>入场|进场|检票|open|开演|开场|开始|start)?(?:时间)?(?:[^\w,]|将|会|已|现|由|从|临时|整体|统一|原定?|\d{{1,2}}:\d{{2}}){{0,12}}?{_TO}[^\w,]{{0,4}}(?P<t>\d{{1,2}}:\d{{2}})(?:\s*[-~–—]\s*(?P<e>\d{{1,2}}:\d{{2}}))?", _KIND)
+_CLOCKS = re.compile(r"(?<![\w])(?P<k>open|start|入场|进场|检票|开场|开演|开始)(?:时间)?[^\w\n]{0,4}(?P<t>\d{1,2}:\d{2})(?!\s*(?:[-~–—→➜➡]|调|改|变|更|推|延|提))|(?<![\d:\-~–—])(?P<u>\d{1,2}:\d{2})\s*(?:准时|正式)?(?P<j>入场|进场|开场|开演|开始)(?!\s*[→➜➡])", re.I)
 _HALL_WORD = r"(?:场[地馆]|地[点址]|会场|举办地)"
 _NEW_PLACE = (_says(rf"{_HALL_WORD}(?:[^\n,]{{0,40}}?{_TO}|更换|变更)\W*(?P<v>[^\n,]{{3,60}})", _KIND),
               re.compile(rf"(?:原定|本[场次]|演出|公演|活动)[^\n,]{{0,40}}?{_HALL_WORD}[^\n,]{{0,40}}?{_TO}\W*(?P<v>[^\n,]{{3,60}})"),
@@ -120,7 +121,9 @@ def _new_place(said: str) -> str | None:
 def revised(text: str, title: str, lineup: list[str]) -> dict:
     """主办另发一条说「某某派对开演时间改为14:30」「场地变更至某某LiveHouse」：{改了的那几项: 新的}。说的是哪个团几点上台、特典在哪，不算。"""
     out, name = {}, r"\s*".join(map(re.escape, re.sub(r"\s", "", normalize(title))))
-    for line in re.split(r"[\n。!;…]", normalize(text)):
+    text = re.sub(rf"(\d{{1,2}}:\d{{2}})[ \t]*(入场|开场|开演|开始)[ \t]*(?:{_TO}|:)[ \t]*(\d{{1,2}}:\d{{2}})[ \t]*\2", r"\2时间\1→\3", normalize(text))  # 「13:00开演 → 13:30开演」
+    told = len(text) < 300 and re.search(r"时间(?:有所|发生)?(?:变更|调整|更改|更正|变动)|(?m:^\W*(?:更正|勘误)(?:公告|通知|说明)?\W*$)|(?:入场|开场|开演|演出|活动)(?:时间)?(?:将|会|整体|统一|\s)*(?:提前|推迟|延后|延迟)", text)
+    for line in re.split(r"[\n。!;…]", text):
         if len(line := re.sub(r"(\W)\1+", r"\1", line)) > 150:
             continue
         line = _CAUSE.sub("因故", re.sub(r"\((?:[^()\n]*(?:\d[./月]\d|(?:周|星期)[一二三四五六日天])[^()\n]*|[^()\n]{2,3})\)", " ", re.sub(rf"[「『《【\[\"“]?\s*{name}(?!\s*\d)\s*[」』》】\]\"”]?", "本场", line, flags=re.I)))
@@ -129,6 +132,9 @@ def revised(text: str, title: str, lineup: list[str]) -> dict:
         for m in _NEW_TIME.finditer(line):
             if m["k"] or re.search(r"演出|公演|活动|本场|时间|开始", line):
                 out.update({"open" if re.match("入|进|检|open", m["k"] or "", re.I) else "start": m["t"].zfill(5)}, **({"end": m["e"].zfill(5)} if m["e"] else {}))
+        if told and not re.search(r"原[来本定先]?|预售|票", line):
+            for m in _CLOCKS.finditer(line):
+                out.setdefault("open" if re.match("入|进|检|open", m["k"] or m["j"], re.I) else "start", (m["t"] or m["u"]).zfill(5))  # 「演出时间变更通知」下面只写「开演13:30」
         for pat in _NEW_PLACE:
             if "venue" not in out and (m := pat.search(line)) and (v := _new_place(m["v"])):
                 out["venue"] = v
@@ -1371,6 +1377,8 @@ class Engine:
                 self._heed(who, words, kind, s, p)
             if say := quitting(gathered(their_part(words, self._invited(who)) if "取消" in words else words)):
                 self._quit(who, say, s, p)
+            if new := swaps(normalize(words)):
+                self._swapped(who, words, new, s, p)
             if (p.get("said") or len(words) < 160 and days_said(words, s["at"].date())) and (cam := find_cam(words)):
                 self._lens(who, words, cam, s, p)
 
@@ -1569,6 +1577,31 @@ class Engine:
                     self.store.patch(e["id"], out={n: u for n, u in e["out"].items() if n not in wrong} or None)
             for e, gone in todo:
                 self._gone(e, gone, said)
+
+    def _swapped(self, who: str, words: str, new: list[tuple], said: dict, p: dict) -> None:
+        """主办说「乙团更换为丙团」「由丙团顶替」：换下去的记成不来，换上来的补进阵容。说的是哪一场：转发的那条就是它的公告，或者写着名字、日子；都没写的，只有一场请了换下去的那个团（或者同一条里刚说了谁不来）才算。"""
+        day, text = said["at"].date(), norm_name(words)
+        if now() - said["at"] > dt.timedelta(days=7):
+            return
+        with self.store.lock:
+            mine = [e for e in self.store.events(max(day, now().date()).isoformat()) if e.get("status") != "cancelled" and not e.get("plan") and not hand.added(e) and any(s["kind"] == "主催" and s["author"] == who for s in e["sources"])]
+            here = lambda e, x: next((n for n in e["lineup"] if x and norm_name(n) == norm_name(x)), None)
+            days = {d.isoformat() for d in days_said(words, day)} | ({day.isoformat()} if re.search(r"今[天日晚]", words) else set())
+            hit = [e for e in mine if p.get("said") and any(s["url"] == p["url"] for s in e["sources"])] or [e for e in mine if _named(e, text)]
+            hit = [e for e in hit or mine if e["date"] in days] if days else hit or [e for e in mine if any(here(e, x) for x, _ in new) or said["url"] in (e.get("out") or {}).values()]
+            if len(hit) == 1:
+                for x, y in new:
+                    if (was := here(hit[0], y)) and was not in (hit[0].get("guests") or ()):
+                        continue  # 两个团本来都在，只是换了先后
+                    if out := here(hit[0], x):
+                        self._gone(hit[0], [out], said)
+                    self._joined(hit[0], [y])
+
+    def _joined(self, e: dict, new: list[str]) -> None:
+        """后来加进来的团补到阵容里；再读原来那条公告，也还留着。"""
+        if new := [x for x in new if norm_name(x) not in set(map(norm_name, e["lineup"])) and not is_other(x)]:
+            e["lineup"], e["guests"] = [*e["lineup"], *new], [*(e.get("guests") or []), *new]
+            self.store.patch(e["id"], lineup=e["lineup"], guests=e["guests"])
 
     def _gone(self, e: dict, gone: list[str], said: dict) -> None:
         had = e.get("out") or {}
@@ -2012,8 +2045,7 @@ class Engine:
         mine = [e for e in self.store.events() if (not days or e["date"] in days) and len(n := norm_name(e["title"])) >= 4 and n in text and any(s["author"] == post["author"] for s in e["sources"])]
         for e in mine if days or len(mine) == 1 else ():
             if not hand.added(e):
-                if new := [x for x in who if norm_name(x) not in set(map(norm_name, e["lineup"])) and not is_other(x)]:
-                    self.store.patch(e["id"], lineup=[*e["lineup"], *new], guests=[*(e.get("guests") or []), *new])
+                self._joined(e, who)
 
     def _on_sale(self, post: dict, src: dict, silent: bool) -> None:
         """「某某 Vol.9 开票啦」这类短帖：没写日期，只有演出名和购票链接，配到自己发过的那一场上。"""
@@ -2057,7 +2089,7 @@ class Engine:
 
     def _revision(self, post: dict, kind: str, of: str = "") -> tuple[dict, dict] | None:
         """主办另发的「开演时间改为…」「场地变更至…」「某日几点开票」说的是哪一场、改成了什么。名字、日子都对不上，或者对得上几场的，不猜。团体只算自己办的场。of：转发的是自己哪一条公告，说的就是那里面的场次。"""
-        if not re.search(rf"{_TO}|{_HALL_WORD}\W*(?:变更|更[改换]|调整)|(?:变更|更[改换]|调整)后|开票|开售|开抢|发售|售票|上票|上架(?:秀动|大麦|猫眼)", post["text"]) or len(post["text"]) > 900:
+        if not re.search(rf"{_TO}|{_HALL_WORD}\W*(?:变更|更[改换]|调整)|(?:变更|更[改换]|调整)后|时间(?:有所|发生)?(?:变更|调整|更改|更正|变动)|更正|勘误|提前|推迟|延后|延迟|票价|降价|现场票|当日票|免费|[无無]料|[加补放余]票|追加|重新上架|开票|开售|开抢|发售|售票|上票|上架(?:秀动|大麦|猫眼)", post["text"]) or len(post["text"]) > 900:
             return None
         text, days = norm_name(post["text"]), {d.isoformat() for _, d in find_event_dates(normalize(post["text"]), post["at"].date())} - {post["at"].date().isoformat()}
         mine = [e for e in self.store.events() if e.get("status") != "cancelled" and not e.get("plan") and not hand.added(e) and any(s["author"] == post["author"] and s["url"] != post["url"] for s in e["sources"])
@@ -2067,12 +2099,34 @@ class Engine:
         if len(hit) != 1:
             return None
         sale = find_sale_time(normalize(post["text"]), post["at"]) if hit[0] in named or of else None  # 「某某派对 1月3日20:00开票」
-        new = {**revised(post["text"], hit[0]["title"], hit[0]["lineup"]), **({"sale_at": sale} if sale and now().isoformat() < sale < hit[0]["date"] + "T24" else {})}
+        had, short = hit[0]["prices"], hit[0] in named and len(post["text"]) < 200
+        told = re.search(r"票价?[^\n]{0,24}(?:[→➜➡]|->|降价|[下上]调|调[整至到为]|改[为成至到]|更[改正]|变更|现价)", post["text"])
+        door = {} if told or not short else {p["name"]: p["price"] for p in find_prices(normalize(post["text"])) if p["name"] in ("现场票", "当日票") and p["price"] not in {x["price"] for x in had}}  # 「预售票已售罄,现场票80元」
+        fees = {p["name"]: p["price"] for p in find_prices(normalize(post["text"]))} if told else door
+        if fees and had and ({*fees} <= {p["name"] for p in had} if told else not {*fees} & {p["name"] for p in had}):  # 「预售票由58元调整为48元」：别的票种照旧
+            fees = {"prices": [*({**p, "price": fees.get(p["name"], p["price"])} for p in had), *({"name": n, "price": v} for n, v in door.items())]}
+        elif had and short and any(re.search(r"(?:改|更改|调整|变更)(?:为|成)\W{0,3}(?:免费|[无無]料)", x) and not _SIDE.search(x) for x in re.split(r"[\n,，。;；!！]", post["text"])):
+            fees = {"prices": [], "tags": ["免费"]}
+        else:
+            fees = {}
+        if short and kind == "主催" and hit[0].get("status") == "soldout" and re.search(r"[加补放余]票|追加[^\n,，。]{0,6}[票张]|重新(?:上架|开[票售])", post["text"]) and not re.search(r"(?:不再?|没有|无|不设|不会)[^\n,，。]{0,4}(?:[加补放余]票|追加)", post["text"]):
+            fees["again"] = True  # 卖完以后又放出来一些
+        new = {**revised(post["text"], hit[0]["title"], hit[0]["lineup"]), **fees, **({"sale_at": sale} if sale and now().isoformat() < sale < hit[0]["date"] + "T24" else {})}
         return (hit[0], new) if (new := {k: v for k, v in new.items() if v != hit[0].get(k)}) else None
 
     def _revise(self, e: dict, new: dict, src: dict, silent: bool) -> dict:
         blank = {k: ([] if isinstance(v, list) else None) for k, v in e.items() if k not in ("id", "first_seen", "updated", "sources", "starred")}
-        state, changes, ev = self.store.upsert({**blank, "title": e["title"], "date": e["date"], "city": e.get("city"), **new}, src, e["id"])
+        fees, free, again = new.get("prices"), new.get("tags"), new.pop("again", None)
+        state, changes, ev = self.store.upsert({**blank, "title": e["title"], "date": e["date"], "city": e.get("city"), **new, "prices": []}, src, e["id"])
+        if fees or free:  # 票价改了：票种没多没少，合并的时候看不出来
+            was = {x["name"]: x["price"] for x in ev["prices"]}
+            say = "、".join(f"{x['name']} {was[x['name']]} → {x['price']}" if x["name"] in was else f"{x['name']} {x['price']}" for x in fees if x["price"] != was.get(x["name"])) or "改为免费入场"
+            state, changes = "updated", [*changes, "票价：" + say]
+            ev.update(prices=fees, tags=list(dict.fromkeys([*(ev.get("tags") or []), *(free or [])])))
+            self.store.patch(e["id"], prices=fees, tags=ev["tags"])
+        if again:
+            state, changes, ev["status"] = "updated", [*changes, "又有票了"], None
+            self.store.patch(e["id"], status=None)
         if state != "same" and (not silent or ev.get("told")):
             self.notify_event(state, changes, ev, src)
         return ev
@@ -2105,7 +2159,8 @@ class Engine:
             if (day := min(to)) != named[0]["date"]:
                 self._move(named[0], day, post, src, silent)
             return
-        if off and len(hit) == 1 and not part and days <= {hit[0]["date"], hand.before(hit[0], "date"), post["at"].date().isoformat()}:
+        sold = st == "soldout" and kind == "主催" and bool(named) and len(post["text"]) < 200 and not re.search(r"还有|仍有|余票|[加补]票|追加|候补|少量", post["text"])  # 「某某 Vol.3 门票已全部售罄」
+        if (off or sold) and len(hit) == 1 and not part and days <= {hit[0]["date"], hand.before(hit[0], "date"), post["at"].date().isoformat()}:
             if kind == "团体" and not self._hers_to_call(hit[0], post["author"]) and not any(s["author"] == post["author"] and s.get("host") == 2 for s in hit[0]["sources"]) and (me := self._me(post["author"], names := hit[0]["lineup"], strict=True)) and (len(names) > 1 or any(s["author"] != post["author"] and s["kind"] not in ("揭示板", "秀动", "获批") for s in hit[0]["sources"])):
                 return self._gone(hit[0], [me], post) if st == "cancelled" else None  # 来演的团说取消，只算她们不来
             blank = {k: ([] if isinstance(v, list) else None) for k, v in hit[0].items() if k not in ("id", "first_seen", "updated", "sources", "starred")}

@@ -599,7 +599,13 @@ def _bits(text: str, whole: bool = False) -> list[tuple[int, int, str, str]]:
 _STARTS_ON = re.compile(r"(?i)(?:(?<![a-z\d])st(?:art)?|开演|开始)(?:时间|[ \t]*time)?[ \t]*:?[ \t]*(?:20\d\d[./年-])?(1[0-2]|0?[1-9])[./月-](3[01]|[12]\d|0?[1-9])日?[ \t]+0[0-5]:\d\d")
 
 
+_MOVED_TO = r"(?:现|统一|已|将)*(?:推迟|延后|延迟|提前|调整|更改|变更|更正|改)(?:至|到|为|成)"
+
+
 def find_times(text: str, whole: bool = False) -> tuple[str | None, str | None]:
+    text = re.sub(rf"(?i)(?:由|从|原)?(?<!\d)(?<!\d:)\d{{1,2}}:\d{{2}}[ \t]*(入场|开场|开演)?[ \t]*{_MOVED_TO}[ \t]*(?=\d{{1,2}}:\d{{2}})", "", text)  # 「开演时间由13:00调整为13:30」
+    text = re.sub(r"(?i)((?:开场|开演|(?<![a-z])start)(?:时间)?[ \t]*:?[ \t]*)(\d{1,2}):(\d{2})[ \t]*(?:→|➜|➡\ufe0f?|->|=>)[ \t]*(?=(\d{1,2}):(\d{2}))", lambda m: m[1] if abs(int(m[4]) * 60 + int(m[5]) - int(m[2]) * 60 - int(m[3])) <= 120 else m[0], text)  # 「开演:13:00→13:30」
+    text = re.sub(r"(?<!\d)(?<!\d:)\d{1,2}:\d{2}[ \t]*(入场|开场|开演)[ \t]*(?:→|➜|➡\ufe0f?|->|=>)[ \t]*(?=\d{1,2}:\d{2}[ \t]*\1)", "", text)  # 「13:00开演 → 13:30开演」
     text = re.sub(r"(?i)(?<![a-z])entry(?=[ \t]*:?[ \t]*\d{1,2}:\d{2})", "OPEN", re.sub(r"(?i)((?<![a-z])open[ \t]*:?[ \t]*\d{1,2}:\d{2})(?=start)", r"\1 ", text))  # 「ENTRY 12:25 START 12:30」「Open14:35Start14:45」
     text = re.sub(r"((?:入场|进场|检票|开场|开演|演出)时间[ \t]*:[ \t]*)(?:20\d\d[./年-])?\d{1,2}[./月-]\d{1,2}日?[ \t]+(?=\d{1,2}:\d\d)", r"\1", text)  # 「入场时间:2026.4.12 13:40」
     text = re.sub(r"(?i)((?<![a-z\d])(?:open|start|op|st)(?:[ \t]*time)?[ \t]*:?[ \t]*)(?:20\d\d[./年-])?(?:1[0-2]|0?[1-9])[./月-](?:3[01]|[12]\d|0?[1-9])日?[ \t]+(?=\d{1,2}:\d\d)", r"\1", text)  # 「OPEN 01.09 23:30 / START 01.10 00:00」：零点开演
@@ -931,6 +937,7 @@ def find_sale_time(text: str, ref: dt.datetime, bare: bool = False) -> str | Non
     text = re.sub(r"(?m)^([^\w\n]*(?:秀动|大麦|猫眼|票务)[ \t:]*\d{1,2}[./月]\d{1,2}日?[ \t]*\d{1,2}:\d\d)[ \t]*(?:正式|准时)?(?:上架|上线|开放)", r"\1开票", text)  # 「🛒 秀动 3月23日 20:00 上架」「🎫票务3/12 20:00上架秀动」
     text = re.sub(r"(?m)^([^\w\n]*(?:秀动|大麦|猫眼)[^\n]*\n[^\w\n]*)上架时间(?=[ \t:]*\d)", r"\1开票时间", text)  # 「秀动 🔍 某某」下一行「上架时间 1月19日 18:00」
     text = re.sub(r"(\d{1,2}[./月]\d{1,2}日?[ \t]*(?:\([^()\n]{1,4}\))?[ \t]*(?:[晚早]上?|下午|中午)?[ \t]*\d{1,2}(?::\d\d|点半?)[ \t]*(?:正式|准时)?)(?:上架|上线)(?=[ \t]*(?:秀动|大麦|猫眼))", r"\1开票", text)  # 「1月3日20:00上架秀动」
+    text = re.sub(rf"(?:由|从|原定?于?)[ \t]*(?:20\d\d[./年])?\d{{1,2}}[./月]\d{{1,2}}日?[^\n,，。\d]{{0,6}}\d{{1,2}}(?::\d\d|点半?)[ \t]*(?:开票|开售)?[ \t]*(?={_MOVED_TO})", "", text)  # 「开票时间由1月2日12:00延后至1月3日20:00」
     lines, got = text.split("\n"), []
     lines = [re.sub(r"(\d:\d{2}).*", r"\1开售", l) if i and _ON_SALE.fullmatch(l) and _TICKET_ROW.search(lines[i - 1]) else l for i, l in enumerate(lines)]
     for i, line in enumerate(lines):
@@ -1084,7 +1091,11 @@ def _by_hall(text: str) -> list[dict]:
     return out + [{"name": "双会场通票", "price": int(m[1])} for m in [re.search(r"(?:双|两个?)会场(?:通票|套票|联票|均)?[^\w\n]*(?:均[^\w\n]*)?(\d{2,3})(?!\d)", text)] if m]
 
 
+_WAS_NOW = re.compile(rf"((?:[单双][人日]|特价|优惠|学生|普通|预售|早鸟|现场|当日|全价|通|门|(?i:s*vip)){{1,3}}票?)[ \t]*(?:的?票?价格?)?[ \t]*:?[ \t]*(?:由|从|原价|原定?|原来)?[ \t]*~{{0,2}}(?:[¥￥]?[ \t]*\d{{2,4}}[ \t]*(?:元|r(?:mb)?(?![a-z]))?[ \t]*~{{0,2}}[ \t]*[,，]?[ \t]*)?(?:→|➜|➡\ufe0f?|->|=>|(?:现|统一|已|将)*(?:下调|降价|上调|调整|更改|变更|更正|改|降|调)[ \t]*(?:至|到|为|成)|现价|现为)[ \t]*[¥￥]?[ \t]*(\d{{2,4}})(?![\d.:/月日%])(?=[ \t]*(?:元|r(?:mb)?(?![a-z]))|[^\w\n]|$)", re.M)  # 「预售票:¥128 ➜ ¥98」「现场票由138元调整为108元」
+
+
 def find_prices(text: str) -> list[dict]:
+    text = _WAS_NOW.sub(lambda m: f"{m[1]}{'' if m[1].endswith('票') else '票'}:¥{m[2]}", text)
     text = re.sub(r"((?:预售|早鸟|现场|当日|普通|通)票)仅[ \t]*(?=[¥￥]?\d{2,4}[ \t]*元)", r"\1 ", text)  # 「预售票仅78元,现场票98元」
     text = re.sub(r"(?m)^([^\w\n]*)(?:\d\ufe0f?\u20e3)?[ \t]*(普通|一般|基础)(?:票务|入场票?|票)[】\]]?[ \t]*:?[ \t]*(?:[无無]料|免费)[^\w\n]*$", r"\1\2票:0元", text)  # 「【普通票务】无料」「【SVIP】349元」
     text = re.sub(r"(预售|早鸟)票?[ \t]*[&/+、和][ \t]*(现场|当日)票?[ \t]*:?[ \t]*([¥￥][ \t]*\d{2,3})(?!\d)(?:/1D\b)?", r"\1票\3 \2票\3", text)  # 「🎫:预售&现场￥39/1D」
@@ -2118,9 +2129,44 @@ _GUEST = re.compile(r"第\s*[一二三四五六七八九十\d]+\s*[弹彈](?![^\
 _MORE_ACTS = re.compile(r"(?mi)(?:追加|新增|增加)[了的]?(?:[一两二三四五六\d]{1,2}[组支位])?(?:特别|神秘|惊喜|飞行|参演|出演|演出|登场|嘉宾|团体|团队|偶像|艺人|阵容|guest){1,4}(?:解禁|公开|公布|披露|决定|确定|情报|信息|名单){0,2}[^\w\n@]{0,8}(?:\n[^\w\n@]{0,8}){0,2}(?P<v>@?[^\s@][^\n]*(?:\n[^\w\n@]{0,8}@[^\n]+){0,12})")
 
 
+_ONE_TEAM = r"@?(?P<%s>[^\s@,:;!?()【】「」『』|/→➜➡。、][^\n@,:;!?()【】「」『』|/→➜➡。、]{0,36}?)"
+_TEAM_X, _TEAM_Y, _SHOWS_UP = _ONE_TEAM % "x", _ONE_TEAM % "y", r"(?:出演|参演|參演|登场|参加|出席|演出)"
+_STAND_IN = r"(?:紧急|临时)?(?:代替|替代|顶替|接替|替补|替换|补位|救场)"
+_SWAPS = [re.compile(p, re.I) for p in (  # x 下去，y 上来
+    rf"(?:原定|原本|本来)(?:由|的)?(?:{_SHOWS_UP}的?)?(?:团体)?\s*{_TEAM_X}\s*(?:因|由于|的|演出|出演|临时|,)[^\n;。!]{{0,40}}?(?:改|换|更换|变更|现|将)?(?:为|由|成)\s*{_TEAM_Y}\s*(?:{_STAND_IN}|{_SHOWS_UP})",
+    rf"由\s*{_TEAM_Y}\s*{_STAND_IN}\s*(?:原定的?)?{_TEAM_X}(?:的)?(?=\s*(?:$|[,;。!]|{_SHOWS_UP}))",
+    rf"(?:^|(?<=[\s,:」』】)]))(?:将|由)?{_TEAM_X}\s*(?:的)?{_SHOWS_UP}?\s*(?:因故|临时|将|现)?\s*(?:更?换|替换|变更|改)(?:为|成|由)\s*{_TEAM_Y}(?=\s*(?:$|[,;。!()]|{_STAND_IN}|{_SHOWS_UP}))",
+)]
+_ARROWED = re.compile(rf"(?:^|(?<=[\s,:」』】)])){_TEAM_X}\s*(?:→|➜|➡\ufe0f?|->|=>)\s*{_TEAM_Y}(?=\s*(?:$|[,;。!()]))")
+_JOINS = [re.compile(p, re.I) for p in (  # y 是后来加进来的
+    rf"(?:由|特邀|邀请到?)\s*{_TEAM_Y}\s*{_STAND_IN}",
+    rf"(?:^|(?<=[\s,:」』】)])){_TEAM_Y}\s*(?:将|会)?\s*{_STAND_IN}{_SHOWS_UP}",
+    rf"(?:{_SHOWS_UP}|参战)(?:团体|团队|嘉宾|阵容)(?:更?换|替换|变更|改)(?:为|成)\s*{_TEAM_Y}(?=\s*(?:$|[,;。!()]))",
+    rf"欢迎(?:我们的|新的?)*(?:朋友|嘉宾|团体|伙伴)*(?:们)?\s*{_TEAM_Y}\s*(?:的)?(?:加入|{_SHOWS_UP})(?:到)?(?:我们|本[次场]|此次|这[次场]|阵容|演出|$|[,。!])",
+    rf"(?:追加|新增|增加)\W{{0,6}}{_TEAM_Y}\s*(?:确[定认]|决定|正式)?(?:加入|参战|{_SHOWS_UP})",
+    rf"(?:惊喜|神秘|特别|飞行|隐藏|特邀)(?:参演|演出|出演)?(?:嘉宾|团体|阵容)\s*(?:解禁|揭晓|公开|公布|披露){{1,2}}\W{{0,6}}(?:是|为)?\s*{_TEAM_Y}(?=\s*(?:$|[,;。!()]))",
+    rf"(?:^|(?<=[\s,:!」』】)])){_TEAM_Y}\s*(?:确[定认]|决定|正式)?(?:加入(?:阵容|本[次场]|此次)?|参战|{_SHOWS_UP})(?:决定|确[定认])",
+    rf"(?:阵容|团体|嘉宾)(?:追加|新增)\W{{0,6}}{_TEAM_Y}\s*(?:确[定认]|决定|正式)(?:加入|参战|{_SHOWS_UP})",
+    rf"(?:追加|新增)(?:飞行|特别|神秘|惊喜)?(?:参演|演出|出演)?(?:嘉宾|团体)\W{{0,4}}{_TEAM_Y}(?=\s*(?:$|[,;。!()]))",
+)]
+
+
+def swaps(text: str) -> list[tuple[str | None, str]]:
+    """主办说「乙团更换为丙团」「阵容变动:乙团 → 丙团」「由丙团代替乙团出演」：[(下去的, 上来的)]；只说谁来顶替、谁是新加的，前一格空着。上来的要是认得的团；说的是几点、几层改成什么，不算。"""
+    known, name, out, above = lambda n: norm_name(clean_group(n)) in _homes(), lambda n: clean_group(n.strip()), [], ""
+    if not re.search(r"代替|替代|顶替|接替|替补|替换|补位|救场|[换更改][为成由]|[→➜➡]|->|=>|追加|新增|增加|欢迎|揭晓|解禁|公开|公布|披露|决定|确[定认]", text):
+        return []
+    for line in re.split(r"[\n。;]", text):
+        pats = [*_SWAPS, *([_ARROWED] if re.search(r"变[更动化]|调整|更换|替换|换团", above + line) and len(re.findall(r"[→➜➡]|->|=>", line)) == 1 else [])]
+        hits = [(name(m["x"]), name(m["y"])) for p in pats for m in p.finditer(line) if known(m["y"]) and norm_name(m["x"]) != norm_name(m["y"])]
+        out += hits or [(None, name(m["y"])) for p in _JOINS for m in p.finditer(line) if known(m["y"])]
+        above = line if line.strip() else above
+    return list(dict.fromkeys(out))
+
+
 def find_guests(text: str) -> list[str]:
     """大活动的阵容一弹一弹地公布：「接下来第二弹演出团体是…」下面一行写着是谁；「追加参演团体:某某」只收认得的团。"""
-    return list(dict.fromkeys([*(n for m in _GUEST.finditer(text) for n in split_names(m[1]) if not bad_title(n)), *(n for m in _MORE_ACTS.finditer(text) for n in split_names(m["v"]) if norm_name(n) in _homes())]))
+    return list(dict.fromkeys([*(y for _, y in swaps(text)), *(n for m in _GUEST.finditer(text) for n in split_names(m[1]) if not bad_title(n)), *(n for m in _MORE_ACTS.finditer(text) for n in split_names(m["v"]) if norm_name(n) in _homes())]))
 
 
 def bad_title(t: str) -> bool:
@@ -2731,7 +2777,8 @@ def find_status(text: str, title: str = "") -> str | None:
 
 _NOT_SHOW = re.compile(
     r"(?m)^[^\w\n]*(?:(?:(?:换气|休息)[^\w\n]*)?时间(?:变更|调整)[^\w\n]*\d{1,2}:\d{2}\s*[-~–—].*|\d{1,2}:\d{2}\s*[-~–—]\s*\d{1,2}:\d{2}[^\w\n]*时间(?:变更|调整)[^\w\n]*)$"
-    r"|(?:入场|进场|检票|开演|开场|开始|演出|公演|活动)时间[^\n,，。;；!\d]{0,6}(?:由\W*\d{1,2}:\d{2}\W*)?(?:变更|调整)[^\n,，。;；!\d]{0,6}\d{1,2}:\d{2}"  # 同一天改个钟点，照常演
+    r"|时间(?:变更|调整)[^\w\n]*(?:\n[^\w\n]*)?(?:(?i:open|start|入场|进场|检票|开场|开演|开始)(?:时间)?[^\w\n]*)?\d{1,2}:\d{2}"
+    r"|(?:结束|散场|终演|终场|完场|闭场|离场|入场|进场|检票|开演|开场|开始|演出|公演|活动)时间[^\n,，。;；!\d]{0,6}(?:由\W*\d{1,2}:\d{2}\W*)?(?:变更|调整)[^\n,，。;；!\d]{0,6}\d{1,2}:\d{2}"  # 同一天改个钟点，照常演
     r"|(?:开票|售票|开售|发售|预售|特典会?|物[贩販]|抽奖|报名|预约|截止)(?:的?(?:时间|场地|地点))?(?:变更|调整)|根据[^\n,，。()]{0,12}(?:时间|场地)(?:变更|调整)"
     r"|(?:发货|周边|开票|开售|预售票?|截止|抽奖|报名|集章|打卡|积分|特典会?)(?:的?(?:时间|活动))?[^\n,，。!演场观]{0,4}(?:延期|改期)"
     r"|特典会?[作做的]?时间(?:变更|调整)[^\n]*(?:\n[^\n]*(?:后延|顺延|延后|推迟)[^\n]*)?"  # 「某某 Oneman 特典会作时间变更如下:」下一行「整体后延1小时」
@@ -2749,7 +2796,13 @@ def show_status(text: str, title: str = "") -> str | None:
     gone = [i for i, l in enumerate(rows) if re.search(r"[【\[(]已?(?:售罄|完售)[】\])]", l) and re.search(r"入场|票", l)]
     if gone and any(re.search(r"票[^\n]{0,6}[¥￥]?[ \t]*\d{2}", l) and not re.search(r"售罄|完售", l) for l in rows[gone[0]:gone[-1] + 4]):
         text = "\n".join(re.sub(r"[【\[(]已?(?:售罄|完售)[】\])]", " ", l) if i in gone else l for i, l in enumerate(rows))  # 「穿着某某t恤入场无料(数量有限)【已完售】」下面「普通票 ¥100」还有
-    return find_status(PARTLY.sub(" ", _NOT_SHOW.sub(" ", text)), title)
+    was = find_status(text := PARTLY.sub(" ", _NOT_SHOW.sub(" ", text)), title)
+    if was == "postponed" and _CLOCK_SET.search(text) and len({(int(a), int(b)) for a, b in re.findall(r"(?<![\d:./])(\d{1,2})[./月](\d{1,2})(?![\d:])", text)}) < 2:  # 「演出时间变更通知」下面只写了新的开演几点，还是那一天
+        return find_status(re.sub(r"(?m)^\W*(?:重要|紧急)?(?:(?:演出|公演|活动|开演|入场)?时间|演出|活动)?(?:变更|调整)(?:公告|通知|说明)?\W*$", " ", text), title)
+    return was
+
+
+_CLOCK_SET = re.compile(r"(?i)(?:open|start|入场|进场|检票|开场|开演|开始)(?:时间)?[^\w\n]{0,4}(?:由|从|调整|更改|变更|改|提前|推迟|延后|至|到|为|\s)*\d{1,2}:\d{2}|\d{1,2}:\d{2}[^\w\n]{0,3}(?:开演|开场|入场|开始)")
 
 
 _POINTS = re.compile(r"^\W*(?:持有?|满|有)?\s*(?P<low>不足|不满|未满|低于)?\s*(?P<n>\d{1,5})\s*积分(?:的?(?P<up>起|及?以上)|的)?\s*[,:，]?\s*(?:(?P<free>免费|无料)入场|(?:入场(?:费用?|券|票)?|票价|门票)\s*:?\s*[¥￥]?\s*(?P<p>\d{1,4})\s*(?:元|r(?![a-z]))?\s*(?:/\s*[人位])?\W*$)", re.I)

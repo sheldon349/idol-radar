@@ -2694,5 +2694,82 @@ class Seats(unittest.TestCase):
             self.assertEqual((len(e.store.events()), "起承转合" in [x["title"] for x in e.store.events()]), (n, True), t)
 
 
+class Notices(unittest.TestCase):
+    """主办发过公告以后，另外发一条通知：换团、加团、改价、改钟点。"""
+    A, B, C = "SeaFoam", "Meltic", "山海誓约"
+
+    def setUp(self):
+        self.day = D(9); self.d = f"{self.day.month}月{self.day.day}日"; self.T = "霜降之夜 Vol.3"
+        self.heads = (f"{self.d}「{self.T}」\n", f"【{self.T}】\n{self.d}\n", f"【重要通知】\n{self.d}「{self.T}」\n")
+
+    def after(self, note, first="", more=(), **kw):
+        """先发公告，再发通知，回来的是存着的那几场。"""
+        e = eng(); text = show(self.T, self.day, f"参演团体:\n{self.A}\n{self.B}") + first
+        ago = lambda **x: now() - dt.timedelta(**x)
+        for i, t in enumerate((text, *more)):
+            e.ingest_post(post(text=t, author=HOST, uid="9020801408", id=f"wb:{i}:0", url=f"https://weibo.com/9/A{i}", at=ago(days=2)), "主催")
+        q = post(**{**dict(text=note, author=HOST, uid="9020801408", id="wb:9:0", url="https://weibo.com/9/B", at=ago(hours=1)), **kw})
+        e.ingest_post(q, "主催" if q["author"] == HOST else "团体"); e.heed([{**q, "via": q["author"]}]); e.flush()
+        return e.store.events(hidden=True)
+
+    def who(self, e):
+        return {n for n in e["lineup"] if n not in (e.get("out") or {})}
+
+    def test_one_team_instead_of_another(self):
+        A, B, C = self.A, self.B, self.C
+        for line in (f"参演团体调整:{B}因故无法出演,{C}替补出演", f"阵容变动:{B} → {C}", f"原定出演的{B}因行程冲突取消,改由{C}出演", f"很遗憾通知大家,{B}将缺席本次演出,同时欢迎{C}加入", f"{B}临时缺席,由{C}顶替",
+                     f"{B}因成员身体原因无法出演\n新增参演团体:{C}", f"{B}更换为{C}", f"由{C}代替{B}出演", f"出演团体变更:{B}改为{C}", f"{B}因故缺席,特邀{C}救场", f"因团队内部调整,原定{B}演出由{C}替代出演"):
+            for h in self.heads:
+                [e] = self.after(h + line); self.assertEqual((self.who(e), e["status"]), ({A, C}, None), h + line)
+        [e] = self.after(f"因{B}成员个人行程安排原因无法出席本次活动,出演团体更换为@{C}_official ,本场tt已更新"); self.assertIn(C, self.who(e))
+
+    def test_one_more_team(self):
+        for line in (f"追加参演团体:{self.C}", f"阵容追加!{self.C}确定加入", f"欢迎新朋友{self.C}加入本次演出", f"惊喜嘉宾解禁:{self.C}", f"神秘嘉宾揭晓:{self.C}", f"本场新增{self.C}参演", f"{self.C}参战决定!", f"追加嘉宾{self.C}!敬请期待"):
+            for h in self.heads:
+                [e] = self.after(h + line); self.assertEqual(self.who(e), {self.A, self.B, self.C}, h + line)
+
+    def test_who_is_not_swapped(self):
+        """两个团本来都在，只是换了先后；流程表；别的团自己说的；不认得的名字。"""
+        both = {self.A, self.B}
+        for line in (f"出演顺序调整:{self.A} → {self.B}", f"流程:{self.A}→{self.C}", f"{self.A}改为平特", f"欢迎大家来看{self.C}的新衣装", f"{self.A}更换为谁也不认识的团"):
+            [e] = self.after(self.heads[0] + line); self.assertEqual(self.who(e), both, line)
+        [e] = self.after(self.heads[0] + f"{self.A} → {self.C} 两边跑,行程变动大", author="Meltic_Official", uid="77"); self.assertEqual(self.who(e), both)
+        rows = self.after(f"{self.B}更换为{self.C}", more=(show("立冬之夜 Vol.1", D(12), f"参演团体:\n{self.A}\n{self.B}"),)); self.assertEqual([self.who(e) for e in rows], [both, both])  # 两场都请了，没说是哪一场
+
+    def test_ticket_prices_change(self):
+        for line in ("票价调整:预售票由58元调整为48元", "预售票价由58改为48", "即日起预售票降价至48元", "票价更正:预售48元", "🎫预售票:¥58 ➜ ¥48"):
+            for h in self.heads:
+                [e] = self.after(h + line); self.assertEqual([p["price"] for p in e["prices"]], [48], h + line)
+
+    def test_sold_out_and_back(self):
+        """卖完了记成售罄；只卖完一种、现场还有的不算；后来又放出来的，重新算有票。"""
+        for line in ("门票已全部售罄!感谢支持", "门票已售罄", "SOLD OUT", "预售票已全部售罄!!本场不设当日票售卖!"):
+            [e] = self.after(self.heads[0] + line); self.assertEqual(e["status"], "soldout", line)
+        for line in ("预售票已售罄,现场票80元", "VIP票已售罄", "早鸟票已售罄", "预售票售罄,现场仍有少量票"):
+            [e] = self.after(self.heads[0] + line); self.assertEqual(e["status"], None, line)
+        for line, want in (("追加门票30张,20:00放出", None), ("补票通道已开放", None), ("本场不再加票,感谢大家", "soldout")):
+            [e] = self.after(self.heads[0] + line, more=(self.heads[0] + "门票已全部售罄",)); self.assertEqual(e["status"], want, line)
+
+    def test_tickets_at_the_door(self):
+        for line in ("预售票已售罄,现场票80元", "当天现场票80元,先到先得"):
+            [e] = self.after(self.heads[1] + line); self.assertEqual([(p["name"], p["price"]) for p in e["prices"]], [("预售票", 58), ("现场票", 80)], line)
+        for line, free in (("本次演出改为免费入场!", True), ("本场特典改为免费", False)):
+            [e] = self.after(self.heads[1] + line); self.assertEqual((not e["prices"], "免费" in e["tags"]), (free, free), line)
+
+    def test_another_hour_the_same_day(self):
+        """同一天改个钟点：开演改过来，不标「延期」。"""
+        for h in ("【演出时间变更通知】\n", "【时间变更】\n", "【活动时间调整公告】\n", "【更正】\n"):
+            for w in (self.heads[0], f"原定于{self.d}举办的「{self.T}」\n"):
+                for line in ("开演时间:13:00→13:30", "OPEN 13:00 START 13:30", "13:00开演 → 13:30开演", "开演13:30", "入场13:00/开演13:30", "演出将推迟至13:30开始"):
+                    [e] = self.after(h + w + line); self.assertEqual((e["start"], e["status"]), ("13:30", None), h + w + line)
+        for line in ("开演时间提前半小时,12:30开演", "演出结束时间调整为21:00"):
+            [e] = self.after(self.heads[2] + line); self.assertEqual((e["start"], e["status"]), ("12:30" if "提前" in line else "13:00", None), line)
+
+    def test_tickets_open_later(self):
+        a, b = (f"{D(n).month}月{D(n).day}日" for n in (1, 2))
+        for h in self.heads:
+            [e] = self.after(h + f"开票时间由{a}12:00延后至{b}20:00", f"\n开票时间:{a}12:00"); self.assertEqual(e["sale_at"][:16], f"{D(2)}T20:00", h)
+
+
 if __name__ == "__main__":
     unittest.main()

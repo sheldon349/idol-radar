@@ -921,6 +921,29 @@ class Shelf(unittest.TestCase):
             two = {**event(id=2, date="2027-01-01", start=None, lineup=lineup, sources=src(A)), "prices": []}
             self.assertEqual([len(pics.timetable(x, self.store, [one, two], names)) for x in (one, two)], [1, want], lineup)
 
+    def test_the_first_day_is_over(self):
+        """「12.31、1.2 两日行程」附了两张时间表，跨年那张没写日子：跨年那场演完、不在名单里了，那张表也不会跑到后一场去。"""
+        names = [A, B, C, D, "戊团Epsilon", "己团Zeta", "庚团Iota"]
+        at = lambda i, h: f"{h + i // 3}:{20 * (i % 3):02d}-{h + i // 3}:{20 * (i % 3) + 15:02d}"
+        table = lambda some, h, *head: [cell(400, 40, x) for x in head] + [x for i, n in enumerate(some) for x in (cell(100, 200 + 60 * i, n), cell(400, 200 + 60 * i, at(i, h)))]
+        self.learn(self.a, table(names, 19, "演出时间表")); self.learn(self.b, table(names[:3], 15, "2027.1.2"))
+        plan = lambda when: [{"kind": "团体", "author": A, "url": "u", "at": when, "pics": [self.a, self.b]}]
+        for when, want in (("2026-12-30T20:00:00", [self.b]), ("2027-01-01T12:00:00", [self.b, self.a])):  # 跨年以后才贴出来的，不会是跨年的
+            one = {**event(id=1, date="2026-12-31", start=None, lineup=names, sources=[{"kind": "团体", "author": B, "url": "v", "pics": []}]), "prices": []}
+            two = {**event(id=2, date="2027-01-02", start=None, lineup=names[:3], sources=plan(when)), "prices": []}
+            self.events = [one, two]
+            self.assertEqual([t["pic"] for t in pics.timetable(two, self.store, [two], names)], want, when)
+
+    def test_the_tables_of_the_last_days_are_kept(self):
+        """演过的场次，时间表再留十天给后面几场比对；更早的清掉。"""
+        day = lambda n: (pics.now() + dt.timedelta(days=n)).date().isoformat()
+        self.events = [event(id=i, date=day(n), sources=[{"kind": "主催", "url": "u", "pics": [self.a]}]) for i, n in ((1, -20), (2, -3), (3, 1))]
+        self.store.events = lambda since=None, hidden=False: [e for e in self.events if e["date"] >= (since or "")]
+        for i in (1, 2, 3):
+            self.store.meta(f"tt:{i}", json.dumps({"pics": [self.a], "rows": [[A, 900, 920]]}))
+        self.shelf.moved(self.events[2:], [])
+        self.assertEqual(sorted(self.store.meta_keys("tt:")), ["tt:2", "tt:3"])
+
     def test_a_table_that_names_both_days(self):
         """「2026.12.31-2027.1.1」跨年专场的时间表，附在甲团写了两天的行程里：元旦那场只公布了甲团，不能把整张表、连甲团那一行搬过去。"""
         names = [A, B, C, D, "戊团Epsilon", "己团Zeta"]

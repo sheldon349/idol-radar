@@ -538,9 +538,22 @@ def timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[di
         return []
 
 
+PAST = 10  # 演过的场次，时间表再留几天，给后面几场比对
+
+
+def _days_before(ev: dict, store, events: list[dict]) -> list[dict]:
+    """再加上前几天演过的那几场：「12.31、1.2 两日行程」附了两张时间表，跨年那天过去以后，那张图还是跨年那场的。"""
+    first = min((str(x["date"]) for x in events), default=ev["date"])
+    if not hasattr(store, "view") or not of(ev):
+        return events
+    since = (dt.date.fromisoformat(ev["date"]) - dt.timedelta(days=PAST)).isoformat()
+    return [*events, *(x for x in store.view(since) if x["date"] < min(first, ev["date"]))]
+
+
 def _timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[dict]:
     """[{"pic": 哪张图, "rows": [...]}]，一个舞台一张。正文里逐行写了的，按正文（"said": 1），图只用来放大看和补特典时间。"""
     ev, out, seen, away = spelled(ev, groups), [], [], set()  # away：别的日子那一场的图
+    events = _days_before(ev, store, events)
     others = {p for x in events if x["id"] != ev["id"] for p in of(x)}
     _, m, d = map(int, ev["date"].split("-"))
     at, host = posted(ev), {p for s in ev["sources"] if s["kind"] == "主催" or s.get("fresh") for p in [*(s.get("pics") or []), *(p for p, _ in s.get("more") or [])]}
@@ -563,7 +576,7 @@ def _timetable(ev: dict, store, events: list[dict], groups: list[str]) -> list[d
                     continue  # 「前特」「演出」「后特」各几点：说的是整场，没有写哪个团
                 days = {(a, b) for t in ts for a, b in t["dates"]}
                 own, off = both(ev, rows), days and (m, d) not in days  # off：图上写着的是别的日子，那天那场跟它对得上，来的团两天差不多也不能拿来用
-                if p not in host and (off or own * 2 < len(rows)) and any(x["date"] != ev["date"] and (not days or (int(x["date"][5:7]), int(x["date"][8:])) in days) and both(x, rows, cast(x)) >= (max(own, 1) if off else 2 * own + 1) for x in events):
+                if p not in host and (off or own * 2 < len(rows)) and any(x["date"] != ev["date"] and not at.get(p, "")[:10] > x["date"] and (not days or (int(x["date"][5:7]), int(x["date"][8:])) in days) and both(x, rows, cast(x)) >= (max(own, 1) if off else 2 * own + 1) for x in events):
                     away.add(p)
                     continue  # 团体一条行程写了三天，附的是第一天那场的时间表，图上没写日子（或者写着「12.31-1.1」）：名单上的团多半在别的日子那一场
                 key = {(r["a"], r["n"]) for r in rows}
@@ -650,7 +663,7 @@ def _alone(ev: dict, store, away: set[str] = frozenset()) -> list[dict]:
 def absent(ev: dict, tt: list[dict], store, events: list[dict], groups: list[str]) -> set[str]:
     """两天发在一起、共用一份名单的，哪几组只在另一天来。这一天有完整的时间表，或者各组自己的图上写着是哪天，其余的又都在这一天的图上，才算得准。"""
     day, lineup, mine = tuple(map(int, ev["date"].split("-")[1:])), ev["lineup"], of(ev)
-    both = {p for x in events if x["date"] != ev["date"] for p in of(x)} & {*mine}
+    both = {p for x in _days_before(ev, store, events) if x["date"] != ev["date"] for p in of(x)} & {*mine}
     if len(lineup) < 4 or not both or any(notes(store, p) is None for p in mine):  # 还有图没读，先不算
         return set()
     acts = [r["n"] for t in tt for r in t["rows"] if not r.get("rest")]
@@ -1154,7 +1167,7 @@ class Pics:
                 out.append((e, f"时间表已调整：{some}" + (f" 等 {len(diff)} 组" if len(diff) > 4 else ""), url))
             if new != had:
                 self.store.meta(f"tt:{e['id']}", json.dumps(new, ensure_ascii=False))
-        ids = {str(e["id"]) for e in [*events, *self.store.events((now() - dt.timedelta(days=1)).date().isoformat(), hidden=True)]}  # 更正.txt 里删掉的先留着，那一行去掉了还要用
+        ids = {str(e["id"]) for e in [*events, *self.store.events((now() - dt.timedelta(days=PAST)).date().isoformat(), hidden=True)]}  # 更正.txt 里删掉的先留着，那一行去掉了还要用；演过的也留几天，后面几场要比对
         self.store.drop_meta([k for p in ("tt:", "bill:") for k in self.store.meta_keys(p) if k[len(p):] not in ids])
         return out
 

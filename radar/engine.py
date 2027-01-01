@@ -1951,6 +1951,9 @@ class Engine:
                      and (self._matches_known(e) or is_hers(f"{post['author']} {post.get('bio', '')} {post['text']}", e["lineup"], groups, self._vetted()))]
             if maybe and not found and post.get("author") and not is_other(post["author"], post.get("bio") or ""):  # 像地偶演出，却看不出是哪边的：账号留在候选里，等人看
                 self.store.suggest(post["author"], post.get("uid") or None)
+        if kind in ("微博", "场地") and not self._is_board(post.get("via")) and len({e["title"] for e in found}) > 2:  # 场馆的月度总览，乐队、歌手、地偶场排在一张表里：整条里写着「Idol Live」、哪一场的票页找到了这条，说的都只是其中一行
+            groups, orgs = self.store.groups(), {a["name"] for a in self._on_list() if a["role"] == "主催"}
+            found = [e for e in found if self._matches_known(e) or self._hers(e["lineup"]) or idol_score(e["title"], e["lineup"], groups, orgs, e["title"])[0] >= 2 or self._ran(e["title"])]
         bid = post["url"].split("?")[0].rpartition("/")[2]
         hers = kind == "团体" or kind == "微博" and post.get("uid") in self.homes.known.values() and now() - post["at"] < dt.timedelta(days=45)  # 名单以外的团，搜到的行程也算数：这里看过了，翻主页时就不会再看（见 herald）
         held = self._feasts(post["text"], post["at"].date(), post["author"], post.get("uid"), post.get("made", post["at"]) == post["at"]) if hers and not into else []
@@ -2185,6 +2188,11 @@ class Engine:
         """阵容里认得的地偶团：乐队办的场，请了她们来就收。"""
         hers = set(self.homes.known.values()) - _SINGERS
         return [n for n in names if self.homes.of(n) in hers and not self.store.meta(f"band:{norm_name(n)}")]
+
+    def _ran(self, title: str) -> bool:
+        """办过的系列又办一期：「某某派对 Vol.09」，以前收过 Vol.07。"""
+        key = lambda t: norm_name(m[1]) if (m := re.match(r"(.{4,}?)\W*(?:vol|no|第)\W*\d", unicodedata.normalize("NFKC", t), re.I)) else ""
+        return bool(k := key(title)) and any(key(e["title"]) == k for e in self.store.view(""))
 
     def _mixed(self, names: list[str]) -> bool:
         """跟乐队的合演，四个里至少有一个是认得的地偶团。"""

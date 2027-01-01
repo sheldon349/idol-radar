@@ -1390,6 +1390,7 @@ def _same_hall(v: str) -> bool:
 def clean_venue(v: str | None) -> str | None:
     v = re.sub(r"(?<=[A-Za-z])(?:(?:地下)?偶像)?相关#[^\n]*$", "", v or "")  # 「某某livehouse地下偶像相关#某某计划##地下偶像#」
     v = re.sub(r"^\W*(?:(?:地址|地点)[ \t]*:[^\w(]*)?(?=(?:地址|地点)[ \t]*:)", "", v)  # 「地点:📍 地址:某市某路」
+    v = m[1] if (m := re.search(r"地图[^\n\"“「『]{0,8}搜索?[\"“「『]([^\"”」』\n]{3,20})[\"”」』]", v)) else v.lstrip("\ufe0e\ufe0f ")  # 「某街5号楼负1层(各大地图应用搜索"某市某某"均可导航)」
     v = m[1] if (m := re.match(r"\W*@?[^\s@()]{2,16}[ \t]+([^\s@()]{4,30}(?:\([^()\n]*\))?)[ \t]*$", v)) and _hall(m[1]) and not re.match(r"live[ \t]*house", m[1], re.I) and _same_hall(v) else v  # 「@某某武汉 武汉某某LIVEHOUSE」
     v = re.sub(r"\s*(?:网页链接.*|(?:#[^#\n]{1,40}#\s*)+|(?:https?://|www\.)\S*)$", "", v or "")  # 「聚一场8号馆网页链接」「国际会展中心#某某动漫展##同人祭#」
     if (m := re.fullmatch(r"([^@\n(]*(?:[市区县][^@\n(]*[路街道号楼层]|\d[楼层F])[^@\n(]*?)[\s.,，。]*@([^\s@()]{2,24}?)[ \t]*", v)) and _hall(m[2]):
@@ -2637,10 +2638,11 @@ def _block_title(block: str, before: list[str] = []) -> str | None:
     tail = re.sub(rf"(?<=专场|公演)[ \t]+{_TIME}(?:\s*[-~–—至到]+\s*{_TIME})?\W*$", "", tail)  # 「1.1 甲团专场 19:00-21:00」
     own = next((b[1] for b in re.finditer(r"[【「『《]([^】」』》\n]{3,60})[】」』》]", tail) if not bad_title(b[1]) and not _STOP.fullmatch(b[1])
                 and not re.search(r"阵容|发布|公布|举行|举办|[票场部]$|[\d一二两三四五六]日$|售罄|sold|完售|取消|延期|改期|待定|决定", b[1], re.I)
-                and (_SHOW_WORD.search(b[1]) or b[0][0] == "【" and not _SHOW_WORD.search(tail[b.end():b.end() + 12])
+                and (_SHOW_WORD.search(b[1]) or b[0][0] == "【" and not _SHOW_WORD.search(tail[b.end():b.end() + 12]) and not (_SHOW_WORD.search(tail[:b.start()]) and not re.search(r"\w", tail[b.end():]))  # 「某某派对 Vol.3【二号厅】」
                      or len(b[1]) > 4 and tail == b[0] and re.search(r"(?m)^[^\w\n]*(?:演出|活动)?(?:地[点址]|链接|网页链接)|📍", rest) and re.search(r"\d:\d\d", rest))), None)  # 「12月5日(六)「某某之花·贰拾玖」」一行只有日子和名字
     if own:
         return clean_title(own)  # 「1.9(六) 广州·喜邻里【MINERAL Vol.30】OPEN 18:50」一行一场
+    tail = re.sub(r"(?i)(?<=\S)[ \t]*【[^】\n]{0,10}(?:厅|馆|社区|空间|剧场|现场|ballroom|hall)】\W*$", "", tail)  # 「某某派对 Vol.3【二号厅】」
     if len(cut := re.sub(r"^(?:%s)(?:\s+|(?=[A-Za-z][\w ]{7}))|\s*网页链接\s*$" % "|".join(CITIES), "", tail)) >= 4 and _SHOW_WORD.search(cut):
         tail = cut
     if _DAY_HALL.match(first) and not _NAMED.search(tail):

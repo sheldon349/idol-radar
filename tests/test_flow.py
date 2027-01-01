@@ -2826,6 +2826,22 @@ class SmallTown(unittest.TestCase):
             self.assertNotEqual(a["id"], b["id"]); st.absorb(a, b)
             [x] = st.events(); self.assertEqual((x["title"], len(x["sources"])), (real, 2))
 
+    def test_a_month_on_the_wall_of_a_livehouse(self):
+        """场馆的月度总览，乐队、歌手、地偶场排在一张表里：凭哪一行自己写的收。给其中一场的票页找原帖找到这张表，也一样；那一场照旧挂上原帖。"""
+        rows = [(20, "某某乐队&别的乐队【二号厅】"), (21, "某某歌手 巡回演唱会"), (22, "“彩虹 Live Vol.1”"), (27, "另一位歌手 LIVE"), (28, "星星 Hyper Link Vol.09"), (34, "某某实机演示 VOL.3"), (35, "月亮Idol Live Vol.16封箱场")]
+        text = "#某月演出总览#\n" + "\n".join(f"{D(n):%m/%d} 周{'一二三四五六日'[D(n).weekday()]} | {t}" for n, t in rows) + "\n\n链接请移步演出详情\n购票前请认真阅读观众须知\n\n地址:︎ 武汉市某某区某某街5号楼负1层(各大地图应用搜索\"武汉云朵\"均可导航)\n演出详情(秀动)网页链接"
+        for found_by_ticket in (True, False):
+            e = eng()
+            e.store.upsert({**BLANK, "title": "星星 Hyper Link Vol.07", "date": D(-5).isoformat(), "city": "武汉"}, src("主催", 1))
+            ev = e.store.upsert({**BLANK, "title": "“彩虹 Live Vol.1”", "date": D(22).isoformat(), "city": "武汉", "venue": "武汉 云朵 LIVEHOUSE", "start": "13:00", "lineup": ["KiraNeko"]}, src("秀动", 2))[2]
+            e.ingest_post(post(text=text, author="云朵武汉", uid="77", id="wb:771:0", url="https://weibo.com/77/Wall1", links=["https://www.showstart.com/venue/1"]), "微博", silent=True, into=ev["id"] if found_by_ticket else None)
+            e.prune()
+            new = {x["title"]: x for x in e.store.events(D(1).isoformat())}
+            self.assertEqual({*new} - {"星星 Hyper Link Vol.09", "月亮Idol Live Vol.16封箱场"}, {"“彩虹 Live Vol.1”"})
+            self.assertEqual(len(new["“彩虹 Live Vol.1”"]["sources"]), 2)
+            if found_by_ticket:
+                self.assertEqual(len(new), 3); self.assertEqual(new["星星 Hyper Link Vol.09"]["venue"], "武汉云朵")
+
 
 if __name__ == "__main__":
     unittest.main()

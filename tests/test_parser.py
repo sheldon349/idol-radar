@@ -4505,6 +4505,16 @@ class SameTown(unittest.TestCase):
                 self.assertEqual(parser.swaps(t), [("乙团", "丙团")], t)
 
 
+    def test_the_hall_behind_the_name(self):
+        """「某某派对 Vol.3【二号厅】」：方括号里是在哪个厅，前面才是演出名。名字就写在方括号里的照旧。"""
+        for row, want in (("01/16 周六 | 某某派对 Vol.3 【二号厅】", "某某派对 Vol.3"), ("01/16 周六 | 星星派对【二号厅】", "星星派对"), ("1.16(六) 广州·某某天地【云朵LIVE Vol.30】OPEN 18:50", "云朵LIVE Vol.30")):
+            self.assertEqual(parser._block_title(row), want)
+
+    def test_the_name_to_look_up_on_the_map(self):
+        """「某街5号楼负1层(各大地图应用搜索"某市云朵"均可导航)」：场地叫「某市云朵」。"""
+        self.assertEqual(parser.clean_venue('\ufe0e 武汉市某某区某某街5号楼负1层(各大地图应用搜索"武汉云朵"均可导航)'), "武汉云朵")
+        self.assertEqual(parser.clean_venue('武汉市某某区某某街5号楼负1层(近地图大厦)'), "武汉市某某区某某街5号楼负1层(近地图大厦)")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1320,7 +1320,17 @@ def _ticked(text: str) -> str:
     return _TICKED_ROW.sub(row, _TICKED.sub(rows, text)) if re.search("出席|出勤|出演|参演|拼盘", text) else text
 
 
+_CLOCKS_TO = r"(?<!\d)(?<!\d[:：])\d{1,2}[:：]\d\d[ \t]*[-~—～–][ \t]*\d{1,2}[:：]\d\d(?![\d:：])"
+_THEN_NOW = re.compile(rf"(?m)^([^\n]*?){_CLOCKS_TO}[ \t]*(?:→|➜|➡|->|=>|»)\ufe0f?[ \t]*(?={_CLOCKS_TO})")
+
+
+def _then_now(m: re.Match) -> str:
+    """「终特时间:19:00-20:00→20:00-21:00」：改了时间，只留后面的；一行写着两样（演出 → 特典）的不动。"""
+    return m[1] if len(re.findall(r"演出|出演|表演|上台|登台|[平终前后晚]特|特典", m[1])) == 1 else m[0]
+
+
 _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法，换成常见的那种
+    (r"[由从]?[ \t]*(?<!\d)(?<!\d:)\d{1,2}:\d\d(?:[ \t]*[-~—～–][ \t]*\d{1,2}:\d\d)?[ \t]*(?:临时)?(?:(?:调整|更改|变更|推迟|延后|延迟|提前|改)[为成至到])(?=\W{0,3}\d{1,2}:\d\d)", lambda m: ":" if re.search(r"(?:时间|特|演出|出演|上台|登台)[ \t]*$", m.string[max(0, m.start() - 8):m.start()]) else ""),  # 「终特由19:00-20:00改为20:00-21:00」
     (r"(?s)\A(?=.*[❌❎🙅✖✕]).*\Z", lambda m: _ticked(m[0])),
     (r"((?:出席|出勤|出演|参演)(?:成员|人员|名单))(?:临时)?(?:变更|更改|调整|改|更新)[为成]?[ \t]*(?=:)", r"\1"),  # 「今日出席成员变更为:」
     (r"(?m)^([^\w\n]*今[日天晚])[ \t]*缺席(?:成员|人员)?[ \t]*:[ \t]*([^\n]{1,40})$", r"\1\2缺席"),  # 「今日缺席:莫莫」
@@ -1937,6 +1947,7 @@ def _unnumbered(text: str) -> str:
     text = re.sub(r"(?im)^([^\w\n]*)(?:today.?s?[ ]?)?members?[ \t]*[:：|｜][ \t]*(?=(?:[^\w\s:：@|]\ufe0f?[ \t]*){2,}$)", r"\1出席成员:", text)  # 「MEMBER:💚🩷🩵🤍」
     text = _ITEM_WIDE.sub(lambda m: m[1] + x if re.fullmatch(_ITEM, x := re.sub(r"\s", "", m[2])) else m[0], text)
     text = _ITEM_GAP.sub(r"\1:", _ITEM_SIGN.sub(r"\1:", _ITEM_BOX.sub(r"\1\2:", text)))
+    text = _THEN_NOW.sub(_then_now, text)
     if not re.search("变更|更改|调整|改[为到至]|推迟|延后|提前", text):  # 「14:00→14:20」；「时间变更:14:00→14:30」说的是改了
         text = re.sub(r"(?<!\d)(?<!\d[:：])(\d{1,2}[:：]\d\d)[ \t]*[→➡➜▶]\ufe0f?[ \t]*(?=\d{1,2}[:：]\d\d(?!\d))", r"\1-", text)
     text = re.sub(r"(?im)^([^\w\n]*)stage(?:[ ]?time)?[ \t]*[:：|][ \t]*(?=\d{1,2}[:：]\d\d)", r"\1演出时间:", text)
@@ -3608,6 +3619,7 @@ def _mins(clock: str) -> int:
     return int((x := clock.replace(".", ":").split(":"))[0]) * 60 + int(x[1])
 
 
+_HERE_TILL = re.compile(r"\W*\S{0,12}?(?:今[天日晚]|我们)(?:我们)?[ \t]*(?:就|都|还)?在[ \t]*(?P<a>这里|这儿|此处|[^\s,，。!！:\d]{0,8}?(?:区|桌|台|摊位?|房|[楼层]))(?P<b>[^\d\n]{0,16}\n?[^\w\n]*)(?P<c>(?:[01]?\d|2[0-4]):?[0-5]\d)[ \t]*[-~—–]+[ \t]*(?P<d>(?:[01]?\d|2[0-4]):?[0-5]\d)(?![\d:])[^\n]{0,24}\W*")  # 「今天在某某C区🌿1215-1415(1345截列)」
 _WE_ARE = re.compile(r"\W*\S{0,12}?(?:今[天日晚]|我们|转场)(?:我们)?[ \t]*(?:就|都|还)?在[ \t]*([^\s,，。]{0,8}?(?<![A-Za-z])[A-Za-z]\d{0,2}(?:区|桌|台|摊位?|房))[ \t]*[哦喔哟啦噢呀]?\W*(?:\n[ \t]*\S{2,20}\s*)?")  # 「拾某某今天在场外走廊G摊位哦」「我们在c区」
 
 _MOVED = re.compile(r"\W*(?:[^\s,，。!！]{2,24}[ \t]+)?[^\s,，。!！]{0,14}?(?:转场(?:至|到|去)?|(?:转移|挪|搬|(?:特典会?|物贩|见面会?)移)(?:至|到))[ \t]*([^\s,，。!！~()]{2,24}?)[哦喔哟啦噢呀咯了]*(?:\([^()\n]*\))?\W*(?:\n[ \t]*\S{2,20}\s*)?")  # 「某某转场至剧场右手边红墙处」「今天特典移到里面小房间咯~」
@@ -3669,6 +3681,8 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
         text = f"特典会在{m[1]}"
     elif len(text) < 80 and (m := _MOVED.fullmatch(unicodedata.normalize("NFKC", text))) and _spot_of(m[1]):
         text = f"特典会在{m[1]}"
+    elif len(text) < 80 and (m := _HERE_TILL.fullmatch(unicodedata.normalize("NFKC", text))) and not re.search(r"演出|出演|上台|登台|直播|排练|营业|[开閉闭]场", text):
+        text = "特典时间:" + "-".join(x if ":" in x else f"{x[:-2]}:{x[-2:]}" for x in (m["c"], m["d"])) + (f"\n特典地点:{m['a']}" if not re.match("这|此", m["a"]) else "")
     text = re.sub(r"(?m)^([^\w\n]*)([\w·\-]{2,24}?)?出场时间(?=[ \t]*[::])", lambda m: f"{m[1]}演出时间" if not m[2] or names and _key(m[2]) in sides(*names) else m[0], text)  # 「甲团Alpha出场时间:16:40-17:00」
     out: dict[str, list] = {}
     day = on = off = said = None  # off：几点下台；said：上一行只写了「特典时间：」，时间在这一行
@@ -4031,9 +4045,24 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
 _NO_PERK = re.compile(r"(?m)^(?![^\n]*(?:平特|终特|后特|场外|物贩|特典[券卡]))[^\n]*?(?:(?:[🈚無无]|不设|没有)\ufe0f?[ \t]*特典(?:会|环节|活动)?|不再?(?:设置?|安排)(?:现场|线下)*特典(?:会|环节|活动)?)(?![\w券卡])[^\n]*$")
 
 
-def _no_perk(text: str, at: dt.datetime) -> set[str]:
+_MEET_OFF = re.compile(r"(?m)^[^\n]*?(?:(?P<a>平行特典|[平终終前后晚]特)(?:会|时间|环节|部分)?[ \t]*(?:临时|已|全部|将)*取消(?!顺延)|(?:[🈚無无]|没有|不设(?:置)?|不开设?|取消)\ufe0f?[ \t]*(?:本[场次日]|今[日天]|当[日天])?的?(?P<b>平行特典|[平终終前后晚]特)(?:会|时间|环节|部分)?)(?![\w券卡])[^\n]*$")
+
+
+def _cut_meets(text: str, at: dt.datetime, got: dict[str, list], crew: list[dict] = ()) -> dict[str, list[str]]:
+    """后来另发一条「今日平特取消」「本场无终特」：先前那条写的那一段不算了 → {日期: ["平"]}。这条自己写了那一段几点的、说的是某一位的（「莫莫无终特」）不算。"""
+    hers = [n for m in crew for n in (m.get("n") or "", m.get("r") or "") if len(n) > 1]
+    text = "\n".join("" if _MEET_OFF.match(l) and (re.search(_HEART, l) or any(n in l for n in hers)) else l for l in text.split("\n"))
+    out: dict[str, list[str]] = {}
+    for kind in {"终" if k in "终終后晚" else k for m in _MEET_OFF.finditer(text) if (k := (m["a"] or m["b"])[0])}:
+        for d in _no_perk(text, at, re.compile(_MEET_OFF.pattern.replace("平行特典|[平终終前后晚]特", {"平": "平行特典|平特", "前": "前特", "终": "[终終后晚]特"}[kind]))):
+            if not any(v[2] == kind and v[0] is not None for v in got.get(d, ())):
+                out.setdefault(d, []).append(kind)
+    return out
+
+
+def _no_perk(text: str, at: dt.datetime, rule: re.Pattern = _NO_PERK) -> set[str]:
     """「特典|因成员行程冲突,无特典」「注意本次线下活动🈚特典会」：是哪几天。写在某一天下面的是那一天，前面没有日期、或者说的是「本次」的，写到的几天都是。"""
-    if not (hits := [*_NO_PERK.finditer(text)]):
+    if not (hits := [*rule.finditer(text)]):
         return set()
     days = [(m.start(), x.isoformat()) for m in _DAY.finditer(text) if (x := _date(m, at)) and x >= at.date()]
     if not days and not _DAY.search(text) and any(re.search(r"今[日天晚]", m[0]) for m in hits):
@@ -4045,7 +4074,7 @@ def _no_perk(text: str, at: dt.datetime) -> set[str]:
     for m in hits:
         if gone and (last := max((i for i in gone if i < m.end()), default=-1)) >= 0 and not any(last < i < m.end() for i, _ in days) and not re.search(r"本次|全|均|都", m[0]):
             continue  # 「10月1日 某某漫展 (无特典环节)」：说的是已经过去的那一天
-        mine = [d for i, d in days if i < m.start() or m.start() <= i < m.start(0) + re.search(r"[🈚無无不没]", m[0]).start()]
+        mine = [d for i, d in days if i < m.start() or m.start() <= i < m.start(0) + re.search(r"[🈚無无不没取]", m[0]).start()]
         if mine and len(two := [i for i, d in days if d == mine[-1]]) > 1 and len({text.count("\n", 0, i) for i in two}) > 1 and len(re.findall(r"(?m)^[^\w\n]*(?:📍|(?:演出)?(?:地[点址]|场地)[ \t]*:)", text)) >= len({text.count("\n", 0, i) for i, _ in days}) and not re.search(r"本次|全|均|都", m[0]):
             continue  # 同一天两场分开写的，只有其中一场没有特典
         out |= {d for _, d in days} if not mine or re.search(r"本次|两[天日场]|全[程部]|均|都", m[0]) else {mine[-1]}
@@ -4063,7 +4092,7 @@ def _lone_start(text: str, at: dt.datetime, day: str) -> int | None:
     return got.pop() if len(got) == 1 else None
 
 
-_STARTS_AT = re.compile(r"[^\w\n]*(?:演出|表演|舞台|上台|登台|出场)时间[^\w\n]*(\d{1,2}:[0-5]\d)[ \t]*(?:左右|开始|起)?[^\w\n]*")
+_STARTS_AT = re.compile(r"[^\w\n]*(?:演出|出演|表演|舞台|上台|登台|出场)时间[^\w\n]*(\d{1,2}:[0-5]\d)[ \t]*(?:左右|开始|起)?[^\w\n]*")
 
 
 def _lone_starts(text: str, at: dt.datetime) -> dict[str, int]:
@@ -4142,7 +4171,13 @@ def joined(new: list[list], old: list[list]) -> list[list]:
 
 def pieces(x: dict | None) -> dict[str, dict]:
     """记着的某一天，是哪几条帖子拼出来的：{网址: {"at", "v", "z"}}。"""
-    return {x.get("k", ""): {"at": x.get("at", ""), "v": x["v"], "z": x.get("z", {}), **x.get("own", {})}, **x.get("more", {})} if x else {}
+    return {x.get("k", ""): {"at": x.get("at", ""), "v": x["v"], "z": x.get("z", {}), **({"cut": x["cut"]} if x.get("cut") else {}), **x.get("own", {})}, **x.get("more", {})} if x else {}
+
+
+def _less_cut(rows: list[list], cut: list[str]) -> list[list]:
+    """后来说了「终特取消」的那一段拿掉；几点上台照旧。"""
+    left = [o for o in rows if o[2] not in cut]
+    return left or [[None, None, "", "", a] for a in dict.fromkeys(o[4] for o in rows if o[4] is not None)]
 
 
 def pieced(parts: dict[str, dict]) -> dict:
@@ -4150,9 +4185,9 @@ def pieced(parts: dict[str, dict]) -> dict:
     line = sorted(parts.items(), key=lambda x: x[1]["at"], reverse=True)[:4]
     v, z = [], {}
     for _, x in reversed(line):
-        v, z = joined(x["v"], v), {**z, **x["z"]}
+        v, z = joined(x["v"], _less_cut(v, x["cut"]) if x.get("cut") else v), {**z, **x["z"]}
     (k, x), more = line[0], dict(line[1:])
-    return {"at": x["at"], "v": v if more else x["v"], "k": k, **({"z": z} if z else {}), **({"own": {"v": x["v"], "z": x["z"]}, "more": more} if more else {})}
+    return {"at": x["at"], "v": v if more else x["v"], "k": k, **({"cut": x["cut"]} if x.get("cut") else {}), **({"z": z} if z else {}), **({"own": {"v": x["v"], "z": x["z"]}, "more": more} if more else {})}
 
 
 _KIN_HUES = {"💙": "蓝水青", "🩵": "蓝水青", "🩶": "灰银"}
@@ -5312,7 +5347,8 @@ class Cast:
         cut = bool(re.search(r"全文\W*$", p["text"]) or _IN_TALK.search(p["text"]))  # 特典时间写在评论里的：这回没看到评论，上回听到的留着
         says = stands(_group_only(p["text"], crew), p["at"], [p["author"], *self.soon.get(home, {}).get("names", ())], ends)
         kept = lambda d: cut and any(not only_on(v) for v in pieces(stood.get(d)).get(p["url"], {}).get("v", ()))  # 只看到半截、特典那句没显示出来：上回听全了的留着
-        if (new := {d: {"at": p["at"].isoformat(), "v": v, "z": {str(x[4]): ends[d][str(x[4])] for x in v if str(x[4]) in ends.get(d, ())}} for d, v in {**{d: [[None, None, "", "", a]] for d, a in _lone_starts(_even(_group_only(p["text"], crew), p["at"]), p["at"]).items() if d not in ends and not kept(d)}, **{d: [[None, None, "", "", int(a)]] for d, z in ends.items() for a in z if len(z) == 1 and z[a] - int(a) <= 60 and not kept(d)}, **{d: [*v, *_bare_stage(v, ends.get(d, {}))] for d, v in says.items()}}.items()}) or not cut and any(p["url"] in pieces(x) for x in stood.values()):
+        cuts = _cut_meets(_even(_group_only(p["text"], crew), p["at"]), p["at"], says, crew)
+        if (new := {d: {"at": p["at"].isoformat(), "v": v, **({"cut": cuts[d]} if d in cuts else {}), "z": {str(x[4]): ends[d][str(x[4])] for x in v if str(x[4]) in ends.get(d, ())}} for d, v in {**{d: [] for d in cuts if not kept(d)}, **{d: [[None, None, "", "", a]] for d, a in _lone_starts(_even(_group_only(p["text"], crew), p["at"]), p["at"]).items() if d not in ends and not kept(d)}, **{d: [[None, None, "", "", int(a)]] for d, z in ends.items() for a in z if len(z) == 1 and z[a] - int(a) <= 60 and not kept(d)}, **{d: [*v, *_bare_stage(v, ends.get(d, {}))] for d, v in says.items()}}.items()}) or not cut and any(p["url"] in pieces(x) for x in stood.values()):
             days = {}
             for d in sorted({*stood, *new}):
                 rest = {k: x for k, x in pieces(stood.get(d)).items() if k != p["url"] or cut and d not in new}  # 同一条重读，已经不说这一天了的，去掉；整条改成「特典时间:待更新」的也是

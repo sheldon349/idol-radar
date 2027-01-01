@@ -4446,5 +4446,18 @@ class OldNotices(unittest.TestCase):
 
 
 
+class SameTown(unittest.TestCase):
+    def test_the_same_minute_at_the_same_mall(self):
+        """小城市里同一处、同一分钟开演的是一场；大城市的商场里几个厅同时开演，名字不一样的照旧是两场。"""
+        one = lambda title, city, venue, start="13:00": {"title": title, "date": "2027-02-16", "city": city, "venue": venue, "start": start, "lineup": []}
+        for a, b, same in ((one("某某物语", "汕头", "汕头万达广场"), one("莫莫生日sp", "汕头", "汕头市万达广场2号门内舞台"), True), (one("某某物语", "上海", "上海万达广场"), one("霜降之夜", "上海", "上海市万达广场2号门内舞台"), False),
+                           (one("某某物语", "汕头", "汕头万达广场"), one("霜降之夜", "汕头", "汕头市万达广场2号门内舞台", "13:30"), False)):
+            self.assertEqual(bool(parser.same_event(a, b)), same, (a["title"], b["title"], a["city"]))
+
+    def test_a_row_of_the_form_is_no_title(self):
+        """「📍入侵地点:…」「👗服装:公式服2.0」：是哪一栏，不是演出名。"""
+        self.assertEqual(parser.find_title("🛸-演出行程通知-❗\n\n📍入侵地点:某某广场2号门内舞台\n👗服装:公式服2.0\n🫂特典会:终演后特"), "未命名场次")
+
+
 if __name__ == "__main__":
     unittest.main()

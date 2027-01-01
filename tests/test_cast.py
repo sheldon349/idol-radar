@@ -5303,3 +5303,45 @@ class NoMeeting(unittest.TestCase):
             ends: dict = {}
             stands("出道演出来啦:\n" + line, AT, ["甲团Alpha"], ends)
             self.assertEqual(ends, want, line)
+
+
+class ChangedLater(unittest.TestCase):
+    """官号先发了时间，后来另发一条只说改了什么。"""
+    setUp, post = Keeping.setUp, Keeping.post
+    FLAT, LAST = [930, 1020, "平", 900], [1140, 1200, "终", 900]
+
+    def after(self, note, one="平特15:30-17:00 终特19:00-20:00"):
+        """两条都听过以后，那天记成什么；先听到后发的那条也一样。"""
+        m, got = dt.date.fromisoformat(self.day), []
+        d = f"{m.month}月{m.day}日「霜降之夜 Vol.3」\n"
+        for turn in (1, -1):
+            self.cast._save("stand:7", {})
+            for t, h in ((f"{d}演出时间:15:00-15:20\n特典时间:{one}", 30), (d + note, 2))[::turn]:
+                self.cast.hear(self.post(t, at=now() - dt.timedelta(hours=h), url=f"https://weibo.com/7/T{h}"))
+            got.append([[*v[:3], v[4]] for v in self.cast._load("stand:7")[self.day]["v"]])
+        self.assertEqual(*got, note)
+        return got[0]
+
+    def test_from_then_to_now(self):
+        for line in ("终特由19:00-20:00改为20:00-21:00", "终特时间:19:00-20:00→20:00-21:00", "终特时间:19:00-20:00 ➜ 20:00-21:00", "终特时间改为20:00-21:00"):
+            self.assertEqual(self.after(line), [self.FLAT, [1200, 1260, "终", 900]], line)
+        for line in ("演出时间:15:00-15:20→16:00-16:20", "出演时间由15:00调整为16:00", "上台时间变更为16:00-16:20"):
+            self.assertEqual([v[3] for v in self.after(line)], [960, 960], line)
+        self.assertEqual(stands("12月26日\n演出→特典 15:00-15:20→16:00-17:00", AT, ["甲团Alpha"])["2026-12-26"][0][:2], [900, 920])  # 一行写着两样：不是改了时间
+
+    def test_one_meeting_called_off(self):
+        """「终特取消」「本场无终特」：先前写的那一段不算了；这条自己写着几点的、只说某一位的、说特典券的，不动。"""
+        for line in ("终特取消", "因场地原因终特取消", "今日无终特,请大家在平特期间参与", "平特13:30开始,无终特"):
+            self.assertEqual([v[2] for v in self.after(line)], ["平"], line)
+        self.assertEqual(self.after("由于不可抗力原因今日平特取消,改为终特"), [self.LAST])
+        self.assertEqual(self.after("本场终特取消", one="终特19:00-20:00"), [[None, None, "", 900]])  # 几点上台照旧
+        for line in ("莫莫无终特", "💙琉璃本场无终特", "无终特券", "终特19:00-20:00 无平特外的安排"):
+            self.assertEqual(self.after(line), [self.FLAT, self.LAST], line)
+
+    def test_here_until(self):
+        """「今天在某某C区🌿1215-1415(1345截列)」：短短一句，说的是在哪、几点到几点特典。"""
+        for line, want in (("今天在某某星C区🌿1215-1415(1345截列)", [735, 855, "", "某某星C区", None]), ("今天在这里🌼22:00-00:00(2320截列)", [1320, 1440, "", "", None]), ("今天在D桌!入门直走后右拐\n📷:19:00~21:00", [1140, 1260, "", "D桌", None]),
+                           ("今晚在二楼\n20:00-22:00 21:30截队", [1200, 1320, "", "二楼", None])):
+            self.assertEqual(stands(line, AT, ["甲团Alpha"]), {"2026-12-25": [want]}, line)
+        for line in ("今天在这里演出!20:00-20:20", "今天在某某现场 18:00-20:00", "我们在三楼排练 18:00-20:00"):
+            self.assertEqual(stands(line, AT, ["甲团Alpha"]), {}, line)

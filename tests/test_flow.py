@@ -2771,5 +2771,20 @@ class Notices(unittest.TestCase):
             [e] = self.after(h + f"开票时间由{a}12:00延后至{b}20:00", f"\n开票时间:{a}12:00"); self.assertEqual(e["sale_at"][:16], f"{D(2)}T20:00", h)
 
 
+class SmallTown(unittest.TestCase):
+    def test_two_teams_name_the_same_show(self):
+        """小城市里的免费拼盘，没有主催发公告：一个团写了整场叫什么，另一个团只写了自己那段「莫莫生日sp」。是同一场，用整场的名字；先看到哪条都一样。"""
+        d = D(40); a = f"📌汕头『某某物语』随机宅舞地下偶像演出\n\n📅{d.year}/{d.month}/{d.day}\n📍 汕头万达广场\nStart 13:00\n可可生日sp⏰ 13:30-13:50\n🎫无料入场\n\n特典会:终演后特\n服装:2.0公式服\n甲团"
+        b = f"🛸-演出行程通知-❗\n\n🩷莫莫生日sp\n 时间:13:50-14:10\n\n📍活动地点:汕头市万达广场2号门内舞台\n🗓️日期:{d.year}.{d.month}.{d.day}\n⏱️时间:13:00\n👗服装:公式服2.0\n🫂特典会:终演后特\n 无料入场"
+        two = [dict(text=t, author=n, uid=u, id=f"wb:{u}:0", url=f"https://weibo.com/{u}/a", at=now() - dt.timedelta(hours=h)) for t, n, u, h in ((a, "SeaFoam_Official", "71", 20), (b, "Meltic_Official", "72", 2))]
+        for turn in (two, two[::-1]):
+            e = eng()
+            for q in turn:
+                e.ingest_post(post(**q), "团体")
+            [x] = e.store.events(hidden=True)
+            self.assertEqual((x["title"], x["date"], x["start"], len(x["sources"])), ("某某物语", d.isoformat(), "13:00", 2))
+            self.assertIn("万达广场", x["venue"]); self.assertNotIn("物语", x["venue"])
+
+
 if __name__ == "__main__":
     unittest.main()

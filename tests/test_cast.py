@@ -5392,3 +5392,12 @@ class ChangedLater(unittest.TestCase):
         self.assertEqual((first["h"], first["x"], first["w"]), (["2", "3"], ["1"], "女仆装")); self.assertEqual(second["h"], ["2", "3"])
         hear(text % ("公式服", "莫莫 琉璃"), 30, "Ta")  # 搜索里又搜到旧的那一版
         self.assertEqual(self.cast._load("seat:7"), got)
+
+    def test_only_one_part_in_a_note_of_her_birthday(self):
+        """生日场另发一条特典说明「0102莫莫生日SP…」「1、莫莫仅终特,约20:50开始,…限定券…」：日期连着写，「仅终特」前面没有「参加」。"""
+        note = "🐈 0102莫莫生日SP限定活动|特典说明 🐈\n【特典说明】\n1、莫莫仅终特,约20:50开始,服装为生日服,生日限定券参与积分和买十送一日常活动;\n2、特典会前2小时单轮限券5张,2小时后开始整理队列"
+        self.assertEqual(seats(note, AT, CREW, ["甲团Alpha"]), {"2027-01-02": {**seats("1.2\n莫莫仅参加终特", AT, CREW, ["甲团Alpha"])["2027-01-02"]}})
+        self.assertEqual(stands(note.replace("0102", "1.2 "), AT, ["甲团Alpha"]), {"2027-01-02": [[1250, None, "终", "", None]]})
+        got = seats("1.2\n出席:全员\n特典时间:平特+终特(成员琉璃仅平特)", AT, CREW, ["甲团Alpha"])["2027-01-02"]
+        self.assertEqual(got["else"], {"2": "~平特"})
+        self.assertNotIn("else", seats("1.2\n出席成员:全员\n甲团Alpha特典仅平特 16:00-18:00", AT, CREW, ["甲团Alpha"])["2027-01-02"])

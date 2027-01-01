@@ -120,6 +120,11 @@ def _best(name: str, users: list[dict]) -> tuple | None:
     return best
 
 
+def _plain(k: str) -> str:
+    """「Rêver」→「Rever」：微博账号名里打不出带符号的字母。"""
+    return k if k.isascii() else unicodedata.normalize("NFC", re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFD", k)))
+
+
 class Homes:
     def __init__(self, store, accounts: list[dict] = (), book: Path = Path(__file__).with_name("homes.json")):
         self.store, self.known = store, json.loads(book.read_text("utf-8")) if book.exists() else {}
@@ -134,7 +139,7 @@ class Homes:
 
     def of(self, name: str) -> str | None:
         for k in dict.fromkeys(map(norm_name, (_bare(name), clean_group(_bare(name)), f"{_bare(name)}公式"))):  # 阵容里有时写的是「某团_Official」「某团公式」
-            uid, sure = self._note(k).get("uid"), self.known.get(k) or ""
+            uid, sure = self._note(k).get("uid"), self.known.get(k) or self.known.get(_plain(k)) or ""
             if uid := sure if sure and sure[0] != "-" else uid if sure != f"-{uid}" else None:  # 名单里核对过的为准；写「-编号」的：找到的这个不是她
                 return uid
         return self.of(whose(name)) if whose(name) != name else self._half(norm_name(clean_group(_bare(name))))

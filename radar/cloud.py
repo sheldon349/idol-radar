@@ -1331,7 +1331,7 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
             (out / "p").mkdir(exist_ok=True)
             shutil.copy(f, out / "p" / name)
     if shelf:
-        spell(events, groups)
+        spell(events, groups, engine.store.view((now() - dt.timedelta(days=90)).date().isoformat()))
     names = {n for e in events if "who" not in e for n in [*e["lineup"], *(r["n"] for t in e.get("tt", []) for r in t["rows"] if not r.get("rest") and not r.get("dj"))]}
     homes, solo = {n: u for n in sorted(names) if (u := engine.homes.of(n))}, {}
     for e in events:
@@ -1386,12 +1386,14 @@ def publish(engine: CloudEngine, out: Path, repo: str, cities: list[str] = (), s
 _KANA = str.maketrans("ァィゥェォャュョッぁぃぅぇぉゃゅょっ", "アイウエオヤユヨツあいうえおやゆよつ")
 
 
-def spell(events: list[dict], pool) -> None:
-    """同一个团在各场用同一种写法。港澳的照整理好的名册，不动。"""
+def spell(events: list[dict], pool, past: list[dict] = ()) -> None:
+    """同一个团在各场用同一种写法。港澳的照整理好的名册，不动。past：存档里近来的场次，也数进去；不然演过一场，「某某!」就又变回账号上的写法。"""
     mine = [e for e in events if "who" not in e and e.get("city") not in ("香港", "澳门")]
     acts = lambda t: [r for r in t["rows"] if not r.get("rest") and not r.get("dj")]
     shown = Counter(n for e in mine for n in {*e["lineup"], *(r["n"] for t in e.get("tt") or () for r in acts(t))})
-    same = {n: pool.usual(n, shown) for n in [*shown, *(n for e in mine for n in e.get("out") or ())]}
+    now_on = [*shown]
+    shown += Counter(n for e in past if e.get("city") not in ("香港", "澳门") for n in {*e["lineup"]})
+    same = {n: pool.usual(n, shown) for n in [*now_on, *(n for e in mine for n in e.get("out") or ())]}
     for e in mine:
         for t in e.get("tt") or ():
             t["rows"] = [{**r, "n": re.sub(r"(?<=[\u3040-\u9fff\d ])sp(?![a-z])", "SP", same.get(r["n"], r["n"]))} for r in t["rows"]]
@@ -1402,7 +1404,7 @@ def spell(events: list[dict], pool) -> None:
             e["near"] = list(dict.fromkeys(same.get(n) or pool.usual(n, shown) for n in e["near"]))  # 阵容照图改过写法的，也一样改
         if out := e.get("out"):
             e["out"] = {same[k]: v for k, v in out.items()} if isinstance(out, dict) else [same[n] for n in out]
-    shown, forms, seen = Counter(n for e in events for n in {*e["lineup"]}), defaultdict(set), {same[n] for n in shown}  # 只差符号、假名大小的（「Flora・Fiore」「Flora Fiore」「クレシエンテ」「クレシェンテ」），港澳台的也一起统一
+    shown, forms, seen = Counter(n for e in events for n in {*e["lineup"]}), defaultdict(set), {same[n] for n in now_on}  # 只差符号、假名大小的（「Flora・Fiore」「Flora Fiore」「クレシエンテ」「クレシェンテ」），港澳台的也一起统一
     for n in shown:
         forms[re.sub(r"[\W_]", "", unicodedata.normalize("NFKC", n).lower()).translate(_KANA)].add(n)
     best = {n: max(v, key=lambda s: (s in seen, shown[s], bool(re.search("[ァィゥェォャュョッぁぃぅぇぉゃゅょっ]", s)), len(s), s)) for k, v in forms.items() if len(v) > 1 and len(k) > 3 for n in v}

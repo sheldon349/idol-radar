@@ -60,6 +60,11 @@ class Find(unittest.TestCase):
             self.store.upsert({**blank, "title": f"第{i}场", "date": f"{d:%Y-%m-%d}", "city": "广州", "lineup": names}, {"kind": "主催", "author": "某主催", "url": f"u{i}"})
         self.homes = Homes(self.store, [{"name": "已知团_Official", "uid": "77", "role": "团体"}], Path("没有这个文件"))
 
+    def test_letters_with_marks(self):
+        """海报上写「Thé Alpha」，账号名里只能写「The Alpha」。"""
+        self.homes.known["thealpha"] = "88"
+        self.assertEqual([self.homes.of(n) for n in ("Thé Alpha", "The Alpha", "Thé Beta", "ガンバ")], ["88", "88", None, None])
+
     def test_soon_shows_first_and_known_ones_are_done(self):
         self.assertEqual(list(self.homes.want().values()), ["甲团", "Nova", "远期团"])
         self.assertEqual((self.homes.of("已知团"), self.homes.of("甲团")), ("77", None))

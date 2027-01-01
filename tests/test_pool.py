@@ -155,6 +155,15 @@ class Posters(unittest.TestCase):
         pool, shown = Pool(n, lambda x: homes.get(norm_name(x))), Counter(["Seafoam", "SeaFoam", "Rêver", "Rever", "PON!", "夢響YUMEHIBIKI", "Last_Calling", "LastCalling", "LIBER_SIX", "虫信号_BugEyEs", "0nline", "0n!ine", "信号灯Joyful", "甲团研修生", "星辰PROJECT", "澪澪MIO", "Rêver & 甲团", "没见过的团", "PON 小雪生日SP"])
         self.assertEqual([pool.usual(x, shown) for x in shown], ["SeaFoam", "SeaFoam", "Rêver", "Rêver", "PON!", "YUMEHIBIKI", "LastCalling", "LastCalling", "LIBER_SIX", "虫信号BugEyEs", "0n!ine", "0n!ine", "信号灯Joyful", "甲团研修生", "星辰PROJECT", "澪澪MIO", "Rêver & 甲团", "没见过的团", "PON 小雪生日SP"])
 
+    def test_the_spelling_stays_after_the_show(self):
+        """海报上写「甲团Alpha!」的那场演完就不在网页上了，别的场次的写法不跟着变回账号名；只见过一回的大小写、找不到主页的写法，不换过去。"""
+        from radar.cloud import spell
+        n, homes = {"甲团Alpha": 30, "乙团_Beta": 20, "丙团gamma": 40, "丁团Delta": 30}, {"甲团alpha": "1", "乙团beta": "2", "乙团_beta": "2", "丙团gamma": "3", "丁团delta": "4"}
+        past = [{"city": "广州", "lineup": ["甲团Alpha!", "乙团Beta", "丁团Dèlta"]}, {"city": "上海", "lineup": ["甲团Alpha!", "丙团Gamma"]}, *({"city": "上海", "lineup": ["丙团gamma"]} for _ in range(5)), {"city": "香港", "lineup": ["丙团Gamma"]}]
+        e = {"city": "广州", "lineup": ["甲团Alpha", "乙团_Beta", "丙团gamma", "丁团Delta"]}
+        spell([e], Pool(n, lambda x: homes.get(norm_name(x))), past)
+        self.assertEqual(e["lineup"], ["甲团Alpha!", "乙团Beta", "丙团gamma", "丁团Delta"])
+
     def test_only_the_marks_differ(self):
         """港澳台的名字不经过团名池，只差符号、假名大小的也统一；太短的、字不同的不动。"""
         from radar.cloud import spell

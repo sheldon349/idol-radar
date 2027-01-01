@@ -2165,6 +2165,14 @@ class Feasts(unittest.TestCase):
         self.says("1.9 甲团Alpha 1st Mini One-Man Live\n1.24 聚一场8号馆 oneman 网页链接", ("01-09", None, "甲团Alpha 1st Mini One-Man Live"), ("01-24", "上海", "甲团Alpha oneman"))
         self.says("1.24 上海【乙团1st ONEMAN LIVE】世界树\n1.25 上海 oneman 延期")
 
+    def test_their_own_night_told_in_one_sentence(self):
+        """公告里一句话公布自己的周年演出、专场：日子、城市、叫什么；去别人的场、开票上线的日子不算。"""
+        self.says("全国巡演 『某·SONG·某』预定于2027年3月开始\n\n本次巡演将以甲团周年专场演出『某·FOUR·某』，于2027年1月25日，在广州落下帷幕🧡", ("01-25", "广州", "甲团Alpha 周年专场演出「某·FOUR·某」"))
+        self.says("🧊 甲团两周年Live也将于1月18日举办，演出详情将于日后发表，欢迎大家来玩!", ("01-18", None, "甲团Alpha 两周年 Live"))
+        self.says("「甲团」五周年纪念演出应援募集\n2027年2月27日我们即将迎来出道五周年纪念日\n届时将举办五周年纪念演出\n", ("02-27", None, "甲团Alpha 五周年纪念演出"))
+        for t in ("受邀参加乙团周年专场演出，于2027年2月5日在上海举办", "甲团周年专场演出录像将于2027年2月5日上线", "专场演出于2027年2月5日20:00开票", "周年专场演出定于2027年2月5日公布阵容"):
+            self.says(t)
+
     def test_the_last_show_of_the_year(self):
         """「1.24 郑州【封箱】」：年前最后一场，写法跟生诞一样；说的是饺子会、休整的不算。"""
         self.says("1.23 郑州\n1.24 郑州 【封箱】", ("01-24", "郑州", "甲团Alpha 封箱"))

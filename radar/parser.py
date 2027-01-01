@@ -3062,6 +3062,9 @@ _ALL_LEAVE = re.compile(rf"[于在]\s*{_ON}[^\n\d,，。]{{0,8}}?全(?:员|体(?
 _OVER = re.compile(rf"自\s*{_ON}起[^\n,，。]{{0,24}}?(?:终止|结束|停止)\s*现体制")  # 「自2027年1月24起某团终止现体制运营」
 _FAREWELL = re.compile(rf"[于在]\s*{_ON}\s*(?:当[天日])?(?:举[办行]|开催)[^\s\d,，。不]{{0,6}}?(?:毕业|卒业)\s*(?P<what>sp|公演)(?![a-z])", re.I)  # 「并定于2027年1月10日举办毕业sp」
 _LAST_ON = re.compile(rf"(?<!不)(?:毕业|卒业)\s*(?P<what>sp|公演)\s*(?:暂|拟|预计)?(?:[设定放]\s*[在于]|安排\s*[在于]|时间\s*[:为]|将?[在于]|:)\s*{_ON}", re.I)  # 「毕业sp设在1月10号」
+_OWN_KIND = r"(?:(?:[一二两三四五六七八九十]{1,2}|\d{1,2})?\s*周年(?:纪念)?\s*(?:专场\s*(?:演出|公演|live)?|演出|公演|live|one\s*-?\s*man(?:\s*live)?)|专场\s*(?:演出|公演|live)|(?<![a-z\d])(?:\d{1,2}(?:st|nd|rd|th)\s*)?one\s*-?\s*man(?:\s*live)?)(?![a-z])"
+_OWN_NIGHT = [re.compile(rf"(?P<what>{_OWN_KIND})\s*(?:[『「《【](?P<name>[^』」》】\n]{{2,40}})[』」》】])?[^\S\n]*[,:]?[^\S\n]*[也已]?(?:将|正式|预计|预定|确定|决定|拟)*(?:定[档于在]于?|[于在])[^\S\n]*{_ON}(?P<rest>[^\n。!]{{0,40}})", re.I),
+              re.compile(rf"{_ON}(?P<rest>[^\n。!]{{0,20}}周年[^\n。!]{{0,6}})[\n。!,]\s*届时[^\n。!,]{{0,8}}?(?:举[办行]|开催|带来)\s*(?P<what>{_OWN_KIND})", re.I)]  # 「…周年专场演出『某某』,于2027年4月5日,在广州落下帷幕」；「2月27日我们即将迎来五周年纪念日⏎届时将举办五周年纪念演出」
 _COMEBACK = re.compile(rf"[于在]\s*{_ON}\s*(?P<what>[^\n,，。:;；“”]*[A-Za-z\d][^\n,，。:;；“”]*?生[诞誕](?:祭|sp|公演)?)\s*(?:中|上|里)(?!\w{{0,2}}[心午旬])", re.I)  # 「尾声将在1.16 HiLAND Hyper Link小绝生诞中回归」
 _CLOSING = re.compile(r"(?:(?:[鼠牛虎兔龙蛇马羊猴鸡狗猪]|新|今|本)年|20\d\d年?|年[前末终]|岁末)?\s*封箱\s*(?:演出|公演|专场|场|sp|live|one\s*man)?", re.I)  # 「1.24 郑州【封箱】」：年前最后一场
 _GARNISH = "🎉🎊✨⭐🌟💫🎁🎈🍰🎂🥚🎓📍🎵🎶🆕❗⚠🎤🎫🎟🏷📢🎆🎇☀⚡"  # 谁都拿来当点缀的，不是哪位的记号
@@ -3872,6 +3875,10 @@ def feasts(text: str, ref: dt.date, me: str, marks: dict[str, str] | None = None
             leaves(m, who[0])
     for m in [*_ALL_LEAVE.finditer(said), *(m for m in _OVER.finditer(said) if re.search(rf"(?m)^\W*(?:20\d\d\W)?0?{int(m['m'])}[月./]0?{int(m['d'])}日?\W*$", said))]:  # 那天还列在剩下的场次里的
         put(m, "最终场", None)
+    for m in [m for r in _OWN_NIGHT for m in r.finditer(said)]:  # 一句话里公布自己的周年演出、专场：日子、城市、叫什么
+        ahead = re.split(r"[\n。!]", said[:m.start()])[-1]
+        if not re.search(r"取消|延期|推迟|改期|开票|开售|预售|贩售|发售|截止|上线|[发公]布|披露|直播", m["rest"]) and not re.search(r"参[演加]|出演|受邀|助演|客演|应邀|@", ahead):
+            put(m, f"{short} {re.sub(r'(?i)(?<=[年场])(?=[a-z])', ' ', m['what'].strip())}" + (f"「{x.strip()}」" if (x := m.groupdict().get("name")) else ""), find_city(m["rest"]), full=True)
     for m in _COMEBACK.finditer(said):
         put(m, re.sub(r"(?<=[A-Za-z\d])(?=[\u4e00-\u9fff])", " ", m["what"].strip()), None, full=True)
     last = [e for e in out.values() if re.fullmatch(rf"{re.escape(short)} [最终終]{{2}}[场場]", e["title"])]

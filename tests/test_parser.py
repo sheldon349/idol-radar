@@ -4515,6 +4515,12 @@ class SameTown(unittest.TestCase):
         self.assertEqual(parser.clean_venue('\ufe0e 武汉市某某区某某街5号楼负1层(各大地图应用搜索"武汉云朵"均可导航)'), "武汉云朵")
         self.assertEqual(parser.clean_venue('武汉市某某区某某街5号楼负1层(近地图大厦)'), "武汉市某某区某某街5号楼负1层(近地图大厦)")
 
+    def test_the_page_of_a_hall_sells_no_ticket(self):
+        """「演出详情(秀动)网页链接」指向的是场馆在秀动上的主页，不是哪一场的票页。"""
+        text = "1月总览\n购票前请看须知\n演出详情(秀动)网页链接"
+        self.assertEqual(parser.ticket_links(text, ["https://www.showstart.com/venue/3944"]), [])
+        self.assertEqual(parser.ticket_links(text, ["https://www.showstart.com/event/1"]), ["https://www.showstart.com/event/1"])
+
 
 if __name__ == "__main__":
     unittest.main()

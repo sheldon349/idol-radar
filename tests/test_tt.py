@@ -392,6 +392,15 @@ class Shelf(unittest.TestCase):
     def says(self, pid, *lines, size=(1000, 1500)):
         self.learn(pid, [cell(10, 10 + 60 * i, x) for i, x in enumerate(lines)], size)
 
+    def test_the_wall_calendar_of_a_livehouse(self):
+        """场馆整月的演出表：场名、日子都对得上，可那不是哪一场的海报；这一场自己的海报照用。"""
+        show = lambda *pids: event(title="星星 Hyper Link Vol.09", sources=[{"kind": "微博", "author": "云朵武汉", "url": "u5", "pics": list(pids)}])
+        for day in ("SAT. 20:00", "SUN.13:00"), ("周六 20:00", "周日13:00"):
+            self.says(self.a, "一月演出", "云朵 LIVEHOUSE", *(x for n in range(5) for x in (f"{n + 20}", f"某某乐队 {n}", day[n % 2], "¥68/¥88")), "26", "星星 Hyper Link Vol.09", day[0])
+            self.assertIsNone(pics.cover(show(self.a), self.store))
+        self.says(self.b, "星星 Hyper Link Vol.09", "2026.12.26 SAT", "OPEN 12:00 START 12:30", "云朵 LIVEHOUSE")
+        self.assertEqual(pics.cover(show(self.a, self.b), self.store), self.b)
+
     def test_two_names_read_as_one(self):
         """邮票一样一格一格排的海报，并排两格的团名识字连成了一条：按团名拆开，各归各的钟点。"""
         slot = lambda i: f"{17 + i // 3}:{i % 3 * 20:02d}-{17 + (i + 1) // 3}:{(i + 1) % 3 * 20:02d}"

@@ -2884,6 +2884,11 @@ _TICKET_WORD = re.compile(r"[购買买抢訂订][票]|購票|票务|票務|售�
 _GOODS_WORD = re.compile(r"拍立得|应援(?!票)|周边|通[贩販]|物[贩販]|[贩販][售卖売]|宿题|[电寸]切|切奇|写真|(?<![a-z])CD(?![a-z])|专辑|单曲|[团T]恤|团T|手幅|徽章|盲盒|棉花糖|明信片|[年季月]卡|特典券|受注|代购", re.I)
 
 
+def at_hall_page(u: str | None) -> bool:
+    """秀动上场馆自己的主页，不是哪一场的票页。"""
+    return "showstart.com/venue/" in (u or "")
+
+
 def ticket_links(text: str, links: list[str] | None) -> list[str]:
     """帖子里的外链，哪些是买票用的。店铺链接看它旁边写的是门票还是商品；社交主页不算。"""
     links, lines = [u for u in links or [] if u], text.split("\n")
@@ -2901,6 +2906,8 @@ def ticket_links(text: str, links: list[str] | None) -> list[str]:
 
     def ok(u: str) -> bool:
         name, said = shop_url(u), [near(i) for i, x in pairs if x == u]
+        if at_hall_page(u):
+            return False
         if name in _ONLY_TICKETS:
             return True
         if "//b23.tv/" in u:  # B站的短链接，多半是视频：旁边写着会员购的才是买票

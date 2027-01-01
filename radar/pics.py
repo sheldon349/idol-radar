@@ -263,6 +263,9 @@ _CUTS = r"(?:应援|拍立得|宿题|主题切|生写)"
 _SHOP = re.compile(rf"电切(?:购买)?链接|{_CUTS}\W{{0,3}}(?:贩售|販售)|(?:贩售|販售)(?:开始|启动|中)\W{{0,8}}{_CUTS}|{_CUTS}[^\n]{{0,8}}(?:共\s*\d+\s*张|[¥￥]\s*\d+)")  # 「生日应援拍立得 贩售开始」：卖周边的图
 
 
+_ROTA = re.compile(r"(?:\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]{0,6}|(?:周|星期)[一二三四五六日])\W{0,3}\d{1,2}:\d\d", re.I)
+
+
 def _split_day(lines: list[str], ev: dict) -> bool:
     """左下角一个「2027」、右下角一个「0102」：年份和日子分开印着的，就是这一天。"""
     return not find_days(lines) and {ev["date"][:4], ev["date"][5:].replace("-", "")} <= {x.strip() for x in lines}
@@ -285,6 +288,8 @@ def proof(ev: dict, n: dict) -> tuple | None:
     lines = _wrote(n)
     text, days = norm_name(" ".join(lines)), find_days(lines)
     if _SHOP.search(" ".join(lines)) and not re.search(r"open|start|开演|开场|入场|进场", " ".join(lines), re.I):
+        return None
+    if len(_ROTA.findall("\n".join(lines))) >= 5:  # 场馆整月的演出表：每一行都是「星期几 几点」，不是哪一场的海报
         return None
     named = _named(ev["title"], [s["author"] for s in ev["sources"] if s.get("author")], text)
     many = _acts(ev, text) >= max(2, min(3, sum(len(norm_name(a)) > 1 for a in ev["lineup"])))

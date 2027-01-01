@@ -25,7 +25,7 @@ from pathlib import Path
 from . import hand, pics, sources
 from .cast import _TOWER, EAR, EAR_AT, WAY, Cast, pieces
 from .debut import marked
-from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, find_venue, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, new_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
+from .parser import MINI, PARTLY, TALK, _NOT_ACT, _blank, apart, at_hall, at_hall_page, bad_title, band_night, based, beside, big_news, billed, born, fair_name, fairs, hosted, fete, clean_group, clean_title, clean_venue, days_said, find_city, feasts, feted, find_cam, find_djs, find_event_dates, find_guests, find_shop, find_solo, find_status, find_venue, hall_at, helpers, his_names, idol_score, is_band, is_band_account, is_goods, is_hers, is_organizer_bio, is_sale, is_other, is_overground, is_the_one, is_the_place, maybe_show, moved_days, new_days, named_in, norm_name, normalize, one_bill, only_goods, own_bill, parse_approval, parse_plan, parse_post, parse_roundup, same_event, shop_url, show_status, split_names, to_fair, stage_at, stages, ticket_links, tt_talk, venue_city, wing
 from .parser import _FROM_TO, _RUNS, only_span, swaps, their_part, find_prices, find_sale_time, find_times, find_venue, is_fair, is_free, meetup, to_come, other_night
 from .hk import Desk
 from .pics import posted
@@ -457,6 +457,8 @@ class Engine:
                 e["prices"] = tiers
             if re.fullmatch(r"(?:演出|活动)?(?:地址|地点|场地)", e.get("venue") or ""):
                 odd["venue"] = None
+            if at_hall_page(e.get("ticket_url")):
+                self.store.patch(e["id"], ticket_url=None)
             if not e.get("retried") and (odd or e.get("detailed") and not (e.get("start") or e.get("open") or e["prices"])):
                 own = next((s["url"] for s in e["sources"] if s["kind"] == "主催" and "weibo.com/" in (s["url"] or "")), None)
                 self.store.patch(e["id"], detailed=False, retried=True, detail_url=e.get("detail_url") or own, **odd)  # 当时没认对原帖的写法，再读一次

@@ -2841,6 +2841,9 @@ class SmallTown(unittest.TestCase):
             self.assertEqual(len(new["“彩虹 Live Vol.1”"]["sources"]), 2)
             if found_by_ticket:
                 self.assertEqual(len(new), 3); self.assertEqual(new["星星 Hyper Link Vol.09"]["venue"], "武汉云朵")
+                self.assertIsNone(new["星星 Hyper Link Vol.09"]["ticket_url"])
+                e.store.patch(new["星星 Hyper Link Vol.09"]["id"], ticket_url="https://www.showstart.com/venue/1"); e.prune()  # 以前存下的
+                self.assertFalse([x for x in e.store.events() if "venue/" in (x["ticket_url"] or "")])
 
 
 if __name__ == "__main__":

@@ -1308,7 +1308,8 @@ class Attendance(unittest.TestCase):
         say = lambda t: {"uid": "99", "author": "某主办", "text": "某某Fes\nDAY1 2026.12.26 开演16:00\nDAY2 2026.12.27 开演16:00", "url": "https://weibo.com/99/p", "at": AT.replace(day=20),
                          "said": {"uid": "7", "author": "甲团Alpha_Official", "at": AT.replace(day=26, hour=19), "url": "https://weibo.com/7/r", "text": t}}
         now_ = say("甲团Alpha特典开始,特典区域在检票入口处\n📸平行特典时间:19:30~21:00")
-        self.assertEqual(cast._echo(now_, "7")["text"].split("\n")[0], "12月27日")  # 没记过她们第一天也演
+        self.assertIsNone(cast._echo(now_, "7"))  # 没记过她们第一天也演：不能算到第二天去
+        self.assertEqual(cast._echo(say("特典开始预约!\n📸特典时间:1.1的事情之后说\n12.27 特典时间:19:30~21:00"), "7")["text"][:6], "特典开始预约")
         cast.store.meta("stand:7", json.dumps({"2026-12-26": {"at": "2026-12-25T00:00:00", "v": [[1170, 1260, "平", "", 1120]], "k": "k"}}))
         self.assertEqual(cast._echo(now_, "7")["text"].split("\n")[0], "12月26日")
         self.assertIsNone(cast._echo(say("特典时间:19:30~21:00"), "7"))  # 说的是哪一天，看不出来
@@ -1316,6 +1317,8 @@ class Attendance(unittest.TestCase):
         cast.store.meta("stand:7", json.dumps({"2026-12-26": {**plan, "k": "k"}, "2026-12-27": {"at": "2026-12-26T19:00:00", "v": [[1170, 1260, "平", "检票口", 1080]], "k": "https://weibo.com/7/r", "more": {"k": plan}}}))
         cast._echo(now_, "7")  # 以前把它算到了第二天：换回行程帖里写的时间
         self.assertEqual(cast._load("stand:7")["2026-12-27"], {**plan, "k": "k"})
+        cut = {**now_, "text": "某某Fes\n参演团体\n甲团Alpha / 乙团 ...全文"}  # 长帖没展开，看不到两天的日子
+        self.assertEqual(cast._echo(cut, "7")["text"].split("\n")[0], "12月26日")
 
     def test_a_show_named_after_a_fraction(self):
         """演出名「1/24の人生」不是 1 月 24 日；转发时没写日期的，也不能套到那天去，以前套错了的重听时拿掉。"""

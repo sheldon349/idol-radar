@@ -2809,6 +2809,9 @@ _SAYS = re.compile(rf"(?:课程|行程)安排\s*:\s*{_HEART}|" r"(?:出席|出�
 _COMES = re.compile(r"(?:@[\w·\-]+)?\s*(?:将|会|都|也|一起|即将|确认|确定)*(?:(?:降临|参战|登场|出没)(?![的时过榜])|(?:在|来到?)(?:这里|现场)(?:出现|等|见)|确认\W*$)")  # 「甲、乙、丙降临确认~」：紧跟在名字后面
 
 
+_BEGUN = re.compile(r"(?:特典会?|物[贩販])(?:已经?|正式|现在)*(?:开始(?!时间|于|\s*[:\d]|[^\n]{0,4}(?:预[约订售]|[售贩]卖|发售|上架|报名|抽))|中(?=\W|$))")
+
+
 def echoed(p: dict, home: str, days: set[str], crew: list[dict] = ()) -> dict | None:
     """官号转发主办的海报，自己写了「出席成员…|特典时间…」，或者点了两位以上成员的名「甲、乙、丙降临确认」：当成她们自己的一条。没写日期的，就是被转的那场；days 是那条说的、她们又要去演的日子。"""
     s = p.get("said") or p.get("echo")
@@ -2824,8 +2827,10 @@ def echoed(p: dict, home: str, days: set[str], crew: list[dict] = ()) -> dict | 
         else:
             return None
     if not any(_date(m, s["at"]) for m in _DAY.finditer(text)):
-        if (at := s["at"].date().isoformat()) in days and re.search(r"(?:特典会?|物[贩販])(?:已经?|正式|现在)*(?:开始(?!时间|于|\s*[:\d])|中(?=\W|$))", text):  # 「特典开始，平行特典时间:19:30~21:00」：正在办的就是今天这场
+        if (at := s["at"].date().isoformat()) in days and _BEGUN.search(text):  # 「特典开始，平行特典时间:19:30~21:00」：正在办的就是今天这场
             days = {at}
+        elif _BEGUN.search(text) and days and at < min(days):  # 还没到那天就说「特典开始」：说的是别的场
+            return None
         if len(days) == 1:  # 「本周日…明日通知」：被转的只有一场，就是那天
             text = f"{int(min(days)[5:7])}月{int(min(days)[8:])}日\n{text}"
         elif not re.search(r"本日|今[天日晚]|明[天日晚]", text):
@@ -5104,7 +5109,7 @@ class Cast:
         said = p.get("said") or p.get("echo") or {}
         dates = lambda t: {d.isoformat() for m in _DAY.finditer(unicodedata.normalize("NFKC", t)) if (d := _date(m, p["at"]))}
         days = {d for d, hs in self.from_.get(p["url"].rpartition("/")[2], ()) if home in hs} or dates(p["text"]) & {*self.soon.get(home, {}).get("days", ())}
-        if (at := (said.get("at") or p["at"]).date().isoformat()) in dates(p["text"]) and any(at in self._load(f"{k}:{home}") for k in ("seat", "stand")):  # 两天的海报，第一天转的：到了第二天再看，别当成说的是第二天
+        if ((at := (said.get("at") or p["at"]).date().isoformat()) in dates(p["text"]) or _BEGUN.search(said.get("text") or "")) and any(at in self._load(f"{k}:{home}") for k in ("seat", "stand")):  # 两天的海报，第一天转的（写着「特典开始」，就算长帖截断了看不到日期）：到了第二天再看，别当成说的是第二天
             days = {*days, at}
         if not (got := echoed(p, home, days, self.crew(home))) and said.get("uid") == home:
             book = self._load(f"seat:{home}")

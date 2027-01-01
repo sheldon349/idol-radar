@@ -5129,3 +5129,10 @@ class NotesFromEarlierMonths(unittest.TestCase):
     def test_a_meeting_on_the_stage(self):
         """「特典时间:21:00~22:30(2号馆舞台)」：特典在舞台上办。"""
         self.assertEqual(self.times("12.26\n演出地点:某某剧场\n演出时间:20:30~20:45\n特典时间:21:00~22:30(2号馆舞台)"), [[1260, 1350, "", "2号馆舞台"]])
+
+    def test_three_names_of_four(self):
+        """「阵容:@甲 @乙 @丙 等4人」：剩下刚好一位，就是她；剩下的不止这么多，说不准是谁，只记一共几人。"""
+        line = "12.26 某某 Live\n🎸 阵容:@甲团Alpha-莫莫Momo @甲团Alpha-琉璃Ruri @甲团Alpha-云羽Kumoha 等4人\n"
+        self.assertEqual(len(self.read(line)[0]), 4)
+        names, got = self.read("12.26 某某 Live\n出席成员:@莫莫Momo_甲团Alpha @琉璃Ruri_甲团Alpha 等3人\n")
+        self.assertEqual((names, len(got["q"]), got["n"]), ({"莫莫", "琉璃"}, 2, 3))

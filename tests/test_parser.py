@@ -4341,6 +4341,22 @@ class OldNotices(unittest.TestCase):
         text = "▪️甲团EYE本周演出信息 ▪️\n·12.5 上海 某某8号馆网页链接\n 演出时间:13:40-14:00\n·12.6 南京 某某LiveHouse网页链接\n 演出时间:14:35-14:55\n"
         self.assertNotIn("甲团EYE本周演出信息", [e["title"] for e in self.read(text)])
 
+    def test_songs_are_no_groups(self):
+        text = ("💫11.28 某某公园一场不寒冷的雨💫\n——————\n\n🕘 TIME|13:00-13:15 (12:30开始演出)\n📍 PLACE:杭州迷笛\n🎫 指名票福利|手机合影\n"
+                "🎸 阵容:@甲团Alpha-莫莫 @甲团Alpha-琉璃 等4人\n\n🎵 SET LIST:\n歌一 /Song Two/歌三/Diamond\n\n✨ 特典:平+终————(需前特请 DM)\n🔗 电切:网页链接\n")
+        e, = self.read(text)
+        self.assertEqual((e["title"], e["start"], e["venue"]), ("某某公园一场不寒冷的雨", "12:30", "杭州迷笛"))
+        self.assertFalse({"歌一", "Song Two", "歌三", "Diamond"} & {*e["lineup"]})
+
+    def test_a_title_behind_a_bar(self):
+        for head in ("☠️11.28|Clash of 甲乙 宁波|☠️", "☠️11.28 宁波|Clash of 甲乙 宁波☠️"):
+            e, = self.read(head + "\n\n🗓️\n2026.11.28\n观众入场: 12:00\n演出开始: 12:20\n📍\n场地: 宁波 Beach No.11\n")
+            self.assertEqual((e["title"], e["open"], e["start"]), ("Clash of 甲乙 宁波", "12:00", "12:20"))
+
+    def test_who_comes_is_no_title(self):
+        text = "🐭11/28活动情报🐭\n \n🐭活动日期:2026年11月28日\n🐭活动地点:昆明108智库空间E栋某某酒吧\n🐭演出时间:17:30-18:00\n🐭出席成员:莫莫&神秘支援成员❓❓\n🐭出席衣装:私服\n"
+        self.assertNotIn("莫莫", self.read(text)[0]["title"])
+
 
 if __name__ == "__main__":
     unittest.main()

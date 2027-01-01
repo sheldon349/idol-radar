@@ -2260,7 +2260,7 @@ def seats(text: str, at: dt.datetime, crew: list[dict], names: list[str]) -> dic
     text = _one_more(text, crew)
     text, nth = _nth_wear(text, at)
     text, both = _both_days(text, at, crew, names)
-    out = _seats(text, at, crew, names)
+    out = _so_many(_seats(text, at, crew, names), text, crew)
     if re.match(r"(?:[^\n]*\n){0,2}?[^\n]*(?:活动|演出|偶活)(?:记录|回顾|总结|结算)\W*(?:\n|$)", text):  # 「守护者活动记录」下面写着前天的出席、歌单：已经演完的
         out = {d: g for d, g in out.items() if d >= at.date().isoformat()}
     for d, g in both.items():
@@ -2420,6 +2420,18 @@ def _by_number(text: str, at: dt.datetime) -> str:
     for n, i in sorted(days.items(), key=lambda x: -x[1]):
         lines.insert(i + 1, "出席成员:" + " ".join(f"@{a}" for a, on in who if not on or n in on))
     return "\n".join(lines)
+
+
+def _so_many(out: dict, text: str, crew: list[dict]) -> dict:
+    """「阵容:@莫莫_甲团 @琉璃_甲团 等4人」：只点了几位的名。剩下的刚好这么多，就是都来；多出来的说不准。"""
+    rows = re.findall(r"(?m)^[^\n]*@[\w·\-]+[ \t]*等[ \t]*([2-9两三四五六七八九])[ \t]*[人位名][^\w\n]*$", text)
+    if len(rows) != 1 or len(had := [g for g in out.values() if g.get("here")]) != 1:
+        return out
+    g, n = had[0], int(rows[0]) if rows[0].isdigit() else "两三四五六七八九".index(rows[0]) + 2
+    rest, short = [m["u"] for m in crew if m["u"] not in {*g["here"], *g.get("away", ())}], n - len({*g["here"]})
+    if 0 < short <= len(rest):
+        g.update({"here": [*g["here"], *rest]} if short == len(rest) else {"more": short, "maybe": [*g.get("maybe", ()), *rest]})
+    return out
 
 
 def _one_more(text: str, crew: list[dict]) -> str:

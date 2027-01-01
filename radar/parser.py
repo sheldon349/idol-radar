@@ -2066,7 +2066,7 @@ def find_guests(text: str) -> list[str]:
 
 
 def bad_title(t: str) -> bool:
-    return bool(_NOISE.search(t) or re.match(r"(?:活动|演出|入场|开场)(?:开始|时间)?[ \t]*:?[ \t]*\d{1,2}:\d\d\W*$", t) or re.search(r"(?:邀请|迎来)了?(?:一位|两位|几位)?(?:飞行|支援)(?:成员|嘉宾)", t) or _is_heading(t) or _FRILLS.search(t) or re.search(r"开启(?:线[上下])?(?:售票|预售|抢票|购票)\W*$", t))
+    return bool(_NOISE.search(t) or re.match(r"(?:观众|正式)?(?:活动|演出|入场|开场|开演)(?:开始|时间)?[ \t]*:?[ \t]*\d{1,2}:\d\d\W*$", t) or re.search(r"(?:邀请|迎来)了?(?:一位|两位|几位)?(?:飞行|支援)(?:成员|嘉宾)", t) or _is_heading(t) or _FRILLS.search(t) or re.search(r"开启(?:线[上下])?(?:售票|预售|抢票|购票)\W*$", t))
 
 
 _NOTICE = re.compile(r"[^\n]{0,16}(?:通知|公告|声明|说明|告示|启事|致歉信?|道歉信?)\W*")  # 「病休通知」「临时维护通知」：标题只说这是一则通知
@@ -2098,13 +2098,19 @@ def _crest(line: str) -> str | None:
     return m[2] if m and {*m[1]} & {*m[3]} and not _CREST_NOT.search(m[2]) else None
 
 
+_WHO_WEARS = re.compile(r"(?m)^[^\w\n]*(?:(?:出席|出勤|参演|参与|参加)(?:成员|人员|衣装|服装)|(?:演出|特典)(?:会)?(?:衣装|服装?)|飞行(?:成员|嘉宾)?)[ \t]*[:@][^\n]*$")
+
+
 def find_title(text: str) -> str:
     if len({m[1] for m in _CREDIT.finditer(text)}) > 1 and (rows := [l for l in text.split("\n") if _SHOW_WORD.search(re.sub(r"[《「『【][^》」』】\n]*[》」』】]", "", l)) and not _CREDIT.search(l) and not _SPOKEN.match(l)]):
         text = "\n".join(re.split("[📍📌🏠]", l)[0] for l in rows)  # 新歌预览、MV：「《ONE》作词:… 作曲:…」是歌名，下面「1月2日 某团 2ND ANNIVERSARY ONEMANLIVE 首演」才是演出名
     if re.search(r"(?mi)^.*(?:歌单|set\s?list)\W*$", text):  # 「某某 OM歌单」下面一首一行的，不是演出名
         text = re.sub(r"(?mi)^\W*(?:part\W{0,2}\d+|(?!\d+/\d)\d{1,2}[/.、].*)$", "", text)
-    text = re.sub(r"(?m)^[^\w\n]*(?:活动|演出|入场|开场)(?:开始|时间)?[ \t]*:?[ \t]*\d{1,2}:\d\d[^\w\n]*$|^[^\w\n]*[^\n]{0,10}以[^\n\d]{1,8}为准[^\w\n]*$", "", text)  # 「活动开始:13:00」「(tt以文案为准)」
-    t = clean_title(_raw_title(text))
+    text = re.sub(r"(?m)^[^\w\n]*(?:观众|正式)?(?:活动|演出|入场|开场|开演)(?:开始|时间)?[ \t]*:?[ \t]*\d{1,2}:\d\d[^\w\n]*$|^[^\w\n]*[^\n]{0,10}以[^\n\d]{1,8}为准[^\w\n]*$", "", text)  # 「活动开始:13:00」「(tt以文案为准)」
+    t = _raw_title(text)
+    if _WHO_WEARS.match(t):  # 「出席成员:甲&神秘支援成员」「飞行@某某」「出席衣装:私服」不是演出名：这几行拿掉再找
+        t = _raw_title(_WHO_WEARS.sub("", text))
+    t = clean_title(t)
     if not _SHOW_WORD.search(t) and not _FAIR_ROW.search(t) and len(rows := {re.sub(r"^\W+|\W+$", "", l) for l in text.split("\n") if _FAIR_ROW.search(l) and not re.search(r"[,，。!?:#@]|[我你咱们逛]|一起|前往|相约|(?<!未)来", l)}) == 1:
         t = re.sub(r"^\d{1,2}月\d{1,2}日\s*", "", rows.pop())  # 开头是招呼语，下面单独一行写着「某某动漫游戏嘉年华SP·武汉站」
     if re.fullmatch(r"\S{2,16}\s?主[催办辦]\W*", t) and (m := re.search(rf"{re.escape(t)}[^\w\n]*\n+[^\w\n]*([A-Za-z\u3040-\u30ff\u4e00-\u9fff][^\n:|/@#\d,，。!！?？]{{2,28}})\n", text)) and not _FIELD_LINE.search(m[1]) and not _is_heading(m[1].strip()) and not re.search(r"情报|信息|公[开布]|解禁|开催|演出|活动|阵容|团体|来[啦了]", m[1]):
@@ -4176,6 +4182,10 @@ _OWN_WORDS = [(re.compile(a), b) for a, b in (
     (r"(?s)(VIP)权益包[ \t]*:?[ \t]*\n[^\w\n]*(?:售价|价格)[ \t]*:?[ \t]*(\d{2,4})[ \t]*元(?=.*权益包(?:已)?(?:包)?含入场)", r"\1票:\2元"),  # 「👑VIP权益包:⏎💰售价520元」「VIP权益包含入场资格」
     (r"(?s)\A[^\w\n]*([^\W\d_][^\n:,，。「」@#]{1,14}?)[^\w\n]*\n[^\w\n]*「[ \t]*([^」\n]{1,16}?)[ \t]*」[^\w\n]*\n[^\w\n]*(20\d\d\.\d{1,2}\.\d{1,2})(?!\d)[^\n]*\n(?=.*生日)(?=.*(?:演出|活动|详细)(?:情报|信息|详情)[^\n]{0,4}敬请期待)", lambda m: f"【{m[1]}生诞祭「{re.sub(chr(32), '', m[2])}」】\n{m[3]}\n"),  # 「🦋 莫莫 🦋⏎「破 茧」⏎2027.01.09 SAT…抽生日主题切1张…更多演出情报,敬请期待」
     (r"(?s)\A(?=.*(?:感谢|谢谢)[^\n]*(?:陪伴|到来|支持|一年|大家)).*?\n[^\w\n]*(?:セトリ|(?i:set[ -]?list)|歌单)[^\w\n]*\n(?:[^\n]*\n)?(?:[ \t]*\d{1,2}\.[^\n]+\n){5}.*\Z", ""),  # 演完以后的感谢和歌单
+    (r"(?m)^[^\w\n]*(?:セトリ|(?i:set[ -]?list)|(?:演出|表演|今日|本场)?(?:歌单|曲目))[^\w\n]*\n(?:(?![^\n]*:|[^\n]*(?<!\d)(?:1[0-2]|0?[1-9])[./月](?:3[01]|[12]\d|0?[1-9])(?!\d))[^\n]*\S[^\n]*(?:\n|\Z))+", "\n"),  # 「🎵 SET LIST:⏎歌一/歌二/歌三」：歌名不是团名
+    (r"\A([^\w\n|]*(?:1[0-2]|0?[1-9])[./月](?:3[01]|[12]\d|0?[1-9])日?)[ \t]*\|[ \t]*([^\s|:@][^\n|:@]{2,40}?)[ \t]*\|[^\w\n|]*\n", r"\1\n【\2】\n"),  # 「☠️12.19|某某IDOL 宁波|☠️」
+    (r"\A\s*([\u2600-\u27bf\U0001F300-\U0001FAFF])\ufe0f?[ \t]*((?:1[0-2]|0?[1-9])[./月](?:3[01]|[12]\d|0?[1-9])日?)[ \t]+(?:([^\W\d]{2,4})[ \t]*\|[ \t]*)?([^\s|:@【「『《#][^\n|:@【「『《,，。!]{4,40}?)[ \t]*\1\ufe0f?[ \t]*\n(?P<bar>[^\w\n]*[—–─━-]{4,}[^\w\n]*\n)?", lambda m: f"{m[2]} {m[3] or ''}\n【{m[4]}】\n" if (m[3] in CITIES if m[3] else m["bar"]) else m[0]),  # 「💫11.14 某某公园一场不寒冷的雨💫」「☠️12.19 宁波|某某音乐节☠️」
+    (r"(?m)^[^\w\n]*(?i:time)[ \t]*[|:][ \t]*(\d{1,2}:\d\d[ \t]*[-~–—][ \t]*\d{1,2}:\d\d)[ \t]*\([ \t]*(\d{1,2}:\d\d)[ \t]*(?:开始演出|演出开始|开演)[ \t]*\)", r"演出时间:\1\n开演时间:\2"),  # 「TIME|13:00-13:15 (12:30开始演出)」：前面是这个团上台，括号里才是开演
     (r"(?s)\A.*\Z", _own_slots),
     (r"(?m)^([^\w\n]*20\d\d\.\d{1,2}\.\d{1,2})[ \t]+(?i:at|in)[ \t]+([^\s@:][^\n@:]{0,18}(?:剧场|剧院|馆|中心|空间|(?i:live[ ]?house)))[ \t]*$(?![\s\S]*(?:地[点址]|会[场場]|场[地所]|📍|🏠|📌))", r"\1\n地点:\2"),  # 「2026.12.30 at 某某剧场」
     (r"(?m)^[^\w\n]*(?:[^\n]{0,4}第[一二三四五1-5][弾弹][^\w\n]*)?(?:演出|出演|参演)阵容发表[^\w\n]*$", "参演团体:"),  # 「🔥 第三弾演出阵容发表 🔥」

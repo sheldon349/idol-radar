@@ -1963,7 +1963,8 @@ class Flow(unittest.TestCase):
         e.cast.route(post(text=f"近期活动行程:\n{day.month}.{day.day} 上海 新世界树\n{D(12).month}.{D(12).day} 上海", author="甲团", uid="900000001", id="wb:91:0", url="https://weibo.com/900000001/P1"))
         self.assertEqual([x["title"] for x in self.settled(e)], ["多莉生诞祭", want[0]])
         fair, club = ({"city": "武汉", "title": t, "venue": v, "lineup": ["乙团", "丙团"], "start": "13:00"} for t, v in (("某某动漫游戏嘉年华 地下偶像", "国际博览中心"), ("某某 Fes", "ThreeLive")))
-        self.assertEqual([len(told("武汉 MAO Livehouse", x)) for x in ([], [fair], [club])], [1, 2, 1])  # 外地同一天只有漫展的，场馆写得明明白白的还是另一场
+        ours = {"city": "武汉", "title": "乙团 二周年ONEMAN", "venue": "ThreeLive", "lineup": ["乙团"], "start": "13:00"}
+        self.assertEqual([len(told("武汉 MAO Livehouse", x)) for x in ([], [fair], [club], [ours], [{**ours, "venue": "MAO Livehouse"}])], [1, 2, 1, 2, 1])  # 外地同一天只有漫展、只有别家专场的，场馆写得明明白白的还是另一场
         for at, n in (("琶洲保利世贸博览馆", 2), (None, 1)):  # 三个团只写了广州，那天广州有漫展：场馆写明了的是另一处
             e = eng(); e.store.upsert({**BLANK, "date": day.isoformat(), "city": GZ, "title": "某某动漫游戏嘉年华 地下偶像", "venue": at, "lineup": ["戊团"]}, src("主催", 71))
             for i, t in enumerate("甲乙丙"):

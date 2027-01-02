@@ -1260,6 +1260,21 @@ class Attendance(unittest.TestCase):
         self.assertEqual(introduced("甲团 成员解禁…\n 🩷🩷粉色担当🩷🩷\n ···@小光-乙团 ···\n12.19-12.20·来见面吧!\n···💛🩷🤍···"), ("小光-乙团", "粉", ""))
         self.assertEqual(introduced("甲团 兼任小队长解禁…\n 💛💛黄色担当💛💛\n ···@小桃-乙团 ···"), ("小桃-乙团", "黄", "兼任"))
 
+    def test_two_spans_pressed_into_one_line(self):
+        """转发时几行压成了一行：「平特位置: 13:20-16:00在某某门外 16:00-18:00某某馆1楼」，一段一段各在各的地方；没写在哪的照旧。"""
+        read = lambda text: stands(text, dt.datetime(2026, 12, 25, 12, 4), ["甲团Alpha"]).get("2026-12-25")
+        two = [[800, 960, "平", "空格现场门外", None], [960, 1080, "平", "某某城B馆-1楼共享空间", None]]
+        self.assertEqual(read("今日平特位置: 13:20-16:00在空格现场门外 16:00-18:00某某城B馆-1楼共享空间 具体位置如p6p7。"), two)
+        self.assertEqual(read("今日平特位置:\n13:20-16:00在空格现场门外\n16:00-18:00某某城B馆-1楼共享空间\n具体位置如p6p7。"), two)
+        self.assertEqual(read("平特时间:13:20-16:00场外A区 16:00-18:00场外B区"), [[800, 960, "平", "场外A区", None], [960, 1080, "平", "场外B区", None]])
+        self.assertEqual(read("特典时间:14:50-16:00(平特) 16:15-17:15(后特)"), [[890, 960, "平", "", None], [975, 1035, "终", "", None]])
+
+    def test_a_hall_in_brackets_and_what_follows(self):
+        """「某某House(二号馆)休闲厅」：是二号馆的休闲厅；「某某Live(某某店)二楼走廊」：店名不用写。"""
+        read = lambda text: [v[3] for v in stands(text, dt.datetime(2026, 12, 25, 12, 4), ["甲团Alpha"]).get("2026-12-25", [])]
+        for text, want in (("📢今日特典位置:\nAlphaHouse(二号馆)休闲厅\n甲团Alpha", "二号馆休闲厅"), ("特典地点:AlphaHouse(二号馆)休闲厅", "二号馆休闲厅"), ("特典位置:Alpha(一号馆)", "一号馆"), ("⚠️今日特典位置AlphaHouse(二号馆)休闲厅", "二号馆休闲厅"), ("特典位置:某某Live(某某仓店)二楼走廊", "二楼走廊")):
+            self.assertEqual(read(text), [want], text)
+
     def test_the_credits_under_the_one_introduced(self):
         """「髮色設計:@某某」「美工:@某某」是谁做的图；「擔當色:綠色」照认。"""
         text = "甲团 新体制视觉公开\n@小梦Imu_甲团\n💚名前:小梦imu\n💚身份:某某之靈\n🦋擔當色:綠色\n\n髮色設計:@某某理发师\n美工:@某某_works\n🧱+關+評 抽2人"

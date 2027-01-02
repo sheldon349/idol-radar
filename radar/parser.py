@@ -4125,6 +4125,20 @@ def their_part(text: str, names: list[str], title: str = "") -> str:
     return text
 
 
+_CLOCK = r"(?:[上中下]午|晚上?)?[ \t]*\d{1,2}(?::\d\d|[点时](?:半|\d{1,2}分?)?)"
+_SAID_SO = re.compile(rf"(?<!原)(?:定于|将于|将在|计划于)[ \t]*(?P<day>(?:20\d\d[年./-])?\d{{1,2}}[月./-]\d{{1,2}}日?(?:\([^()\n]{{1,4}}\))?)[ \t]*(?P<start>{_CLOCK})?(?:[ \t]*[至到~-][ \t]*(?:当[日天])?[ \t]*(?P<end>{_CLOCK}))?"
+                      r"[ \t]*[,，]?[ \t]*[于在](?P<place>[^\n,，。“”「」]{2,30}?)(?:举行|举办|开展|开催)(?P<what>[^\n“「『《\"【。]{0,12})[“「『《\"【](?P<name>[^\n“”「」『』《》\"【】]{2,40})[”」』》\"】]")
+
+
+def _decided(text: str) -> str:
+    """整条都是一句句的话：「定于2027年1月9日下午13点至当日18:00,于北京某某学校举行“某某off会”」。只留这一场的名字、日子、钟点和地方，下面报名的日子不算。"""
+    if not (m := _SAID_SO.search(text)) or re.search(r"延期|改期|推迟|取消|无法如期", text):
+        return ""
+    clock = lambda x: re.sub(r"[点时](?=\d)", ":", re.sub(r"[点时]$", ":00", re.sub(r"[点时]半", ":30", x.rstrip("分")))) if x else ""
+    what = re.search(r"(?i)(?:首[次场])?(?:专场|单独|主题)?(?:演出|公演|专场|派对|见面会|live)$", m["what"].strip())  # 「举办首次专场演出《星星与海》」
+    return f"「{m['name'].strip()}」{what[0] if what else ''}\n日期:{m['day']}\n" + (f"时间:{clock(m['start'])}" + (f"-{clock(m['end'])}" if m["end"] else "") + "\n" if m["start"] else "") + f"地点:{m['place'].strip()}\n"
+
+
 @in_time(list)
 def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, links: list[str] | None = None,
                keep_schedule: bool = False, own: bool = False) -> list[dict]:
@@ -4136,9 +4150,11 @@ def parse_post(text: str, posted_at: dt.datetime, city_hint: str | None = None, 
     for e in found:
         if e["status"] == "cancelled" and len(e["lineup"]) > 1 and (hers := their_part(plain := normalize(text), e["lineup"], e["title"])) != plain and show_status(hers, e["title"]) != "cancelled":
             e["status"] = None
-    if found or not own or (framed := _framed(text := normalize(text))) == text:
+    if found or not own:
         return found
-    return _parse_post(framed, posted_at, city_hint, links, keep_schedule, own)
+    if (framed := _framed(text := normalize(text))) != text and (found := _parse_post(framed, posted_at, city_hint, links, keep_schedule, own)):
+        return found
+    return _parse_post(said, posted_at, city_hint, links, keep_schedule, own) if (said := _decided(text)) else found
 
 
 _LATER_ON = r"(?m)^[^\w\n]*(?:20\d\d[./年])?\d{1,2}[./月]\d{1,2}日?(?:[ \t]*[-~–—至到&][ \t]*(?:\d{1,2}[./月])?\d{1,2}日?)?[^\w\n]*的?(?:拼盘|演出|活动|场次)?(?:信息|情报|详情)(?:稍后|后续|之后|近日|随后|另行)(?:奉上|公布|公开|放出|解禁|发布)[^\w\n]*$"  # 「2026.09.26~09.27拼盘信息稍后奉上」

@@ -4538,5 +4538,25 @@ class SameTown(unittest.TestCase):
             self.assertEqual((e["title"], e["venue"]), ("某某Fes", want), hall)
 
 
+class SaidInOneSentence(unittest.TestCase):
+    """整条都是一句句的话：哪天、几点、在哪、叫什么，都在「定于…举行」这一句里。"""
+
+    def read(self, text, own=True):
+        keys = ("title", "date", "start", "end", "city", "venue")
+        return [tuple(e.get(k) for k in keys) for e in parser.parse_post(text, dt.datetime(2026, 12, 2, 16, 50), None, [], False, own)]
+
+    def test_an_off_meeting(self):
+        text = ("致各位甲团的支持者\n大家好。\n为感谢大家的支持,甲团定于2027年1月9日下午13点至当日 18:00 ,于北京某某美食学校(回龙观店)举行“甲团厨艺大会off会”。\n甲团出席成员:莫莫,琉璃;\n"
+                "名额限制:最终名额请加入甲团微博群甲团27.07.16两周年om确认;\n活动支持者募集流程:\n一、2026年12月2日20:00于微店进行第一轮募集,对象为拥有50枚集章的支持者。\n二、2026年12月2日21:30于微店进行第二轮募集。")
+        self.assertEqual(self.read(text), [("甲团厨艺大会off会", "2027-01-09", "13:00", "18:00", "北京", "北京某某美食学校(回龙观店)")])
+
+    def test_other_ways_to_say_it(self):
+        self.assertEqual(self.read("大家好。甲团将于1月20日在上海某某LiveHouse举办首次专场演出《星星与海》,届时请多多关照。"), [("「星星与海」首次专场演出", "2027-01-20", None, None, "上海", "上海某某LiveHouse")])
+
+    def test_what_is_called_off_or_was_planned(self):
+        for text in ("非常抱歉,原定于2027年1月9日在北京某某剧场举行的「甲团off会」因故无法如期进行。", "甲团定于2027年1月9日在北京某某剧场举行「甲团off会」,现因场地原因延期。"):
+            self.assertFalse([e for e in self.read(text) if e[2] or e[5]], text)
+
+
 if __name__ == "__main__":
     unittest.main()

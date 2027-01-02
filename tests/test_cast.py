@@ -754,6 +754,10 @@ class Attendance(unittest.TestCase):
     def test_a_table_of_members(self):
         self.assertEqual(enrolled("粉🐽@心爱_星团 🎂5.20\n黄👑🐰@梦漓_星团 🎂1.2\n紫👾@露子_星团", {"星团"}), [("心爱_星团", "粉", "🐽"), ("梦漓_星团", "黄", "👑"), ("露子_星团", "紫", "👾")])
         self.assertEqual(enrolled("🧸 甲甲 Jia|桃色担当\n@甲甲_星团\n\n🕊️ 乙乙 Yi|绿色担当\n@乙乙_星团\n\n❄️ 丙丙 Bing|蓝色担当\n@丙丙_星团\n\n丁丁 Ding|红色担当\n@丁丁_星团", {"星团"}), [("甲甲_星团", "粉", "🧸"), ("乙乙_星团", "绿", "🕊"), ("丙丙_星团", "蓝", "❄"), ("丁丁_星团", "红", "")])  # 图标在账号上面一行
+        turn = "三位成员已到齐\n🩸其壹@甲甲_kilig \n🔮其貳@乙乙_星团 \n📟其弎@丙丙_星团 \n\n📖特典细则"
+        self.assertEqual(enrolled(turn, {"星团"}), [("甲甲_kilig", "", "🩸"), ("乙乙_星团", "", "🔮"), ("丙丙_星团", "", "📟")])  # 一位一位数下来的，没写团名的那位也是成员
+        self.assertEqual(enrolled(turn.replace("其弎", "其肆"), {"星团"}), [])
+        self.assertEqual(enrolled(turn.replace("乙乙_星团", "乙乙_月团"), {"星团"}), [])
         self.assertEqual(enrolled("💚银针@银针_星团 🌱\n💙织织@织织_星团 💧\n💜璃梨@璃梨_星团 🎂", {"星团"}), [("银针_星团", "绿", "🌱"), ("织织_星团", "蓝", "💧"), ("璃梨_星团", "紫", "")])
 
     def test_welcomed_as_a_flying_member(self):
@@ -2539,6 +2543,11 @@ class Keeping(unittest.TestCase):
         self.assertEqual((sorted(seat()["here"]), seat().get("gone")), (sorted([me, "9"]), None))
         tell("身体原因", 9); self.assertIsNone(seat().get("gone"))  # 比名单早的
         tell("身体原因", 6); self.assertEqual(seat()["gone"], [me])
+        ours = lambda ago: self.cast.hear(self.post(f"@莫莫Momo_甲团Alpha 因身体不适不参加{m.month}月{m.day}日甲团Alpha的演出和特典环节,给您带来不便,非常抱歉!", at=now() - dt.timedelta(hours=ago), url=f"https://weibo.com/7/{ago}"))
+        ours(5); self.assertIsNone(seat().get("gone"))  # 点明了是甲团的演出：乙团那边她照旧来，先前划掉的收回来
+        self.assertIn(me, self.cast._load("seat:7")[self.day]["away"])
+        self.cast.hear(self.post(f"【公告】莫莫因身体原因,无法出席{m.month}月{m.day}日的演出。", at=now() - dt.timedelta(hours=4), uid="8", author="乙团", url="https://weibo.com/8/c"))
+        ours(3); self.assertEqual(seat()["gone"], [me])  # 乙团自己也说了她来不了
 
     def test_news_about_today_is_marked(self):
         """今天要演的团新说了特典时间、出席：记下来，扫描早点收尾。同一条再听一遍、几个小时前的帖、说明天的，都不算。"""

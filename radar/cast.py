@@ -3186,6 +3186,12 @@ def came_in(text: str, mine: set[str] = frozenset()) -> dict[str, tuple[str, str
     return {who.pop(): called(names.pop()) for x in parts_ if len(who := set(re.findall(r"@([\w·\-]+)", x))) == 1 and len(names := {n for a, b in _HER_NAME.findall(x) if (n := (a or b).strip()) and _key(n) not in mine}) == 1}
 
 
+def _ours_alone(text: str, mine: set[str]) -> bool:
+    """「因身体不适不参加 1 月 2 日甲团的演出和特典」：点明了是哪个团的，说的只是自己团这一场。"""
+    return any(re.search(r"缺席|无法|不参加|不参与|不能|不出席|不出演|取消", x) and any(_key(m[1]).endswith(tuple(mine)) for m in re.finditer(r"(\S[^的]{1,40})的\s*(?=演出|特典|舞台|表演|出演|活动|公演|live)", x, re.I))
+               for x in re.split(r"[\n。!?;,]", unicodedata.normalize("NFKC", text))) if mine else False
+
+
 def own_words(p: dict) -> dict | None:
     """官号自己说的话。转发自己的行程说「某某今天来不了」，看转发时写的；没写日期就是原帖说的那天。转发别人的不算。"""
     if not (s := p.get("said")):
@@ -3285,6 +3291,18 @@ def _unlogo(text: str) -> str:
 _TABLE = re.compile(r"\W*(?:团体|团队|全体|现役|正式|新体制|训练生|研修生)?(?:成员(?:名录|名单|介绍|一览|微博|账号|信息)?|members?)\W*", re.I)  # 「【团体成员】」：单独一行，下面一行一位
 
 
+_IN_ORDER = re.compile(r"(?m)^([^\w\n@]{0,6})其([一壹二貳贰三參叁弎四肆五伍六陸陆七柒八捌九玖])[^\w\n@]{0,3}@([\w·\-]+)[^\w\n@]*$")
+_ORDINAL = {x: i for i, l in enumerate(("一壹", "二貳贰", "三參叁弎", "四肆", "五伍", "六陸陆", "七柒", "八捌", "九玖")) for x in l}
+
+
+def _by_turn(text: str, mine: set[str]) -> list[tuple[str, str, str]]:
+    """「🩸其壹@甲 / 🫧其貳@乙_某团 / 📟其弎@丙_某团」：从一数起，一行一位，多半写着团名的，也是成员表。"""
+    rows = [*_IN_ORDER.finditer(text)]
+    if len(rows) < 3 or [_ORDINAL[m[2]] for m in rows] != [*range(len(rows))] or any(text[a.end():b.start()].strip() for a, b in zip(rows, rows[1:])) or 2 * sum(any(s in _key(m[3]) for s in mine) for m in rows) <= len(rows):
+        return []
+    return [(m[3], "", next((x for x in m[1] if unicodedata.category(x) == "So" and x not in _HEART), "")) for m in rows]
+
+
 def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, str]]:
     """官号置顶的成员表，一行一位：「💛@甲_某团」「红色担当🔮@乙」「丙(粉色):@丙_某团」，或者上一行写「丁|桃色担当」下一行是账号 → [(账号, 颜色, 小图标)]。
     颜色有三种以上，或者三位以上的账号里都写着团名（mine），才算一张表，不是随手点名；上面一行写着「成员名录」「成员」的，没有颜色也算。飞行成员写在表里、有自己颜色的也算；嘉宾、毕业了的不在里面。"""
@@ -3335,7 +3353,7 @@ def enrolled(text: str, mine: set[str] = frozenset()) -> list[tuple[str, str, st
                 best = run
             run, pend, head = [], "", line if re.search(r"\w", line) else head
             off = bool(_NOT_NOW.search(line)) and len(re.sub(r"\W", "", line)) < 13 if re.search(r"\w", line) else off
-    return list({x[0]: x for x in best}.values())
+    return list({x[0]: x for x in best}.values()) or _by_turn(unicodedata.normalize("NFKC", text).replace("\ufe0f", ""), mine)
 
 
 def titles(text: str) -> dict[str, str]:
@@ -5446,7 +5464,7 @@ class Cast:
             if fly:
                 new["fly"] = fly
             if d >= today and bare(g) and g.get("away") and re.search(r"身体|生病|发烧|感冒|受伤|不适|就医|住院", p["text"]):
-                self._ill(home, d, g["away"], at, p["url"])
+                self._ill(home, d, g["away"], at, p["url"], _ours_alone(p["text"], sides(p["author"], *names)))
             if new != had:
                 book[d], n = new, n + 1
                 if not g.get("all") and (back := [u for u in finish(g, crew, self.up(home)).get("h", ()) if (z := self._load("naps").get(f"{home}|{u}")) and z[0] <= d and not z[1] and z[3] < at]):  # 点了名来的，暂休结束了
@@ -5456,12 +5474,19 @@ class Cast:
         self._save(f"seat:{home}", {d: g for d, g in sorted(book.items()) if d >= today and (d in got or g["k"] != p["url"] or not whole)})  # 同一条重读，已经不说这一天了的，去掉
         return n
 
-    def _ill(self, home: str, day: str, who: list[str], at: str, url: str) -> None:
-        """「琉璃_甲团_乙团 因身体原因无法出席」：甲团说的，乙团那天也来不了。乙团后来的名单上有她的，听名单。"""
+    def _ill(self, home: str, day: str, who: list[str], at: str, url: str, alone: bool = False) -> None:
+        """「琉璃_甲团_乙团 因身体原因无法出席」：甲团说的，乙团那天也来不了。乙团后来的名单上有她的，听名单。
+        alone：点明了「不参加 1 月 2 日甲团的演出」，乙团那边照旧；先前照它划掉的收回来（乙团自己说过来不了的有 of，不动）。"""
         for h in dict.fromkeys([*self.book, *(k.partition(":")[2] for k in self.store.meta_keys("crew:"))]):
             if h == home or not (her := [m["u"] for m in self.crew(h) if m["u"] in who]):
                 continue
             there = self._load(f"seat:{h}")
+            if alone:
+                if (was := there.get(day)) and was.get("k") == url:
+                    self._save(f"seat:{h}", {d: g for d, g in there.items() if d != day})
+                elif was and {*was.get("gone", ())} & {*her} and not was.get("of") and was["t"] <= at:
+                    self._save(f"seat:{h}", {**there, day: {k: v for k, v in {**was, "gone": [u for u in was["gone"] if u not in her]}.items() if k != "gone" or v}})
+                continue
             was = there.get(day) or {"away": her, "t": at, "k": url}
             if was["t"] <= at and not {*her} <= {*was.get("gone", ()), *was.get("away", ())}:
                 was = {**was, "gone": [*dict.fromkeys([*was.get("gone", ()), *her])]}

@@ -2647,6 +2647,9 @@ class Engine:
             return list(same)
         seen = Counter(e["city"] for e in self.store.events("") if e.get("city") and not e.get("base") and any(norm_name(clean_group(n)) in mine for n in [*e["lineup"], *(s["author"] for s in e["sources"] if s["kind"] == "团体")]))
         often = [c for c, n in seen.most_common(1) if n >= 4 and n >= 0.8 * sum(seen.values())]
+        went = Counter(v[0] for u in self._selves(ev) for v in (json.loads(self.store.meta(f"trip:{u}") or "{}").get("days") or {}).values() if v[0])
+        if not often and len(went) == 1 and sum(went.values()) >= 5:  # 往年出远门多，现在公布的行程五天以上都在同一座城市
+            often = [*went]
         base = [c for c in dict.fromkeys(self.store.meta(f"base:{u}") for u in self._selves(ev)) if c and c[0] != "-"][:1]
         return often or [c for c in base if seen[c] >= 0.8 * sum(seen.values())]  # 到处跑的团，简介里的城市说明不了什么
 

@@ -704,6 +704,14 @@ _HEADING = re.compile(r"(?:参演|参与|出演|参加|登场|演出).{0,10}(?:�
 _THANKS = re.compile(r"主办|主催|协办|承办|鸣谢|感谢|支持|赞助|合作|制作|设计|摄影|出品|票务", re.I)
 
 
+def _whole_names(names: list[str], groups: list[str]) -> list[str]:
+    """花体标志「Fairy」「Kira」分成两行读的，「kira」只是「FairyKira」的一截：没有主页、又少见得多的那个不算。"""
+    if not hasattr(groups, "near"):
+        return names
+    keys = {n: plain_key(tidy(n)) for n in names}
+    return [n for n in names if (k := keys[n]) in groups.uid or not any(k != x and k in x and groups.n[x] >= 4 * groups.n[k] for x in keys.values())]
+
+
 def _names(ev: dict, n: dict, groups: list[str]) -> list[str]:
     """海报上没写「参演团体」，团名直接排着的：认得的团至少有三个，图也确实只是这一场的，才算。"""
     fit = proof(ev, n) if hasattr(groups, "near") else None
@@ -718,6 +726,7 @@ def _names(ev: dict, n: dict, groups: list[str]) -> list[str]:
             for hit in [h] if (h := groups.near(x) if 2 <= len(x) <= 30 else None) else groups.several(x):
                 if not (spot and plain_key(hit) in spot):
                     out.append(hit)
+    out = _whole_names(out, groups)
     kin: dict[str, list[str]] = {}
     for x in dict.fromkeys(out):  # 「月令时」下面一行「Mirage」、「忍者刀」下面一行「NinjaBlade」：是一个团，留常见的写法
         if not any(x != y and groups.halved(x, y) for y in out):
@@ -744,7 +753,7 @@ def bill(ev: dict, store, groups: list[str]) -> list[str]:
             got, miss = ([*got, who], 0) if who else (got, miss + 1)
             if miss > 3:
                 break
-        out = max(out, list(dict.fromkeys(got)), [] if len(got) > 1 else _names(ev, n, groups), key=len)
+        out = max(out, _whole_names(list(dict.fromkeys(got)), groups), [] if len(got) > 1 else _names(ev, n, groups), key=len)
     return out if len(out) > 1 else []
 
 

@@ -44,11 +44,16 @@ _NO_COLON = re.compile(r"(?<!\d)([01]\d|2[0-4]):?([0-5][05])(\s*-\s*)([01]\d|2[0
 _STAMPED = re.compile(r"(?<!\d)([012]?\d):([0-5]\d)\s*-\s*([012]\d):?([0-5])(?=@|[A-Za-z][\w!.·-]*(?:_|official|project|idol))[^\s]+$", re.I)  # 「19:30-202某团_official」：最后一位被微博水印压住了
 
 
+_SPECK = re.compile(r"\s*([012]?\d) ?: ?([0-5]\d)\s*-\s*([012]?\d) ?: ?([0-5]\d)\d\s*")  # 「13:00-13:306」：时间旁边的小图案读成了一个数字
+
+
 @lru_cache(maxsize=16384)
 def _clean(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).translate(_DASH)
     s = _NO_COLON.sub(lambda m: f"{m[1]}:{m[2]}{m[3]}{m[4]}:{m[5]}" if 10 <= (_hm(m[4], m[5]) - _hm(m[1], m[2])) % 1440 <= 120 else m[0], s)  # 「14:55-1515」「1515-1535」：冒号太细，没读出来
     s = _STAMPED.sub(lambda m: f"{m[1]}:{m[2]}-{m[3]}:{m[4]}0" if 5 <= (_hm(m[3], m[4] + "0") - _hm(m[1], m[2])) % 1440 <= 120 else m[0], s)
+    if (m := _SPECK.fullmatch(s)) and 5 <= (_hm(m[3], m[4]) - _hm(m[1], m[2])) % 1440 <= 120:
+        s = s[:m.end(4)]
     s = re.sub(r"(?<=[:.]\d\d)(?=[012]\d[:.]\d\d)", " ", s)  # 「14:1012:20」是两个时间粘住了
     s = re.sub(r"(?<![A-Za-z0-9])B3?(?=[:.]\d\d)", "13", s)
     s = re.sub(r"(?<![\d./月:-])\d(?=(?:[01]\d|2[0-3]):[0-5]\d)", " ", s)  # 「G14:50」读成「614:50」的
@@ -459,7 +464,7 @@ def many(text: list[str]) -> bool:
 def _many(text: tuple[str, ...]) -> bool:
     alone = [_hm(m[1], m[2]) if (m := _ONE.fullmatch(_clean(s).strip())) else None for s in text]
     spans = [(_hm(m[1], m[2]), _hm(m[3], m[4])) for s in text for m in _RANGE.finditer(_clean(s))]
-    if sum(5 <= x[1] - x[0] <= 60 and 0 <= y[0] - x[1] <= 15 for x, y in zip(spans, spans[1:])) >= 4:  # 一段接着一段，是各组几点上台
+    if sum(5 <= x[1] - x[0] <= 60 and 0 <= y[0] - x[1] <= 15 for x, y in zip(spans, spans[1:])) >= (2 if any(_SPECK.fullmatch(unicodedata.normalize("NFKC", x).translate(_DASH)) for x in text) else 4):  # 一段接着一段，是各组几点上台
         return True
     return sum(45 <= (_hm(m[3], m[4]) - _hm(m[1], m[2])) % 1440 <= 240 for s in text for m in _RANGE.finditer(_clean(s))) >= 3 \
         or sum(None not in (a, b) and 5 <= b - a <= 240 for a, b in zip(alone, alone[1:])) >= 6  # 上下两行写的

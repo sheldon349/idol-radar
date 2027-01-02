@@ -1675,6 +1675,35 @@ class Doors(unittest.TestCase):
 
 
 
+class LittlePictures(unittest.TestCase):
+    """一格一张卡片：团名在上，中间是花体标志，时间在下，时间旁边画着小草莓。"""
+    ROWS = [[[112, 1022, 502, 1091], f"{B}(上海)", 0.95], [[637, 1005, 969, 1062], C, 0.97], [[1058, 1026, 1475, 1097], f"{A}(杭州)", 0.96],
+            [[207, 1170, 436, 1261], "WOISE", 0.85], [[687, 1179, 932, 1248], "Molko", 0.7], [[1146, 1116, 1384, 1227], "Fairu", 0.92],
+            [[119, 1329, 530, 1388], "13:00-13:306", 0.89], [[579, 1331, 1008, 1386], "13:30-14:006", 0.92], [[1048, 1331, 1439, 1385], "14:00-14:30", 0.93],
+            [[636, 1461, 962, 1538], "莫莫生日SP", 0.91], [[595, 1780, 964, 1838], "14:30-15:00", 0.94], [[548, 1909, 1053, 1979], "日期：2026年12月26日", 0.99]]
+
+    def test_a_drawing_read_as_a_number(self):
+        """「13:00-13:306」：最后那个「6」是小草莓。不合常理的长短、别的数字都不动。"""
+        self.assertEqual([tt._clean(x) for x in ("13:00-13:306", "13:30 - 14:006", "13:00-18:306", "13:00-13:30 6号", "13:00-13:30")], ["13:00-13:30", "13:30 - 14:00", "13:00-18:306", "13:00-13:30 6号", "13:00-13:30"])
+        t, = tt.read_tables(self.ROWS, (1600, 2134))
+        self.assertEqual([i[:2] for i in t["items"]], [[780, 810], [810, 840], [840, 870], [870, 900]])
+        rows, = tt.fit([t], event(start="13:00", lineup=[A, B, C]), True, [A, B, C])
+        self.assertEqual([(r["a"], r["n"]) for r in rows], [(780, B), (810, C), (840, A), (870, "莫莫生日SP")])
+
+    def test_read_again_when_it_was_missed(self):
+        """以前因为这个没认出表的，再读一次。"""
+        text = [r[1] for r in self.ROWS]
+        self.assertTrue(tt.many(text))
+        self.assertFalse(tt.many([x.replace(":306", ":30").replace(":006", ":00") for x in text]))
+
+    def test_half_of_a_fancy_name(self):
+        """花体标志「Fairy」「Kira」分两行读，「kira」不是另一个团；有自己主页的、不比它少见多少的，照旧。"""
+        names = Pool({"FairyKira": 33, "kira": 2, "Meltic": 20, "NoraMel": 30, "Mel": 9}, {"FairyKira": "1", "Mel": "2"}.get)
+        self.assertEqual(pics._whole_names(["Meltic", "FairyKira", "kira"], names), ["Meltic", "FairyKira"])
+        self.assertEqual(pics._whole_names(["NoraMel", "Mel"], names), ["NoraMel", "Mel"])
+        self.assertEqual(pics._whole_names(["FairyKira", "kira"], ["FairyKira", "kira"]), ["FairyKira", "kira"])
+
+
 class WhenItWasShown(unittest.TestCase):
     def test_an_old_picture_in_an_edited_post(self):
         """来演的团只改了正文，图还是两天前那张旧表：不能盖过主办后来发的新表。图是编辑时才传上去的，按传上去的时候算。"""

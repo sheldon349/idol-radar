@@ -2481,7 +2481,7 @@ class Camera(unittest.TestCase):
 
     def test_halls_learned_from_years_of_posts(self):
         for hall, city in {"乐活livehouse": "长春", "音浪 LIVE HOUSE": "长春", "背影骑士LIVEHOUSE国祯广场店": "合肥", "候朋现场": "南宁", "麓湖水上剧场": "成都", "蜚声Livehouse": "重庆", "扩列Space": "重庆", "坚果NUTS LIVE HOUSE": "重庆",
-                           "Echo Space": "杭州", "瞬MATATAKI Livehouse": "杭州", "不晚Intime 403店": "武汉", "TK360 L2舞台": "郑州", "空格现场": "昆明", "Riff Livehouse": "长沙", "白玉兰剧场3层": "上海", "191Space livehouse": "广州"}.items():
+                           "那晚声音乐现场": "哈尔滨", "Echo Space": "杭州", "瞬MATATAKI Livehouse": "杭州", "不晚Intime 403店": "武汉", "TK360 L2舞台": "郑州", "空格现场": "昆明", "Riff Livehouse": "长沙", "白玉兰剧场3层": "上海", "191Space livehouse": "广州"}.items():
             self.assertEqual(parser.venue_city(hall), city, hall)
         at = dt.datetime(2026, 4, 21, 18, 0)
         e = parser.parse_post("【💥活动解禁💥】\n某某 vol.8\n\n🌍时间2026.5.14\nOPEN 13:15\nSTART 13:30\n📍乐活livehouse\n朝阳区-工农大路1128号某某商都A座10F\n——————\n@甲团_Official \n@乙团_official", at, own=True)[0]

@@ -4521,6 +4521,14 @@ class SameTown(unittest.TestCase):
         self.assertEqual(parser.ticket_links(text, ["https://www.showstart.com/venue/3944"]), [])
         self.assertEqual(parser.ticket_links(text, ["https://www.showstart.com/event/1"]), ["https://www.showstart.com/event/1"])
 
+    def test_a_hall_written_alone(self):
+        """「1月17日:银河系」：只写了场地的名字，不写城市。名字里带这三个字的演出、事务所不是场地。"""
+        text = "✈️行程汇总✈️\n12月12日:沈阳 银河系\n2027年\n1月1日:银河系\n1月17日:银河系\n1月30日:沈阳 某某动漫游戏嘉年华"
+        got = parser.trip_rows(text, dt.date(2027, 1, 2), dt.date(2027, 1, 2))
+        self.assertIn(("2027-01-17", "沈阳", "银河系LIVE"), [x[:3] for x in got])
+        for name, want in (("沈阳中街某某商场内二楼银河系live", ["银河系LIVE"]), ("银河系·星屑FESTIVAL IDOL Live Vol.7", []), ("银河系偶像事务所", [])):
+            self.assertEqual([*parser.stages(name)], want)
+
 
 if __name__ == "__main__":
     unittest.main()

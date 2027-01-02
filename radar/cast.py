@@ -472,10 +472,12 @@ def resting(p: dict, crew: list[dict]) -> dict[str, list[str]]:
     return out
 
 
-def anyway(p: dict) -> list[str]:
-    """暂休公告里写明的、歇着也照常来的几天：「暂休期间仅参加1月9-10日长沙远征及1月16日专场」。"""
+def anyway(p: dict, names: tuple = ()) -> list[str]:
+    """暂休公告里写明的、歇着也照常来的几天：「暂休期间仅参加1月9-10日长沙远征及1月16日专场」；「莫莫未来场次」下面一行一天，names 是她的名字。"""
     text, out = unicodedata.normalize("NFKC", p["text"]), []
-    for m in re.finditer(r"暂休期间[^。;!\n]{0,12}?(?:仅|仍|还|只)[^。;!\n]{0,6}?(?:参加|出席|出演|参演)([^。;!\n]*)", text):
+    who = "|".join(re.escape(n) for n in names if len(n) > 1)
+    hers = re.finditer(rf"(?m)^[^\w\n]*(?:{who})[ \t]*的?(?:未来|剩余|后续|最后)的?(?:登台|参与|参演|演出|出席)?的?(?:场次|演出|行程)[^\w\n]*((?:\n[^\w\n]*(?:20\d\d[年./])?\d{{1,2}}[月.]\d{{1,2}}(?!\d)[^\n]*)+)", text) if who else ()
+    for m in (*re.finditer(r"暂休期间[^。;!\n]{0,12}?(?:仅|仍|还|只)[^。;!\n]{0,6}?(?:参加|出席|出演|参演)([^。;!\n]*)", text), *(x for x in hers if not re.search("缺席|取消|不参加|不出席|不参与", x[1]))):
         for a, b, c in re.findall(r"(?<![\d.])(1[0-2]|0?[1-9])\s*[月.]\s*(3[01]|[12]\d|0?[1-9])(?:\s*[-~和&]\s*(3[01]|[12]\d|0?[1-9])(?![\d.月]))?", m[1]):
             first = _month(None, a, p["at"])
             for d in range(int(b), int(c or b) + 1):
@@ -1955,6 +1957,14 @@ def _in_a_line(m: re.Match) -> str:
     return "\n".join(head + r for r in rows) if len(rows) > 1 and all(_SPAN_THERE.fullmatch(r) for r in rows) else m[0]
 
 
+_CROSSED = re.compile(r"(?m)^([^\w\n]*(?:特典会?|物[贩販]|见面会?)(?:时间|時間)[ \t]*[:：|｜][ \t]*)([^\n]{2,40})\n([^\w\n]*(?:特典会?|物[贩販]|见面会?)(?:地[点址點]|位置|场地)[ \t]*[:：|｜][ \t]*)(\d{1,2}[:：][0-5]\d[ \t]*[-~～–—][^\n]*)$")
+
+
+def _uncrossed(m: re.Match) -> str:
+    """「特典时间:某某7F大舞台附近」「特典地点:15:30-17:00+终特」：两行的内容写反了，换过来。"""
+    return m[0] if re.search(r"\d[ \t]*[:：点點时時]|[平終终前后後]特|特典|[之以]?[后後前]$|待|未定", m[2]) else f"{m[1]}{m[4]}\n{m[3]}{m[2]}"
+
+
 def _unnumbered(text: str) -> str:
     """「①26.10.01」「②18:20-18:40」：带圈的编号拿掉，不然换成半角就跟后面的数字连在一起了。「出席成员▶甲乙」「演出时间——14:00」「出 席 成 员:」都当作冒号、连着写的。"""
     text = re.sub(r"(?m)^([^\w\n]*(?:演出|特典會?|特典会|出演|物[販贩]|登台|表演|舞台|見面會?|出席|參與|參演|开演|開演)[&+/、和及與]?(?:特典)?)(時間|地點|服裝|衣裝|成員)(?=[ \t]*[:：|｜])", lambda m: m[0].translate(_PLAIN_ITEM), text)
@@ -1970,6 +1980,8 @@ def _unnumbered(text: str) -> str:
     if not re.search("变更|更改|调整|改[为到至]|推迟|延后|提前", text):  # 「14:00→14:20」；「时间变更:14:00→14:30」说的是改了
         text = re.sub(r"(?<!\d)(?<!\d[:：])(\d{1,2}[:：]\d\d)[ \t]*[→➡➜▶]\ufe0f?[ \t]*(?=\d{1,2}[:：]\d\d(?!\d))", r"\1-", text)
     text = re.sub(r"(?im)^([^\w\n]*)stage(?:[ ]?time)?[ \t]*[:：|][ \t]*(?=\d{1,2}[:：]\d\d)", r"\1演出时间:", text)
+    text = re.sub(r"(\d{1,2}[:：][0-5]\d[ \t]*[-~～–—]+[ \t]*\d{1,2}[:：]0)(?=[^\d\s.…]|[ \t]*\n)", r"\g<1>0", text)  # 「15:30-17:0+终特」：少打了一个零
+    text = _CROSSED.sub(_uncrossed, text)
     text = _IN_A_LINE.sub(_in_a_line, text)
     return re.sub(r"(?m)^([^\w\n]*)[\u2460-\u2487\u24f5-\u24fe\u2776-\u2793][ \t]*(?=\d)", r"\1", text)
 
@@ -3909,6 +3921,8 @@ def stands(text: str, at: dt.datetime, names: list[str] = (), ends: dict[str, di
                 continue
             if (v := _which(mine, kind)) and not v[3] and not ahead and not place and spot:  # 写在时间后面的
                 v[3], v[2] = spot, v[2] or kind
+                if not kind and len(mine) == 2 and v is mine[1] and v[0] is None and mine[0][0] is not None and not mine[0][3]:  # 「特典时间:15:30-17:00+终特」下面只写了一个地点：两段都在那里
+                    mine[0][3] = spot
             elif v and not ahead and not place and re.fullmatch(r"[A-Z]\d?[桌区]?", v[3]) and re.search(r"(?:[楼层Ff厅馆宫店]|大厦)$", spot):  # 「特典时间:19:55-21:25(D桌)」下面「特典地点:某某路1250号某某宫5楼」
                 v[3] = f"{spot}{v[3]}"
             else:
@@ -5042,7 +5056,7 @@ class Cast:
             self._save("naps", had)
         if not (got := resting(p, self.rows(home))):
             return
-        new, still = dict(had), anyway(p) if len(got) == 1 else []
+        new, still = dict(had), anyway(p, next(((m["n"], m.get("r") or "") for m in self.rows(home) if m["u"] in got), ())) if len(got) == 1 else []
         for u, (a, b) in got.items():
             old = new.get(f"{home}|{u}")
             if old and old[3] > at:

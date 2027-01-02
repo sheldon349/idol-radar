@@ -9,7 +9,7 @@ from unittest import mock
 
 from radar import sources
 from radar.cameo import invited, pairs
-from radar.cast import unlisted, came_in, paired, _dress, _team_in, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, _lone_starts, turned
+from radar.cast import _unnumbered, unlisted, came_in, paired, _dress, _team_in, _group_only, _only_half, own_words, _two, _twin_hearts, bio_shade, EAR, HUE, anyway, _DAY, _date, _rest_end, called, echoed, emblems, enrolled, introduced, joined, leavers, missing, parts, resting, row_signs, self_shade, HEXES, Cast, _has, _ranks, briefs, colour, finish, roll, roster, seats, shades, signed, split, sides, stage, stage_name, misnamed, stands, _lone_starts, turned
 from radar.pics import READER
 from radar.parser import norm_name
 from radar.store import Store, now
@@ -4545,6 +4545,10 @@ class Keeping(unittest.TestCase):
         self.assertEqual(anyway(p("暂休期间,莫莫将以休养为重,暂休期间仅参加1月9-10日长沙远征及1月16日专场")), ["2027-01-09", "2027-01-10", "2027-01-16"])
         self.assertEqual(anyway(p("暂休期间仍会参加11.15、12.5、12.6日的活动")), ["2026-11-15", "2026-12-05", "2026-12-06"])
         self.assertEqual(anyway(p("暂休期间将不参加团体活动,11月20日再见")), [])
+        left = "莫莫 Momo 暂休公告\n我团@莫莫Momo_甲团 因个人身体原因 将暂休一段时间\n\n莫莫未来场次%s\n1.9\n1.10 某地\n\n让我们期待莫莫未来回归舞台\n\n1.10之后 甲团将进入全体休息阶段"
+        self.assertEqual([anyway(p(left % x), ("莫莫", "Momo")) for x in ("", ":")], [["2027-01-09", "2027-01-10"]] * 2)
+        self.assertEqual([anyway(p(left % ""), ("琉璃", "Ruri")), anyway(p(left % ""))], [[], []])  # 写的是别人、不知道是谁的，不算
+        self.assertEqual(anyway(p("未来行程\n1.9\n1.10\n成员莫莫即日起暂休"), ("莫莫", "Momo")), [])  # 全团的行程
 
     def test_two_breaks_in_one_sentence_on_a_picture(self):
         """正文只有「关于@甲 @乙 的暂休公告」，两个人哪天起、到几月都写在图上的同一句里。"""
@@ -5457,3 +5461,12 @@ class ChangedLater(unittest.TestCase):
         got = seats("1.2\n出席:全员\n特典时间:平特+终特(成员琉璃仅平特)", AT, CREW, ["甲团Alpha"])["2027-01-02"]
         self.assertEqual(got["else"], {"2": "~平特"})
         self.assertNotIn("else", seats("1.2\n出席成员:全员\n甲团Alpha特典仅平特 16:00-18:00", AT, CREW, ["甲团Alpha"])["2027-01-02"])
+
+    def test_the_place_and_the_hours_changed_rows(self):
+        """「特典时间:某某7F大舞台附近」「特典地点:15:30-17:0+终特」：两行写反了，零也少打了一个。「特典时间:演出后」不是地方，不换。"""
+        d = dt.date.fromisoformat(self.day); said = f"{d.month}.{d.day}\n演出时间:14:40-15:00\n特典时间:%s\n特典地点:%s\n出席成员:❤️💙"
+        got = lambda *x: [r[:4] for r in stands(said % x, dt.datetime.combine(d - dt.timedelta(days=1), dt.time(20)), ["甲团Alpha"])[d.isoformat()]]
+        want = got("15:30-17:00+终特", "某某红7F大舞台附近"); self.assertEqual(want, [[930, 1020, "", "某某红7F大舞台附近"], [None, None, "终", "某某红7F大舞台附近"]])
+        self.assertEqual(got("某某红7F大舞台附近", "15:30-17:0+终特"), want)
+        self.assertEqual(_unnumbered("特典时间:演出后\n特典地点:15:30-17:00"), "特典时间:演出后\n特典地点:15:30-17:00")
+        self.assertEqual(_unnumbered("特典时间:16:00-18:0 ...全文"), "特典时间:16:00-18:0 ...全文")

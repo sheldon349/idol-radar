@@ -208,6 +208,41 @@ class Mate(unittest.TestCase):
             mate.Crew(e, 1, lambda i: book).step(9)
             self.assertEqual((done, e.store.meta("mate:0"), e.store.meta("mate-ahead:0")), ([2, 5, 1, 7, 3, 6], str(t + 7), "[]"))
 
+    def test_the_same_page_is_not_heard_again(self):
+        """十回有九回主页上还是那几条：半小时里只听一遍，新帖不用跟着排队；多了一条、快到演出、认得了成员，当场就听。"""
+        e, t, uid = self.engine(), time.time(), next(a["uid"] for a in self.engine("b").cfg["weibo"]["accounts"] if a.get("uid") and a["role"] == "主催")
+        page = lambda u, n, talk=0, at=now().replace(microsecond=0): [post(u, k, at=at, talk=talk) for k in range(n)]
+        do = lambda what, u, n, **kw: mate.play(e, self.job(what, u, n=round((time.time()) * 1000), got=json.loads(mate._plain([[f"timeline:{u}", page(u, n, **kw)]]), object_hook=mate._dated)))
+        with mock.patch.object(e.cast, "learn") as glanced, mock.patch.object(e, "_missed", return_value=False), mock.patch.object(mate.log, "debug", side_effect=AssertionError):
+            said = lambda what, u, n, **kw: (glanced.reset_mock(), do(what, u, n, **kw), glanced.call_count)[-1]
+            for what, u in (("glance", GROUP), ("peek", uid)):
+                e.store.drop_meta(["rules_at"])
+                self.assertEqual([said(what, u, 2), said(what, u, 2), said(what, u, 2, talk=5), said(what, u, 3), said(what, u, 3)], [2, 0, 0, 3, 0])
+                stamp = {"glance": f"glance:{u}", "peek": f"peek:{u}"}[what]
+                e.store.drop_meta([stamp])
+                self.assertEqual((said(what, u, 3), bool(e.store.meta(stamp))), (0, True))  # 看过了，照样记下是几点看的
+                e.cast.soon[u] = {"names": ["甲团"], "days": [now().date().isoformat()], "near": False, "at": now().date().isoformat()}
+                self.assertEqual([said(what, u, 3), said(what, u, 3)], [3, 0])
+                with mock.patch.object(e.cast, "crew", return_value=[dict(zip("uanrcpks", ("1", "莫莫Momo_甲团", "莫莫", "Momo", "红", "", "", "")))]):
+                    self.assertEqual([said(what, u, 3), said(what, u, 3)], [3, 0])
+                with mock.patch.object(mate.time, "time", return_value=t + 60 * mate.SAME + 90):
+                    self.assertEqual(said(what, u, 3), 3)
+                e.store.meta("rules_at", now().isoformat())  # 读法刚改，旧帖要分几回重看
+                self.assertEqual([said(what, u, 3), said(what, u, 3)], [3, 3])
+        self.assertIsNone(e.tape)
+
+    def test_half_heard_is_not_heard(self):
+        """没看全的、没做成的，下一回照样从头听。"""
+        e = self.engine()
+        row = lambda: self.job("glance", GROUP, n=round(time.time() * 1000), got=[[f"timeline:{GROUP}", [post(GROUP, long=True, at=dt.datetime(2027, 1, 1))]]])
+        with mock.patch.object(e, "_listen", side_effect=lambda wb, u, posts: wb.full_text(posts[0])) as heard:
+            self.assertEqual([mate.play(e, row()).told for _ in range(2)], [False, False])
+            self.assertEqual(heard.call_count, 2)
+        with mock.patch.object(e, "_listen", side_effect=ValueError):
+            self.assertEqual([mate.play(e, row()).told for _ in range(2)], [False, False])
+        with mock.patch.object(e, "_listen", return_value=1):
+            self.assertEqual([mate.play(e, row()).told for _ in range(2)], [False, True])
+
     def test_new_shows_come_first(self):
         """有了新消息该收尾的时候，剩下的留给下一次。"""
         e = self.engine()

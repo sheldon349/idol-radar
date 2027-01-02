@@ -2356,6 +2356,8 @@ class Engine:
 
     def _listen(self, wb: sources.Weibo, u: str, posts: list[dict]) -> int:
         """一个团自己发的几条帖：长的取全文，出席成员、特典时间、行程都听一遍，自己办的大场收进来。"""
+        if self.tape and self.tape.told:
+            return 0
         try:
             left = 3  # 读法改进以后长帖要重取一遍，分几回取完
             pin = {*re.findall(r"wb:\d+", self.store.meta(f"top:{u}") or "")}  # 置顶那条常写着往后的行程，写了多久都要读
@@ -2397,6 +2399,8 @@ class Engine:
     def _home_posts(self, wb: sources.Weibo, u: str, mark) -> list[dict]:
         """这个团自己发的帖。主页要登录才能看的，按团名搜，记住管用的搜法。"""
         def own(posts: list[dict]) -> list[dict]:
+            if self.tape and self.tape.told:
+                return [p for p in posts if p["uid"] == u and not p.get("said")]
             said, new = [p for p in posts if p.get("said") and p["said"]["uid"] == u], lambda p: now() - p["said"]["at"] < dt.timedelta(days=3)
             self.heed([p for p in said if new(p)])  # 转发原帖补的一句：「最后一首歌可以摄影」「TT 有调整」
             for p in said:
@@ -2900,6 +2904,8 @@ class Engine:
 
     def _take_posts(self, wb: sources.Weibo, posts: list[dict], channel: str, kind_of) -> int:
         """首次看到某个频道时只建档不推送，否则一启动就会被旧帖刷屏。"""
+        if self.tape and self.tape.told:
+            return 0
         seeded, since = self.store.meta(f"seeded:{channel}"), self.store.meta("rules_at") or ""
         n = again = 0
         limited = False

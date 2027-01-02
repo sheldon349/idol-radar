@@ -38,7 +38,11 @@ SEND, SOON, FETCH = 120, 15, 45  # 隔多少秒交一次；看到新场次、刚
 AGAIN = 210  # 同一件至少隔多少秒
 HOT, BEAT = "特典", 60  # 有内容的新帖三条里有两条带着的词：每分钟搜一次，几台帮手轮着来
 BLANK = 8  # 连着这么多家主页打得开、里面却是空的，当作被拦了
+SAME = 30  # 同一家说的还是那几句，隔多少分钟才从头再听一遍
 KEEP, MOST = 500, 64 << 20  # 扫描那台一直没来取的，最多留几件；一份记录解开最多多大
+
+
+_COUNTS = re.compile(r'"talk":\d+,?')
 
 
 class Missing(sources.Blocked):
@@ -138,6 +142,7 @@ class Tape(_Wb):
     def __init__(self, got: list, live=None, wait=lambda: None, mute: bool = False):
         self.mute = mute  # 评论歇着，别的可以问
         self.book, self.live, self.wait, self.miss, self.bad, self.short = {}, live, wait, 0, None, False
+        self.told = False  # 每一句都是刚听过的
         for key, *said in got:
             self.book.setdefault(key, []).append(said)
 
@@ -176,6 +181,16 @@ class Tape(_Wb):
         raise ex
 
 
+def _marks(engine, job: dict) -> list[str]:
+    """这一件里的每一句各编一个号。换了日子、多了一场演出、刚认得成员，同样的话也要重听，号跟着变；评论多了几条不算。"""
+    do, x, rules = job["do"], job["x"][0], engine.store.meta("rules_at") or ""
+    if do not in ("glance", "peek") or rules > (now() - dt.timedelta(hours=3)).isoformat():  # 读法刚改：旧帖要分几回重看
+        return []
+    soon = engine.cast.soon.get(x, {})
+    about = now().date(), sorted(soon.get("days", ())), bool(soon) and len(engine.cast.crew(x)), rules
+    return [str(zlib.crc32(f"{about}{key}{_COUNTS.sub('', _plain(said))}".encode("utf-8", "surrogatepass"))) for key, *said in job["got"]]
+
+
 def play(engine, job: dict, live=None) -> Tape | None:
     """照着记录做一件。做不成的，跟自己看的时候一样，记一笔就过去。"""
     store, do = engine.store, job["do"]
@@ -186,9 +201,13 @@ def play(engine, job: dict, live=None) -> Tape | None:
     held, quiet = {k: store.meta(k) or "" for k in RESTS}, engine.last.get("no_search", 0)  # 扫描那台自己歇着，不耽误照记录做；照记录做不成，也不用歇
     tape = Tape(job["got"], None if quiet > time.time() or max(held["home_rest"], held["cast_rest"]) > t else live, engine.breathe, held["talk_rest"] > t)
     store.drop_meta([k for k, v in held.items() if v])
-    engine.tape = tape
+    marks, same, minute = _marks(engine, job), f"same:{do}:{job['x'][0]}", int(time.time() / 60)
+    heard = {k: v for k, v in json.loads(marks and store.meta(same) or "{}").items() if minute - SAME < v <= minute}
+    engine.tape, tape.told = tape, bool(marks) and heard.keys() >= {*marks}  # 翻十回主页，九回半跟上回一字不差：只记下看过了，新帖就不用排在后面等
     try:
         getattr(engine, do)(tape, *job["x"])
+        if marks and not (tape.told or tape.miss or tape.short):
+            store.meta(same, _plain({**heard, **dict.fromkeys(marks, minute)}))
     except Exception as ex:
         log.debug("照记录没做成：%s %r", do, ex)
     finally:

@@ -1367,12 +1367,13 @@ _STREET = re.compile(
     r"(?![^\n]*(?:票|特典|时间|导航|集合|[入进]场|open|start|\d:\d|\.\.\.|[。!?@¥#]|https?:))([^\n:()】]{4,50}(?:\([^)\n]{1,20}\)[^\n:()]{0,10})?)[)】\s]*$", re.I)
 
 
-_LATER = r"[待未](?:通知|定|公开|公布|解禁|官宣|更新|确认|编辑|补充)"
+_UNTOLD = r"[待未](?:通知|定|公开|公布|解禁|官宣|更新|确认|编辑|补充|披露|发布)"
+_LATER = rf"(?:{_UNTOLD}|待?主[办催]方?公布|(?:稍后|后续|晚[点些]|近[期日])(?:公[开布]|更新|通知|解禁|披露|发布)|(?:更新|编辑|确认|筹备)中(?!\w))"  # 写在「场地:」「活动:」后面才算
 
 
 def venue_later(text: str) -> bool:
     """「地点:待解禁」「活动地址待公开」：有这一栏，只是还没公布。"""
-    return bool(re.search(r"(?:地点|场地|会场|地址)[ \t]*" + _LATER, text)) or any(not _SENTENCE.search(v) and not clean_venue(v) for m in _VENUE.finditer(text) if (v := m["v"] or m["v2"]))
+    return bool(re.search(r"(?:地点|场地|会场|地址)[ \t]*" + _UNTOLD, text)) or any(not _SENTENCE.search(v) and not clean_venue(v) for m in _VENUE.finditer(text) if (v := m["v"] or m["v2"]))
 
 
 def bare_venue(v: str | None) -> str:

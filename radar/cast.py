@@ -916,7 +916,7 @@ def _dress(raw: str) -> str:
         w = first[1] + w
     if re.match(r"的\w", w) and (first := re.search(r"([^\w\s\ufe0f「『【\[(]\ufe0f?)[」』】\])]?\s*的", raw)):  # 「「❀」的套装」
         w = first[1] + w
-    if w == "主题" or re.fullmatch(_DRESS, f"{w}衣装" if w in ("当日", "本日", "本场", "演出") else w) and not w.endswith("打歌服") or re.fullmatch(r"[见如]?\s*(?:[Pp]|图)\s*[\d一二三四]*|[见如]?下?图|待(?:定|议|更新?|公[开布]|补充?|确认|[\u4e00-\u9fff]{1,4}公[开布])|未定|TBA|保密|网页链接|(?:服装|衣装|着装)(?:详?见|请看|参考)\S{0,8}|\W+", w, re.I):
+    if w == "主题" or re.fullmatch(_DRESS, f"{w}衣装" if w in ("当日", "本日", "本场", "演出") else w) and not w.endswith("打歌服") or re.fullmatch(r"[见如]?\s*(?:[Pp]|图)\s*[\d一二三四]*|[见如]?下?图|(?:暂|还|尚)?(?:待|未)(?:定|议|更新?|公[开布]|补充?|确[认定]|编辑?|通知|告知|发布|披露|揭晓|解禁|官?宣|[\u4e00-\u9fff]{1,4}公[开布])中?|(?:稍后|晚[点些]|之后|后续)(?:再?(?:公[开布]|更新?|补充?|编辑|通知|发布|揭晓|说))|(?:编辑|更新|确认)中|暂定|TB[AD]|保密|网页链接|(?:服装|衣装|着装)(?:详?见|请看|参考)\S{0,8}|\W+", w, re.I):
         return ""
     if _wide(w) > 20 and w.partition("(")[0].strip():
         w = w.partition("(")[0].strip()

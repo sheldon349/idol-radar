@@ -4529,6 +4529,12 @@ class SameTown(unittest.TestCase):
         for name, want in (("沈阳中街某某商场内二楼银河系live", ["银河系LIVE"]), ("银河系·星屑FESTIVAL IDOL Live Vol.7", []), ("银河系偶像事务所", [])):
             self.assertEqual([*parser.stages(name)], want)
 
+    def test_a_hall_not_told_yet(self):
+        """「场地:待披露」「稍后公布」「更新中」：还没定，不是场馆名；名字里碰巧有这些字的照常认。"""
+        for hall, want in (("待披露", None), ("稍后公布", None), ("后续更新", None), ("主办方公布", None), ("更新中", None), ("晚点酒吧", "晚点酒吧"), ("后续LIVE", "后续LIVE")):
+            e, = parse_post(f"「某某Fes」\n日期:2027年1月3日\n场地:{hall}\n时间:13:00\n出演:甲团 / 乙团 / 丙团", dt.datetime(2027, 1, 1, 20), "广州", keep_schedule=True, own=True)
+            self.assertEqual((e["title"], e["venue"]), ("某某Fes", want), hall)
+
 
 if __name__ == "__main__":
     unittest.main()

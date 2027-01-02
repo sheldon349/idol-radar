@@ -1260,6 +1260,12 @@ class Attendance(unittest.TestCase):
         self.assertEqual(introduced("甲团 成员解禁…\n 🩷🩷粉色担当🩷🩷\n ···@小光-乙团 ···\n12.19-12.20·来见面吧!\n···💛🩷🤍···"), ("小光-乙团", "粉", ""))
         self.assertEqual(introduced("甲团 兼任小队长解禁…\n 💛💛黄色担当💛💛\n ···@小桃-乙团 ···"), ("小桃-乙团", "黄", "兼任"))
 
+    def test_the_credits_under_the_one_introduced(self):
+        """「髮色設計:@某某」「美工:@某某」是谁做的图；「擔當色:綠色」照认。"""
+        text = "甲团 新体制视觉公开\n@小梦Imu_甲团\n💚名前:小梦imu\n💚身份:某某之靈\n🦋擔當色:綠色\n\n髮色設計:@某某理发师\n美工:@某某_works\n🧱+關+評 抽2人"
+        self.assertEqual((introduced(text), stage_name(text)), (("小梦Imu_甲团", "绿", ""), "小梦imu"))
+        self.assertIsNone(introduced("甲团 新体制视觉公开\n@小梦Imu_甲团 @小光Hikari_甲团\n擔當色:綠色"))
+
     def test_one_heart_before_the_one_introduced(self):
         """「新成员披露 / ❤️@某某_甲团」：整条只有一颗心，就画在她名字前面；几颗心的、活动公告里的不算。"""
         self.assertEqual(introduced("🫧･.｡\n₊ ⊹ 新成员披露₊ ⊹\n ꒰ 天使 ⊹ ꒱ \n ❤️@甲团_莫莫Momo \n🧱➕评 抽一张特典券"), ("甲团_莫莫Momo", "红", ""))
@@ -4836,6 +4842,32 @@ class Keeping(unittest.TestCase):
         self.cast._crew(wb, "7", lambda: None)
         self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("莫莫", "红"), ("琉璃", "蓝"), ("小光", "粉")])
         self.assertFalse(self.cast._short("7"))
+
+    def test_hearts_nobody_answers_to(self):
+        """名单上多出来的心：几个月前的「新体制公开」成员表、一条一位的介绍里找，只收颜色对得上的；表上别的人可能已经离开了。"""
+        self.cast.soon = {"7": {"names": ["甲团Alpha"], "days": [self.day], "near": True, "at": self.day}}
+        self.cast.keep("7", [her(1, "莫莫", "Momo", "红"), her(2, "琉璃", "Ruri", "紫")])
+        self.cast.hear(self.post(f"{self.md()}\n参与成员:💜❤️💗💚"))
+        self.assertEqual(self.cast._spare("7"), {"粉", "绿"})
+        ago = lambda d: now() - dt.timedelta(days=d)
+        table = self.post("甲团Alpha\n♰ 新体制团体视觉公开 ♰\n💜@琉璃Ruri_甲团Alpha\n❤️@莫莫Momo_甲团Alpha\n💗@小光Hikari_甲团Alpha\n💙@小葵Aoi_甲团Alpha\n\n美工:@某某_works", id="wb:3:0", at=ago(74))
+        one = self.post("甲团Alpha\n♰ 新体制视觉公开 ♰\n@小梦Imu_甲团Alpha\n💚名前:小梦imu\n🦋擔當色:綠色\n髮色設計:@某某理发师\n美工:@某某_works", id="wb:4:0", at=ago(80))
+        old = self.post("甲团Alpha\n♰ 新体制视觉公开 ♰\n@小旧Furu_甲团Alpha\n擔當色:綠色", id="wb:5:0", at=ago(400))
+        self.cast.homes.known, wb = {}, mock.Mock(profile=lambda u: {}); wb.timeline.return_value = []
+        wb.search.side_effect = lambda q: [old, one, table, {**table, "id": "wb:6:0", "uid": "9"}] if q == "甲团Alpha 公开" else []
+        found = {n: user(i, n) for i, n in ((5, "小光Hikari_甲团Alpha"), (6, "小葵Aoi_甲团Alpha"), (8, "小梦Imu_甲团Alpha"), (9, "小旧Furu_甲团Alpha"))}
+        wb.users.side_effect = lambda q: [found[q]] if q in found else []
+        self.cast._crew(wb, "7", lambda: None)
+        self.assertEqual([(m["n"], m["c"]) for m in self.cast.crew("7")], [("莫莫", "红"), ("琉璃", "紫"), ("小光", "粉"), ("小梦", "绿")])
+        self.assertEqual(self.cast._spare("7"), set())
+
+    def test_a_name_written_twice(self):
+        """「某某某頌歌_某某某颂歌」：同一个名字写了两遍，拿前一半去搜；「蝴蝶某某_Alpha」照旧。"""
+        for name, want in (("甲乙頌歌_甲乙颂歌", ["甲乙頌歌", "甲乙頌歌_甲乙颂歌"]), ("甲乙丙丁_Alpha", ["甲乙丙丁_Alpha"]), ("E_A甲乙計画", ["E_A甲乙計画"])):
+            with mock.patch.object(self.cast.homes, "of", lambda n: "7" if n == name else None):
+                self.cast.soon = {}
+                self.cast.plan([{"id": 1, "date": self.day, "start": "13:00", "city": "广州", "title": "某某拼盘", "lineup": [name]}], set())
+                self.assertEqual(self.cast.soon["7"]["names"], want)
 
     def test_the_meeting_time_is_in_the_comments(self):
         """「特典时间:以此帖评论区公告为准」：官号在评论区补了几点，照它写；还没补、评论看不了，帖子照听。"""

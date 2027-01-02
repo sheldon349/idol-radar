@@ -311,9 +311,13 @@ def _close(text: str) -> str:
 _WELCOME = re.compile(r"欢迎\s*@?([\w·]{1,16}?)\s*(?:作为|以)\s*(飞行|支援|兼任)?新?(?:正式)?成员的?(?:身份)?\s*加入")
 
 
+_BYLINE = re.compile(r"(?mi)^[^\w\n@]*[^\W\d_]{0,6}(?:美工|海[报報]|[设設][计計]|[摄攝]影|[摄攝]像|拍[摄攝]|[后後]期|修[图圖]|[妆妝]造|化[妆妝]|造型|毛娘|[发發髮]型|画师|文案|排版|剪[辑輯]|制作|製作|协力|协助|鸣谢|感谢|photo|retouch|make\s?up|design|staff)[^\W\d_]{0,4}[ \t]*:[ \t]*@[^\n]*$")  # 介绍她的帖子最后署名的「髮色設計:@某某」「美工:@某某」
+
+
 def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
     """官号一条只介绍一位成员：「新体制成员公开 2/7 @某某_甲团 担当色:紫」「飞行成员披露 昵称… 代表色 青色 成员微博:@某某」→ (账号, 颜色, 兼任、飞行还是空的)。"""
     text = re.sub(r"#[^#\n]{1,20}#", " ", _close(unicodedata.normalize("NFKC", text).replace("\ufe0f", "")))  # 话题里的「#水色担当#」不是说她
+    text = _BYLINE.sub("", re.sub(r"(?:擔當|應援)(?=色)", lambda m: m[0].translate(_FAN_TI), text))  # 「擔當色:綠色」
     text = re.sub(r"(?:代表|应援|担当)色\s*[&/、和与+|]\s*(?=(?:代表|应援|担当)色)", "", text)  # 「代表色&应援色:樱花粉」
     if not _INTRO.search(text) or re.search(r"毕业|畢業|卒业|卒業|退团|离队|生日快乐|生日SP|更改|变更|暂休", text, re.I):
         return None
@@ -341,7 +345,7 @@ def introduced(text: str, bare: bool = False) -> tuple[str, str, str] | None:
 
 def stage_name(text: str) -> str:
     """官号介绍她的时候写的名字：「Code Name:12」「艺名:小满」。账号里没写的，照这个叫。"""
-    m = re.search(r"(?im)^\W*(?:code\s*name|stage\s*name|艺名|昵称|姓名|名字|成员名)\s*[:】\]]\s*([^\n@#]{1,20}?)\s*$", unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))
+    m = re.search(r"(?im)^\W*(?:code\s*name|stage\s*name|艺名|昵称|姓名|名字|名前|成员名)\s*[:】\]]\s*([^\n@#]{1,20}?)\s*$", unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))
     if m := m or _WELCOME.search(text):
         return "" if re.fullmatch(r"\W*全文\W*", m[1]) else m[1]  # 正好断在「姓名:」后面：全文还没取到
     return m[3] if (m := _BY_HEART.search(unicodedata.normalize("NFKC", text).replace("\ufe0f", ""))) else ""
@@ -5159,6 +5163,8 @@ class Cast:
                 self.store.patch(hit[0]["id"], tags=hit[0]["tags"])
         for x in self.soon.values():
             x["names"] += [n for k in ("nick", "own") if (n := x.pop(k)) and n not in x["names"]]
+            if m := re.fullmatch(r"((?:[^\W_]*[\u4e00-\u9fff]){3}[^\W_]*)_(?:[^\W_]*[\u4e00-\u9fff]){3}[^\W_]*", unicodedata.normalize("NFKC", (x["names"] or [""])[0])):  # 「某某頌歌_某某颂歌」：同一个名字写了两遍，合在一起什么都搜不到
+                x["names"].insert(0, m[1])
         for u in self.soon:
             if (raw := self.store.meta(f"seat:{u}")) and (new := {d: {k: [_bare_name(n) for n in v] if k in ("guest", "plus") else v for k, v in g.items()} for d, g in json.loads(raw).items()}) != json.loads(raw):
                 self._save(f"seat:{u}", new)  # 以前读的时候把「飞行成员」也当成了名字
@@ -6136,6 +6142,27 @@ class Cast:
         today = now().date().isoformat()
         return bool(crew := self.crew(home)) and any(d >= today and len({c for h in g.get("dots", ()) if (c := _heart(h))}) > len(crew) for d, g in self._load(f"seat:{home}").items())
 
+    def _spare(self, home: str) -> set[str]:
+        """出席名单上排了那颗心，册子上却没有人是那个颜色。"""
+        today, crew = now().date().isoformat(), self.crew(home)
+        want = {c for d, g in self._load(f"seat:{home}").items() if d >= today for h in g.get("dots") or () if (c := _heart(h))}
+        return {c for c in want if not any(_near(c, m["c"]) for m in crew)}
+
+    def _fill(self, wb, home: str, name: str, rest) -> None:
+        """几个月前的「新体制公开」成员表、一条一位的介绍：只收名单上那几颗没人认的心，别的可能已经离开了。"""
+        mine = sides(*self.soon.get(home, {}).get("names", ()))
+        rest()
+        for p in sorted(wb.search(f"{name} 公开"), key=lambda p: p["at"], reverse=True):
+            if not (spare := self._spare(home)):
+                return
+            if str(p["uid"]) != home or p.get("via") or p.get("said") or p["at"] < now() - dt.timedelta(days=200):
+                continue
+            if p.get("long"):
+                rest()
+                p = {**p, **{k: v for k, v in wb.full_text(p).items() if k == "text"}}
+            one = introduced(p["text"])
+            self._admit(wb, home, [r for r in [(a, c) for a, c, _ in enrolled(p["text"], mine)] or ([(*one[:2], stage_name(p["text"]))] if one else []) if r[1] in spare], rest)
+
     def _crew(self, wb, home: str, rest) -> int:
         """这个团现在有谁：搜团名，看名字和认证。"""
         self.store.meta(f"crew-at:{home}", now().isoformat())
@@ -6146,6 +6173,8 @@ class Cast:
             for p in wb.search(f"{name} 担当"):
                 if str(p["uid"]) == home:
                     self.roll(wb, p, rest)
+            if self._short(home):
+                self._fill(wb, home, name, rest)
             had = self.crew(home)
         if len(had) < 4:  # 新团「成员解禁 (2/6)」一条介绍一位：账号还搜不到，官号的帖子先搜得到
             rest()

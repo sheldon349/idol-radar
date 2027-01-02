@@ -5426,8 +5426,25 @@ class ChangedLater(unittest.TestCase):
         for text, at, want in (("平特在演出场地出来楼梯下方,稍等一下就开! 甲团Alpha的微博视频", night, [None, None, "平", "演出场地出来楼梯下方"]), ("终特在某某城12楼观光电梯下摊位哦,约00.55开始", night, [1495, None, "终", "某某城12楼观光电梯下摊位"]),
                                ("alpha延長特典在麥當勞最最裡面進行", AT, [None, None, "", "麦当劳最最里面"]), ("甲团现在特典的位置在某某剧场大屏幕面前 现在已经开特了 终特位置一会公布", AT, [None, None, "", "某某剧场大屏幕面前"])):
             self.assertEqual([x[:4] for x in stands(text, at, ["甲团Alpha"]).get("2026-12-25", [])], [want], text)
-        for text in ("甲团 平特在这里哦", "平特在如图位置,马上开始", "明天平特在某某剧场门口哦"):
+        for text, want in (("甲团Alpha今日特典场地在这~\n(演出场地上二楼直走直达)\n#甲团#", [None, None, "", "演出场地上二楼直走直达"]), ("终特在这里噢!(小酒馆2楼)", [None, None, "终", "小酒馆2楼"])):  # 「在这」后面括号里才是地方
+            self.assertEqual([x[:4] for x in stands(text, AT, ["甲团Alpha"]).get("2026-12-25", [])], [want], text)
+        for text, want in (("今天等演出结束后终特,不过如果有朋友来不及的话可以到了场地门口和我说我平特哦。", [None, None, "终", ""]), ("甲团特典会开始啦!\n特典时间:21:15 甲团的微博视频", [None, 1275, "", ""]), ("特典会开始啦——💜21:20 北京·某某俱乐部", [None, 1280, "", ""]),
+                           ("特典会将于21:15开始", [1275, None, "", ""]), ("今日甲团特典会开始啦~\n特典时间:19:45-21:15【平行特典】", [1185, 1275, "平", ""])):  # 已经开始了，还没到的那个钟点是结束
+            self.assertEqual([x[:4] for x in stands(_group_only(text, CREW), AT, ["甲团Alpha"]).get("2026-12-25", [])], [want], text)
+        self.assertEqual(_group_only("今日莫莫特典会开始啦~\n特典时间:19:45-21:15【平行特典】\n特典地点:平特D区", CREW), "")  # 今天只有她一个人在
+        for text in ("甲团 平特在这里哦", "特典在这里哦(请看图)", "平特在如图位置,马上开始", "明天平特在某某剧场门口哦"):
             self.assertEqual(stands(text, AT, ["甲团Alpha"]), {}, text)
+
+    def test_some_of_us_only_the_first_part(self):
+        """「特典时间:因成员行程原因莫莫、琉璃仅参与平特14:00-16:00(场外卡座区域)」：钟点和地方是整个团的平特；另一位去了别的团的摊位。"""
+        head = "12月26日\n-出席成員:全員\n-衣裝:打歌服\n-演出时间:13:00-13:15\n"
+        crew = [*CREW[:3]]
+        text = head + "-特典时间:因成員行程原因莫莫、ruri僅參與平特14:00-16:00(場外卡座區域)\n云羽將在乙團BETA攤位參與終特\n\n微博正文: 网页链接"
+        self.assertEqual(stands(text, AT, ["甲团Alpha"])["2026-12-26"], [[840, 960, "平", "場外卡座區域", 780]])
+        got = seats(text, AT, crew, ["甲团Alpha"])["2026-12-26"]
+        self.assertEqual((bool(got.get("all")), got.get("plus"), got["else"]), (True, None, {"1": "~平特", "2": "~平特", "3": "乙團BETA"}))
+        for say, want in (("本场琉璃跟随乙团演出。琉璃的特典也将在乙团摊位进行", {"2": "乙团"}), ("云羽将在二楼摊位参与终特", None), ("莫莫将在本团摊位参与终特", None), ("琉璃将在新歌4楼摊位进行签售", None)):
+            self.assertEqual(seats(f"{head}-特典时间:平特14:00-16:00\n{say}", AT, crew, ["甲团Alpha"])["2026-12-26"].get("else"), want, say)
 
     def test_away_here_and_meeting_with_the_other_team(self):
         """「*莫莫仅参与「乙团」特典会」上面后来添了一行「缺席成员:@莫莫」：这一天她不跟自己团上台；没添的那天照旧。"""

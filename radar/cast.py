@@ -1795,6 +1795,7 @@ _REWORD = [(re.compile(a), b) for a, b in (  # 同一个意思的另一种写法
     (r"(?m)^([^\w\n]*(?:演出|特典)?(?:服装|衣装)[ \t]*:[ \t]*)([^()\n/]{2,16})\((\d{1,2})[号日]\)[^\w\n]*/[ \t]*([^()\n/]{2,16})\((\d{1,2})[号日]\)[^\w\n]*$", _wears_by_day),
     (r"(?m)^([^\w\n]*特典(?:场地|地点|位置)[ \t]*:[^\n]+)\n([^\w\n]*(?:演出|上台|出演)时间[ \t]*:[^\n]*\d[^\n]*)\n([^\w\n]*特典(?:开始)?时间[ \t]*:[^\n]*)$", r"\2\n\3\n\1"),  # 特典在哪写在几点上台前面的
     (r"(?m)^([^\n:]{0,12}今[天日]在[这這][里裡儿]?[哦噢喔呀啦]?[^\w\n]*)平特[ \t]*([A-Z])[区區桌]?[^\w\n]*(\n[^\n]*\d{1,2}:\d\d[^\n]*)$", _our_booth),
+    (r"(?<![\u4e00-\u9fff])平特(?:典会?)?(?:时间)?[ \t]*:?[ \t]*(\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d)[ \t]*;[ \t]*(\d{1,2}:\d\d[ \t]*[-~–—]+[ \t]*\d{1,2}:\d\d)", lambda m: f"平特{m[1]}\n平特{m[2]}" if re.search(r"[终終]特[^\n\d]{0,6}\d{1,2}:\d\d", m.string) else m[0]),  # 「平特16:30-18:00;18:30-20:30」，终特另有一行：两段都是平特
     (r"(?<=\))[ \t]*(?=(?:[平終终前后後]特|特典)(?:位置|地点|场地)[ \t]*:)", "\n"),  # 「平特时间:15:20-17:20(16:50截队列)平特位置:某某门口」
     (r"\([ \t]*((?:限定|特邀|特别)?飞行)小?(?:动物|伙伴|朋友|可爱|偶像|精灵|天使|猫咪?|兔子?)[ \t]*\)", r"(\1)"),  # 「Kanon🐱(飞行小动物)」
     (r"(?m)^([^\w\n]*)(?:限定|特邀|特别)?飞行小[动伙][物伴][ \t]*:", r"\1飞行嘉宾:"),  # 「限定飞行小动物:」
@@ -2016,6 +2017,14 @@ def _this_week(text: str, at: dt.datetime) -> str:
     return re.sub(r"(?m)(?<=[^\n])((?:出席|出演|参演|参与)成员[ \t]*:[^\n。]*)。", r"\n\1\n", re.sub(r"(?m)^((?:出席|出演|参演|参与)成员[ \t]*:[^\n。]*)。(?=[^\n])", r"\1\n", text))
 
 
+def _now_and_next(text: str, at: dt.datetime) -> str:
+    """「因个人行程原因@莫莫_甲团 今日与明日特典都到20:30结束」：一句话说的是今明两天，一天写一遍。"""
+    if len(text) > 140 or _DAY.search(text) or not (m := re.search(r"今(?:[日天][ \t]*[与和、&及/+][ \t]*)?明(?:两?[日天])(?:的|都|均)*", text)) or not re.search(r"特典|[平終终前后後]特|缺席|不参[与加]|出席", text):
+        return text
+    body = re.sub(r"(?<=特典)[都均]|(?<=特典会)[都均]", "", text[:m.start()] + text[m.end():]).strip()
+    return "\n".join(f"{d.month}.{d.day}\n{body}" for d in (at.date(), at.date() + dt.timedelta(days=1)))
+
+
 def _small_note(text: str, at: dt.datetime) -> str:
     """一条很短的特典通知：「平行特典在某某处⏎时间16:30-18:00」「📍某某5F(终特B)⏎⏰20:30~22:00」，写着的时段就是特典；「特典会已开始⏎⏰16:00」，还没到的那个钟点是几点结束。"""
     bare = re.sub(r"网页链接|#[^#\n]+#|@\S+|\S+的微博视频", "", text)
@@ -2042,7 +2051,7 @@ def _small_note(text: str, at: dt.datetime) -> str:
 def _even(text: str, at: dt.datetime) -> str:
     """两种读法先做的整理：全角换半角，「〜」当「~」；「12.25-27」下面只写几号的「25❤️💛」「28出席:❤️」，补上月份。"""
     text = unicodedata.normalize("NFKC", _same_hours(unicodedata.normalize("NFKC", tighten(_unnumbered(text))))).replace("﹕", ":").replace("∶", ":").replace("\u301c", "~").replace("〖", "【").replace("〗", "】")
-    text = _small_note(_this_week(text, at), at)
+    text = _small_note(_now_and_next(_this_week(text, at), at), at)
     text = re.sub(r"❥[\ufe0e\ufe0f]?", " ", text)  # 花样，不是谁的颜色
     text = re.sub(rf"(?m)^[^\w\n]*(?:预约|预售|[贩販]售|报名|购买|下单|征集)(?:截止|结束)(?:时间|日期)?[^\w\n]*(?:20\d\d[./年-])?{_MD}[^\n]*$", "", text)  # 「【预约截止时间】 12.11 18:00」：不是哪天演出
     text = re.sub(r"(?m)^[^\n|]*\|[^\n]*$", _bars, text)

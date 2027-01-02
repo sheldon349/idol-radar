@@ -1010,6 +1010,21 @@ class Attendance(unittest.TestCase):
         self.assertEqual(o("\n💕莫莫平特:15:30-17:00"), {"1": "~平特 15:30-17:00"})  # 她一个人早一点开始
         self.assertIsNone(o("\n平行特典时间:15:30-17:00"))
 
+    def test_two_spans_of_one_kind(self):
+        """「特典时间:平特16:30-18:00;18:30-20:30」下面另写着终特：两段都是平特。"""
+        text = "1月2日\n演出时间:16:00-16:20\n特典时间:平特16:30-18:00;18:30-20:30 \n (💙19:00结束特典)\n 终特20:30-21:00 七楼某某室前\n出演成员:❤️💙🩷"
+        self.assertEqual([r[:3] for r in stands(text, AT, ["甲团"])["2027-01-02"]], [[990, 1080, "平"], [1110, 1230, "平"], [1230, 1260, "终"]])
+        self.assertEqual(who(text)["2027-01-02"]["o"], {"2": "~19:00"})
+
+    def test_today_and_tomorrow(self):
+        """「因个人行程原因@莫莫_甲团 今日与明日特典都到20:30结束」：两天都记。"""
+        for day in ("今日与明日", "今明两日", "今天和明天", "今日、明日"):
+            got = seats(f"因个人行程原因@莫莫Momo_甲团Alpha {day}特典都到20:30结束~", AT, CREW, ["甲团Alpha"])
+            self.assertEqual({d: g["else"] for d, g in got.items()}, {"2026-12-25": {"1": "~20:30"}, "2026-12-26": {"1": "~20:30"}}, day)
+        got = seats("成员莫莫因身体不适,今明两日演出缺席", AT, CREW, ["甲团Alpha"])
+        self.assertEqual({d: g["away"] for d, g in got.items()}, {"2026-12-25": ["1"], "2026-12-26": ["1"]})
+        self.assertEqual({d: [r[:3] for r in v] for d, v in stands("今明两日特典时间均为20:30-22:00", AT, ["甲团"]).items()}, {"2026-12-25": [[1230, 1320, ""]], "2026-12-26": [[1230, 1320, ""]]})
+
     def test_only_the_day_of_the_week(self):
         """「周六在某某会议中心⏎出席成员:🩷💛」「本周六演出行程。出席成员:甲/乙」：整条没写几月几号，就是往后最近的那个星期六。"""
         got = seats("周六在某某会议中心lvup\n出席成员:❤️💙🩷\n衣装:满月之馆\n很久不见!", AT, CREW, ["甲团Alpha"])

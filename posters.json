@@ -1,0 +1,887 @@
+{
+"005I8hmuly1ikd0ztrwjnj31uk2pzkjs": {
+"a": {
+"city": "慈厂",
+"date": "1.16",
+"lineup": [
+"乌龙苏苏&妖灼"
+],
+"open": "16:00",
+"prices": [
+49,
+58,
+95,
+78
+],
+"start": "22:00",
+"venue": "黄河路店"
+},
+"w": 1
+},
+"005XXTk8gy1ijttlop0yfj31e30zmhdu": {
+"a": {
+"city": "",
+"date": "",
+"lineup": [],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"0067S5vGgy1ikjeyaudzwj34605k04r0": {
+"a": {
+"city": "",
+"date": "01-08",
+"lineup": [
+"KyuMent Oneman Live"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"0067bRswly1ikl9z2e93hj31uv2h4e84": {
+"a": {
+"city": "福州",
+"date": "01-03",
+"lineup": [
+"Aori-OUROBOROS",
+"Mole Mole!",
+"KoyoKi",
+"Usa Tsuki"
+],
+"open": "15:00",
+"prices": [],
+"start": "15:00",
+"venue": "宝龙广场"
+},
+"w": 1
+},
+"0069nAXPgy1ijb9xcqo2hj30zk0k0jsr": {
+"a": {
+"city": "香港",
+"date": "4-2027",
+"lineup": [
+"Tale Festival 27"
+],
+"open": "18:00",
+"prices": [],
+"start": "20:00",
+"venue": "Tale Festival 27 PREMIUM"
+},
+"w": 1
+},
+"0069nAXPgy1ijfqix9dmgj30xc18gq8c": {
+"a": {
+"city": "Hong Kong",
+"date": "4-10",
+"lineup": [
+"FESTIVE"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"006D0chegy1ikhx4p0jj6j32g73gqkjs": {
+"a": {
+"city": "广州",
+"date": "01-15",
+"lineup": [
+"YOURS FINAL ONEMAN LIVE"
+],
+"open": "19:00",
+"prices": [],
+"start": "19:30",
+"venue": "音乐唐人馆"
+},
+"w": 1
+},
+"006Gn1Zbgy1ik8pt6e5v5j32qf43n1l1": {
+"a": {
+"city": "长沙市",
+"date": "1月2日",
+"lineup": [
+"角&邹班斑"
+],
+"open": "14:00",
+"prices": [],
+"start": "14:00",
+"venue": "RIFF"
+},
+"w": 1
+},
+"006VuIOzly1ikle8jreikj30yg1cqaxw": {
+"a": {
+"city": "天津市",
+"date": "01-02",
+"lineup": [
+"Blue Steam",
+"窥妄",
+"One Peace",
+"MIX UP!",
+"睽纷派",
+"Oyasumi"
+],
+"open": "19:30",
+"prices": [
+30,
+30,
+50,
+80
+],
+"start": "19:30",
+"venue": "泰达津一产业园4号楼西侧"
+},
+"w": 1
+},
+"006YeOQQly8ijov9ofz65j30e80iz43g": {
+"a": {
+"city": "郑州",
+"date": "1月2日",
+"lineup": [
+"FIVEVER",
+"上海小队"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "中原国际会展中心（郑新航空港区）"
+},
+"w": 1
+},
+"006h7rEkly1ikgzt4l6r0j31c01s0qv6": {
+"a": {
+"city": "北京",
+"date": "01-09",
+"lineup": [
+"契约魔女"
+],
+"open": "11:00-17:20",
+"prices": [],
+"start": "11:00",
+"venue": "朝阳区北投购物公园"
+},
+"w": 1
+},
+"006pQzKygy1ikfwk0x0m0j30q51agb29": {
+"a": {
+"city": "",
+"date": "01-24",
+"lineup": [
+"HAZMAT",
+"Roger"
+],
+"open": "12:00",
+"prices": [
+68,
+88,
+188,
+268
+],
+"start": "12:00",
+"venue": "1701 Livehouse"
+},
+"w": 1
+},
+"0074fwWxgy1ikamroli7pj31ww2pgqv5": {
+"a": {
+"city": "",
+"date": "04-05",
+"lineup": [
+"SanderSonia"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"007coN0rgy1ihcsl0ej8tj3638426u14": {
+"a": {
+"city": "上海",
+"date": "12-31",
+"lineup": [
+"惑星VORTEX"
+],
+"open": "18:00",
+"prices": [
+99,
+199,
+399
+],
+"start": "20:00",
+"venue": "上海梅赛德斯奔驰文化中心"
+},
+"w": 1
+},
+"007h4sB6gy1ikef2a2dzqj318g1uoe81": {
+"a": {
+"city": "天府",
+"date": "1月8日",
+"lineup": [
+"见习魔女Kokome"
+],
+"open": "18:00",
+"prices": [],
+"start": "18:00",
+"venue": "红7F舞台"
+},
+"w": 1
+},
+"0087XIo2ly1ikir325btaj31011c14qq": {
+"a": {
+"city": "沈阳",
+"date": "01-17",
+"lineup": [
+"波子汽水_Ramune"
+],
+"open": "13:00",
+"prices": [],
+"start": "14:00",
+"venue": "北驿馆·宴会厅3F"
+},
+"w": 1
+},
+"008BUfZegy1ijjxxizw5aj33ic1wwx6q": {
+"a": {
+"city": "",
+"date": "",
+"lineup": [],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"008CIgoNgy1ijx0eg12xkj31e30zmkjm": {
+"a": {
+"city": "",
+"date": "",
+"lineup": [],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"008CIgoNgy1ikbewr355gj30u00gvt9z": {
+"a": {
+"city": "",
+"date": "01-23",
+"lineup": [],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"008EdA4Yly1ik1k3ovdptj32t51kwn4p": {
+"a": {
+"city": "辽宁大连",
+"date": "2.11",
+"lineup": [
+"赶海行动vol.11×怪想家的偶像混团sp招募"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "赶海行动vol.11×怪想家的偶像混团sp招募"
+},
+"w": 1
+},
+"008Ezoqogy1ikk5cae53jj33hl4ng1kz": {
+"a": {
+"city": "",
+"date": "01-24",
+"lineup": [
+"H2O戀"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "Riff Live"
+},
+"w": 1
+},
+"008FAeGigy1ijc8b6m17vj32yo3y8x72": {
+"a": {
+"city": "广州",
+"date": "11-28",
+"lineup": [
+"Eternal Mini Oneman-Live / 永昼"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "粤发LIVE"
+},
+"w": 1
+},
+"008FXNrRly1ikixlryyqwj33ht4ndb2d": {
+"a": {
+"city": "上海",
+"date": "11-18",
+"lineup": [
+"真夜中ELF"
+],
+"open": "19:15",
+"prices": [],
+"start": "19:30",
+"venue": "MASK 常熟商业广场"
+},
+"w": 1
+},
+"008FuTV3gy1ik9nxaim57j32bc3h0kjq": {
+"a": {
+"city": "",
+"date": "01-27",
+"lineup": [
+"午前4時"
+],
+"open": "18:40",
+"prices": [
+9,
+68,
+388
+],
+"start": "19:00",
+"venue": "中大MAO LiveHouse一号馆"
+},
+"w": 1
+},
+"008G6aEvgy1ik8f7rris4j30u016fk79": {
+"a": {
+"city": "昆明市",
+"date": "01-02",
+"lineup": [
+"候鸟航线",
+"CinderMagic",
+"叶明hakumei",
+"澪澪mio",
+"HoshiBoshi",
+"DARENANO",
+"祺祺Qinabo",
+"Isano愿",
+"PANDORA",
+"猷行錄",
+"例序RASIN",
+"EyesOnly",
+"华乐神应纪"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "空格剧场"
+},
+"w": 1
+},
+"008G6aEvgy1ikfojp3u0oj34605k01lh": {
+"a": {
+"city": "上海",
+"date": "12-31",
+"lineup": [
+"EyesOnly"
+],
+"open": "18:00",
+"prices": [
+150,
+200,
+300
+],
+"start": "20:00",
+"venue": "上海梅赛德斯奔驰文化中心"
+},
+"w": 1
+},
+"008GZvKOgy1ikej1asarvj30yi1a44qq": {
+"a": {
+"city": "苏州",
+"date": "01-03",
+"lineup": [
+"Mystical 秘境少女"
+],
+"open": "14:00",
+"prices": [],
+"start": "14:00",
+"venue": "金地广场B1中庭（霸王茶姬前）"
+},
+"w": 1
+},
+"008HZJHsgy1ik7ktcvos4j32yo1o0kjo": {
+"a": {
+"city": "永庆坊",
+"date": "01-30",
+"lineup": [
+"Meltic"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "Mao Livehouse"
+},
+"w": 1
+},
+"008Heihpgy1ikd6azkrrzj33ts5ewx70": {
+"a": {
+"city": "",
+"date": "1/9",
+"lineup": [
+"Airi"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "新世界树剧场"
+},
+"w": 1
+},
+"008Heihpgy1ikhuk4djr1j31ww2pgx6p": {
+"a": {
+"city": "人民广场",
+"date": "1-3",
+"lineup": [
+"心跳序曲 Prologue"
+],
+"open": "14:00",
+"prices": [
+5000,
+218
+],
+"start": "14:00",
+"venue": "人民广场附近"
+},
+"w": 1
+},
+"008Hy5zZgy1ikd02isb7qj32qf3ngkjo": {
+"a": {
+"city": "上海",
+"date": "01-17",
+"lineup": [
+"ANNYX"
+],
+"open": "19:00",
+"prices": [
+580,
+380,
+120,
+90
+],
+"start": "19:30",
+"venue": "MAO Livehouse"
+},
+"w": 1
+},
+"008JUIe0ly1ikkhztmm2kj3334445he1": {
+"a": {
+"city": "",
+"date": "01/09",
+"lineup": [
+"PUNIPUNI"
+],
+"open": "14:00",
+"prices": [],
+"start": "14:00",
+"venue": "MONO负一楼舞台"
+},
+"w": 1
+},
+"008JY2Nmly1ikmgpw05ukj319k1tk4qp": {
+"a": {
+"city": "北京",
+"date": "01-09",
+"lineup": [
+"狂言绮语刀光菜影厨艺大会师off会"
+],
+"open": "12:50",
+"prices": [],
+"start": "13:00",
+"venue": "唐人美食学校（回龙观店）"
+},
+"w": 1
+},
+"008JlfELgy1ik3x4j3lm1j33tt2pgqvh": {
+"a": {
+"city": "长沙",
+"date": "1/09 (SAT) & 1/10 (SUN)",
+"lineup": [
+"颜鱼汽水",
+"夜色特雷",
+"YUMEHIBKI",
+"魔波TOXIC",
+"Kire",
+"心AfterSchool",
+"异色Harmonia",
+"EMBEFUSE",
+"午前4时",
+"Metic",
+"SeaCam",
+"永恒Eternal",
+"BoopyBite",
+"RealLume",
+"G-PO4CE",
+"恋音契约",
+"山海望釣",
+"Cascade",
+"百灯合音SandsSonia",
+"潮汐型口鼻乐部",
+"Kisment",
+"PALEOID",
+"矢海星环",
+"华乐神应记",
+"REVEAL",
+"StarNight",
+"PONJ",
+"NeonNight",
+"霹雳的暗",
+"DollClass",
+"DollSign",
+"无名海Nereids",
+"Starling惊鸟锁链",
+"透明教堂与平行女孩",
+"CandyBoom",
+"CandyBubble",
+"信号灯Colorful",
+"桔导灯joyful",
+"越野",
+"iceSoda"
+],
+"open": "",
+"prices": [
+158,
+298,
+468
+],
+"start": "",
+"venue": "达丰空间 × RIFF LIVE"
+},
+"w": 1
+},
+"008eBSV5gy1ijhxvhe3d3j32pg1wxqva": {
+"a": {
+"city": "",
+"date": "",
+"lineup": [],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"008f5XOUgy1iki6hh7xphj31l01l7b2b": {
+"a": {
+"city": "",
+"date": "1.2",
+"lineup": [
+"Umidol"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"008gLnp5ly1ikj4e0jtw2j31kw28de81": {
+"a": {
+"city": "中原区",
+"date": "01-24",
+"lineup": [
+"狂言绮语",
+"游",
+"银河LOVELY",
+"SHINEMOON",
+"YOYOMARU",
+"TAKEBLUE",
+"银河萨利",
+"Mewtel",
+"娜娜捏口俱乐部",
+"当第一道裂缝出现时我所见到的",
+"四号拉芙",
+"FLOWERHOUSE",
+"SWEETQUARTET",
+"甜蜜四重奏",
+"忍者刀",
+"NINJABLADE",
+"月令时",
+"MIRAGE"
+],
+"open": "13:00",
+"prices": [],
+"start": "13:00",
+"venue": "TZ HOUSE城市音乐会"
+},
+"w": 1
+},
+"008gLnp5ly1ikj4eacluaj31wx2b51jw": {
+"a": {
+"city": "中原区",
+"date": "January 23",
+"lineup": [
+"TakeBlue",
+"银河药剂",
+"SHINEMOON",
+"银河lovely",
+"娜娜捏口俱乐部 Mewtel",
+"四号拉芙",
+"SweetQuartet",
+"FlowerHouse",
+"忍者刀",
+"NinjaBlade",
+"月令时",
+"Mirage"
+],
+"open": "13:00",
+"prices": [],
+"start": "13:00",
+"venue": "TZ HOUSE城市音乐会"
+},
+"w": 1
+},
+"0096QRIoly1ikm9hji32gj32802yokjm": {
+"a": {
+"city": "长春",
+"date": "01-09",
+"lineup": [
+"NOISE.0 (长春)",
+"CrystalKyutie (哈尔滨)",
+"fairyKira (长春)",
+"小蓉生日SP"
+],
+"open": "12:30",
+"prices": [],
+"start": "13:00",
+"venue": "那晚声livehouse"
+},
+"w": 1
+},
+"0096oJm9gy1ik8r2ii7d7j316o0sg7wh": {
+"a": {
+"city": "",
+"date": "",
+"lineup": [],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"009VV4rSgy1ikkj2504krj30rs2hfn9c": {
+"a": {
+"city": "马鞍山",
+"date": "01-02",
+"lineup": [],
+"open": "09:30",
+"prices": [],
+"start": "09:30",
+"venue": "马鞍山市会展中心"
+},
+"w": 1
+},
+"009XUiumly1ikc15qpmm9j32ne1zku0y": {
+"a": {
+"city": "上海",
+"date": "12-31",
+"lineup": [],
+"open": "18:00",
+"prices": [],
+"start": "20:00",
+"venue": "上海大剧院"
+},
+"w": 1
+},
+"009cCEFgly1ikgmprqycpj30u0140thx": {
+"a": {
+"city": "济南",
+"date": "1-1",
+"lineup": [
+"济南幻樱"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": "山东国际会展中心"
+},
+"w": 1
+},
+"009gFHikgy1ikje7kgncxj31uo2s04qq": {
+"a": {
+"city": "",
+"date": "01-09",
+"lineup": [
+"KaeDe"
+],
+"open": "",
+"prices": [],
+"start": "",
+"venue": ""
+},
+"w": 1
+},
+"009h4GECly1ikj2epddmnj30yi1fr1ib": {
+"a": {
+"city": "郑州",
+"date": "01-02",
+"lineup": [
+"PHNX",
+"蝴蝶空镜_MiromaRi",
+"DollSign",
+"MoonArc",
+"银河Lovely（郑州）",
+"DollClass",
+"被发妄想症"
+],
+"open": "14:50",
+"prices": [
+35,
+45
+],
+"start": "15:00",
+"venue": "烂泥LANNE BAR"
+},
+"w": 1
+},
+"00a0wyAjgy1ikm86mj1mmj30zk1bgqbx": {
+"a": {
+"city": "珠海市",
+"date": "01-02",
+"lineup": [
+"MOLAS乐队",
+"明日重启乐队",
+"多巴胺乐队",
+"猫岛乐队",
+"NERUNERU乐队",
+"LANIKAI",
+"WITHERED LUMINARY",
+"KURO",
+"牙影牙医（待揭秘）"
+],
+"open": "15:00",
+"prices": [],
+"start": "15:00",
+"venue": "珠海市香洲区扬名广场二期外广场·中央舞台"
+},
+"w": 1
+},
+"74b9b5ddgy1ikc4crpe4mj20zk49v7wj": {
+"a": {
+"city": "广州",
+"date": "2027-01-01",
+"lineup": [
+"萤火虫40",
+"冠名赞助 茄皇",
+"出席嘉宾",
+"安晚aWa",
+"礼墨Sumi",
+"李豆沙_Channel",
+"暮月Medus",
+"茉宁Yukina",
+"帅比歌歌超可爱OVo",
+"星汐Seki",
+"伊索尔Sol",
+"莉莲Liko",
+"雪烛Yukisyo",
+"花礼Harei",
+"犬绒Mofu",
+"岁已SUI",
+"弥月Mizuki",
+"菜菜Shiori",
+"米汀Nagisa",
+"恬豆发芽了",
+"memomelo",
+"木木林檎",
+"东爱璃Lovely",
+"萱卡娅kaya",
+"由菜Yuna",
+"黎歌Neeko",
+"雪狐桑",
+"灰泽满Hazel",
+"十六萤Izayoi",
+"克罗雅Kloa",
+"三理Mit3uri",
+"命依Mei",
+"Akie秋绘",
+"早凉",
+"弥雾meow",
+"奈奈莉娅Channel",
+"南町Nightin",
+"汀汀汀TTT",
+"是winter哦-纸片人",
+"羽啾chu2u"
+],
+"open": "18:00",
+"prices": [],
+"start": "19:00",
+"venue": "互动舞台"
+},
+"w": 1
+},
+"789c1d2agy1ikb7jtlmguj20u0140k7x": {
+"a": {
+"city": "长沙",
+"date": "1月1-2日",
+"lineup": [
+"CandyBubble",
+"爆炸软糖",
+"CandyBoom",
+"icelova",
+"iceSoda",
+"超野",
+"信号灯 Joyful",
+"H2O戀",
+"灵泛 778",
+"春意渐浓 Harumeku"
+],
+"open": "01:00",
+"prices": [],
+"start": "01:00",
+"venue": "红星国际会展中心"
+},
+"w": 1
+},
+"eed897c4gy1ikgycwv7vpj20zj1gmk16": {
+"a": {
+"city": "宁波",
+"date": "一月-二日至三日",
+"lineup": [
+"7.0 超宅联合"
+],
+"open": "00:00",
+"prices": [],
+"start": "00:00",
+"venue": "东鼓道·甬家"
+},
+"w": 1
+},
+"f1a76c2bgy1ijvrucx289j215o5rne83": {
+"a": {
+"city": "武汉",
+"date": "1月1日",
+"lineup": [
+"YUMELOCK",
+"宇宙之心",
+"Zevis失重白昼",
+"kisment",
+"AuroraWhisper",
+"信号灯colorful"
+],
+"open": "11:00",
+"prices": [],
+"start": "11:30",
+"venue": "武汉国际博览中心B2馆、B3馆"
+},
+"w": 1
+}
+}

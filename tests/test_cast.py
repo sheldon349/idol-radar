@@ -1005,8 +1005,28 @@ class Attendance(unittest.TestCase):
         self.assertEqual(o("\n(*成员莫莫、琉璃因身体原因特典调整为一小时后截队列)"), {"1": "~特典60分钟", "2": "~特典60分钟"})
         self.assertEqual(o("\n成员莫莫因身体原因,特典时间调整为1小时"), {"1": "~特典60分钟"})
         self.assertIsNone(o("\n因场地原因,特典时间调整为一小时"))
+        got = seats("今日特典位置在T区 @莫莫Momo_甲团Alpha 因个人行程原因将在20:00之前结束特典", AT, CREW, ["甲团Alpha"])["2026-12-25"]
+        self.assertEqual(got["else"], {"1": "~20:00"})
         self.assertEqual(o("\n💕莫莫平特:15:30-17:00"), {"1": "~平特 15:30-17:00"})  # 她一个人早一点开始
         self.assertIsNone(o("\n平行特典时间:15:30-17:00"))
+
+    def test_only_the_day_of_the_week(self):
+        """「周六在某某会议中心⏎出席成员:🩷💛」「本周六演出行程。出席成员:甲/乙」：整条没写几月几号，就是往后最近的那个星期六。"""
+        got = seats("周六在某某会议中心lvup\n出席成员:❤️💙🩷\n衣装:满月之馆\n很久不见!", AT, CREW, ["甲团Alpha"])
+        self.assertEqual({d: (g["dots"], g["wear"]) for d, g in got.items()}, {"2026-12-26": (["❤", "💙", "🩷"], "满月之馆")})
+        got = seats("本周六演出行程。出席成员:莫莫/琉璃/云羽。琉璃将出演sp环节。", AT, CREW, ["甲团Alpha"])
+        self.assertEqual({d: g["here"] for d, g in got.items()}, {"2026-12-26": ["1", "2", "3"]})
+        for text in ("周六公布抽奖结果\n参与成员:莫莫、琉璃", "周六见!"):
+            self.assertEqual(seats(text, AT, CREW, ["甲团Alpha"]), {}, text)
+
+    def test_the_booth_and_the_queue(self):
+        """「甲团今天在这里噢~平特R~」下一行是前特、终特：平特R 是摊位；「【20:20截队列】」不是又一段特典；「演出服装:🆕」写成新衣装。"""
+        self.assertEqual(stands("甲团今天在这里噢~平特R~\n见面会时间:前特20:40-21:00➕终特21:40-23:10", AT, ["甲团"]), {"2026-12-25": [[1240, 1260, "前", "R区", None], [1300, 1390, "终", "R区", None]]})
+        self.assertEqual(stands("甲团今天在这里噢~平特E~\n见面会时间:20:40-21:00", AT, ["甲团"]), {"2026-12-25": [[1240, 1260, "平", "E", None]]})
+        for tail in ("", " 武汉·某某公园武汉演出现场"):
+            self.assertEqual(stands(f"今日终特位置在沙滩后场🏖️\n终特时间:20:20-21:40【21:20截队列】{tail}", AT, ["甲团"]), {"2026-12-25": [[1220, 1300, "终", "沙滩后场", None]]})
+        self.assertEqual(seats("12.31\n出席成员:❤️💙\n演出服装:🆕", AT, CREW, ["甲团Alpha"])["2026-12-31"]["wear"], "新衣装")
+        self.assertEqual(stands("特典会开始啦~~~特典位置如图H,特典时间为20:00-21:30", AT, ["甲团"]), {"2026-12-25": [[1200, 1290, "", "H区", None]]})
 
     def test_listed_by_their_own_marks(self):
         """「参与成员🐧🪼🐬|特典时间…」「1.3福州某某祭(🍑🐟)」：标签后面直接跟着各人的小图标；有一个对不上就不猜。"""

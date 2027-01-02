@@ -4528,6 +4528,8 @@ class SameTown(unittest.TestCase):
         self.assertIn(("2027-01-17", "沈阳", "银河系LIVE"), [x[:3] for x in got])
         for name, want in (("沈阳中街某某商场内二楼银河系live", ["银河系LIVE"]), ("银河系·星屑FESTIVAL IDOL Live Vol.7", []), ("银河系偶像事务所", [])):
             self.assertEqual([*parser.stages(name)], want)
+        row, = [x for x in parser.trip_rows("1月9日 长沙 某某空间\n1月16日 郑州🆕 TZ HOUSE 城市音乐会", dt.date(2027, 1, 2), dt.date(2027, 1, 2)) if x[0] == "2027-01-16"]
+        self.assertEqual(row[1:3], ("郑州", "TZ HOUSE"))
 
     def test_a_hall_not_told_yet(self):
         """「场地:待披露」「稍后公布」「更新中」：还没定，不是场馆名；名字里碰巧有这些字的照常认。"""

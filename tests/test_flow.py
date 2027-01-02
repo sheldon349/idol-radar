@@ -878,6 +878,15 @@ class Flow(unittest.TestCase):
         e.store.patch(x["id"], out={}); e.converge()
         self.assertEqual((e.store.events()[0]["lineup"][-1], e.converge()), ("甲团Alpha", 0))
 
+    def test_our_own_members_are_listed_above_the_guests(self):
+        """「出演成员:」底下 @ 的都是自己团的人，「出演团体:」只写了来帮忙的团：自己也在阵容里。@ 的是别团的人、或者只写了一位的，不补。"""
+        e, d = eng(), D(5); e.homes.known |= {"甲团alpha": "8"}
+        text = f"🎂 Momo's Dreamland 🎂\n\n📅 日期:{d.year}年{d.month}月{d.day}日\n🕧时间:12:30入场\n📍地点:某某Livehouse\n🎫门票:49元\n\n🍬出演成员:\n🩷@莫莫Momo{{0}} \n💜@琉璃Ruri{{1}} \n🩵飞行成员:@云羽 \n(小虫因身体原因不参与此次活动)\n\n✨出演团体:\n@乙团Beta \n@丙团Gamma "
+        for tails, want in ((("_甲团Alpha",) * 2, ["甲团Alpha", "乙团Beta", "丙团Gamma"]), (("_甲团Alpha", "_丁团"), ["乙团Beta", "丙团Gamma"]), (("_丁团",) * 2, ["乙团Beta", "丙团Gamma"])):
+            says = post(text=text.format(*tails), author="甲团Alpha_Official", uid="8", id="wb:8:0", url="https://weibo.com/8/A")
+            found = engine.read_post(says, "团体"); e._own_bill(found, says)
+            self.assertEqual([x["lineup"] for x in found], [want], tails)
+
     def test_one_night_two_shows_stay_apart(self):
         """三个团一晚赶两场，照行程并进了还没说场地的那场：不能因为两边都有她们就当成一场。早先并错了的，线索表里记「拆开」就分回来。"""
         e, d = eng(), D(5).isoformat(); names = ["甲团Alpha", "乙团Beta", "丙团Gamma"]

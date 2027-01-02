@@ -371,6 +371,16 @@ def own_guests(post: dict, e: dict, homes, crew: list[dict]) -> bool:
     return any(x in title for x in hers) or len(short) > 2 and short in title and bool(re.search(r"周年|anniversary|毕业|(?:one|1)\s*-?\s*man", e["title"], re.I))
 
 
+_WE_PLAY = re.compile(r"(?m)^[^\w\n]*(?:出演|出席|参演|登场)(?:成员|人员|阵容)[^\w\n@]*(.*(?:\n.*@.*)*)")
+
+
+def we_play(post: dict) -> bool:
+    """自己发的演出，「出演成员:」底下 @ 的都是自己团的人，「出演团体:」另外写着来帮忙的团：自己也在台上。"""
+    me = norm_name(clean_group(post["author"]))
+    m = _WE_PLAY.search(normalize(post["text"]))
+    return bool(m) and len(me) > 2 and sum(norm_name(a).endswith(me) and norm_name(a) != me for a in re.findall(r"@([^\s@]+)", m[1])) >= 2
+
+
 class Engine:
     public = False  # 结果会不会公开出去（GitHub 版）
 
@@ -1292,6 +1302,8 @@ class Engine:
                     and (say := re.search(r"(?m)^[^\w\n]*本场[ \t]*[|:]([^\n]+)", normalize(post["text"]))) and norm_name(clean_group(post["author"])) in norm_name(say[1]):
                 e["lineup"] = [clean_group(post["author"]), *e["lineup"]]  # 「本场|某某系列 & 甲团的期末考」「嘉宾: 乙团|丙团」：主角是自己
             elif team and e["lineup"] and own_guests(post, e, self.homes, self.cast.crew(post.get("uid") or "")):
+                e["lineup"] = [clean_group(post["author"]), *e["lineup"]]
+            elif team and e["lineup"] and we_play(post) and all(norm_name(n) != norm_name(clean_group(post["author"])) and self.homes.of(n) != post.get("uid") for n in e["lineup"]):
                 e["lineup"] = [clean_group(post["author"]), *e["lineup"]]
 
     def _reread(self, p: dict, ev: dict, src: dict) -> int:

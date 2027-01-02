@@ -1000,6 +1000,11 @@ class Attendance(unittest.TestCase):
         self.assertEqual(o("(❗️因行程原因莫莫&琉璃将在19:00终止特典)"), {"1": "~19:00", "2": "~19:00"})
         self.assertEqual(o("\n*琉璃Ruri因行程原因特典时间为16:05-16:35"), {"2": "~16:35"})
         self.assertIsNone(o("\n特典到场请排队"))
+        o = lambda x: who(f"12.31\n出席成员:❤️💙🩷\n演出时间:15:00-15:20\n特典时间:16:15-18:15{x}")["2026-12-31"].get("o")
+        self.assertEqual(o("【成员莫莫由于身体原因,特典会将于17:00结束,只进行拍照留切环节】"), {"1": "~17:00"})
+        self.assertEqual(o("\n(*成员莫莫、琉璃因身体原因特典调整为一小时后截队列)"), {"1": "~特典60分钟", "2": "~特典60分钟"})
+        self.assertEqual(o("\n成员莫莫因身体原因,特典时间调整为1小时"), {"1": "~特典60分钟"})
+        self.assertIsNone(o("\n因场地原因,特典时间调整为一小时"))
         self.assertEqual(o("\n💕莫莫平特:15:30-17:00"), {"1": "~平特 15:30-17:00"})  # 她一个人早一点开始
         self.assertIsNone(o("\n平行特典时间:15:30-17:00"))
 
@@ -5434,6 +5439,19 @@ class ChangedLater(unittest.TestCase):
         self.assertEqual(_group_only("今日莫莫特典会开始啦~\n特典时间:19:45-21:15【平行特典】\n特典地点:平特D区", CREW), "")  # 今天只有她一个人在
         for text in ("甲团 平特在这里哦", "特典在这里哦(请看图)", "平特在如图位置,马上开始", "明天平特在某某剧场门口哦"):
             self.assertEqual(stands(text, AT, ["甲团Alpha"]), {}, text)
+
+    def test_unwell_after_the_stage(self):
+        """「@莫莫_甲团 今日演出后突发身体不适,经评估无法坚持参与后续的特典环节」：上了台，没有特典。演出也来不了的是缺席；写着别的日子的、说整个团的不算。"""
+        for text, want in (("🛜成员@莫莫Momo-甲团Alpha 今日演出后突发身体不适,经评估无法坚持参与后续的特典环节,造成不便深感抱歉。\n甲团Alpha", ["1"]), ("成员@莫莫Momo_甲团Alpha 因身体不适无法坚持特典,将缺席特典会,请各位粉丝知悉", ["1"]),
+                           ("成员莫莫身体不适,无法参与今日特典", ["1"]), ("由于成员琉璃身体不适,无法参与今日特典", ["2"]), ("因特殊原因,莫莫、琉璃身体不适,无法参加今日特典会", ["1", "2"]), ("因特殊原因,莫莫、琉璃不参加今日特典会,留切请联系客服", ["1", "2"]),
+                           ("成员莫莫因身体不适,今日特典缺席", ["1"])):
+            got = seats(text, AT, CREW, ["甲团Alpha"])["2026-12-25"]
+            self.assertEqual((got.get("else"), got.get("away")), (dict.fromkeys(want, ""), None), text)
+        for text in ("成员莫莫因身体不适,无法参与今日演出及特典", "成员莫莫今日因身体不适无法出席演出,也无法参与特典"):
+            got = seats(text, AT, CREW, ["甲团Alpha"])["2026-12-25"]
+            self.assertEqual((got.get("else"), got.get("away")), (None, ["1"]), text)
+        for text in ("甲团今日因场地原因无法进行特典", "成员莫莫因学校安排,10月7日不参加特典", "成员莫莫由于期末原因无法出席特典会。", "成员莫莫因个人规划,无法参与后续活动,将于近期毕业"):
+            self.assertEqual(seats(text, AT, CREW, ["甲团Alpha"]), {}, text)
 
     def test_some_of_us_only_the_first_part(self):
         """「特典时间:因成员行程原因莫莫、琉璃仅参与平特14:00-16:00(场外卡座区域)」：钟点和地方是整个团的平特；另一位去了别的团的摊位。"""
